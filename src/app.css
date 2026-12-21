@@ -1088,9 +1088,19 @@ body.closure-open .maplibregl-canvas { cursor: crosshair; }
 .sim-line:hover { background: var(--hover); }
 .sim-line .dot { width: 10px; height: 10px; border-radius: 50%; }
 .sim-line .nm { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sim-line .bar { height: 6px; border-radius: 3px; background: var(--hover); overflow: hidden; }
+.sim-line .bar { height: 6px; margin: 0; border-radius: 3px; background: var(--hover); overflow: hidden; }
 .sim-line .bar i { display: block; height: 100%; border-radius: 3px; }
 .sim-line b { font-size: 12.5px; text-align: right; font-variant-numeric: tabular-nums; }
+.sim-views { margin-top: 12px; }
+.sim-line:has(.rank) { grid-template-columns: 16px minmax(0, 1fr) 64px 44px; }
+.sim-line .rank { font-style: normal; font-size: 12.5px; font-weight: 600; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+.sim-line .nm small { font-size: 11.5px; color: var(--muted); }
+.visit-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 8px; border-radius: 10px; text-align: left; }
+.visit-row:hover { background: var(--hover); }
+.visit-row img { width: 26px; height: 26px; flex: none; }
+.visit-row span { min-width: 0; }
+.visit-row b { display: block; font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.visit-row small { font-size: 12px; line-height: 1.4; color: var(--muted); }
 .sim-foot { margin-top: 16px; }
 #simLegend { position: absolute; left: 100px; bottom: 36px; z-index: 5; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; font-size: 12.5px; font-weight: 500; color: var(--fg); }
 /* the Layers menu stacks under it (inside the layer button's context) and sits where it does: it steps aside while open */

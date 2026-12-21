@@ -559,7 +559,7 @@ function describe(f: MapGeoJSONFeature, lng: number, lat: number) {
     return;
   }
   if (layer === 'district-label') { showDistrict(p.name); return; }
-  if (layer === 'park-label') { panel(head(p.name, L(p.poi) ?? t('Park area'), iconDataUrl(p.poi)) + `<div class="p-rows">${row('Type', L(p.poi))}${row('Position', coordText(lng, lat))}</div>`, '#34a05a'); return; }
+  if (layer === 'park-label') { panel(head(p.name, L(p.poi) ?? t('Park area'), iconDataUrl(p.poi)) + `<div class="p-rows">${row('Type', L(p.poi))}${row('Position', coordText(lng, lat))}</div>${sim.parkHtml(Number(p.pid))}`, '#34a05a'); return; }
   if (layer === 'toll') { showToll(p); panelRefresh = () => showToll(p); return; }
   if (layer === 'poi') { panel(head(p.name, L(p.poi) ?? t('Point of interest'), iconDataUrl(p.poi)) + `<div class="p-rows">${row('Lot area', p.area ? fmtAreaSmall(p.area) : null)}${row('Position', coordText(lng, lat))}</div>`); return; }
   describeRest(f, p, layer, geom, lng, lat);
@@ -675,6 +675,7 @@ map.on('click', (e) => {
   if (discoveries.isActive()) return;
   if (closure.isActive()) { closurePickAt(e.point); return; }
   if (dir.isOpen()) { dir.mapClick([e.lngLat.lng, e.lngLat.lat], placeLabelAt(e.point), roadAt(e.point).seg); return; }
+  if (sim.openPin(e.point)) return;
   if (sim.isOpen()) sim.close();
   const r = 6;
   const feats = map.queryRenderedFeatures([[e.point.x - r, e.point.y - r], [e.point.x + r, e.point.y + r]], { layers: interactive() });
@@ -789,6 +790,13 @@ const sim = createSim(map, {
   onTrafficStyle: (s) => setTrafficStyle(s),
   adoptContext,
   onPanelResize: () => panelSheet.refresh(),
+  openPlace: (f, layer) => {
+    const ring = layer === 'lots' ? (f.geometry as any).coordinates[0].slice(1) as [number, number][] : [(f.geometry as any).coordinates as [number, number]];
+    const c: [number, number] = [ring.reduce((s, q) => s + q[0], 0) / ring.length, ring.reduce((s, q) => s + q[1], 0) / ring.length];
+    describe({ ...f, layer: { id: layer }, source: layer === 'lots' ? 'lots' : 'places' } as unknown as MapGeoJSONFeature, c[0], c[1]);
+    // the place in the part of the map its panel leaves free
+    map.flyTo({ center: c, zoom: Math.max(map.getZoom(), layer === 'lots' ? 16.5 : 15), speed: 1.6, offset: isPhone() ? [0, -innerHeight * 0.2] : [200, 0] });
+  },
   selectLine: (id) => selectLine(id, true),
   onOpen: () => { closeDrawer(); closePanel(); hideCtx(); if (dir.isOpen()) dir.close(); if (reach.isActive()) reach.close(); if (measure.isActive()) measure.close(); if (timelapse.isActive()) timelapse.close(); discoveries.close(); closure.close(); },
 });
