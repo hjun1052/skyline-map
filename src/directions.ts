@@ -5,7 +5,7 @@ import type { Route, Leg, Step, Mode } from './router';
 import { fromLngLat, type XY } from './geo';
 import { iconDataUrl } from './icons';
 import { bottomSheet, isPhone } from './sheet';
-import { t, tn, applyStatic, fmtFixed } from './i18n';
+import { t, tn, locale, applyStatic, fmtFixed } from './i18n';
 import { fmtDist, onUnits } from './units';
 import { trafficColor } from './sim/traffic';
 import type { ContextStore, TollCost, FareCost } from './context-ui';
@@ -347,9 +347,10 @@ export function createDirections(d: DirectionsDeps) {
       : (r.via ? esc(t('via {road}', { road: r.via })) : i === 0 ? t('Fastest route') : t('Alternative route'))
         + (r.tolls?.length ? `<div class="toll-note${r.tollsUnavoidable ? ' warn' : ''}">${r.tollsUnavoidable ? t('Tolls can’t be avoided on this trip') : t('This route has tolls')} · ${tollSummary(P.tollCost(r)!)}</div>` : '')
         + onewayNote(r) + trafficNote(r);
+    const locals = localsNote(r);
     return `<div class="dir-card${on ? ' on' : ''}" data-idx="${i}">
       <div class="dc-icon">${svg(icon)}</div>
-      <div class="dc-main">${chips}<div class="dc-sub">${sub}</div>${on && !st.expanded ? `<div class="dc-actions"><button class="dc-details" data-details>${t('Details')}</button>${simButton(r)}</div>` : ''}</div>
+      <div class="dc-main">${chips}<div class="dc-sub">${sub}${locals}</div>${on && !st.expanded ? `<div class="dc-actions"><button class="dc-details" data-details>${t('Details')}</button>${simButton(r)}</div>` : ''}</div>
       <div class="dc-time"><b class="${i === 0 ? 'best' : ''}">${fmtTime(r.time)}</b><span>${fmtDist(r.dist)}</span>${r.mode === 'transit' && fareShort(P.fareCost(r)) ? `<span class="dc-fare">${fareShort(P.fareCost(r))}</span>` : ''}</div>
     </div>`;
   }
@@ -388,6 +389,14 @@ export function createDirections(d: DirectionsDeps) {
       ? t('Speeds and one-way streets on this map are estimated from road types, so times may be off. For more accurate directions, add the save (.crp) the export was made from, or open a .cslmap export.')
       : t('This map has no lane data, so which streets and paths can be used, and how fast, is estimated from each road\'s type. Times may be off.');
     return `<div class="toll-note approx-note">${esc(t('Approximate route'))}<div class="small">${esc(why)}</div></div>`;
+  }
+  /** How many locals go this way in the loaded save, and which of the suggested routes most of them take. */
+  function localsNote(r: Route): string {
+    const all = (st.results[r.mode] ?? []).map((x) => x.locals ?? 0);
+    if (!r.locals || Math.max(...all) < 10) return ''; // a handful of trips says nothing about which way people go
+    const n = r.locals.toLocaleString(locale());
+    const most = all.length > 1 && all.filter((x) => x >= r.locals!).length === 1;
+    return `<div class="locals-note" title="${esc(t('Counted from the trips under way when the game was saved, in this direction. A trip already past half of this route is left out, because the save keeps only what is left of it.'))}">${most ? `<b>${t('Most used by locals')}</b> · ` : ''}${esc(r.mode === 'transit' ? tn(r.locals, '{n} resident rides at least half of this route', '{n} residents ride at least half of this route', { n }) : tn(r.locals, '{n} vehicle drives at least half of this route', '{n} vehicles drive at least half of this route', { n }))}</div>`;
   }
   /** Traffic-aware driving: what traffic adds, against the same route without it, and how much of it has data. */
   function trafficNote(r: Route): string {

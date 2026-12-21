@@ -655,11 +655,11 @@ export function buildCity(city: CityData, progress: (msg: string) => void = () =
   // wrongly merge separate stations that happen to be close (e.g. two lines' stops).
   // Stops with no named building nearby stay unnamed, never invented.
   const family = (m: string) => (m === 'train' || m === 'metro' || m === 'monorail' ? 'rail' : m);
-  const stations: { x: number; z: number; lines: Set<number>; modes: Set<string>; name: string }[] = [];
+  const stations: { x: number; z: number; lines: Set<number>; modes: Set<string>; name: string; sids?: number[] }[] = [];
   const stopName = new Map<number, string>();
   const stopStation = new Map<number, (typeof stations)[number]>();
   const byName = new Map<string, (typeof stations)[number]>();
-  const busStops: { x: number; z: number; lines: Set<number> }[] = [];
+  const busStops: { x: number; z: number; lines: Set<number>; sids: number[] }[] = [];
   /** a station stop's station from the file itself: its building id, and its name when the file gives one */
   const fileStation = (sid: number) => {
     const s = city.extras?.stopInfo.get(sid);
@@ -675,7 +675,7 @@ export function buildCity(city: CityData, progress: (msg: string) => void = () =
       if (mode === 'bus' || mode === 'tour' || mode === 'air') {
         if (mode !== 'bus') continue;
         const c = busStops.find((c) => Math.hypot(c.x - n.x, c.z - n.z) < 40);
-        if (c) c.lines.add(tr.id); else busStops.push({ x: n.x, z: n.z, lines: new Set([tr.id]) });
+        if (c) { c.lines.add(tr.id); c.sids.push(sid); } else busStops.push({ x: n.x, z: n.z, lines: new Set([tr.id]), sids: [sid] });
         continue;
       }
       // nearest station footprint; a building of another mode (a train hall over a metro stop) or a plain
@@ -704,7 +704,7 @@ export function buildCity(city: CityData, progress: (msg: string) => void = () =
         st = stations.find((c) => !c.name && Math.hypot(c.x - n.x, c.z - n.z) < 120);
         if (!st) { st = { x: n.x, z: n.z, lines: new Set(), modes: new Set(), name: '' }; stations.push(st); }
       }
-      st.lines.add(tr.id); st.modes.add(mode);
+      st.lines.add(tr.id); st.modes.add(mode); (st.sids ??= []).push(sid);
       stopStation.set(sid, st);
     }
   }
@@ -716,7 +716,7 @@ export function buildCity(city: CityData, progress: (msg: string) => void = () =
     const mode = ls.length ? modeOf(ls[0].type) : [...st.modes][0];
     const lineNames = ls.map((l) => l.name).join(' · ');
     const color = ls.length ? hex(ls[0].color) : modeColor[mode] ?? '#4f5d73';
-    places.push({ type: 'Feature', properties: { kind: 'station', poi: mode, name: st.name, lines: lineNames, color, rank: mode === 'train' ? 1 : mode === 'ferry' ? 4 : 2, nlines: ls.length }, geometry: { type: 'Point', coordinates: toLngLat(st.x, st.z) } });
+    places.push({ type: 'Feature', properties: { kind: 'station', poi: mode, name: st.name, lines: lineNames, sids: (st.sids ?? []).join(), color, rank: mode === 'train' ? 1 : mode === 'ferry' ? 4 : 2, nlines: ls.length }, geometry: { type: 'Point', coordinates: toLngLat(st.x, st.z) } });
     if (st.name) search.push({ name: st.name, kind: 'station', sub: mode, center: toLngLat(st.x, st.z), zoom: 16 });
   }
   // stop order per line, using the station names the player gave
@@ -739,7 +739,7 @@ export function buildCity(city: CityData, progress: (msg: string) => void = () =
   }
   for (const b of busStops) {
     const lines = [...b.lines].map((id) => trById.get(id)!.name).join(' · ');
-    places.push({ type: 'Feature', properties: { kind: 'busstop', poi: 'bus', name: lines, lines, rank: 8 }, geometry: { type: 'Point', coordinates: toLngLat(b.x, b.z) } });
+    places.push({ type: 'Feature', properties: { kind: 'busstop', poi: 'bus', name: lines, lines, sids: b.sids.join(), rank: 8 }, geometry: { type: 'Point', coordinates: toLngLat(b.x, b.z) } });
   }
   stats.stations = stations.length; stats.busStops = busStops.length;
 

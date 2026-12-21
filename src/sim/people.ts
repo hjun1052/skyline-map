@@ -6,6 +6,7 @@ import type { CityData } from '../parse';
 import { toLngLat } from '../geo';
 import { LINE_COUNT } from './transport';
 import { CF, location, type SavePeople } from './citizens';
+import type { Locals } from './locals';
 import { VEHICLE_KINDS, type Fleet, type SavePaths } from './vehicles';
 
 const NSEG = 36864; // NetManager.MAX_SEGMENT_COUNT (net.ts)
@@ -27,6 +28,8 @@ export interface SimPeople {
   lineRiders: Uint32Array | null;
   /** lead vehicles by VEHICLE_KINDS; null when unread */
   vehicleKinds: Record<(typeof VEHICLE_KINDS)[number], number> | null;
+  /** the routes people and vehicles are on, for Directions (set by loadSim; absent when the save's paths weren't read) */
+  locals?: Locals;
 }
 
 function links(by: Uint16Array, to: Uint16Array, flags: Uint32Array, ok: (b: number) => boolean): Links {

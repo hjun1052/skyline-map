@@ -14,6 +14,7 @@ import type { CityData } from './parse';
 import type { LaneCatalog } from './lane-infer';
 import { loadSim, transferables, type SimData } from './sim';
 import { commuteOf, buildingCentres, type SimPeople } from './sim/people';
+import { localsOn } from './sim/locals';
 import { isSkysave, loadSkysave, makeSkysave } from './skysave';
 import { readVellummap, vellumToCity, vellumIdentities, isZip, FormatError } from './vellummap';
 import { isCmm, cmmIdentities, readCmm } from './cmm';
@@ -36,7 +37,7 @@ let lastCity: CityData | null = null;
 /** the loaded save's full result (with its routing rules and prefabs), for exporting a .skysave of it, and the map it is for */
 let lastSim: { sim: SimData; city: CityData } | null = null;
 /** the loaded save's citizens and vehicles added up (sim/people.ts); the page asks for one building at a time ('commute') */
-let lastPeople: { people: SimPeople; city: CityData; centres?: Map<number, [number, number]> } | null = null;
+let lastPeople: { people: SimPeople; city: CityData; centres?: Map<number, [number, number]>; hops?: Map<string, number> } | null = null;
 let history: HistoryKeys | null = null;
 /** bumped by every sim load and clear: an older load that finishes late must not apply its rules */
 let simToken = 0;
@@ -114,6 +115,11 @@ self.onmessage = async (e: MessageEvent) => {
       const routes = !router ? [] : Array.isArray(msg.points) && msg.points.length > 2
         ? router.routeVia(msg.points, msg.mode, { avoidTolls: !!msg.avoidTolls, rules: msg.rules, segs: msg.segs, labels: msg.labels })
         : router.route(msg.from, msg.to, msg.mode, { avoidTolls: !!msg.avoidTolls, rules: msg.rules, fromSeg: msg.fromSeg, toSeg: msg.toSeg });
+      const lp = lastPeople && lastPeople.city === lastCity ? lastPeople : null;
+      if (lp?.people.locals) {
+        lp.hops ??= new Map(lp.city.segs.filter((s) => s.path).map((s) => [s.sn + ',' + s.en, s.id]));
+        for (const r of routes) r.locals = localsOn(lp.people.locals, r, lp.hops);
+      }
       self.postMessage({ type: 'route', id: msg.id, mode: msg.mode, routes });
     } else if (msg.type === 'reach') {
       const grid = router ? reachGrid(router.nodePositions(), router.reachTimes(msg.from, msg.mode, msg.max), msg.max) : null;
@@ -174,6 +180,8 @@ self.onmessage = async (e: MessageEvent) => {
         if (current && result.traffic) router!.applyTraffic(result.traffic.ids, result.traffic.pct, result.trafficDir ?? undefined);
         // kept whole (the typed arrays below go to the page) so a .skysave can be made of it
         if (current) { const { routing: _r, context: _c, people, ...keep } = result; lastSim = { sim: structuredClone(keep) as SimData, city: forCity }; if (people) lastPeople = { people, city: forCity }; }
+        // after the save's track and speed rules, which change how long a line takes
+        if (current && result.lineVehicles) result.arrivals = router!.arrivals(result.lineVehicles);
         delete result.rules; delete result.prefabs; delete result.people;
         result.commute = !!current && !!lastPeople;
       }

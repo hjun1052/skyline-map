@@ -14,6 +14,7 @@ export interface SaveVehicles {
   path: Uint32Array; pathIndex: Uint8Array; // m_path, m_pathPositionIndex (>> 1 = position in the unit)
   velX: Float32Array; velZ: Float32Array; posX: Float32Array; posZ: Float32Array;
   block: Uint8Array; // m_blockCounter: simulation steps in a row it couldn't move (resets when it moves)
+  onLine: Uint8Array; // 1: runs on a transit line
   length: Uint8Array; // metres, a guess from the vehicle type (the save has no sizes)
   /** every vehicle that leads (not a trailer, not cargo carried on another vehicle), spawned or not */
   fleet: Fleet;
@@ -30,8 +31,10 @@ export interface Fleet {
   n: number;
   /** index into VEHICLE_KINDS */
   kind: Uint8Array;
-  /** m_sourceBuilding / m_targetBuilding (0 = none), m_transportLine (0 = none) */
+  /** m_sourceBuilding / m_targetBuilding (0 = none; on a transit line the target is the node of the stop it heads for), m_transportLine (0 = none) */
   source: Uint16Array; target: Uint16Array; line: Uint16Array;
+  /** position (metres) */
+  x: Float32Array; z: Float32Array;
   /** m_transferType (TransferManager.TransferReason) and m_transferSize summed over the vehicle's trailers: passengers
    *  aboard on transit, the load on cargo */
   transferType: Uint8Array; transferSize: Uint32Array;
@@ -96,15 +99,15 @@ export function readVehicles(sd: SaveData): SaveVehicles {
   const leads: number[] = [];
   for (let k = 0; k < n; k++) if (!fparent[k] && !trailers.has(live[k] + 1)) leads.push(k);
   const fleet: Fleet = { n: leads.length, kind: new Uint8Array(leads.length), source: new Uint16Array(leads.length), target: new Uint16Array(leads.length),
-    line: new Uint16Array(leads.length), transferType: new Uint8Array(leads.length), transferSize: new Uint32Array(leads.length) };
+    line: new Uint16Array(leads.length), x: new Float32Array(leads.length), z: new Float32Array(leads.length), transferType: new Uint8Array(leads.length), transferSize: new Uint32Array(leads.length) };
   leads.forEach((k, i) => {
     let size = fsize[k];
     for (let t = ftrail[k], g = 0; t && g < 64; g++) { const j = slot.get(t); if (j === undefined) break; size += fsize[j]; t = ftrail[j]; }
-    fleet.kind[i] = fk[k]; fleet.source[i] = fsrc[k]; fleet.target[i] = fdst[k]; fleet.line[i] = fline[k]; fleet.transferType[i] = ftype[k]; fleet.transferSize[i] = size;
+    fleet.kind[i] = fk[k]; fleet.source[i] = fsrc[k]; fleet.target[i] = fdst[k]; fleet.line[i] = fline[k]; fleet.x[i] = tmp.px[k]; fleet.z[i] = tmp.pz[k]; fleet.transferType[i] = ftype[k]; fleet.transferSize[i] = size;
   });
   const pick = <T extends Uint8Array | Uint32Array | Float32Array>(a: T, ctor: new (n: number) => T) => { const o = new ctor(ids.length); ids.forEach((k, i) => (o[i] = a[k])); return o; };
   return { frame, n: ids.length, path: pick(tmp.path, Uint32Array), pathIndex: pick(tmp.pi, Uint8Array), velX: pick(tmp.vx, Float32Array), velZ: pick(tmp.vz, Float32Array),
-    posX: pick(tmp.px, Float32Array), posZ: pick(tmp.pz, Float32Array), block: pick(tmp.block, Uint8Array), length: pick(tmp.len, Uint8Array), fleet };
+    posX: pick(tmp.px, Float32Array), posZ: pick(tmp.pz, Float32Array), block: pick(tmp.block, Uint8Array), onLine: Uint8Array.from(ids, (k) => (fline[k] ? 1 : 0)), length: pick(tmp.len, Uint8Array), fleet };
 }
 
 export function readPaths(sd: SaveData): SavePaths {

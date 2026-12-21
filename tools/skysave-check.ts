@@ -36,6 +36,7 @@ const sim = {
   buildings: { ids: Uint16Array.from([3]), residents: Int32Array.from([4]), households: Int32Array.from([2]), homes: Int32Array.from([2]), workers: Int32Array.from([-1]), students: Int32Array.from([-1]), visitors: Int32Array.from([0]), level: Uint8Array.from([2]), happiness: Uint8Array.from([80]) },
   tmpe: { segs: [{ id: 7, kmh: [30, 50], typeDefault: null, parking: [true, false] }], modVersion: '11.9' },
   lines: [{ id: 4, residents: 120, tourists: 8, lastResidents: 100, lastTourists: 5, ageShares: [0.1, 0.2, 0.3, 0.3, 0.1], tripsSaved: 12 }],
+  lineVehicles: null,
   controls: [{ seg: 7, node: 2, kind: 'signal' }],
   city: {
     population: 1234, workers: 600, workplaces: 700, unemployed: 30, unemploymentPct: 5, educationLevels: [100, 200, 300, 400], educationShares: [10, 20, 30, 40],
@@ -109,6 +110,12 @@ async function unit() {
   ok(oldPark.ok && oldPark.city?.parks?.length === 1, 'parks from before their panel figure was read still load');
   const badPark = await loadSkysave(await encodeSkysave({ ...file, sim: { ...sim, city: { ...sim.city, parks: [{ ...park, type: '<b>' }] } } as any }), city, step) as any;
   ok(badPark.ok && badPark.city === null && badPark.unavailable.includes('city'), 'a park of an unknown type drops the city figures');
+  const fleet = { line: Uint16Array.from([2]), stop: Uint16Array.from([24864]), x: Float32Array.from([1]), z: Float32Array.from([2]), riders: Uint16Array.from([40]) };
+  const withFleet = async (lineVehicles: unknown) => await loadSkysave(await encodeSkysave({ ...file, sim: { ...sim, lineVehicles } as any }), city, step) as any;
+  ok((await withFleet(fleet)).lineVehicles?.riders[0] === 40, 'vehicles on transit lines load');
+  ok((await withFleet({ ...fleet, x: new Float32Array(2) })).lineVehicles === null && (await withFleet({ ...fleet, x: Float32Array.from([NaN]) })).lineVehicles === null, 'vehicles with missing or broken positions are dropped');
+  const many = { line: new Uint16Array(16385), stop: new Uint16Array(16385), x: new Float32Array(16385), z: new Float32Array(16385), riders: new Uint16Array(16385) };
+  ok((await withFleet(many)).lineVehicles === null, 'more vehicles than the game allows are dropped');
   const nb = (sim as any).buildings.ids.length;
   const withTourists = async (tourists: unknown) => await loadSkysave(await encodeSkysave({ ...file, sim: { ...sim, buildings: { ...(sim as any).buildings, tourists } } as any }), city, step) as any;
   const tr = await withTourists(new Uint16Array(nb * 5).fill(3));

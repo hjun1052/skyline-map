@@ -20,6 +20,7 @@ import { readTmpe } from '../src/sim/tmpe';
 import { commuteOf, buildingCentres, aggregatePeople } from '../src/sim/people';
 import { readCitizens } from '../src/sim/citizens';
 import { readCityStats } from '../src/sim/city';
+import { coverHalf, localsOn } from '../src/sim/locals';
 import { parkFee, touristPlaces } from '../src/sim/visit';
 import { vehicleKind, VEHICLE_KINDS } from '../src/sim/vehicles';
 import { Router } from '../src/router';
@@ -103,6 +104,26 @@ async function main() {
   // the fee isn't in the save (ticketPrice only scales an asset default): it comes out of the week's income, always a whole number of cents here
   const fees = [126, 124, 121, 125, 123].map((id) => { const p = r.ok ? r.city?.parks?.find((x) => x.id === id) : undefined; return p ? parkFee(p) : undefined; });
   check(fees.join() === '2122,566,1200,171,', `park fees from last week's income: ${fees.map((f) => f ?? 'none').join(', ')} cents`);
+  // locals: trips under way, compared with routes. A trip covers its own route; the same roads the other way round are not it
+  const lo = pp!.locals!, seq = (t: { start: Uint32Array; seg: Uint16Array }, i: number) => [...t.seg.subarray(t.start[i], t.start[i + 1])];
+  const longest = Array.from({ length: lo.drives.start.length - 1 }, (_, i) => i).sort((x, y) => lo.drives.start[y + 1] - lo.drives.start[y] - lo.drives.start[x + 1] + lo.drives.start[x])[0];
+  const way = seq(lo.drives, longest).map((seg) => ({ seg, len: 1 }));
+  const slow = (w: { seg: number }[]) => { let n = 0; for (let i = 0; i + 1 < lo.drives.start.length; i++) { let from = 0, k = 0; for (const g of seq(lo.drives, i)) { const j = w.findIndex((x, q) => q >= from && x.seg === g); if (j >= 0) { k++; from = j + 1; } } if (k > 1 && k * 2 >= w.length) n++; } return n; };
+  const there = coverHalf(lo.drives, way, 2), opposite = coverHalf(lo.drives, [...way].reverse(), 2);
+  check(lo.rides.start.length - 1 === 35460 - 12609 && there >= 1 && there === slow(way) && opposite === slow([...way].reverse()) && opposite < there, `${lo.rides.start.length - 1} residents on transit, ${lo.drives.start.length - 1} vehicles on roads; ${there} go the longest drive's way, ${opposite} the other way`);
+  check(coverHalf(lo.drives, [], 2) === 0 && localsOn(lo, { mode: 'walk', legs: [] } as any, new Map()) === undefined, 'no count for an empty route or for walking');
+  // out and back over the same roads: each half counts; one shared road doesn't tell which way a vehicle goes
+  const toy = (...t: number[][]) => ({ start: Uint32Array.from(t.reduce((o, x) => [...o, o[o.length - 1] + x.length], [0])), seg: Uint16Array.from(t.flat()) });
+  const loop = [1, 2, 3, 2, 1].map((seg) => ({ seg, len: 1 })), pairOf = [{ seg: 1, len: 9 }, { seg: 2, len: 1 }];
+  check(coverHalf(toy([1, 2, 3], [3, 2, 1], [1, 2]), loop, 2) === 2 && coverHalf(toy([2, 1], [1], [1, 2]), pairOf, 2) === 1 && coverHalf(toy([1]), pairOf, 1) === 1, 'both halves of an out-and-back route count, a single shared road does not');
+  // next vehicles: each is on the hop before the stop it heads for, and times grow along the line
+  const lv = r.lineVehicles!, router2 = new Router(c, new Map(), inferOneWay(c), detectTolls(c)), arr = router2.arrivals(lv);
+  const placed = new Set([...arr.values()].flat().map((x) => x.riders + ':' + x.line));
+  check(lv.line.length === 233 && arr.size > 380 && [...arr.values()].every((l) => l.every((x, i) => x.eta >= 0 && x.eta < 7200 && (!i || l[i - 1].eta <= x.eta))), `${lv.line.length} line vehicles, next ones at ${arr.size} stops, soonest first (${placed.size} loads)`);
+  const named = [...arr.values()].flat();
+  check(named.every((x) => x.to || x.dir !== undefined), 'every next vehicle says where it goes');
+  const l0 = c.transports.find((x) => x.id === lv.line[0])!, k0 = l0.stops.indexOf(lv.stop[0]), etaAt = (k: number) => arr.get(l0.stops[(k0 + k) % l0.stops.length])!.filter((x) => x.line === l0.id && x.riders === lv.riders[0]);
+  check(etaAt(0)[0].eta < etaAt(1).at(-1)!.eta, 'a vehicle reaches the stop it heads for before the one after');
   const tb = r.buildings!, roots = new Map(c.buildings.map((b) => [b.id, b.parent || b.id]));
   const sum = tb.tourists!.reduce((a, x) => a + x, 0), top = touristPlaces(tb, (id) => roots.get(id));
   check(sum === 9904 && top.reduce((a, x) => a + x.n, 0) === sum && top[0].group === 25441 && top[0].n === 410 && top.every((x, i) => !i || top[i - 1].n >= x.n),
