@@ -13,7 +13,7 @@ type TmSeg = NonNullable<SimData['tmpe']>['segs'][number];
 import { toLngLat, COMPASS } from './geo';
 import { roadWidth } from './style';
 import { t, tn, locale } from './i18n';
-import { bottomSheet } from './sheet';
+import { bottomSheet, isPhone } from './sheet';
 
 type Layer = 'none' | 'traffic' | 'landValue' | 'noise' | 'pollution' | 'crime';
 const LAYERS: Layer[] = ['none', 'traffic', 'landValue', 'noise', 'pollution', 'crime'];
@@ -474,8 +474,8 @@ export function createSim(map: MLMap, deps: {
     if (c.places.length) {
       let w = c.from[0], s = c.from[1], e = w, n = s;
       for (const p of c.places) { w = Math.min(w, p.at[0]); e = Math.max(e, p.at[0]); s = Math.min(s, p.at[1]); n = Math.max(n, p.at[1]); }
-      // clear of the place panel: on the left on wide screens, a bottom sheet on phones (as closure-ui.ts does)
-      const phone = innerWidth <= 700, sheetTop = document.getElementById('panel')?.getBoundingClientRect().top ?? innerHeight;
+      // clear of the place panel: on the left on wide screens, a bottom sheet on phones (the panel's own breakpoint)
+      const phone = isPhone(), sheetTop = document.getElementById('panel')?.getBoundingClientRect().top ?? innerHeight;
       map.fitBounds([[w, s], [e, n]], { padding: { top: 90, bottom: phone ? Math.min(innerHeight * 0.6, Math.max(60, innerHeight - sheetTop + 20)) : 60, left: phone ? 30 : 440, right: phone ? 30 : 70 }, maxZoom: map.getZoom() + 1, duration: 600 });
     }
     if (!box || Number(box.dataset.bld) !== c.building) return;
