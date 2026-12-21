@@ -1,12 +1,13 @@
 // Supported UI languages and which one to use. No translation tables here, so pages that only need the
 // language (the cookie banner on the blog, privacy and 404 pages) can import it without loading them.
 
-export type Lang = 'en' | 'ko' | 'ru';
+export type Lang = 'en' | 'ko' | 'ru' | 'zh';
 /** `locale` is the BCP 47 tag used for numbers and dates */
 export const LANGS: { id: Lang; name: string; locale: string }[] = [
   { id: 'en', name: 'English', locale: 'en-US' },
   { id: 'ko', name: '한국어', locale: 'ko-KR' },
   { id: 'ru', name: 'Русский', locale: 'ru-RU' },
+  { id: 'zh', name: '简体中文', locale: 'zh-CN' },
 ];
 export const LANG_KEY = 'atlas:lang';
 /** fired on document when the UI language changes */

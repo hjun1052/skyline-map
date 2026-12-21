@@ -49,6 +49,11 @@ for (const { id, name } of LANGS) {
 const eq = (got: unknown, want: unknown, what: string) => { if (got !== want) { failed = true; console.error(`${what}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`); } };
 eq(pickLang('ru', ['en-US']), 'ru', 'saved ru');
 eq(pickLang('ko', []), 'ko', 'saved ko');
+eq(pickLang('zh', ['en-US']), 'zh', 'saved zh');
+eq(pickLang('en', ['zh-CN']), 'en', 'saved English overrides browser Chinese');
+eq(pickLang(null, ['zh-CN', 'en']), 'zh', 'browser zh-CN');
+eq(pickLang(null, ['fr-FR', 'zh-Hans-SG']), 'zh', 'browser Chinese with script and region');
+eq(localeOf('zh'), 'zh-CN', 'Simplified Chinese locale');
 eq(pickLang(null, ['ru-RU', 'en']), 'ru', 'browser ru-RU');
 eq(pickLang(null, ['fr-FR', 'ko-KR']), 'ko', 'second browser language');
 eq(pickLang('xx', ['de']), 'en', 'unknown saved and browser');
