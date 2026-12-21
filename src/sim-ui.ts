@@ -3,10 +3,11 @@
 // (traffic, land value, noise, pollution, crime) and the extra rows in the info panels. Values appear only
 // on objects the check matched; city-wide figures are labelled as covering the whole save.
 import { trafficColor, drawnFrom, legendBackground, type TrafficStyle } from './traffic-style';
-import { fmtSpeed } from './units';
+import { fmtSpeed, fmtDist } from './units';
 import type { Map as MLMap, ExpressionSpecification } from 'maplibre-gl';
 import type { BuiltCity } from './build';
 import type { SimResult, SimData, SimFailure, SimLine } from './sim';
+import type { Commute, CommuteKind } from './sim/people';
 
 type TmSeg = NonNullable<SimData['tmpe']>['segs'][number];
 import { toLngLat, COMPASS } from './geo';
@@ -16,7 +17,9 @@ import { bottomSheet } from './sheet';
 
 type Layer = 'none' | 'traffic' | 'landValue' | 'noise' | 'pollution' | 'crime';
 const LAYERS: Layer[] = ['none', 'traffic', 'landValue', 'noise', 'pollution', 'crime'];
-const TRAFFIC = 'sim-traffic', RASTER = 'sim-grid', COVER = 'sim-cover';
+const TRAFFIC = 'sim-traffic', RASTER = 'sim-grid', COVER = 'sim-cover', COMMUTE = 'sim-commute';
+/** commute lines: work trips orange, school trips blue (the same in light and dark themes) */
+const COMMUTE_COLOR: Record<CommuteKind, string> = { workers: '#e8710a', jobs: '#e8710a', students: '#1a73e8', schools: '#1a73e8' };
 /** from this zoom, two-way roads with a directional estimate show one line per direction */
 const DIR_ZOOM = 14;
 const IMM_HALF = 128 * 38.4; // immaterial grid: 256 cells of 38.4 m, central 25 tiles only
@@ -82,6 +85,8 @@ export function createSim(map: MLMap, deps: {
   const st = {
     open: false, busy: false, step: '', file: '', id: 0, src: null as File | null,
     data: null as SimData | null, fail: null as SimFailure | null,
+    /** the commute view on the map: the request in flight and the last answer (kept to redraw after a style change) */
+    commuteReq: 0, commute: null as Commute | null,
     layer: 'none' as Layer,
     bikes: [] as number[], traffic: new Map<number, number>(), dir: new Map<number, { f: number; b: number; ok: boolean; q: number; h: number }>(), mode: 'combined' as TrafficMode, style: 'gradient' as TrafficStyle, drawn: [] as number[], bld: new Map<number, number>(), tm: new Map<number, TmSeg>(), lines: new Map<number, SimLine>(),
   };
@@ -125,12 +130,13 @@ export function createSim(map: MLMap, deps: {
     return buf ? new Blob([buf], { type: 'application/octet-stream' }) : null;
   }
   const skysaveName = () => `${(deps.city()?.meta.name ?? 'city').replace(/[\\/:*?"<>|]+/g, '_')}.skysave`;
-  function onMessage(m: { type: string; id: number; step?: string; result?: SimResult & { context?: unknown }; buffer?: ArrayBuffer | null }) {
+  function onMessage(m: { type: string; id: number; step?: string; result?: (SimResult & { context?: unknown }) | Commute | null; buffer?: ArrayBuffer | null }) {
     if (m.type === 'skysave') { exports.get(m.id)?.(m.buffer ?? null); exports.delete(m.id); return; }
+    if (m.type === 'commute') { if (m.id === st.commuteReq) showCommute((m.result as Commute | null) ?? null); return; }
     if (m.id !== st.id) return;
     if (m.type === 'simProgress') { st.step = m.step ?? ''; render(); return; }
     st.busy = false;
-    const r = m.result!;
+    const r = m.result as SimResult & { context?: unknown };
     if (r.ok && r.context !== undefined) { void deps.adoptContext?.(r.context).catch(() => {}); delete r.context; }
     if (r.ok) { apply(r); deps.toast(t('Simulation data loaded')); if (st.src) deps.onLoaded?.(st.src); if (r.rulesSummary || r.traffic?.ids.length || r.savedLanes) deps.onRules(); }
     else { st.fail = r; }
@@ -153,6 +159,7 @@ export function createSim(map: MLMap, deps: {
   }
   function clearView() {
     const had = !!st.data;
+    hideCommute();
     if (map.getSource('roads')) for (const id of st.bikes) map.removeFeatureState({ source: 'roads', id }, 'bike');
     st.bikes = [];
     st.data = null; st.traffic.clear(); st.dir.clear(); st.bld.clear(); st.tm.clear(); st.lines.clear();
@@ -428,6 +435,67 @@ export function createSim(map: MLMap, deps: {
     if (line) deps.selectLine(+line);
   });
 
+  // ---------------------------------------------------------------- commute view
+  function hideCommute() {
+    st.commuteReq++; st.commute = null;
+    for (const id of [COMMUTE + '-line', COMMUTE + '-dot']) if (map.getLayer(id)) map.removeLayer(id);
+    if (map.getSource(COMMUTE)) map.removeSource(COMMUTE);
+  }
+  function askCommute(building: number, kind: CommuteKind) {
+    hideCommute();
+    deps.worker.postMessage({ type: 'commute', id: st.commuteReq, building, kind });
+  }
+  function drawCommute(c: Commute) {
+    const features = c.places.flatMap((p) => [
+      { type: 'Feature' as const, properties: { n: p.n }, geometry: { type: 'LineString' as const, coordinates: [c.from, p.at] } },
+      { type: 'Feature' as const, properties: { n: p.n }, geometry: { type: 'Point' as const, coordinates: p.at } },
+    ]);
+    if (!map.getSource(COMMUTE)) map.addSource(COMMUTE, { type: 'geojson', data: { type: 'FeatureCollection', features } });
+    const col = COMMUTE_COLOR[c.kind], b = before();
+    // a busier home or workplace gets a thicker line and a bigger dot
+    if (!map.getLayer(COMMUTE + '-line')) map.addLayer({ id: COMMUTE + '-line', type: 'line', source: COMMUTE, filter: ['==', ['geometry-type'], 'LineString'],
+      paint: { 'line-color': col, 'line-opacity': 0.35, 'line-width': ['interpolate', ['linear'], ['get', 'n'], 1, 0.8, 20, 3, 100, 6] } }, b);
+    if (!map.getLayer(COMMUTE + '-dot')) map.addLayer({ id: COMMUTE + '-dot', type: 'circle', source: COMMUTE, filter: ['==', ['geometry-type'], 'Point'],
+      paint: { 'circle-color': col, 'circle-opacity': 0.8, 'circle-radius': ['interpolate', ['linear'], ['sqrt', ['get', 'n']], 1, 2.5, 10, 9], 'circle-stroke-width': 1, 'circle-stroke-color': '#fff' } }, b);
+  }
+  function showCommute(c: Commute | null) {
+    const box = document.querySelector<HTMLElement>('#panel .p-commute');
+    if (!c) { const o = box?.querySelector('.p-commute-out'); if (o) o.innerHTML = `<p>${esc(t('Not available for this building'))}</p>`; return; }
+    st.commute = c;
+    drawCommute(c);
+    if (c.places.length) {
+      let w = c.from[0], s = c.from[1], e = w, n = s;
+      for (const p of c.places) { w = Math.min(w, p.at[0]); e = Math.max(e, p.at[0]); s = Math.min(s, p.at[1]); n = Math.max(n, p.at[1]); }
+      // clear of the place panel: on the left on wide screens, a bottom sheet on phones (as closure-ui.ts does)
+      const phone = innerWidth <= 700, sheetTop = document.getElementById('panel')?.getBoundingClientRect().top ?? innerHeight;
+      map.fitBounds([[w, s], [e, n]], { padding: { top: 90, bottom: phone ? Math.min(innerHeight * 0.6, Math.max(60, innerHeight - sheetTop + 20)) : 60, left: phone ? 30 : 440, right: phone ? 30 : 70 }, maxZoom: map.getZoom() + 1, duration: 600 });
+    }
+    if (!box || Number(box.dataset.bld) !== c.building) return;
+    const v = { n: num(c.total), m: num(c.places.length) };
+    const head = c.kind === 'workers' ? t('{n} employees from {m} homes', v) : c.kind === 'students' ? t('{n} students from {m} homes', v)
+      : c.kind === 'jobs' ? t('{n} residents work at {m} places', v) : t('{n} residents study at {m} schools', v);
+    box.querySelector('.p-commute-out')!.innerHTML = c.total
+      ? `<p><b>${esc(head)}</b><br>${esc(t('Half are within {d} in a straight line (an estimate of distance, not of travel time).', { d: fmtDist(c.median) }))}</p><button class="link-btn" data-commute-hide>${esc(t('Hide from map'))}</button>`
+      : `<p>${esc(t('Nobody on the map is linked to this building in the save.'))}</p>`;
+    sheet.refresh();
+  }
+  // the buttons live in the place panel (main.ts), not in this card
+  document.addEventListener('click', (e) => {
+    const tg = e.target as HTMLElement;
+    if (tg.closest('[data-commute-hide]')) {
+      hideCommute();
+      const box = document.querySelector('#panel .p-commute');
+      if (box) { box.querySelector('.p-commute-out')!.innerHTML = ''; box.querySelectorAll('[data-commute]').forEach((x) => x.setAttribute('aria-pressed', 'false')); }
+      return;
+    }
+    const b = tg.closest<HTMLElement>('[data-commute]');
+    if (!b) return;
+    const box = b.closest<HTMLElement>('.p-commute')!;
+    box.querySelectorAll('[data-commute]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    box.querySelector('.p-commute-out')!.innerHTML = `<p>${esc(t('Reading the save…'))}</p>`;
+    askCommute(Number(box.dataset.bld), b.dataset.commute as CommuteKind);
+  });
+
   // ---------------------------------------------------------------- info panel rows
   const row = (k: string, v: string) => `<div class="p-row"><span>${esc(t(k))}</span><span>${esc(v)}</span></div>`;
   const section = (rows: string) => rows ? `<div class="p-sim"><div class="p-sim-h">${t('From your save')}${st.data?.save.gameDate ? ` · ${esc(t('In game {date}', { date: fmtDate(st.data.save.gameDate) }))}` : ''}</div>${rows}</div>` : '';
@@ -446,6 +514,12 @@ export function createSim(map: MLMap, deps: {
     if (has(b.students)) rows += row('Students', num(b.students[i]));
     if (has(b.visitors)) rows += row('Visitors now', num(b.visitors[i]));
     if (has(b.residents) || has(b.workers)) rows += row('Happiness', pct(b.happiness[i]));
+    // commute view: whom this building links to across the city (worker: sim/people.ts)
+    const kinds: [CommuteKind, string][] = [];
+    if (has(b.workers)) kinds.push(['workers', t('Where employees live')]);
+    if (has(b.students)) kinds.push(['students', t('Where students live')]);
+    if (b.homes[i] > 0) kinds.push(['jobs', t('Where residents work')], ['schools', t('Where residents study')]);
+    if (kinds.length && d.commute) rows += `<div class="p-commute" data-bld="${id}"><div class="p-actions">${kinds.map(([k, label]) => `<button class="pill" data-commute="${k}" aria-pressed="false">${esc(label)}</button>`).join('')}</div><div class="p-commute-out"></div></div>`;
     return section(rows);
   }
   /** `oneWay`: the road carries traffic one way only (then its single value is that direction's) */
@@ -525,7 +599,9 @@ export function createSim(map: MLMap, deps: {
     /** a new map was opened: simulation data belonged to the old one */
     reset() { clear(); st.fail = null; st.busy = false; st.id++; st.layer = 'none'; close(); },
     /** re-draw overlays after the style changed */
-    refresh() { if (st.data && st.layer !== 'none' && !map.getLayer(st.layer === 'traffic' ? TRAFFIC : RASTER)) draw(); },
+    refresh() { if (st.data && st.layer !== 'none' && !map.getLayer(st.layer === 'traffic' ? TRAFFIC : RASTER)) draw(); if (st.commute && !map.getSource(COMMUTE)) drawCommute(st.commute); },
+    /** the place panel closed or shows something else: take the commute lines off the map */
+    hideCommute,
     pick: () => { open(); input.click(); },
     /** load a save kept from an earlier visit (a .crp or a .skysave) */
     load: (f: File) => load(f),

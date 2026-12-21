@@ -167,7 +167,7 @@ worker.onmessage = (e) => {
   else if (m.type === 'schematic') schem.onMessage(m);
   else if (m.type === 'reach') reach.onResult(m);
   else if (m.type === 'closure' || m.type === 'closureReach') closure.onMessage(m);
-  else if (m.type === 'sim' || m.type === 'simProgress' || m.type === 'skysave') sim.onMessage(m);
+  else if (m.type === 'sim' || m.type === 'simProgress' || m.type === 'skysave' || m.type === 'commute') sim.onMessage(m);
   else if (m.type === 'contours') { (map.getSource('contours') as GeoJSONSource).setData(m.fc); state.contoursLoaded = true; }
 };
 function requestContours() { state.contoursLoaded = true; worker.postMessage({ type: 'contours', interval: 10, major: 50 }); }
@@ -484,6 +484,8 @@ function setSelection(features: { type: 'Feature'; geometry: any; properties: an
 // place shown in the panel, offered as a directions target
 let panelPlace: { label: string; ll: [number, number]; seg?: number } | null = null;
 function panel(html: string, accent?: string) {
+  // a new panel replaces the one whose commute lines are on the map
+  sim.hideCommute();
   $('panelBody').innerHTML = (accent ? `<div class="p-hero" style="background:${accent}"></div>` : '') + html;
   if (panelPlace && canRoute()) {
     $('panelBody').querySelector('.p-head')?.insertAdjacentHTML('afterend', `<div class="p-quick">
@@ -497,7 +499,7 @@ function panel(html: string, accent?: string) {
 }
 /** re-renders the open panel when prices change */
 let panelRefresh: (() => void) | null = null;
-function closePanel() { $('panel').hidden = true; panelSheet.hide(); setSelection([]); panelRefresh = null; }
+function closePanel() { $('panel').hidden = true; panelSheet.hide(); setSelection([]); panelRefresh = null; sim.hideCommute(); }
 // phones: the info panel is a draggable sheet that peeks with the title and actions
 const panelSheet = bottomSheet($('panel'), {
   scroll: $('panel'), snaps: ['peek', 'half', 'full'], publish: true,
