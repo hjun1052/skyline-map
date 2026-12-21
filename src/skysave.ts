@@ -170,7 +170,9 @@ const check: { [K in keyof Skysave['sim']]?: (x: any) => boolean } = {
   trafficDir: (x) => isObj(x) && x.ids instanceof Int32Array && allTA(x, ['f', 'b', 'evidence', 'queue', 'heading', 'trusted'], Uint8Array) && sameLen(x, ['ids', 'f', 'b', 'evidence', 'queue', 'heading', 'trusted']),
   buildings: (x) => isObj(x) && x.ids instanceof Uint16Array && allTA(x, ['residents', 'households', 'homes', 'workers', 'students', 'visitors'], Int32Array) && allTA(x, ['level', 'happiness'], Uint8Array)
     && sameLen(x, ['ids', 'residents', 'households', 'homes', 'workers', 'students', 'visitors', 'level', 'happiness'])
-    && (x.tourists === undefined || (x.tourists instanceof Uint16Array && x.tourists.length === x.ids.length * TOURIST_TYPES)),
+    && (x.tourists === undefined || (x.tourists instanceof Uint16Array && x.tourists.length === x.ids.length * TOURIST_TYPES))
+    && (x.visitPlaces === undefined || (x.visitPlaces instanceof Int32Array && x.visitPlaces.length === x.ids.length))
+    && (x.problems === undefined || (x.problems instanceof Uint32Array && x.problems.length === x.ids.length)),
   grids: (x) => isObj(x) && allTA(x, ['landValue', 'noise', 'crime'], Uint16Array) && x.pollution instanceof Uint8Array
     && x.landValue.length === IMM_RES * IMM_RES && x.noise.length === IMM_RES * IMM_RES && x.crime.length === IMM_RES * IMM_RES && x.pollution.length === NAT_RES * NAT_RES,
   tmpe: (x) => isObj(x) && (x.modVersion === null || str(x.modVersion, 40)) && Array.isArray(x.segs) && x.segs.every((s: any) => isObj(s) && isInt(s.id) && Array.isArray(s.kmh) && s.kmh.every(isNum)

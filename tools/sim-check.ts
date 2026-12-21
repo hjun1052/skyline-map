@@ -23,7 +23,8 @@ import { readCityStats } from '../src/sim/city';
 import { lineRidersOf, OTHER } from '../src/sim/riders';
 import { AREA_KEYS, areasOf, areaValue } from '../src/sim/areas';
 import { coverHalf, localsOn, tripsOf } from '../src/sim/locals';
-import { parkFee, touristPlaces } from '../src/sim/visit';
+import { busyPlaces, parkFee, touristPlaces } from '../src/sim/visit';
+import { kindsOf, problemName, problemsOf, SERIOUS } from '../src/sim/problems';
 import { vehicleKind, VEHICLE_KINDS } from '../src/sim/vehicles';
 import { Router } from '../src/router';
 import { trafficFactor } from '../src/sim/traffic';
@@ -168,6 +169,17 @@ async function main() {
   check(sum === 9904 && top.reduce((a, x) => a + x.n, 0) === sum && top[0].group === 25441 && top[0].n === 410 && top.every((x, i) => !i || top[i - 1].n >= x.n),
     `${sum} tourists at ${top.length} places, most (${top[0].n}) at ${top[0].group}`);
   check(touristPlaces(tb, () => undefined).length === 0 && touristPlaces({ ...tb, tourists: undefined }, (id) => id).length === 0, 'places the map does not draw, or a save without tourist counts, list nothing');
+
+  const FUN = ['Commercial', 'Monument', 'Beautification'], srv = new Map(c.buildings.map((b) => [b.id, b.srv]));
+  const busy = busyPlaces(tb, (id) => (FUN.includes(srv.get(id)!) ? roots.get(id) : undefined)), seen = busy.reduce((a, x) => a + x.n, 0);
+  check(seen === 24243 && busy.every((x, i) => x.n > 0 && x.n <= x.places && (!i || busy[i - 1].n >= x.n)), `${seen} visitors at ${busy.length} shops, parks and sights, never more than fit (${busy[0].n} of ${busy[0].places} at the busiest)`);
+  const icons = new Map<string, number>(); for (const m of tb.problems!) for (const k of kindsOf(m)) icons.set(problemName(k), (icons.get(problemName(k)) ?? 0) + 1);
+  const major = tb.problems!.filter((m) => m & SERIOUS).length;
+  check(major === 265 && icons.get('Not enough raw materials') === 213 && icons.get('Not enough educated workers') === 86 && icons.get('No electricity') === undefined && icons.get('No water') === 4 && icons.get('On fire') === 1 && !icons.has('Other'),
+    `building problems: ${[...icons].map(([k, n]) => `${n} ${k}`).join(', ')}; ${major} major`);
+  const iconsOf = (flags: number, p1: bigint, p2 = 0n) => { const m = problemsOf({ flags: [flags], problems1: [p1], problems2: [p2] } as any, 0); return kindsOf(m).map(problemName).join() + (m & SERIOUS ? '!' : ''); };
+  check(iconsOf(1, 0x80n) === '' && iconsOf(1, 0x82n | 1n << 62n) === 'No electricity!' && iconsOf(0x40001, 1n | 1n << 63n) === 'Abandoned!' && iconsOf(0x400001, 8n | 1n << 63n) === 'Burned down or collapsed!' && iconsOf(1, 0n, 8n) === "Can't be reached" && iconsOf(1, 0x20000n) === 'Other' && iconsOf(1, 0x80n | 1n << 62n) === '',
+    'problem icons: switched off is none, an abandoned or burned down building is only that, unknown icons are "Other"');
 
   console.log('\n2. Same bytes under another name / gzipped');
   const again = await sim(bytes, c);

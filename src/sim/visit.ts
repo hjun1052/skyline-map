@@ -34,3 +34,18 @@ export function touristPlaces(b: NonNullable<SimData['buildings']>, groupOf: (id
   }
   return [...by.values()].sort((a, z) => z.n - a.n || a.group - z.group);
 }
+
+export interface BusyPlace { group: number; n: number; places: number }
+
+/** visitors now (residents and tourists) per place, most first; `groupOf` as above, undefined also for buildings people don't visit for fun */
+export function busyPlaces(b: NonNullable<SimData['buildings']>, groupOf: (id: number) => number | undefined): BusyPlace[] {
+  const by = new Map<number, BusyPlace>();
+  for (let i = 0; i < b.ids.length; i++) {
+    const group = b.visitors[i] >= 0 ? groupOf(b.ids[i]) : undefined;
+    if (group === undefined) continue;
+    const p = by.get(group) ?? { group, n: 0, places: 0 };
+    p.n += b.visitors[i]; p.places += b.visitPlaces?.[i] ?? 0;
+    by.set(group, p);
+  }
+  return [...by.values()].filter((p) => p.n).sort((a, z) => z.n - a.n || a.group - z.group);
+}

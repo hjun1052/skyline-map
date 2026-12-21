@@ -721,6 +721,7 @@ body.closure-open .maplibregl-canvas { cursor: crosshair; }
 .arr-h { margin: 8px 22px 2px; font-size: 13px; font-weight: 600; }
 .arr-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 22px; text-align: left; }
 .ride-key { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+#sim .ride-key { font-size: 12.5px; }
 .ride-key i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; }
 .ride-key .ring { background: #fff; box-shadow: inset 0 0 0 2px #202124; }
 button.arr-row:hover { background: var(--hover); }
@@ -1114,6 +1115,9 @@ button.arr-row:hover { background: var(--hover); }
 .sim-line .rank { font-style: normal; font-size: 12.5px; font-weight: 600; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
 .sim-line .nm small { font-size: 11.5px; color: var(--muted); }
 .visit-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 8px; border-radius: 10px; text-align: left; }
+.sim-line.problem { grid-template-columns: minmax(0, 1fr) 56px; }
+.sim-line.problem[aria-pressed="true"] { background: var(--hover); font-weight: 600; }
+.visit-row .dot { flex: none; width: 10px; height: 10px; margin: 0 8px; border-radius: 50%; }
 .visit-row:hover { background: var(--hover); }
 .visit-row img { width: 26px; height: 26px; flex: none; }
 .visit-row span { min-width: 0; }
