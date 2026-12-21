@@ -14,14 +14,15 @@ export interface Locals {
   drives: Trips;
 }
 
-/** the trips following these path units, keeping only the segments `keep` accepts (trips with none are dropped) */
-export function tripsOf(path: ArrayLike<number>, paths: SavePaths, keep: (seg: number) => boolean): Trips {
+/** what is left of the trips at these path units and positions (m_pathPositionIndex; 255 = not started), keeping only the segments `keep` accepts (trips with none are dropped) */
+export function tripsOf(path: ArrayLike<number>, index: ArrayLike<number>, paths: SavePaths, keep: (seg: number) => boolean): Trips {
   const start: number[] = [0], seg: number[] = [];
   for (let t = 0; t < path.length; t++) {
-    for (let u: number = path[t], g = 0; u && g < 4096; u = paths.next[u], g++) {
+    let k = index[t] === 255 ? 0 : index[t] >> 1;
+    for (let u: number = path[t], g = 0; u && g < 4096; u = paths.next[u], g++, k = 0) {
       const s0 = paths.start[u];
       if (s0 < 0) break;
-      for (let k = 0; k < paths.count[u]; k++) { const s = paths.posSeg[s0 + k]; if (keep(s) && (seg.length === start[start.length - 1] || seg[seg.length - 1] !== s)) seg.push(s); }
+      for (; k < paths.count[u]; k++) { const s = paths.posSeg[s0 + k]; if (keep(s) && (seg.length === start[start.length - 1] || seg[seg.length - 1] !== s)) seg.push(s); }
     }
     if (seg.length > start[start.length - 1]) start.push(seg.length);
   }
@@ -38,14 +39,26 @@ export function coverHalf(trips: Trips, road: { seg: number; len: number }[], mi
   let total = 0, n = 0;
   for (let i = route.length - 1; i >= 0; i--) { const { seg, len } = route[i]; total += len; if (seg < NSEG) { again[i] = at[seg]; at[seg] = i; } }
   if (!total) return 0;
+  // the longest stretch in order (not the first match: a trip may cross the end of the route before joining its start):
+  // `best` is the most that a chain of two or more matches ending at a position covers
+  const best = new Float64Array(route.length), seen = new Uint8Array(route.length);
   for (let t = 0; t + 1 < trips.start.length; t++) {
-    let last = -1, sum = 0, hits = 0;
+    const hit: number[] = [];
+    let most = 0;
     for (let k = trips.start[t]; k < trips.start[t + 1]; k++) {
-      let i = at[trips.seg[k]];
-      while (i >= 0 && i <= last) i = again[i];
-      if (i >= 0) { sum += route[i].len; last = i; hits++; }
+      // later positions first (`again` leads forward), so that one road of the trip isn't used for two of the route's
+      const pos: number[] = [];
+      for (let i = at[trips.seg[k]]; i >= 0; i = again[i]) pos.unshift(i);
+      for (const i of pos) {
+        let before = 0;
+        for (const j of hit) if (j < i) before = Math.max(before, best[j], route[j].len);
+        if (before) best[i] = Math.max(best[i], before + route[i].len);
+        if (!seen[i]) { seen[i] = 1; hit.push(i); }
+        most = Math.max(most, best[i], min < 2 ? route[i].len : 0);
+      }
     }
-    if (hits >= min && sum * 2 >= total) n++;
+    if (most * 2 >= total) n++;
+    for (const i of hit) { best[i] = 0; seen[i] = 0; }
   }
   return n;
 }

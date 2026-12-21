@@ -265,8 +265,8 @@ function localsOf(city: CityData, seg: Uint8Array, p: SavePeople, veh: SaveVehic
   // 1: a matched road or path, 2: a matched stop-to-stop segment of a transit line
   const kind = new Uint8Array(seg.length);
   for (const s of city.segs) if (seg[s.id] === M.Verified) kind[s.id] = s.path ? 2 : 1;
-  const residents = p.trips.path.filter((_, i) => !(p.flags[p.trips.citizen[i]] & CF.tourist));
-  return { rides: tripsOf(residents, paths, (s) => kind[s] === 2), drives: tripsOf(veh.path.filter((_, i) => !veh.onLine[i]), paths, (s) => kind[s] === 1) };
+  const resident = (_: number, i: number) => !(p.flags[p.trips.citizen[i]] & CF.tourist), offLine = (_: number, i: number) => !veh.onLine[i];
+  return { rides: tripsOf(p.trips.path.filter(resident), p.trips.pathIndex.filter(resident), paths, (s) => kind[s] === 2), drives: tripsOf(veh.path.filter(offLine), veh.pathIndex.filter(offLine), paths, (s) => kind[s] === 1) };
 }
 
 function lineVehiclesOf(f: Fleet, city: CityData, lm: Uint8Array): LineVehicles {
