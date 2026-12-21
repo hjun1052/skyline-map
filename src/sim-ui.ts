@@ -6,7 +6,8 @@ import { trafficColor, drawnFrom, legendBackground, type TrafficStyle } from './
 import { fmtSpeed, fmtDist } from './units';
 import type { Map as MLMap, ExpressionSpecification } from 'maplibre-gl';
 import type { BuiltCity, FC } from './build';
-import type { SimResult, SimData, SimFailure, SimLine } from './sim';
+import type { SimResult, SimData, SimFailure, SimLine, Arrival } from './sim';
+import { fmtTime } from './directions';
 import type { Commute, CommuteKind } from './sim/people';
 import { touristPlaces, parkFee, VISIT_PARKS, type TouristPlace } from './sim/visit';
 import { iconDataUrl } from './icons';
@@ -74,7 +75,7 @@ void ['Simulation data', 'Close', 'Enhance your map with real traffic, populatio
   'Passengers per week', '{res} residents · {tour} tourists', 'Last full week', 'Car trips saved', 'as the game shows it',
   'Simulation data loaded', 'Simulation data removed', 'Used for directions',
   'General', 'Sightseeing', 'Shopping', 'Business', 'Nature', 'Park', 'Amusement park', 'Zoo', 'Nature reserve',
-  'Tourists now', 'Tourists now, whole place', 'Level', 'Visitors last week', 'Entrance fee, average last week', 'Visitors since it opened', 'Attractiveness', 'Ticket',
+  'Vehicles now', 'Passengers aboard now', 'Tourists now', 'Tourists now, whole place', 'Level', 'Visitors last week', 'Entrance fee, average last week', 'Visitors since it opened', 'Attractiveness', 'Ticket',
   'Directions, reach and closures now follow the traffic rules in your save: {list}.', 'Left-hand traffic: one-way directions and per-direction rules aren\'t applied yet.', 'Traffic density changes travel times only when you switch on traffic-aware routing in Directions, and then only as an estimate.'];
 // end i18n-keys
 
@@ -669,6 +670,22 @@ export function createSim(map: MLMap, deps: {
     if (f && f.lanes === undefined && f.prefab) rows += `<p class="p-sim-note">${esc(t('Skyline Map doesn\'t know this road type, so its lanes and speed limit aren\'t shown.'))}</p>`;
     return section(rows);
   }
+  /** a station's or stop's next vehicles: the first two per line and direction, soonest first */
+  function arrivalsHtml(stops: number[]) {
+    const lines = deps.city()?.meta.lines, by = new Map<string, Arrival[]>();
+    for (const a of stops.flatMap((s) => st.data?.arrivals?.get(s) ?? []).sort((a, b) => a.eta - b.eta)) {
+      const k = `${a.line}:${a.to ?? a.dir}`, l = by.get(k) ?? [];
+      if (!l.length) by.set(k, l);
+      if (!l.some((x) => x.v === a.v)) l.push(a); // the same vehicle at the station's next platform
+    }
+    const next = [...by.values()];
+    const rows = next.map((list) => {
+      const l = lines?.find((x) => x.id === list[0].line);
+      const { to, dir } = list[0], way = to ? t('to {place}', { place: to }) : dir === undefined ? '' : t(COMPASS[dir]);
+      return l ? `<button class="arr-row" data-line="${l.id}"><i class="swatch" style="background:${l.color}"></i><span class="nm"><b>${esc(l.name)}</b>${way ? `<small>${esc(way)}</small>` : ''}</span><span class="when">${list.slice(0, 2).map((a) => `<span><b>${a.eta < 30 ? t('Arriving') : fmtTime(a.eta)}</b> <small>${esc(t('{n} aboard', { n: num(a.riders) }))}</small></span>`).join('')}</span></button>` : '';
+    }).join('');
+    return rows ? section(`<h4 class="arr-h">${t('Next vehicles')} <span class="est">${t('estimate')}</span></h4>${rows}<p>${t('Worked out from where each vehicle was when the game was saved. Passengers are the number aboard at that moment.')}</p>`) : '';
+  }
   function lineHtml(id: number) {
     const d = st.data;
     if (!d?.lines) return '';
@@ -677,12 +694,14 @@ export function createSim(map: MLMap, deps: {
     let rows = l.ticketPrice != null ? row('Ticket', cash(l.ticketPrice)) : '';
     rows += row('Passengers per week', num(l.residents + l.tourists)) + `<div class="p-row sub"><span></span><span>${esc(t('{res} residents · {tour} tourists', { res: num(l.residents), tour: num(l.tourists) }))}</span></div>`;
     rows += row('Last full week', num(l.lastResidents + l.lastTourists));
+    const v = d.lineVehicles, on = v ? Array.from(v.line.keys()).filter((i) => v.line[i] === id) : [];
+    if (on.length) rows += row('Vehicles now', num(on.length)) + row('Passengers aboard now', num(on.reduce((s, i) => s + v!.riders[i], 0)));
     if (l.tripsSaved !== null) rows += row('Car trips saved', pct(l.tripsSaved));
     return section(rows);
   }
 
   return {
-    open, close, onMessage, buildingHtml, roadHtml, lineHtml, parkHtml,
+    open, close, onMessage, buildingHtml, roadHtml, lineHtml, parkHtml, arrivalsHtml,
     /** open the ranked place whose pin is at a screen point */
     openPin: (p: { x: number; y: number }) => { const x = pinAt(p); if (x) { close(); deps.openPlace(x.lot, 'lots'); } return !!x; },
     isOpen: () => st.open,

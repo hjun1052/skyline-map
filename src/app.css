@@ -504,7 +504,7 @@ body.dir-open #simLegend { left: 508px; }
 
 
 .tr-wait { margin-top: 2px; font-weight: 400; }
-.tr-wait .est { display: inline-block; font-size: 10.5px; padding: 0 6px; border-radius: 8px; background: var(--hover); color: var(--muted); margin-left: 4px; }
+.tr-wait .est, .arr-h .est { display: inline-block; font-size: 10.5px; padding: 0 6px; border-radius: 8px; background: var(--hover); color: var(--muted); margin-left: 4px; }
 
 /* ---------- measure tool ---------- */
 #measure { position: absolute; left: 12px; top: 72px; width: 392px; max-width: calc(100vw - 24px); z-index: 6; padding: 12px 14px 10px; animation: slide .15s; }
@@ -716,6 +716,17 @@ body.closure-open .maplibregl-canvas { cursor: crosshair; }
 .dir-options { padding: 8px 18px; border-bottom: 1px solid var(--line); font-size: 13.5px; display: flex; flex-wrap: wrap; column-gap: 18px; row-gap: 6px; }
 .dir-options[hidden] { display: none; }
 .dir-traffic-note { flex-basis: 100%; margin: 0; font-size: 12px; color: var(--muted); }
+.locals-note { margin-top: 4px; font-size: 12.5px; color: var(--muted); }
+.locals-note b { font-weight: 600; color: var(--text); }
+.arr-h { margin: 8px 22px 2px; font-size: 13px; font-weight: 600; }
+.arr-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 22px; text-align: left; }
+.arr-row:hover { background: var(--hover); }
+.arr-row .swatch { flex: none; margin: 0; }
+.arr-row .nm { flex: 1; min-width: 0; }
+.arr-row .nm b, .arr-row .nm small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arr-row .nm b { font-size: 13.5px; font-weight: 600; }
+.arr-row small { font-size: 12px; color: var(--muted); }
+.arr-row .when { flex: none; display: grid; justify-items: end; font-size: 13px; font-variant-numeric: tabular-nums; }
 .traffic-note { margin-top: 4px; font-size: 12.5px; color: var(--muted); }
 .dir-options label { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
 .dir-options input { accent-color: var(--accent); width: 16px; height: 16px; }

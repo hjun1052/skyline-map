@@ -176,6 +176,7 @@ const check: { [K in keyof Skysave['sim']]?: (x: any) => boolean } = {
     && numOrNull(s.typeDefault) && (s.parking === null || pair(s.parking, (v) => typeof v === 'boolean'))),
   lines: (x) => Array.isArray(x) && x.every((l: any) => isObj(l) && isInt(l.id) && ['residents', 'tourists', 'lastResidents', 'lastTourists'].every((k) => isNum(l[k]))
     && Array.isArray(l.ageShares) && l.ageShares.length === 5 && l.ageShares.every(isNum) && numOrNull(l.tripsSaved) && (l.ticketPrice === undefined || numOrNull(l.ticketPrice))),
+  lineVehicles: (x) => isObj(x) && x.line?.length <= 16384 /* VehicleManager.MAX_VEHICLE_COUNT */ && allTA(x, ['line', 'stop', 'riders'], Uint16Array) && allTA(x, ['x', 'z'], Float32Array) && sameLen(x, ['line', 'stop', 'riders', 'x', 'z']) && [...x.x, ...x.z].every(isNum),
   controls: (x) => Array.isArray(x) && x.every((c: any) => isObj(c) && isInt(c.seg) && isInt(c.node) && (c.kind === 'signal' || c.kind === 'stop' || c.kind === 'yield')),
   city: (x) => cityOk(x),
   rules: (x) => isObj(x)
@@ -254,6 +255,6 @@ export async function loadSkysave(b: Uint8Array, city: CityData, step: (s: strin
 
 /** the .skysave of a loaded save (`sim`: loadSim's result, as the worker kept it) */
 export async function makeSkysave(sim: SimData, city: CityData, context?: unknown): Promise<Uint8Array> {
-  const { ok: _ok, ms: _ms, routing: _r, context: _c, people: _p, ...rest } = sim;
+  const { ok: _ok, ms: _ms, routing: _r, context: _c, people: _p, arrivals: _a, ...rest } = sim;
   return encodeSkysave({ app: 'skyline-atlas', v: SKYSAVE_VERSION, created: new Date().toISOString(), map: { name: city.name, fingerprint: await mapFingerprint(city) }, sim: rest, ...(context ? { context } : {}) });
 }

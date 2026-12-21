@@ -553,7 +553,7 @@ function describe(f: MapGeoJSONFeature, lng: number, lat: number) {
   if (layer === 'station' || layer === 'busstop') {
     const names = String(p.lines ?? p.name).split(' · ');
     panel(head(layer === 'busstop' ? t('Bus stop') : p.name || t('{mode} station', { mode: modeName(p.poi) }), `${modeName(p.poi)} · ${tn(names.length, '{n} line', '{n} lines')}`, iconDataUrl(p.poi, p.color)) +
-      `<div class="p-rows">${names.map((n) => { const l = state.city!.meta.lines.find((x) => x.name === n); return `<div class="p-row"><span><i class="swatch" style="background:${l?.color ?? '#999'}"></i>${esc(n)}</span><span>${esc(l ? modeName(l.type) : '')}</span></div>`; }).join('')}</div>` +
+      `<div class="p-rows">${names.map((n) => { const l = state.city!.meta.lines.find((x) => x.name === n); return `<div class="p-row"><span><i class="swatch" style="background:${l?.color ?? '#999'}"></i>${esc(n)}</span><span>${esc(l ? modeName(l.type) : '')}</span></div>`; }).join('')}</div>${sim.arrivalsHtml(String(p.sids ?? '').split(',').filter(Boolean).map(Number))}` +
       `<div class="p-actions">${names.map((n) => { const l = state.city!.meta.lines.find((x) => x.name === n); return l ? `<button class="pill" data-line="${l.id}">${esc(t('Show {name}', { name: n }))}</button>` : ''; }).join('')}${closeBtn({ kind: 'station', name: layer === 'station' ? p.name || undefined : undefined, at: fromLngLat(geom.coordinates[0], geom.coordinates[1]), scope: layer === 'busstop' ? 'road' : 'stretch' })}</div>`, p.color);
     setSelection([{ type: 'Feature', geometry: geom, properties: {} }]);
     return;

@@ -6,6 +6,7 @@ import { toLngLat, fromLngLat, pointInRing, distToRing, nearestOnLine, type XY }
 import type { OneWayResult } from './oneway';
 import type { TollData } from './tolls';
 import { laneAccess, hasVehicle, type Access } from './access';
+import type { Arrival, LineVehicles } from './sim';
 import { hopTime, legRideTime, modeParams, type Piece } from './transit-time';
 import { t } from './i18n';
 import type { SimRules } from './sim/rules';
@@ -77,6 +78,8 @@ export interface Leg {
   ride?: number; wait?: number;
   /** ride legs: the stop nodes from boarding to alighting (maps the leg onto the schematic map) */
   stopIds?: number[];
+  /** driving, walking and biking legs: the roads used, in order, and the metres of each on the route (locals on it: sim/locals.ts) */
+  roads?: { seg: number; len: number }[];
   /** driving legs: the road under each stretch of `coords`, in order (navigation simulation) */
   spans?: Span[];
   /** driving legs with traffic-aware routing on: the save's traffic on each stretch from coords[i], in the direction driven */
@@ -107,6 +110,8 @@ export interface Route {
   againstLikelyOneWay?: { at: XY; road: string }[];
   /** tolls were to be avoided but no toll-free route exists */
   tollsUnavoidable?: boolean;
+  /** locals going the same way for at least half of it when the save was made: citizens on transit, vehicles when driving (sim/locals.ts) */
+  locals?: number;
   /** traffic-aware driving: the same route's time without traffic, and the share of its driven length that has
    *  traffic data from the save (the rest keeps the time without traffic) */
   baseTime?: number;
@@ -1116,7 +1121,7 @@ export class Router {
     const named = new Map<string, number>();
     for (const p of parts) if (p.ed.name) named.set(p.ed.name, (named.get(p.ed.name) ?? 0) + p.ed.len);
     const via = [...named].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
-    return { mode, dist, time, via, legs: [{ kind, dist, time, coords: coords.map((p) => toLngLat(p[0], p[1])), steps, ...(spans.length ? { spans } : {}), ...(traffic.length ? { traffic } : {}), ...(controls.length ? { controls } : {}) }], ...(tolls.length ? { tolls } : {}), ...(tolls.length && this.avoidTolls ? { tollsUnavoidable: true } : {}) };
+    return { mode, dist, time, via, legs: [{ kind, dist, time, coords: coords.map((p) => toLngLat(p[0], p[1])), steps, roads: parts.map((p) => ({ seg: p.ed.id, len: p.ed.len })), ...(spans.length ? { spans } : {}), ...(traffic.length ? { traffic } : {}), ...(controls.length ? { controls } : {}) }], ...(tolls.length ? { tolls } : {}), ...(tolls.length && this.avoidTolls ? { tollsUnavoidable: true } : {}) };
   }
 
   // ------------------------------------------------------------ transit
@@ -1558,6 +1563,48 @@ export class Router {
     return { time, how: pick === tr && tr ? 'transit' : 'walk', via: pick === tr && tr ? tr.via : '', coords };
   }
 
+  /**
+   * Every vehicle of a line on its way to each stop: the rest of the hop it is on (by where it is along it), then each
+   * further hop with the time spent at the stops between, one lap at most. An estimate on the same times Directions uses.
+   */
+  arrivals(v: LineVehicles): Map<number, Arrival[]> {
+    const out = new Map<number, Arrival[]>(), byId = new Map(this.lines.map((l) => [l.id, l]));
+    for (let i = 0; i < v.line.length; i++) {
+      const l = byId.get(v.line[i]), n = l?.stops.length ?? 0, k0 = l ? l.stops.indexOf(v.stop[i]) : -1;
+      if (!l || k0 < 0) continue;
+      const cur = l.hops[(k0 - 1 + n) % n], dwell = modeParams(l.mode).dwell;
+      // off its line: still coming from the depot, at a time the line's own path can't tell
+      const rest = restOf(cur.pts, [v.x[i], v.z[i]]);
+      if (rest === null) continue;
+      let eta = cur.time * rest;
+      for (let j = 0; j < n; j++) {
+        const k = (k0 + j) % n;
+        if (j) eta += dwell + l.hops[(k - 1 + n) % n].time;
+        const list = out.get(l.stops[k]) ?? [];
+        if (!list.length) out.set(l.stops[k], list);
+        list.push({ v: i, line: l.id, eta, riders: v.riders[i], ...this.towards(l.stops, k) });
+      }
+    }
+    for (const list of out.values()) list.sort((a, b) => a.eta - b.eta);
+    return out;
+  }
+
+  /** where a line goes from its stop `k`: the next station by name, or which way the next stop lies when the vehicle turns
+   *  round at an unnamed one or nothing further on has a name (bus stops) */
+  private towards(stops: number[], k: number): { to?: string; dir?: number } {
+    const n = stops.length, here = this.stopNames.get(stops[k]), a = this.stopPos.get(stops[k]);
+    let unnamed = false, dir: number | undefined;
+    for (let q = 1; q < n; q++) {
+      const s = stops[(k + q) % n], nm = this.stopNames.get(s), b = this.stopPos.get(s);
+      // the stop across the street or the next platform says nothing about the way
+      if (dir === undefined && a && b && Math.hypot(b[0] - a[0], b[1] - a[1]) > 60) dir = (Math.round(Math.atan2(b[1] - a[1], b[0] - a[0]) / (Math.PI / 4)) + 8) % 8;
+      if (!nm) unnamed = true;
+      else if (nm !== here) return { to: nm };
+      else if (unnamed) break;
+    }
+    return dir === undefined ? {} : { dir };
+  }
+
   /** Node positions (game metres), indexed like the times from `reachTimes`. */
   nodePositions(): XY[] { return this.pos; }
 
@@ -1682,6 +1729,18 @@ export class Router {
 }
 
 /** Cut a polyline so it starts at the point nearest `a` and ends at the point nearest `b` (after that start). */
+/** the share of a line still ahead of the point on it nearest to `p`; null when `p` is over 100 m off it */
+function restOf(pts: XY[], p: XY): number | null {
+  let best = Infinity, at = 0, along = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, az] = pts[i - 1], dx = pts[i][0] - ax, dz = pts[i][1] - az, L = Math.hypot(dx, dz);
+    const f = L ? Math.max(0, Math.min(1, ((p[0] - ax) * dx + (p[1] - az) * dz) / (L * L))) : 0;
+    const d = Math.hypot(ax + dx * f - p[0], az + dz * f - p[1]);
+    if (d < best) { best = d; at = along + L * f; }
+    along += L;
+  }
+  return best > 100 ? null : along ? 1 - at / along : 1;
+}
 function trimTo(pts: XY[], a?: { x: number; z: number }, b?: { x: number; z: number }): XY[] {
   if (pts.length < 2 || !a || !b) return pts;
   const proj = (p: { x: number; z: number }, from: number) => {
@@ -1759,6 +1818,7 @@ function arrivalHeading(r: Route): XY | undefined {
 /** routes between neighbouring stops joined into one route with one leg (see Router.routeVia); `labels`: the points' names */
 export function joinRoutes(parts: Route[], labels: string[]): Route {
   const coords: XY[] = [], steps: Step[] = [], spans: Span[] = [], traffic: TrafficPiece[] = [], controls: { i: number; kind: ControlKind }[] = [];
+  const roads: { seg: number; len: number }[] = [];
   let legDist = 0, legTime = 0;
   parts.forEach((r, k) => {
     const last = k === parts.length - 1;
@@ -1766,6 +1826,7 @@ export function joinRoutes(parts: Route[], labels: string[]): Route {
       const off = coords.length;
       coords.push(...l.coords);
       legDist += l.dist; legTime += l.time;
+      if (l.roads) roads.push(...l.roads);
       if (l.spans) spans.push(...l.spans.map((x) => ({ ...x, i: x.i + off })));
       if (l.traffic) traffic.push(...l.traffic.map((x) => ({ ...x, i: x.i + off })));
       if (l.controls) controls.push(...l.controls.map((x) => ({ ...x, i: x.i + off })));
@@ -1777,7 +1838,7 @@ export function joinRoutes(parts: Route[], labels: string[]): Route {
       }
     }
   });
-  const leg: Leg = { kind: parts[0].legs[0]?.kind ?? 'drive', dist: legDist, time: legTime, coords, steps };
+  const leg: Leg = { kind: parts[0].legs[0]?.kind ?? 'drive', dist: legDist, time: legTime, coords, steps, roads };
   if (spans.length) leg.spans = spans;
   if (traffic.length) leg.traffic = traffic;
   if (controls.length) leg.controls = controls;
