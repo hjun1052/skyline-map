@@ -39,7 +39,7 @@ export interface BuildingOccupancy {
   /** present citizens in Visit units whose location is Visit — GetVisitBehaviour:3530 aliveCount (Citizen.GetCitizenVisitBehaviour:1766);
    *  includes tourists. Park/monument panels show a weekly peak of this (m_customBuffer2), not the live value. */
   visitors: Int32Array;
-  /** how many visitors fit: 5 per Visit unit */
+  /** how many visitors fit: 5 per Visit unit, so up to 4 more than the building's own limit (CitizenManager.CreateUnits rounds up) */
   visitPlaces: Int32Array;
 }
 

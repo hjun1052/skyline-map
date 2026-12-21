@@ -35,7 +35,9 @@ const PIN = '#c5221f';
 /** building problems: the ones the game shows as major, and the rest */
 const MAJOR = '#c5221f', MINOR = '#f29900';
 /** the services whose visitors are out shopping, sightseeing or at a park (not patients, prisoners or air passengers) */
-const FUN = new Set(['Commercial', 'Monument', 'Beautification']);
+const FUN = new Set(['Commercial', 'Monument', 'Beautification', 'Museums', 'VarsitySports', 'Race']);
+/** show how full a place is from this size: the number that fits can be 4 too many */
+const CAP_MIN = 50;
 const PARK_NAMES: Record<string, string> = { park: 'Park', amusement: 'Amusement park', zoo: 'Zoo', nature: 'Nature reserve' };
 /** commute lines: work trips orange, school trips blue (the same in light and dark themes) */
 const COMMUTE_COLOR: Record<CommuteKind, string> = { workers: '#e8710a', jobs: '#e8710a', students: '#1a73e8', schools: '#1a73e8' };
@@ -64,7 +66,7 @@ const AREA_RANGE: Record<Exclude<AreaLayer, 'population'>, [number, number]> = {
 const AREA_NAMES: Record<AreaLayer, string> = { population: 'Where people live', young: 'Children and teens', senior: 'Seniors', graduates: 'Highly educated', wealthy: 'High wealth', happy: 'Happiness', day: 'Day and night' };
 const isArea = (l: Layer): l is AreaLayer => (AREA_LAYERS as Layer[]).includes(l);
 // i18n-keys
-void ['Burned down or collapsed', 'Abandoned', 'On fire', 'No electricity', 'No water', 'Sewage backing up', 'No heating', 'Garbage piling up', 'Crime', 'Dead waiting to be collected', 'Pollution, dirty water or noise', 'Flooded', 'Can\'t be reached', 'Not enough workers', 'Not enough educated workers', 'Not enough customers', 'Not enough goods to sell', 'Not enough raw materials', 'No room for products', 'No fuel', 'Storage full', 'Taxes too high', 'Low land value or too few services', 'Other', 'Problem', 'Serious problem'];
+void ['Burned down or collapsed', 'Abandoned', 'On fire', 'No electricity', 'No water', 'Sewage backing up', 'No heating', 'Garbage piling up', 'Crime', 'Dead waiting to be collected', 'Pollution, dirty water or noise', 'Flooded', 'Can\'t be reached', 'Not enough workers', 'Not enough educated workers', 'Not enough customers', 'Not enough goods to sell', 'Not enough raw materials', 'No room for products', 'No fuel', 'Storage full', 'Taxes too high', 'Low land value or too few services', 'Other', 'Problem', 'Serious problem', 'Visitors now, whole place'];
 void ['Simulation data', 'Close', 'Enhance your map with real traffic, population, transit, and other data from your Cities: Skylines save.',
   'Choose a save (.crp)', 'Tip: in the CSLMapView mod options, turn on “Auto export on saving game”. Every time you save, the mod writes a map export of the same moment, so the save and the export always match.',
   'Saves are in the game\'s Saves folder:', 'Your files stay on this computer. Nothing is uploaded.',
@@ -130,7 +132,7 @@ export function createSim(map: MLMap, deps: {
     /** which half of the card shows, and the places tourists are at (the save's counts per asset, with its lot on the map) */
     view: 'city' as View, places: [] as (TouristPlace & { lot: Feature })[],
     /** the same for all visitors; which of the two rankings shows; buildings with a problem, and the kind picked in the list */
-    crowd: [] as (BusyPlace & { lot: Feature })[], rank: 'all' as 'all' | 'tourists', problems: [] as { mask: number; lot?: Feature }[], kind: null as number | null, pins: '',
+    crowd: [] as (BusyPlace & { lot: Feature })[], rank: 'all' as 'all' | 'tourists', problems: [] as { mask: number; lot: Feature }[], kind: null as number | null, pins: '', shown: 'city' as View,
     bikes: [] as number[], traffic: new Map<number, number>(), dir: new Map<number, { f: number; b: number; ok: boolean; q: number; h: number }>(), mode: 'combined' as TrafficMode, style: 'gradient' as TrafficStyle, drawn: [] as number[], bld: new Map<number, number>(), tm: new Map<number, TmSeg>(), lines: new Map<number, SimLine>(),
   };
 
@@ -498,7 +500,7 @@ export function createSim(map: MLMap, deps: {
     return {
       places: touristPlaces(b, group).map(lot),
       crowd: busyPlaces(b, (id) => (FUN.has(String(lots.get(id)?.properties.srv)) ? group(id) : undefined)).map(lot),
-      problems: Array.from(b.problems ?? []).flatMap((mask, i) => (mask ? [{ mask, lot: lots.get(b.ids[i]) }] : [])),
+      problems: Array.from(b.problems ?? []).flatMap((mask, i) => { const l = lots.get(b.ids[i]); return mask && l ? [{ mask, lot: l }] : []; }),
     };
   }
   /** parks people visit, matched to the map by id and kind, busiest last week first */
@@ -519,8 +521,8 @@ export function createSim(map: MLMap, deps: {
     const top = ranked(), all = st.rank === 'all', parks = parksOf(d), tours = toursOf(d);
     const item = (attr: string, icon: string, name: string, facts: (string | null)[]) => `<button class="visit-row" ${attr}>${icon}<span><b>${esc(name)}</b><small>${esc(facts.filter(Boolean).join(' · '))}</small></span></button>`;
     const pick = st.crowd.length && st.places.length ? `<div class="sim-layers" role="radiogroup" aria-label="${esc(t('Who to count'))}">${([['all', t('All visitors')], ['tourists', t('Tourists')]] as const).map(([v, label]) => `<button role="radio" aria-checked="${st.rank === v}" data-rank="${v}">${esc(label)}</button>`).join('')}</div>` : '';
-    return (top.length ? `<h4>${all ? t('Busiest now') : t('Most tourists now')}</h4>${pick}<p class="sim-note">${all ? t('Visitors in shops, parks and sights when the game was saved, and how much of the place they fill.') : t('Tourists visiting or staying there when the game was saved.')}</p>
-      <div class="sim-lines">${top.map((p, i) => `<button class="sim-line" data-visit="${p.group}"><i class="rank">${i + 1}</i><span class="nm">${esc(String(p.lot.properties.name))}${p.places ? ` <small>${esc(t('{p} full', { p: pct(Math.round((p.n / p.places) * 100)) }))}</small>` : p.lot.properties.district ? ` <small>${esc(String(p.lot.properties.district))}</small>` : ''}</span><span class="bar"><i style="width:${(p.n / top[0].n) * 100}%;background:${PIN}"></i></span><b>${num(p.n)}</b></button>`).join('')}</div>` : '')
+    return (top.length ? `<h4>${all ? t('Busiest now') : t('Most tourists now')}</h4>${pick}<p class="sim-note">${all ? t('Visitors in shops, parks and sights when the game was saved. Only places that this map and the save both have are ranked.') : t('Tourists visiting or staying there when the game was saved.')}</p>
+      <div class="sim-lines">${top.map((p, i) => `<button class="sim-line" data-visit="${p.group}"><i class="rank">${i + 1}</i><span class="nm">${esc(String(p.lot.properties.name))}${p.places && p.places >= CAP_MIN ? ` <small>${esc(t('{p} full', { p: pct(Math.round((p.n / p.places) * 100)) }))}</small>` : p.lot.properties.district ? ` <small>${esc(String(p.lot.properties.district))}</small>` : ''}</span><span class="bar"><i style="width:${(p.n / top[0].n) * 100}%;background:${PIN}"></i></span><b>${num(p.n)}</b></button>`).join('')}</div>` : '')
       + (parks.length ? `<h4>${t('Parks')}</h4>${parks.map(({ p, f }) => { const fee = parkFee(p); return item(`data-park="${p.id}"`, `<img src="${iconDataUrl(String(f.properties.poi))}" alt="">`, String(f.properties.name),
         [t(PARK_NAMES[String(f.properties.poi)]), t('Level {n}', { n: p.level }), t('{n} visitors last week', { n: num(p.weekResidents + p.weekTourists) }), fee === null ? null : t('{price} entry', { price: cash(fee) })]); }).join('')}` : '')
       + (tours.length ? `<h4>${t('Tours')}</h4>${tours.map(({ l, m }) => item(`data-line="${l.id}"`, `<img src="${iconDataUrl(m.type, m.color)}" alt="">`, m.name,
@@ -528,14 +530,15 @@ export function createSim(map: MLMap, deps: {
   }
   /** buildings with a problem of the picked kind (or any) that the map draws, major ones first */
   function shownProblems() {
-    return st.problems.filter((p): p is { mask: number; lot: Feature } => !!p.lot && (st.kind === null || !!(p.mask & (1 << st.kind)))).sort((a, b) => Number(b.mask > SERIOUS) - Number(a.mask > SERIOUS));
+    return st.problems.filter((p) => st.kind === null || p.mask & (1 << st.kind)).sort((a, b) => Number(b.mask > SERIOUS) - Number(a.mask > SERIOUS));
   }
-  function problems() {
-    if (!st.problems.length) return `<p class="sim-note">${t('No building had a problem when the game was saved.')}</p>`;
-    const n = new Map<number, number>(), off = st.problems.filter((p) => !p.lot).length;
+  function problems(d: SimData) {
+    const total = d.buildings!.problemTotal!, off = total - st.problems.length;
+    if (!total) return `<p class="sim-note">${t('No building had a problem when the game was saved.')}</p>`;
+    const n = new Map<number, number>();
     for (const p of st.problems) for (const k of kindsOf(p.mask)) n.set(k, (n.get(k) ?? 0) + 1);
     const kinds = [...n].sort((a, b) => b[1] - a[1] || a[0] - b[0]), list = st.kind === null ? [] : shownProblems();
-    return `<h4>${t('Building problems')}</h4><p class="sim-note">${esc(tn(st.problems.length, '{n} building had a problem icon when the game was saved.', '{n} buildings had a problem icon when the game was saved.'))}${off ? ' ' + esc(t('{n} of them aren\'t drawn on this map.', { n: num(off) })) : ''}</p>
+    return `<h4>${t('Building problems')}</h4><p class="sim-note">${esc(tn(total, '{n} building had a problem icon when the game was saved.', '{n} buildings had a problem icon when the game was saved.'))}${off ? ' ' + esc(t('{n} of them can\'t be shown: they aren\'t on this map, or differ from it.', { n: num(off) })) : ''}</p>
       <p class="ride-key"><span><i style="background:${MAJOR}"></i>${t('Serious')}</span><span><i style="background:${MINOR}"></i>${t('Minor')}</span></p>
       <div class="sim-lines">${kinds.map(([k, c]) => `<button class="sim-line problem" data-kind="${k}" aria-pressed="${st.kind === k}"><span class="nm">${esc(t(problemName(k)))}</span><b>${num(c)}</b></button>${st.kind === k ? list.slice(0, TOP).map((p, i) => `<button class="visit-row" data-problem="${i}"><i class="dot" style="background:${p.mask & SERIOUS ? MAJOR : MINOR}"></i><span><b>${esc(String(p.lot.properties.name))}</b>${p.lot.properties.district ? `<small>${esc(String(p.lot.properties.district))}</small>` : ''}</span></button>`).join('') + (list.length > TOP ? `<p class="sim-note">${esc(t('{n} more on the map', { n: num(list.length - TOP) }))}</p>` : '') : ''}`).join('')}</div>`;
   }
@@ -583,12 +586,16 @@ export function createSim(map: MLMap, deps: {
       const un = d.unavailable.map((k) => t(k === 'buildings' ? 'building occupancy' : k === 'transit' ? 'transit ridership' : k === 'tmpe' ? 'traffic rules' : k === 'city' ? 'city statistics' : k === 'vehicles' ? 'traffic by direction' : 'map layers'));
       const views = ([['city', t('City figures')], ['visit', t('Places to visit')], ['problems', t('Building problems')]] as [View, string][]).filter(([v]) => v === 'city' || (v === 'visit' ? hasVisit(d) : !!d.buildings?.problems));
       const tabs = views.length > 1 ? `<div class="sim-layers sim-views" role="radiogroup" aria-label="${esc(t('Simulation data'))}">${views.map(([v, label]) => `<button role="radio" aria-checked="${st.view === v}" data-view="${v}">${esc(label)}</button>`).join('')}</div>` : '';
-      body = status(d) + tabs + (st.view === 'visit' ? visit(d) : st.view === 'problems' ? problems() : rulesInfo(d) + layerPicker(d) + cityStats(d) + ridership(d)) +
+      body = status(d) + tabs + (st.view === 'visit' ? visit(d) : st.view === 'problems' ? problems(d) : rulesInfo(d) + layerPicker(d) + cityStats(d) + ridership(d)) +
         (un.length ? `<p class="sim-note">${esc(t('Some data couldn\'t be read from this save: {list}.', { list: un.join(', ') }))}</p>` : '') +
         `<div class="tl-actions sim-foot"><button class="pill" data-a="pick">${t('Choose another save')}</button><button class="pill" data-a="export">${t('Export .skysave')}</button><button class="pill" data-a="remove">${t('Remove simulation data')}</button></div>
         <p class="sim-note">${esc(t('A .skysave keeps what Skyline Map uses from this save (and your fares and toll prices) in a small file that opens with this map export.'))}</p>`;
     }
+    // a choice in the list keeps its place; another tab starts at the top
+    const top = st.shown === st.view ? el.querySelector('.sim-scroll')?.scrollTop ?? 0 : 0;
+    st.shown = st.view;
     el.innerHTML = `${head}<div class="sim-scroll">${body}</div>`;
+    el.querySelector('.sim-scroll')!.scrollTop = top;
     sheet.refresh();
   }
   el.addEventListener('click', (e) => {
@@ -750,10 +757,12 @@ export function createSim(map: MLMap, deps: {
   const section = (rows: string) => rows ? `<div class="p-sim"><div class="p-sim-h">${t('From your save')}${st.data?.save.gameDate ? ` · ${esc(t('In game {date}', { date: fmtDate(st.data.save.gameDate) }))}` : ''}</div>${rows}</div>` : '';
   const unmatched = () => `<div class="p-sim muted"><div class="p-sim-h">${t('From your save')}</div><p>${t('This object doesn\'t match the save, so no simulation data is shown for it.')}</p></div>`;
 
-  /** tourists at the asset a building is part of (the map selects it as a whole) */
+  const ofPlaces = (n: number, places = 0) => (places >= CAP_MIN ? `${num(n)} / ${num(places)}` : num(n));
+  /** the asset a building is part of (the map selects it as a whole) */
+  const groupId = (id: number) => Number(deps.city()?.sources.lots.features.find((f) => f.properties.id === id)?.properties.grp ?? id);
+  /** tourists at that asset */
   function touristRows(id: number) {
-    const g = deps.city()?.sources.lots.features.find((f) => f.properties.id === id)?.properties.grp ?? id;
-    const p = st.places.find((x) => x.group === Number(g));
+    const p = st.places.find((x) => x.group === groupId(id));
     if (!p) return '';
     const kinds = p.types.slice(1).some(Boolean) ? `<div class="p-row sub"><span></span><span>${esc(p.types.flatMap((n, k) => (n ? [`${t(TOURIST_NAMES[k])} ${num(n)}`] : [])).join(' · '))}</span></div>` : '';
     return row(Number(p.lot.properties.nparts) > 1 ? 'Tourists now, whole place' : 'Tourists now', num(p.n)) + kinds;
@@ -779,7 +788,9 @@ export function createSim(map: MLMap, deps: {
     if (has(b.homes) && b.homes[i] > 0) rows += row('Households', `${num(b.households[i])} / ${num(b.homes[i])}`);
     if (has(b.workers)) rows += row('Workers now', num(b.workers[i]));
     if (has(b.students)) rows += row('Students', num(b.students[i]));
-    if (has(b.visitors)) rows += row('Visitors now', b.visitPlaces && b.visitPlaces[i] > 0 ? `${num(b.visitors[i])} / ${num(b.visitPlaces[i])}` : num(b.visitors[i]));
+    if (has(b.visitors)) rows += row('Visitors now', ofPlaces(b.visitors[i], b.visitPlaces?.[i]));
+    const whole = st.crowd.find((p) => p.group === groupId(id));
+    if (whole && Number(whole.lot.properties.nparts) > 1) rows += row('Visitors now, whole place', ofPlaces(whole.n, whole.places));
     rows += touristRows(id);
     if (has(b.residents) || has(b.workers)) rows += row('Happiness', pct(b.happiness[i]));
     // commute view: whom this building links to across the city (worker: sim/people.ts)

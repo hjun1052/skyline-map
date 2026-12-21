@@ -72,8 +72,9 @@ export interface SimData {
   buildings: { ids: Uint16Array; residents: Int32Array; households: Int32Array; homes: Int32Array; workers: Int32Array; students: Int32Array; visitors: Int32Array; level: Uint8Array; happiness: Uint8Array;
     /** tourists there now, visiting or staying at it as a hotel, by Citizen.TouristType [i * 5 + type] (absent in .skysave files made before it was read) */
     tourists?: Uint16Array;
-    /** how many visitors fit, -1 = no visit units; problem icons as in sim/problems.ts (both absent in .skysave files made before they were read) */
-    visitPlaces?: Int32Array; problems?: Uint32Array } | null;
+    /** how many visitors fit (up to 4 too many, sim/citizens.ts), -1 = no visit units; problem icons as in sim/problems.ts, and how many
+     *  buildings of the whole save have one, matched or not (all absent in .skysave files made before they were read) */
+    visitPlaces?: Int32Array; problems?: Uint32Array; problemTotal?: number } | null;
   /** TM:PE per matched segment: distinct custom lane speed limits (km/h, TMPE_UNLIMITED_KMH = none), the prefab default override, parking */
   tmpe: { segs: { id: number; kmh: number[]; typeDefault: number | null; parking: [boolean, boolean] | null }[]; modVersion: string | null } | null;
   /** ridership for matched lines only */
@@ -235,7 +236,7 @@ function buildingsOf(city: CityData, bm: Uint8Array, occ: BuildingOccupancy, bld
     residents: col(occ.residents), households: col(occ.households), homes: col(occ.homes),
     workers: col(occ.workers), students: col(occ.students), visitors: col(occ.visitors),
     level: Uint8Array.from(ids, (i) => bld.level[i]), happiness: Uint8Array.from(ids, (i) => bld.happiness[i]),
-    visitPlaces: col(occ.visitPlaces), problems: Uint32Array.from(ids, (i) => problemsOf(bld, i)),
+    visitPlaces: col(occ.visitPlaces), problems: Uint32Array.from(ids, (i) => problemsOf(bld, i)), problemTotal: bld.flags.reduce((n, f, i) => n + (f && problemsOf(bld, i) ? 1 : 0), 0),
   };
 }
 

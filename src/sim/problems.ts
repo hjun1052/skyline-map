@@ -4,6 +4,8 @@ import type { SaveBuildings } from './buildings';
 
 /** Building.Flags */
 const ABANDONED = 0x40000, COLLAPSED = 0x400000;
+/** Notification.Problem1.MajorProblem, FatalProblem */
+const MAJOR = 1n << 62n, FATAL = 1n << 63n;
 /** top bit of a building's mask: the game shows the problem as a major one */
 export const SERIOUS = 0x80000000;
 
@@ -35,19 +37,21 @@ export const PROBLEMS: [string, bigint, bigint?][] = [
 /** any other icon */
 export const OTHER_PROBLEM = 30;
 // states, not problems: TurnedOff, Emptying, EmptyingFinished, StructureVisited, Evacuating, StructureVisitedService; and MajorProblem, FatalProblem
-const IGNORE = 0x80n | 0x2000000n | 0x8000000n | 0x800000000n | 0x2000000000n | 0x4000000000n | 1n << 62n | 1n << 63n;
+const IGNORE = 0x80n | 0x2000000n | 0x8000000n | 0x800000000n | 0x2000000000n | 0x4000000000n | MAJOR | FATAL;
 const KNOWN = PROBLEMS.reduce((a, p) => a | p[1], IGNORE), KNOWN2 = PROBLEMS.reduce((a, p) => a | (p[2] ?? 0n), 0n);
 
 /** the problems of a building: a bit per kind, and SERIOUS */
 export function problemsOf(b: Pick<SaveBuildings, 'flags' | 'problems1' | 'problems2'>, id: number): number {
-  // what led to it is over
-  if (b.flags[id] & COLLAPSED) return (1 | SERIOUS) >>> 0;
-  if (b.flags[id] & ABANDONED) return (2 | SERIOUS) >>> 0;
   const p1 = b.problems1[id], p2 = b.problems2[id];
+  // the icon says so (parts of an asset collapse without one); what led to it is over
+  if (p1 & FATAL) {
+    if (b.flags[id] & COLLAPSED) return (1 | SERIOUS) >>> 0;
+    if (b.flags[id] & ABANDONED) return (2 | SERIOUS) >>> 0;
+  }
   let m = 0;
   PROBLEMS.forEach(([, a, z = 0n], k) => { if (p1 & a || p2 & z) m |= 1 << k; });
   if (p1 & ~KNOWN || p2 & ~KNOWN2) m |= 1 << OTHER_PROBLEM;
-  return (m && p1 >> 62n & 1n ? m | SERIOUS : m) >>> 0;
+  return (m && p1 & MAJOR ? m | SERIOUS : m) >>> 0;
 }
 /** the kinds in a mask */
 export const kindsOf = (mask: number) => [...PROBLEMS.keys(), OTHER_PROBLEM].filter((k) => mask & (1 << k));
