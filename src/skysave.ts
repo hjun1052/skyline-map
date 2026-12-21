@@ -18,6 +18,7 @@ import type { SimData, SimResult, RoadFact } from './sim';
 import type { SavePrefabs } from './lane-infer';
 import { IMM_RES, NAT_RES } from './sim/grids';
 import { PARK_TYPES } from './sim/city';
+import { TOURIST_TYPES } from './sim/visit';
 
 export const SKYSAVE_VERSION = 1;
 const MAGIC = [0x53, 0x4b, 0x59, 0x53, 0x41, 0x56, 0x45]; // "SKYSAVE"
@@ -167,13 +168,14 @@ const check: { [K in keyof Skysave['sim']]?: (x: any) => boolean } = {
   traffic: (x) => isObj(x) && x.ids instanceof Uint16Array && x.pct instanceof Uint8Array && x.ids.length === x.pct.length,
   trafficDir: (x) => isObj(x) && x.ids instanceof Int32Array && allTA(x, ['f', 'b', 'evidence', 'queue', 'heading', 'trusted'], Uint8Array) && sameLen(x, ['ids', 'f', 'b', 'evidence', 'queue', 'heading', 'trusted']),
   buildings: (x) => isObj(x) && x.ids instanceof Uint16Array && allTA(x, ['residents', 'households', 'homes', 'workers', 'students', 'visitors'], Int32Array) && allTA(x, ['level', 'happiness'], Uint8Array)
-    && sameLen(x, ['ids', 'residents', 'households', 'homes', 'workers', 'students', 'visitors', 'level', 'happiness']),
+    && sameLen(x, ['ids', 'residents', 'households', 'homes', 'workers', 'students', 'visitors', 'level', 'happiness'])
+    && (x.tourists === undefined || (x.tourists instanceof Uint16Array && x.tourists.length === x.ids.length * TOURIST_TYPES)),
   grids: (x) => isObj(x) && allTA(x, ['landValue', 'noise', 'crime'], Uint16Array) && x.pollution instanceof Uint8Array
     && x.landValue.length === IMM_RES * IMM_RES && x.noise.length === IMM_RES * IMM_RES && x.crime.length === IMM_RES * IMM_RES && x.pollution.length === NAT_RES * NAT_RES,
   tmpe: (x) => isObj(x) && (x.modVersion === null || str(x.modVersion, 40)) && Array.isArray(x.segs) && x.segs.every((s: any) => isObj(s) && isInt(s.id) && Array.isArray(s.kmh) && s.kmh.every(isNum)
     && numOrNull(s.typeDefault) && (s.parking === null || pair(s.parking, (v) => typeof v === 'boolean'))),
   lines: (x) => Array.isArray(x) && x.every((l: any) => isObj(l) && isInt(l.id) && ['residents', 'tourists', 'lastResidents', 'lastTourists'].every((k) => isNum(l[k]))
-    && Array.isArray(l.ageShares) && l.ageShares.length === 5 && l.ageShares.every(isNum) && numOrNull(l.tripsSaved)),
+    && Array.isArray(l.ageShares) && l.ageShares.length === 5 && l.ageShares.every(isNum) && numOrNull(l.tripsSaved) && (l.ticketPrice === undefined || numOrNull(l.ticketPrice))),
   controls: (x) => Array.isArray(x) && x.every((c: any) => isObj(c) && isInt(c.seg) && isInt(c.node) && (c.kind === 'signal' || c.kind === 'stop' || c.kind === 'yield')),
   city: (x) => cityOk(x),
   rules: (x) => isObj(x)
@@ -205,7 +207,7 @@ function cityOk(c: any): boolean {
     && ['elementary', 'highSchool', 'university'].every((k) => nums(c[k], SCHOOL)) && nums(c.library, ['capacity', 'visitors'])
     && nums(c.taxRates, ['residentialLow', 'residentialHigh', 'commercialLow', 'commercialHigh', 'industrial', 'office'])
     && (c.parks === undefined || (Array.isArray(c.parks) && c.parks.every((p: any) => nums(p, ['id', 'level', 'weekResidents', 'weekTourists', 'totalVisitors', 'ticketPrice', 'ticketIncome', 'capacity', 'attractiveness'])
-      && (PARK_TYPES as readonly string[]).includes(p.type))));
+      && (p.attraction === undefined || isNum(p.attraction)) && (PARK_TYPES as readonly string[]).includes(p.type))));
 }
 function summaryOk(s: any) {
   return isObj(s) && ['oneway', 'speed', 'carRestrict', 'uturnBan', 'turnBan', 'track'].every((k) => isInt(s[k])) && ['restrictBan', 'leftHand', 'tmpe'].every((k) => typeof s[k] === 'boolean');

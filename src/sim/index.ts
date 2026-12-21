@@ -8,6 +8,7 @@ import { readNet, segmentLanes, type SaveNet } from './net';
 import { readBuildings } from './buildings';
 import { readCitizens, type BuildingOccupancy } from './citizens';
 import { aggregatePeople, type SimPeople } from './people';
+import { TOURIST_TYPES } from './visit';
 import { readTransport, type SaveLine } from './transport';
 import { readCityStats, type CityStats } from './city';
 import { readGrids } from './grids';
@@ -44,6 +45,8 @@ export interface SimLine {
   ageShares: [number, number, number, number, number];
   /** car trips saved, % (the panel shows it for ordinary lines only) */
   tripsSaved: number | null;
+  /** a sightseeing bus line's ticket, in cents; null for every other line (absent in .skysave files made before it was read) */
+  ticketPrice?: number | null;
 }
 
 export interface SimData {
@@ -56,7 +59,9 @@ export interface SimData {
   /** m_trafficDensity (0-100 %) for matched segments only */
   traffic: { ids: Uint16Array; pct: Uint8Array } | null;
   /** occupancy for matched buildings only; -1 = the building has no units of that kind */
-  buildings: { ids: Uint16Array; residents: Int32Array; households: Int32Array; homes: Int32Array; workers: Int32Array; students: Int32Array; visitors: Int32Array; level: Uint8Array; happiness: Uint8Array } | null;
+  buildings: { ids: Uint16Array; residents: Int32Array; households: Int32Array; homes: Int32Array; workers: Int32Array; students: Int32Array; visitors: Int32Array; level: Uint8Array; happiness: Uint8Array;
+    /** tourists there now, visiting or staying at it as a hotel, by Citizen.TouristType [i * 5 + type] (absent in .skysave files made before it was read) */
+    tourists?: Uint16Array } | null;
   /** TM:PE per matched segment: distinct custom lane speed limits (km/h, TMPE_UNLIMITED_KMH = none), the prefab default override, parking */
   tmpe: { segs: { id: number; kmh: number[]; typeDefault: number | null; parking: [boolean, boolean] | null }[]; modVersion: string | null } | null;
   /** ridership for matched lines only */
@@ -168,7 +173,7 @@ export async function loadSim(buf: ArrayBuffer, city: CityData, step: (s: string
     const buildings = cit ? buildingsOf(city, m.bld, cit.occupancy, bld) : null;
     // computed from data already read: a failure here is a bug, logged without marking any section unreadable
     let people: SimPeople | undefined;
-    try { if (cit) people = aggregatePeople(cit.people, paths, veh?.fleet ?? null, (b) => m.bld[b] === M.Verified); } catch (err) { console.warn('[atlas] sim: people', err); }
+    try { if (cit) people = aggregatePeople(cit.people, paths, veh?.fleet ?? null, (b) => m.bld[b] === M.Verified); if (buildings && people) buildings.tourists = touristsOf(buildings.ids, people.tourists5); } catch (err) { console.warn('[atlas] sim: people', err); }
     const tmpeData = tryRead('tmpe', () => readTmpe(sd.modData));
     const tmpe = tmpeData ? tmpeOf(simCity, tmpeData, net, m.seg) : null;
     const rules = tryRead('rules', () => buildRules(simCity, net, m.seg, tmpeData, sd.leftHandTraffic)) ?? undefined;
@@ -176,7 +181,7 @@ export async function loadSim(buf: ArrayBuffer, city: CityData, step: (s: string
     const tmpeOpt = sd.modData.get('TMPE_Options');
     const controls = tryRead('controls', () => junctionControls(simCity, net, tmpeData, tmpeOpt && tmpeOpt.length > 18 ? tmpeOpt[18] !== 0 : null).filter((c) => m.seg[c.seg] === M.Verified)) ?? null;
     const lines = transport ? linesOf(transport.lines, m.line) : null;
-    const cityStats = tryRead('city', () => readCityStats(sd));
+    const cityStats = tryRead('city', () => readCityStats(sd, v.verdict === 'match' ? undefined : city.parks));
     const g = tryRead('grids', () => readGrids(sd));
     const grids = g ? { landValue: g.landValue, noise: g.noise, crime: g.crime, pollution: g.groundPollution } : null;
     return { ok: true, save, v, traffic, buildings, tmpe, lines, city: cityStats, grids, unavailable, rules, rulesSummary: rules?.summary ?? null, trafficDir, controls, savedLanes, roadFacts, routing, prefabs, people, ms: Math.round(performance.now() - t0) };
@@ -191,6 +196,12 @@ function trafficOf(city: CityData, net: SaveNet, seg: Uint8Array) {
   const ids: number[] = [], pct: number[] = [];
   for (const s of city.segs) if (seg[s.id] === M.Verified) { ids.push(s.id); pct.push(net.segTraffic[s.id]); }
   return { ids: Uint16Array.from(ids), pct: Uint8Array.from(pct) };
+}
+
+function touristsOf(ids: Uint16Array, t5: Uint32Array): Uint16Array {
+  const out = new Uint16Array(ids.length * TOURIST_TYPES);
+  for (let i = 0; i < ids.length; i++) for (let k = 0; k < TOURIST_TYPES; k++) out[i * TOURIST_TYPES + k] = Math.min(65535, t5[ids[i] * TOURIST_TYPES + k]);
+  return out;
 }
 
 function buildingsOf(city: CityData, bm: Uint8Array, occ: BuildingOccupancy, bld: ReturnType<typeof readBuildings>): SimData['buildings'] {
@@ -234,6 +245,7 @@ function linesOf(lines: SaveLine[], lm: Uint8Array): SimLine[] {
     lastResidents: l.lastWeek.residents, lastTourists: l.lastWeek.tourists,
     ageShares: l.ageShares,
     tripsSaved: l.lineType === 'default' ? l.tripsSaved : null,
+    ticketPrice: l.ticketPrice,
   }));
 }
 
@@ -244,6 +256,7 @@ export function transferables(r: SimResult): ArrayBuffer[] {
   if (r.traffic) out.push(r.traffic.ids.buffer, r.traffic.pct.buffer);
   if (r.trafficDir) out.push(r.trafficDir.ids.buffer, r.trafficDir.f.buffer, r.trafficDir.b.buffer, r.trafficDir.evidence.buffer, r.trafficDir.queue.buffer, r.trafficDir.heading.buffer, r.trafficDir.trusted.buffer);
   if (r.buildings) for (const k of ['ids', 'residents', 'households', 'homes', 'workers', 'students', 'visitors', 'level', 'happiness'] as const) out.push(r.buildings[k].buffer);
+  if (r.buildings?.tourists) out.push(r.buildings.tourists.buffer);
   if (r.grids) out.push(r.grids.landValue.buffer, r.grids.noise.buffer, r.grids.crime.buffer, r.grids.pollution.buffer);
   return [...new Set(out)] as ArrayBuffer[];
 }

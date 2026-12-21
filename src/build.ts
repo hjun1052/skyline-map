@@ -586,7 +586,7 @@ export function buildCity(city: CityData, progress: (msg: string) => void = () =
   for (const p of city.parks) {
     if (!p.name || p.id === 0 || p.type === 'None' || /^AREA_PATTERN/.test(p.name)) continue;
     const pk = p.type === 'Airport' ? 'airport' : p.type === 'Industry' || /Industry|Farm|Forest|Ore|Oil/i.test(p.type ?? '') ? 'industry' : p.type === 'Campus' || /University|Campus|Liberal|Trade|Arts/.test(p.type ?? '') ? 'campus' : p.type === 'AmusementPark' ? 'amusement' : p.type === 'Zoo' ? 'zoo' : p.type === 'NatureReserve' ? 'nature' : 'park';
-    places.push({ type: 'Feature', properties: { kind: 'park', poi: pk, name: p.name, rank: pk === 'nature' || pk === 'airport' ? 1 : 2 }, geometry: { type: 'Point', coordinates: ll(p) } });
+    places.push({ type: 'Feature', properties: { kind: 'park', pid: p.id, poi: pk, name: p.name, rank: pk === 'nature' || pk === 'airport' ? 1 : 2 }, geometry: { type: 'Point', coordinates: ll(p) } });
     search.push({ name: p.name, kind: 'park', sub: p.type ?? 'Park', center: ll(p), zoom: pk === 'nature' ? 14 : 16 });
   }
 

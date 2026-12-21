@@ -70,12 +70,16 @@ export interface ParkStats {
   weekResidents: number; weekTourists: number;
   /** m_totalVisitorCount: every visitor since the area was made (what level-ups count, DistrictPark.cs:2124) */
   totalVisitors: number;
-  /** m_ticketPrice and m_finalTicketIncome, in cents */
-  ticketPrice: number; ticketIncome: number;
+  /** m_ticketPrice: not money but a scale on the level's default price, 1000 = the default itself (GetTicketPrice, DistrictPark.cs:2192) */
+  ticketPrice: number;
+  /** m_finalTicketIncome: last week's fees, in cents (what one visitor paid: visit.ts parkFee) */
+  ticketIncome: number;
   /** m_finalVisitorCapacity */
   capacity: number;
   /** m_finalAttractivenessAccumulation as the park panel rounds it ((x + 50) / 100, DistrictPark.cs:2114) */
   attractiveness: number;
+  /** m_finalAttractivenessAccumulation itself, the figure the park's own panel shows (ParkWorldInfoPanel.cs:158; absent in older .skysave files) */
+  attraction?: number;
 }
 
 /** Read fields of the given byte widths ("3344..." = u24 u24 u32 u32 ...), unsigned. */
@@ -109,6 +113,8 @@ interface District0 {
   alive: number[]; homeOrWork: number[]; births: number; deaths: number;
   educated: number[][]; education: number[]; production: number[]; ground: number[]; tourist: number[][]; library: number;
   parks: ParkStats[];
+  /** the park id of each cell (m_district1, what DistrictManager.GetPark reads) */
+  parkGrid: Uint8Array;
 }
 
 function readDistricts(sd: SaveData, all?: { pop: Map<number, number>; grid?: Uint8Array }): District0 {
@@ -118,7 +124,7 @@ function readDistricts(sd: SaveData, all?: { pop: Map<number, number>; grid?: Ui
   s.ustr(); s.bool(); // airline name, airport panel opened
   const dflags = s.eaU32(DISTRICTS), pflags = s.eaU32(PARKS);
   s.eaBool(12 * 32 * DISTRICTS + 4 * 32 * PARKS); // policy bit planes
-  let d0: Omit<District0, 'parks'> | null = null;
+  let d0: Omit<District0, 'parks' | 'parkGrid'> | null = null;
   for (let i = 0; i < DISTRICTS; i++) {
     if (!dflags[i]) continue;
     s.u64();
@@ -155,15 +161,15 @@ function readDistricts(sd: SaveData, all?: { pop: Map<number, number>; grid?: Ui
     const h = readPark(s, i);
     // park 0 is the city-wide slot the game keeps for campus data, never an area on the map
     if (i > 0) parks.push({ id: i, type: PARK_TYPES[h[18]] ?? 'none', level: h[19], weekResidents: h[15], weekTourists: h[17], totalVisitors: h[10],
-      ticketPrice: h[13], ticketIncome: h[12], capacity: h[24], attractiveness: Math.trunc((h[29] + 50) / 100) });
+      ticketPrice: h[13], ticketIncome: h[12], capacity: h[24], attractiveness: Math.trunc((h[29] + 50) / 100), attraction: h[29] });
   }
-  const grid = s.eaU8(GRID * 8); s.eaU8(GRID * 8); // district / park grids
+  const grid = s.eaU8(GRID * 8), parkGrid = s.eaU8(GRID * 8).subarray(0, GRID); // district / park grids
   if (all) all.grid = grid;
   for (let i = 0; i < 19; i++) s.obj();
   s.u32(); s.u32(); s.u32();
   endSection(s, end, 'DistrictManager');
   if (!d0) throw new SaveError('corrupt', 'city district missing');
-  return { ...d0, parks };
+  return { ...d0, parks, parkGrid };
 }
 
 function skipYearReport(s: Stream) {
@@ -222,7 +228,17 @@ function readTaxRates(sd: SaveData): Uint8Array {
   return tax;
 }
 
-export function readCityStats(sd: SaveData): CityStats {
+/** whether a park has a cell within two of a map point (512 cells of 19.2 m, as DistrictManager.GetPark reads them; a label can
+ *  sit just outside a narrow park). Never for a point past the grid, which covers the central 25 tiles */
+function parkNear(grid: Uint8Array, id: number, m: { x: number; z: number }): boolean {
+  const ci = Math.floor(m.x / 19.2 + 256), cj = Math.floor(m.z / 19.2 + 256);
+  for (let j = Math.max(0, cj - 2); j <= Math.min(511, cj + 2); j++) for (let i = Math.max(0, ci - 2); i <= Math.min(511, ci + 2); i++) if (grid[j * 512 + i] === id) return true;
+  return false;
+}
+
+/** `near`: the map's park areas, when map and save aren't of the same moment. Only parks with the same id that are still where the
+ *  map labels them are returned then: the game reuses a deleted park's id, so the id alone could be another park */
+export function readCityStats(sd: SaveData, near?: { id: number; x: number; z: number }[]): CityStats {
   const d = readDistricts(sd);
   const tax = readTaxRates(sd);
   // ages: child, teen, young, adult, senior (used only inside the game's own formulas below)
@@ -255,7 +271,7 @@ export function readCityStats(sd: SaveData): CityStats {
     touristsByWealth: tw, tourists: tw[0] + tw[1] + tw[2],
     happiness: d.happiness, crimeRatePct: d.crime,
     landValue: d.ground[2], groundPollutionPct: Math.trunc(d.ground[4] * 100 / 255),
-    parks: d.parks,
+    parks: near ? d.parks.filter((p) => near.some((m) => m.id === p.id && parkNear(d.parkGrid, p.id, m))) : d.parks,
     taxRates: { residentialLow: tax[40], residentialHigh: tax[45], commercialLow: tax[50], commercialHigh: tax[55], industrial: tax[10], office: tax[35] },
   };
 }

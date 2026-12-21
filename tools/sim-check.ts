@@ -19,6 +19,8 @@ import { laneStep } from '../src/sim/lanes';
 import { readTmpe } from '../src/sim/tmpe';
 import { commuteOf, buildingCentres, aggregatePeople } from '../src/sim/people';
 import { readCitizens } from '../src/sim/citizens';
+import { readCityStats } from '../src/sim/city';
+import { parkFee, touristPlaces } from '../src/sim/visit';
 import { vehicleKind, VEHICLE_KINDS } from '../src/sim/vehicles';
 import { Router } from '../src/router';
 import { trafficFactor } from '../src/sim/traffic';
@@ -92,7 +94,20 @@ async function main() {
   check(wrong.length === 0, 'vehicle kinds from prefab names' + (wrong.length ? ': wrong for ' + wrong.map(([n]) => n).join(', ') : ''));
   const amuse = r.city?.parks?.find((x) => x.id === 126);
   check(r.city?.parks?.length === 7 && amuse?.type === 'amusement' && amuse.level === 5 && amuse.weekResidents === 30 && amuse.weekTourists === 96 && amuse.ticketPrice === 1061,
-    `${r.city?.parks?.length} park areas; amusement park L${amuse?.level}, ${amuse?.weekResidents}+${amuse?.weekTourists} visitors last week, ticket ${amuse?.ticketPrice}¢`);
+    `${r.city?.parks?.length} park areas; amusement park L${amuse?.level}, ${amuse?.weekResidents}+${amuse?.weekTourists} visitors last week, price scale ${amuse?.ticketPrice}`);
+  check(amuse?.attraction === 1800, `attractiveness ${amuse?.attraction}, as the park's own panel shows it`);
+  // on a save of another moment a park needs its id and its place; past the central 25 tiles (121, 122, 127) its place can't be checked
+  const kept = (parks: { id: number; x: number; z: number }[]) => readCityStats(sd, parks).parks!.map((x) => x.id).join();
+  const moved = c.parks.map((x) => (x.id === 126 ? { ...x, x: x.x - 3000 } : x));
+  check(kept(c.parks) === '123,124,125,126' && kept(moved) === '123,124,125', `parks of a near save: ${kept(c.parks)}; without one whose id is now elsewhere: ${kept(moved)}`);
+  // the fee isn't in the save (ticketPrice only scales an asset default): it comes out of the week's income, always a whole number of cents here
+  const fees = [126, 124, 121, 125, 123].map((id) => { const p = r.ok ? r.city?.parks?.find((x) => x.id === id) : undefined; return p ? parkFee(p) : undefined; });
+  check(fees.join() === '2122,566,1200,171,', `park fees from last week's income: ${fees.map((f) => f ?? 'none').join(', ')} cents`);
+  const tb = r.buildings!, roots = new Map(c.buildings.map((b) => [b.id, b.parent || b.id]));
+  const sum = tb.tourists!.reduce((a, x) => a + x, 0), top = touristPlaces(tb, (id) => roots.get(id));
+  check(sum === 9904 && top.reduce((a, x) => a + x.n, 0) === sum && top[0].group === 25441 && top[0].n === 410 && top.every((x, i) => !i || top[i - 1].n >= x.n),
+    `${sum} tourists at ${top.length} places, most (${top[0].n}) at ${top[0].group}`);
+  check(touristPlaces(tb, () => undefined).length === 0 && touristPlaces({ ...tb, tourists: undefined }, (id) => id).length === 0, 'places the map does not draw, or a save without tourist counts, list nothing');
 
   console.log('\n2. Same bytes under another name / gzipped');
   const again = await sim(bytes, c);
