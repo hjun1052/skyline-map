@@ -16,7 +16,7 @@ export interface SimPeople {
   citizens: number; tourists: number; moving: number;
   /** workplace -> homes of its workers; school -> homes of its students (matched buildings on both ends only) */
   workHomes: Links; schoolHomes: Links;
-  /** per building: tourists there now (visiting it, or staying at it as a hotel), by Citizen.TouristType [b * 5 + type] */
+  /** per matched building: tourists there now (visiting it, or staying at it as a hotel), by Citizen.TouristType [b * 5 + type] */
   tourists5: Uint32Array;
   /** per segment: citizens on the move whose route uses it (people, not vehicles); null when the save's paths weren't read */
   segTrips: Uint32Array | null;
@@ -48,7 +48,8 @@ export function aggregatePeople(p: SavePeople, paths: SavePaths | null, fleet: F
     tourists++;
     // Citizen.CurrentLocation: a tourist "at home" is at its hotel (Citizen.cs:470)
     const at = location(f) === 2 ? p.visit[c] : location(f) === 0 ? p.hotel[c] : 0;
-    if (at) tourists5[at * 5 + Math.min(4, p.touristType[c])]++;
+    // matched buildings only: on a `near` save the same id can be another building on the map
+    if (at && ok(at)) tourists5[at * 5 + Math.min(4, p.touristType[c])]++;
   }
   let segTrips: Uint32Array | null = null;
   if (paths) {

@@ -17,7 +17,8 @@ import { validate } from '../src/sim/validate';
 import { buildRules } from '../src/sim/rules';
 import { laneStep } from '../src/sim/lanes';
 import { readTmpe } from '../src/sim/tmpe';
-import { buildingLinks } from '../src/sim/people';
+import { buildingLinks, aggregatePeople } from '../src/sim/people';
+import { readCitizens } from '../src/sim/citizens';
 import { vehicleKind, VEHICLE_KINDS } from '../src/sim/vehicles';
 import { Router } from '../src/router';
 import { trafficFactor } from '../src/sim/traffic';
@@ -82,6 +83,8 @@ async function main() {
   const at = (b: number) => pp!.tourists5.subarray(b * 5, b * 5 + 5).reduce((x, y) => x + y, 0);
   let inTown = 0; for (let b = 1; b < 49152; b++) inTown += at(b);
   check(inTown === 9904, `tourists placed at a building: ${inTown} = 9,904 visiting (this city has no hotels; the rest are on the move)`);
+  const none = aggregatePeople(readCitizens(sd, bld).people, null, null, () => false);
+  check(none.tourists5.every((x) => x === 0) && none.tourists === pp!.tourists && none.workHomes.home.length === 0, 'unmatched buildings get no tourists or links (the city-wide tourist total stays)');
   const kinds: [string, string][] = [['Camper Van 01', 'car'], ['Tesla Cybertruck_Data', 'car'], ['Tractor', 'truck'], ['Pie Van', 'truck'], ['hotdog-van', 'truck'], ['Motorbike', 'car'], ['cable_car_tr_Data', 'cablecar'], ['Train Cargo', 'train']];
   const wrong = kinds.filter(([n, k]) => VEHICLE_KINDS[vehicleKind(n)] !== k);
   check(wrong.length === 0, 'vehicle kinds from prefab names' + (wrong.length ? ': wrong for ' + wrong.map(([n]) => n).join(', ') : ''));
