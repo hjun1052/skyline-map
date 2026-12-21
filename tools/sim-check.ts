@@ -17,7 +17,7 @@ import { validate } from '../src/sim/validate';
 import { buildRules } from '../src/sim/rules';
 import { laneStep } from '../src/sim/lanes';
 import { readTmpe } from '../src/sim/tmpe';
-import { buildingLinks, aggregatePeople } from '../src/sim/people';
+import { commuteOf, buildingCentres, aggregatePeople } from '../src/sim/people';
 import { readCitizens } from '../src/sim/citizens';
 import { vehicleKind, VEHICLE_KINDS } from '../src/sim/vehicles';
 import { Router } from '../src/router';
@@ -75,16 +75,18 @@ async function main() {
   // citizens, trips, vehicles and park areas (sim/people.ts), against counts read from this save when the readers were written
   const pp = r.people;
   check(pp?.citizens === 232766 && pp.tourists === 27860 && pp.moving === 47151, `citizens ${pp?.citizens} (tourists ${pp?.tourists}), ${pp?.moving} on the move = 232,766 / 27,860 / 47,151`);
-  check(pp?.workHomes.home.length === 96743 && pp.schoolHomes.home.length === 78351, `work links ${pp?.workHomes.home.length} = 96,743, school links ${pp?.schoolHomes.home.length} = 78,351 (every building matched)`);
+  check(pp?.workHomes.to.length === 96743 && pp.schoolHomes.to.length === 78351 && pp.homeWorks.to.length === 96743 && pp.homeSchools.to.length === 78351, `work links ${pp?.workHomes.to.length} = 96,743, school links ${pp?.schoolHomes.to.length} = 78,351 both ways (every building matched)`);
   check(pp?.vehicleKinds?.bus === 138 && pp.vehicleKinds.train === 96 && pp.vehicleKinds.plane === 13 && pp.vehicleKinds.taxi === 425, `vehicles by kind: bus ${pp?.vehicleKinds?.bus}, train ${pp?.vehicleKinds?.train}, plane ${pp?.vehicleKinds?.plane}, taxi ${pp?.vehicleKinds?.taxi}`);
   check((pp?.lineRiders?.filter(Boolean).length ?? 0) === 31, `${pp?.lineRiders?.filter(Boolean).length} lines with passengers aboard = 31`);
-  const one = pp ? buildingLinks(pp, 20347) : null;
-  check(one?.workHomes.length === 1615 && buildingLinks(pp!, NaN) === null && buildingLinks(pp!, 49152) === null, `one building's links: ${one?.workHomes.length} worker homes = 1,615; a bad id gives none`);
+  const centres = buildingCentres(c), one = pp ? commuteOf(pp, centres, 20347, 'workers') : null;
+  const back = one ? one.places.reduce((n, p) => n + (commuteOf(pp!, centres, p.id, 'jobs')!.places.find((x) => x.id === 20347)?.n ?? 0), 0) : -1;
+  check(one?.total === 1615 && one.places.reduce((n, p) => n + p.n, 0) === 1615 && back === 1615 && commuteOf(pp!, centres, NaN, 'workers') === null && commuteOf(pp!, centres, 49152, 'jobs') === null,
+    `one workplace: ${one?.total} employees from ${one?.places.length} homes (median ${Math.round(one?.median ?? 0)} m), and those homes' jobs lead back ${back} times; a bad id gives none`);
   const at = (b: number) => pp!.tourists5.subarray(b * 5, b * 5 + 5).reduce((x, y) => x + y, 0);
   let inTown = 0; for (let b = 1; b < 49152; b++) inTown += at(b);
   check(inTown === 9904, `tourists placed at a building: ${inTown} = 9,904 visiting (this city has no hotels; the rest are on the move)`);
   const none = aggregatePeople(readCitizens(sd, bld).people, null, null, () => false);
-  check(none.tourists5.every((x) => x === 0) && none.tourists === pp!.tourists && none.workHomes.home.length === 0, 'unmatched buildings get no tourists or links (the city-wide tourist total stays)');
+  check(none.tourists5.every((x) => x === 0) && none.tourists === pp!.tourists && none.workHomes.to.length === 0, 'unmatched buildings get no tourists or links (the city-wide tourist total stays)');
   const kinds: [string, string][] = [['Camper Van 01', 'car'], ['Tesla Cybertruck_Data', 'car'], ['Tractor', 'truck'], ['Pie Van', 'truck'], ['hotdog-van', 'truck'], ['Motorbike', 'car'], ['cable_car_tr_Data', 'cablecar'], ['Train Cargo', 'train']];
   const wrong = kinds.filter(([n, k]) => VEHICLE_KINDS[vehicleKind(n)] !== k);
   check(wrong.length === 0, 'vehicle kinds from prefab names' + (wrong.length ? ': wrong for ' + wrong.map(([n]) => n).join(', ') : ''));

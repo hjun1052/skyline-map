@@ -86,8 +86,10 @@ export interface SimData {
    *  opens (kept in the worker; stripped before the result goes to the page) */
   prefabs?: SavePrefabs;
   /** citizens and vehicles added up per building, road and line (sim/people.ts); kept in the worker, which answers the page
-   *  one building at a time (stripped before the result goes to the page, and not in a .skysave) */
+   *  one building at a time, 'commute' (stripped before the result goes to the page, and not in a .skysave) */
   people?: SimPeople;
+  /** set by the worker: it holds this save's `people` and answers 'commute' (false for a .skysave, which has none) */
+  commute?: boolean;
   /** a .skysave's fares and toll prices (unchecked: the page runs them through sanitizeContext) */
   context?: unknown;
   ms: number;

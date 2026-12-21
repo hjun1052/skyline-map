@@ -13,7 +13,7 @@ import { cityKeys, scanExport, scanIdentities, bornById, exportTime, type Histor
 import type { CityData } from './parse';
 import type { LaneCatalog } from './lane-infer';
 import { loadSim, transferables, type SimData } from './sim';
-import { buildingLinks, type SimPeople } from './sim/people';
+import { commuteOf, buildingCentres, type SimPeople } from './sim/people';
 import { isSkysave, loadSkysave, makeSkysave } from './skysave';
 import { readVellummap, vellumToCity, vellumIdentities, isZip, FormatError } from './vellummap';
 import { isCmm, cmmIdentities, readCmm } from './cmm';
@@ -35,8 +35,8 @@ let lastHeight: { h: Float32Array; size: number } | null = null;
 let lastCity: CityData | null = null;
 /** the loaded save's full result (with its routing rules and prefabs), for exporting a .skysave of it, and the map it is for */
 let lastSim: { sim: SimData; city: CityData } | null = null;
-/** the loaded save's citizens and vehicles added up (sim/people.ts); the page asks for one building at a time ('simBuilding') */
-let lastPeople: { people: SimPeople; city: CityData } | null = null;
+/** the loaded save's citizens and vehicles added up (sim/people.ts); the page asks for one building at a time ('commute') */
+let lastPeople: { people: SimPeople; city: CityData; centres?: Map<number, [number, number]> } | null = null;
 let history: HistoryKeys | null = null;
 /** bumped by every sim load and clear: an older load that finishes late must not apply its rules */
 let simToken = 0;
@@ -175,6 +175,7 @@ self.onmessage = async (e: MessageEvent) => {
         // kept whole (the typed arrays below go to the page) so a .skysave can be made of it
         if (current) { const { routing: _r, context: _c, people, ...keep } = result; lastSim = { sim: structuredClone(keep) as SimData, city: forCity }; if (people) lastPeople = { people, city: forCity }; }
         delete result.rules; delete result.prefabs; delete result.people;
+        result.commute = !!current && !!lastPeople;
       }
       self.postMessage({ type: 'sim', id: msg.id, result }, { transfer: transferables(result) });
     } else if (msg.type === 'skysaveExport') {
@@ -182,11 +183,11 @@ self.onmessage = async (e: MessageEvent) => {
       if (!lastSim || lastSim.city !== lastCity) { self.postMessage({ type: 'skysave', id: msg.id, buffer: null }); return; }
       const bytes = await makeSkysave(lastSim.sim, lastSim.city, msg.context ?? undefined);
       self.postMessage({ type: 'skysave', id: msg.id, buffer: bytes.buffer }, { transfer: [bytes.buffer as ArrayBuffer] });
-    } else if (msg.type === 'simBuilding') {
-      // homes of one matched building's workers and students, and its tourists by type (null: no save loaded for this map)
-      const p = lastPeople && lastPeople.city === lastCity ? buildingLinks(lastPeople.people, msg.building) : null;
-      // (also null for an id that isn't a building slot)
-      self.postMessage({ type: 'simBuilding', id: msg.id, result: p }, p ? { transfer: [p.workHomes.buffer, p.schoolHomes.buffer] } : undefined);
+    } else if (msg.type === 'commute') {
+      // one matched building's commute view (sim/people.ts commuteOf); null: no save loaded for this map, or a bad id
+      const lp = lastPeople && lastPeople.city === lastCity ? lastPeople : null;
+      if (lp && !lp.centres) lp.centres = buildingCentres(lp.city);
+      self.postMessage({ type: 'commute', id: msg.id, result: lp ? commuteOf(lp.people, lp.centres!, msg.building, msg.kind) : null });
     } else if (msg.type === 'simClear') {
       simToken++; lastSim = null; lastPeople = null;
       router?.clearRules(); router?.clearTraffic(); router?.clearControls();
