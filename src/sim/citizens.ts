@@ -40,7 +40,7 @@ export interface BuildingOccupancy {
 }
 
 /** Citizen.Flags bits and fields (Citizen.cs:9), checked against Seorang and Хольмслонд saves */
-export const CF = { tourist: 0x2, sick: 0x4, dead: C_DEAD, student: 0x10, criminal: 0x80, arrested: 0x100 } as const;
+export const CF = { tourist: 0x2, sick: 0x4, movingIn: C_MOVING_IN, dead: C_DEAD, student: 0x10, criminal: 0x80, arrested: 0x100 } as const;
 /** schools finished, 0-3 (Education1/2/3 = 0x800/0x1000/0x2000, each set as the level is reached) */
 export const education = (f: number) => ((f >>> 11) & 1) + ((f >>> 12) & 1) + ((f >>> 13) & 1);
 /** Citizen.Wealth: 0 low, 1 medium, 2 high */

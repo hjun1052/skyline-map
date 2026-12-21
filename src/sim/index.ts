@@ -7,7 +7,8 @@ import { SaveError, readCrp, readSaveMeta, openSaveData, loadBytes, ASSET_DATA, 
 import { readNet, segmentLanes, type SaveNet } from './net';
 import { readBuildings } from './buildings';
 import { readCitizens, CF, type BuildingOccupancy, type SavePeople } from './citizens';
-import { aggregatePeople, type SimPeople } from './people';
+import { aggregatePeople, buildingCentres, type SimPeople } from './people';
+import { areasOf, type Areas } from './areas';
 import { TOURIST_TYPES } from './visit';
 import { readTransport, type SaveLine } from './transport';
 import { readCityStats, type CityStats } from './city';
@@ -73,6 +74,8 @@ export interface SimData {
   tmpe: { segs: { id: number; kmh: number[]; typeDefault: number | null; parking: [boolean, boolean] | null }[]; modVersion: string | null } | null;
   /** ridership for matched lines only */
   lines: SimLine[] | null;
+  /** who lives where (absent in .skysave files made before it was added up) */
+  areas?: Areas | null;
   /** null when this save's vehicle records aren't read; absent in .skysave files made before they were kept */
   lineVehicles?: LineVehicles | null;
   /** set by the worker's router: per stop node, the vehicles on their way to it, soonest first */
@@ -183,8 +186,8 @@ export async function loadSim(buf: ArrayBuffer, city: CityData, step: (s: string
     const cit = tryRead('buildings', () => readCitizens(sd, bld));
     const buildings = cit ? buildingsOf(city, m.bld, cit.occupancy, bld) : null;
     // computed from data already read: a failure here is a bug, logged without marking any section unreadable
-    let people: SimPeople | undefined;
-    try { if (cit) people = aggregatePeople(cit.people, paths, veh?.fleet ?? null, (b) => m.bld[b] === M.Verified); if (cit && people && veh && paths) people.locals = localsOf(city, m.seg, cit.people, veh, paths); if (buildings && people) buildings.tourists = touristsOf(buildings.ids, people.tourists5); } catch (err) { console.warn('[atlas] sim: people', err); }
+    let people: SimPeople | undefined, areas: Areas | null = null;
+    try { if (cit) areas = areasOf(cit.people, bld.happiness, buildingCentres(city), (b) => m.bld[b] === M.Verified); if (cit) people = aggregatePeople(cit.people, paths, veh?.fleet ?? null, (b) => m.bld[b] === M.Verified); if (cit && people && veh && paths) people.locals = localsOf(city, m.seg, cit.people, veh, paths); if (buildings && people) buildings.tourists = touristsOf(buildings.ids, people.tourists5); } catch (err) { console.warn('[atlas] sim: people', err); }
     const tmpeData = tryRead('tmpe', () => readTmpe(sd.modData));
     const tmpe = tmpeData ? tmpeOf(simCity, tmpeData, net, m.seg) : null;
     const rules = tryRead('rules', () => buildRules(simCity, net, m.seg, tmpeData, sd.leftHandTraffic)) ?? undefined;
@@ -196,7 +199,7 @@ export async function loadSim(buf: ArrayBuffer, city: CityData, step: (s: string
     const cityStats = tryRead('city', () => readCityStats(sd, v.verdict === 'match' ? undefined : city.parks));
     const g = tryRead('grids', () => readGrids(sd));
     const grids = g ? { landValue: g.landValue, noise: g.noise, crime: g.crime, pollution: g.groundPollution } : null;
-    return { ok: true, save, v, traffic, buildings, tmpe, lines, lineVehicles, city: cityStats, grids, unavailable, rules, rulesSummary: rules?.summary ?? null, trafficDir, controls, savedLanes, roadFacts, routing, prefabs, people, ms: Math.round(performance.now() - t0) };
+    return { ok: true, save, v, traffic, buildings, tmpe, lines, lineVehicles, areas, city: cityStats, grids, unavailable, rules, rulesSummary: rules?.summary ?? null, trafficDir, controls, savedLanes, roadFacts, routing, prefabs, people, ms: Math.round(performance.now() - t0) };
   } catch (err) {
     if (err instanceof SaveError) return { ok: false, code: err.code, detail: err.message, save };
     if (err instanceof RangeError) return { ok: false, code: 'truncated', detail: err.message, save };
@@ -284,6 +287,7 @@ export function transferables(r: SimResult): ArrayBuffer[] {
   if (r.trafficDir) out.push(r.trafficDir.ids.buffer, r.trafficDir.f.buffer, r.trafficDir.b.buffer, r.trafficDir.evidence.buffer, r.trafficDir.queue.buffer, r.trafficDir.heading.buffer, r.trafficDir.trusted.buffer);
   if (r.buildings) for (const k of ['ids', 'residents', 'households', 'homes', 'workers', 'students', 'visitors', 'level', 'happiness'] as const) out.push(r.buildings[k].buffer);
   if (r.lineVehicles) for (const a of Object.values(r.lineVehicles)) out.push(a.buffer);
+  if (r.areas) for (const a of Object.values(r.areas)) out.push(a.buffer);
   if (r.buildings?.tourists) out.push(r.buildings.tourists.buffer);
   if (r.grids) out.push(r.grids.landValue.buffer, r.grids.noise.buffer, r.grids.crime.buffer, r.grids.pollution.buffer);
   return [...new Set(out)] as ArrayBuffer[];

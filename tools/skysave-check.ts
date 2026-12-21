@@ -1,6 +1,7 @@
 // .skysave: round trip, refusals (damaged, newer, oversized, out of range, another export), checks on every part, and
 // on the local matched save (tools/fixtures/local, when present) that a .skysave gives exactly what the .crp gives.
 //   npm run check:skysave
+import { AREA_KEYS } from '../src/sim/areas';
 import { existsSync, readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { encodeSkysave, decodeSkysave, loadSkysave, makeSkysave, mapFingerprint, isSkysave, SKYSAVE_VERSION, type Skysave } from '../src/skysave';
@@ -37,6 +38,7 @@ const sim = {
   tmpe: { segs: [{ id: 7, kmh: [30, 50], typeDefault: null, parking: [true, false] }], modVersion: '11.9' },
   lines: [{ id: 4, residents: 120, tourists: 8, lastResidents: 100, lastTourists: 5, ageShares: [0.1, 0.2, 0.3, 0.3, 0.1], tripsSaved: 12 }],
   lineVehicles: null,
+  areas: null,
   controls: [{ seg: 7, node: 2, kind: 'signal' }],
   city: {
     population: 1234, workers: 600, workplaces: 700, unemployed: 30, unemploymentPct: 5, educationLevels: [100, 200, 300, 400], educationShares: [10, 20, 30, 40],
@@ -116,6 +118,10 @@ async function unit() {
   ok((await withFleet({ ...fleet, x: new Float32Array(2) })).lineVehicles === null && (await withFleet({ ...fleet, x: Float32Array.from([NaN]) })).lineVehicles === null, 'vehicles with missing or broken positions are dropped');
   const many = { line: new Uint16Array(16385), stop: new Uint16Array(16385), x: new Float32Array(16385), z: new Float32Array(16385), riders: new Uint16Array(16385) };
   ok((await withFleet(many)).lineVehicles === null, 'more vehicles than the game allows are dropped');
+  const areas = Object.fromEntries(AREA_KEYS.map((k) => [k, Uint32Array.from([k === 'young' ? 0 : 30])])) as any;
+  const withAreas = async (x: unknown) => (await loadSkysave(await encodeSkysave({ ...file, sim: { ...sim, areas: x } as any }), city, step) as any).areas;
+  ok((await withAreas({ ...areas, happy: Uint32Array.from([3001]) })) === null && (await withAreas(Object.fromEntries(AREA_KEYS.map((k) => [k, Uint32Array.from([areas[k][0], areas[k][0]])])))) === null, 'resident squares that cannot be (happier than 100%, the same square twice) are dropped');
+  ok((await withAreas(areas))?.residents[0] === 30 && (await withAreas({ ...areas, cell: Uint32Array.from([108 * 108]) })) === null && (await withAreas({ ...areas, day: new Uint32Array(2) })) === null, 'resident squares load; ones off the map or cut short are dropped');
   const nb = (sim as any).buildings.ids.length;
   const withTourists = async (tourists: unknown) => await loadSkysave(await encodeSkysave({ ...file, sim: { ...sim, buildings: { ...(sim as any).buildings, tourists } } as any }), city, step) as any;
   const tr = await withTourists(new Uint16Array(nb * 5).fill(3));
