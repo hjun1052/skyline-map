@@ -92,8 +92,10 @@ export function classify(seg: CSeg, st: CSegType | undefined, lanes: ReturnType<
   if (/\bDam\b/.test(n) && lanes.vehicle > 0) return { cls: 'inherit', group: 'road', rank: 4 };
   // airport concourses are drawn as buildings (see buildCity), not as paths
   if (/Concourse/i.test(ic)) return { cls: 'concourse', group: 'skip', rank: 0 };
+  // Workshop roads such as "Ramp over a Concrete wall" carry vehicles, unlike standalone walls.
+  if (lanes.vehicle === 0 && /Wall/i.test(both)) return { cls: 'skip', group: 'skip', rank: 0 };
   // \bDam\b: a plain 'Dam' match also caught 'Damaged Road'
-  if (/Quay|\bDam\b|Wall|Fence|Ruins|Rumble|stands|Pipe|Power ?Line|Electricity|Water Pipe|Heating|Flood/i.test(both)) return { cls: 'skip', group: 'skip', rank: 0 };
+  if (/Quay|\bDam\b|Fence|Ruins|Rumble|stands|Pipe|Power ?Line|Electricity|Water Pipe|Heating|Flood/i.test(both)) return { cls: 'skip', group: 'skip', rank: 0 };
   if (/Ferry|Ship/i.test(both)) return { cls: /Path/.test(n) ? 'ferry' : 'skip', group: /Path/.test(n) ? 'ferry' : 'skip', rank: 0 };
   if (/CableCar|Cable Car/i.test(both)) return { cls: 'cablecar', group: 'rail', rank: 0 };
   // roads with a monorail in the median are roads (they carry car lanes); only bare track is rail

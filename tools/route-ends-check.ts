@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { parseCity, type CityData, type CNode, type CSeg, type CSegType } from '../src/parse';
-import { buildCity } from '../src/build';
+import { buildCity, classify, laneInfo } from '../src/build';
 import { Router, type Route } from '../src/router';
 import { inferOneWay, type OneWayResult } from '../src/oneway';
 import { detectTolls } from '../src/tolls';
@@ -42,6 +42,13 @@ const endsOn = (r: Route | undefined, p: XY) => !!r && Math.hypot(line(r).at(-1)
 
 function unit() {
   console.log('made-up networks');
+  // A retaining wall can be part of a driveable highway prefab or a standalone decoration.
+  const wallClass = (name: string, icls: string, st?: CSegType) =>
+    classify({ id: 1, sn: 1, en: 2, name, icls, width: 8, customName: '', pts: [], path: null }, st, laneInfo(st)).cls;
+  if (wallClass('4L Oneway over Wall_Data', 'Highway', segType('Highway')) !== 'motorway') fail('a highway over a wall should remain a motorway');
+  if (wallClass('Ramp over a Concrete wall_Data', 'Highway', segType('HighwayRamp')) !== 'motorway_link') fail('a ramp over a wall should remain a ramp');
+  if (wallClass('Road Retaining Wall', 'Wall') !== 'skip') fail('a standalone retaining wall is not a road');
+
   // A one-way motorway west→east (z = 0) with an exit ramp at x = 600 down to a local road (z = 100), which runs
   // parallel to the motorway; the local road joins the motorway's start at x = -600 through an entry ramp.
   //   local:    10 ───────────── 11 ─────────── 12        (two-way, z = 100)
