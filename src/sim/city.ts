@@ -52,8 +52,30 @@ export interface CityStats {
   landValue: number;
   /** District.GetGroundPollution (m_finalPollution*100/255) — Pollution info view "ground" % */
   groundPollutionPct: number;
+  /** park areas (absent in .skysave files made before they were read) */
+  parks?: ParkStats[];
   /** EconomyManager tax rates % as the Economy panel's Taxes sliders read them (GetTaxRate with Level.None) */
   taxRates: { residentialLow: number; residentialHigh: number; commercialLow: number; commercialHigh: number; industrial: number; office: number };
+}
+
+/** DistrictPark.ParkType, in enum order */
+export const PARK_TYPES = ['none', 'generic', 'amusement', 'zoo', 'nature', 'industry', 'farming', 'forestry', 'ore', 'oil', 'campus', 'tradeSchool', 'liberalArts', 'university', 'airport', 'pedestrian'] as const;
+
+/** One park, industry, campus, airport or pedestrian area (DistrictPark, DistrictManager.Data.Serialize:291) */
+export interface ParkStats {
+  id: number;
+  type: (typeof PARK_TYPES)[number];
+  level: number;
+  /** m_finalResidentCount / m_finalTouristCount: visitors in the last completed week */
+  weekResidents: number; weekTourists: number;
+  /** m_totalVisitorCount: every visitor since the area was made (what level-ups count, DistrictPark.cs:2124) */
+  totalVisitors: number;
+  /** m_ticketPrice and m_finalTicketIncome, in cents */
+  ticketPrice: number; ticketIncome: number;
+  /** m_finalVisitorCapacity */
+  capacity: number;
+  /** m_finalAttractivenessAccumulation as the park panel rounds it ((x + 50) / 100, DistrictPark.cs:2114) */
+  attractiveness: number;
 }
 
 /** Read fields of the given byte widths ("3344..." = u24 u24 u32 u32 ...), unsigned. */
@@ -86,6 +108,7 @@ interface District0 {
   pop: number; happiness: number; crime: number; ages: number[]; eligible: number[];
   alive: number[]; homeOrWork: number[]; births: number; deaths: number;
   educated: number[][]; education: number[]; production: number[]; ground: number[]; tourist: number[][]; library: number;
+  parks: ParkStats[];
 }
 
 function readDistricts(sd: SaveData, all?: { pop: Map<number, number>; grid?: Uint8Array }): District0 {
@@ -95,7 +118,7 @@ function readDistricts(sd: SaveData, all?: { pop: Map<number, number>; grid?: Ui
   s.ustr(); s.bool(); // airline name, airport panel opened
   const dflags = s.eaU32(DISTRICTS), pflags = s.eaU32(PARKS);
   s.eaBool(12 * 32 * DISTRICTS + 4 * 32 * PARKS); // policy bit planes
-  let d0: District0 | null = null;
+  let d0: Omit<District0, 'parks'> | null = null;
   for (let i = 0; i < DISTRICTS; i++) {
     if (!dflags[i]) continue;
     s.u64();
@@ -126,14 +149,21 @@ function readDistricts(sd: SaveData, all?: { pop: Map<number, number>; grid?: Ui
     all?.pop.set(i, pop);
     if (i === 0) d0 = { pop, happiness, crime, ages, eligible, alive, homeOrWork, births, deaths, educated, education, production, ground, tourist, library };
   }
-  for (let i = 0; i < PARKS; i++) if (pflags[i]) skipPark(s, i);
+  const parks: ParkStats[] = [];
+  for (let i = 0; i < PARKS; i++) {
+    if (!pflags[i]) continue;
+    const h = readPark(s, i);
+    // park 0 is the city-wide slot the game keeps for campus data, never an area on the map
+    if (i > 0) parks.push({ id: i, type: PARK_TYPES[h[18]] ?? 'none', level: h[19], weekResidents: h[15], weekTourists: h[17], totalVisitors: h[10],
+      ticketPrice: h[13], ticketIncome: h[12], capacity: h[24], attractiveness: Math.trunc((h[29] + 50) / 100) });
+  }
   const grid = s.eaU8(GRID * 8); s.eaU8(GRID * 8); // district / park grids
   if (all) all.grid = grid;
   for (let i = 0; i < 19; i++) s.obj();
   s.u32(); s.u32(); s.u32();
   endSection(s, end, 'DistrictManager');
   if (!d0) throw new SaveError('corrupt', 'city district missing');
-  return d0;
+  return { ...d0, parks };
 }
 
 function skipYearReport(s: Stream) {
@@ -141,7 +171,8 @@ function skipYearReport(s: Stream) {
   fields(s, '1888'); s.ustr(); s.i16();
 }
 
-function skipPark(s: Stream, i: number) {
+/** reads one park record; returns its fixed head fields (DistrictManager.Data.Serialize:291, in order) */
+function readPark(s: Stream, i: number): number[] {
   const head = fields(s, '8' + '2222' + '44444444' + '22222' + '11' + '2' + '11' + '2222' + '1' + '22' + '11111' + '8' + '22');
   const type = head[18], tempGates = head[21], finalGates = head[22];
   if (type >= 5 && type <= 9) for (let k = 0; k < 13; k++) fields(s, AREA_RESOURCE); // industry
@@ -163,6 +194,7 @@ function skipPark(s: Stream, i: number) {
     for (let r = 0; r < n; r++) fields(s, '14444');
     s.bool(); s.bool();
   }
+  return head;
 }
 
 function readTaxRates(sd: SaveData): Uint8Array {
@@ -223,6 +255,7 @@ export function readCityStats(sd: SaveData): CityStats {
     touristsByWealth: tw, tourists: tw[0] + tw[1] + tw[2],
     happiness: d.happiness, crimeRatePct: d.crime,
     landValue: d.ground[2], groundPollutionPct: Math.trunc(d.ground[4] * 100 / 255),
+    parks: d.parks,
     taxRates: { residentialLow: tax[40], residentialHigh: tax[45], commercialLow: tax[50], commercialHigh: tax[55], industrial: tax[10], office: tax[35] },
   };
 }

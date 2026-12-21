@@ -6,7 +6,8 @@ import type { CityData } from '../parse';
 import { SaveError, readCrp, readSaveMeta, openSaveData, loadBytes, ASSET_DATA, ASSET_SAVE_META, type SaveData } from './reader';
 import { readNet, segmentLanes, type SaveNet } from './net';
 import { readBuildings } from './buildings';
-import { readOccupancy } from './citizens';
+import { readCitizens, type BuildingOccupancy } from './citizens';
+import { aggregatePeople, type SimPeople } from './people';
 import { readTransport, type SaveLine } from './transport';
 import { readCityStats, type CityStats } from './city';
 import { readGrids } from './grids';
@@ -84,6 +85,9 @@ export interface SimData {
   /** .vellummap only: the save's prefab and lane count per matched road, what `routing` is rebuilt from when a .skysave
    *  opens (kept in the worker; stripped before the result goes to the page) */
   prefabs?: SavePrefabs;
+  /** citizens and vehicles added up per building, road and line (sim/people.ts); kept in the worker, which answers the page
+   *  one building at a time (stripped before the result goes to the page, and not in a .skysave) */
+  people?: SimPeople;
   /** a .skysave's fares and toll prices (unchecked: the page runs them through sanitizeContext) */
   context?: unknown;
   ms: number;
@@ -155,9 +159,14 @@ export async function loadSim(buf: ArrayBuffer, city: CityData, step: (s: string
     // .vellummap: only roads whose real lanes the save named (a guessed lane layout can't say which way a lane runs)
     let trafficDir: DirTraffic | null = null;
     // left-hand traffic is skipped like the per-direction rules (no left-hand save tested: lane directions may be mirrored)
-    if (sd.version === 121034 && !sd.leftHandTraffic) trafficDir = tryRead('vehicles', () => directionalTraffic(simCity, net, (id) => m.seg[id] === M.Verified, readVehicles(sd), readPaths(sd), vellum ? routing?.city.extras?.exactLanes : undefined)) ?? null;
-    const occ = tryRead('buildings', () => readOccupancy(sd, bld));
-    const buildings = occ ? buildingsOf(city, m.bld, occ, bld) : null;
+    const veh = sd.version === 121034 ? tryRead('vehicles', () => readVehicles(sd)) : null;
+    const paths = veh ? tryRead('vehicles', () => readPaths(sd)) : null;
+    if (veh && paths && !sd.leftHandTraffic) trafficDir = tryRead('vehicles', () => directionalTraffic(simCity, net, (id) => m.seg[id] === M.Verified, veh, paths, vellum ? routing?.city.extras?.exactLanes : undefined)) ?? null;
+    const cit = tryRead('buildings', () => readCitizens(sd, bld));
+    const buildings = cit ? buildingsOf(city, m.bld, cit.occupancy, bld) : null;
+    // computed from data already read: a failure here is a bug, logged without marking any section unreadable
+    let people: SimPeople | undefined;
+    try { if (cit) people = aggregatePeople(cit.people, paths, veh?.fleet ?? null, (b) => m.bld[b] === M.Verified); } catch (err) { console.warn('[atlas] sim: people', err); }
     const tmpeData = tryRead('tmpe', () => readTmpe(sd.modData));
     const tmpe = tmpeData ? tmpeOf(simCity, tmpeData, net, m.seg) : null;
     const rules = tryRead('rules', () => buildRules(simCity, net, m.seg, tmpeData, sd.leftHandTraffic)) ?? undefined;
@@ -168,7 +177,7 @@ export async function loadSim(buf: ArrayBuffer, city: CityData, step: (s: string
     const cityStats = tryRead('city', () => readCityStats(sd));
     const g = tryRead('grids', () => readGrids(sd));
     const grids = g ? { landValue: g.landValue, noise: g.noise, crime: g.crime, pollution: g.groundPollution } : null;
-    return { ok: true, save, v, traffic, buildings, tmpe, lines, city: cityStats, grids, unavailable, rules, rulesSummary: rules?.summary ?? null, trafficDir, controls, savedLanes, roadFacts, routing, prefabs, ms: Math.round(performance.now() - t0) };
+    return { ok: true, save, v, traffic, buildings, tmpe, lines, city: cityStats, grids, unavailable, rules, rulesSummary: rules?.summary ?? null, trafficDir, controls, savedLanes, roadFacts, routing, prefabs, people, ms: Math.round(performance.now() - t0) };
   } catch (err) {
     if (err instanceof SaveError) return { ok: false, code: err.code, detail: err.message, save };
     if (err instanceof RangeError) return { ok: false, code: 'truncated', detail: err.message, save };
@@ -182,7 +191,7 @@ function trafficOf(city: CityData, net: SaveNet, seg: Uint8Array) {
   return { ids: Uint16Array.from(ids), pct: Uint8Array.from(pct) };
 }
 
-function buildingsOf(city: CityData, bm: Uint8Array, occ: ReturnType<typeof readOccupancy>, bld: ReturnType<typeof readBuildings>): SimData['buildings'] {
+function buildingsOf(city: CityData, bm: Uint8Array, occ: BuildingOccupancy, bld: ReturnType<typeof readBuildings>): SimData['buildings'] {
   const ids = city.buildings.filter((b) => bm[b.id] === M.Verified).map((b) => b.id);
   const col = (a: Int32Array) => Int32Array.from(ids, (i) => a[i]);
   return {

@@ -9,7 +9,7 @@ const NC = 1048576, NU = 524288, NI = 65536;
 
 // Citizen.Flags (Citizen.cs:9) / CitizenUnit.Flags (CitizenUnit.cs:7)
 const C_DEAD = 0x8, C_MOVING_IN = 0x20, C_LOCATION_SHIFT = 19, LOC_VISIT = 2;
-const U_HOME = 0x10, U_WORK = 0x20, U_VISIT = 0x40, U_STUDENT = 0x100;
+const U_HOME = 0x10, U_WORK = 0x20, U_VISIT = 0x40, U_STUDENT = 0x100, U_HOTEL = 0x200;
 
 /**
  * Per building id, counted the way the game's info panels count. -1 = the building has no CitizenUnit of that kind
@@ -39,7 +39,36 @@ export interface BuildingOccupancy {
   visitors: Int32Array;
 }
 
-export function readOccupancy(sd: SaveData, b: SaveBuildings): BuildingOccupancy {
+/** Citizen.Flags bits and fields (Citizen.cs:9), checked against Seorang and Хольмслонд saves */
+export const CF = { tourist: 0x2, sick: 0x4, dead: C_DEAD, student: 0x10, criminal: 0x80, arrested: 0x100 } as const;
+/** schools finished, 0-3 (Education1/2/3 = 0x800/0x1000/0x2000, each set as the level is reached) */
+export const education = (f: number) => ((f >>> 11) & 1) + ((f >>> 12) & 1) + ((f >>> 13) & 1);
+/** Citizen.Wealth: 0 low, 1 medium, 2 high */
+export const wealth = (f: number) => (f >>> 17) & 3;
+/** Citizen.Location: 0 home, 1 work, 2 visit, 3 moving */
+export const location = (f: number) => (f >>> C_LOCATION_SHIFT) & 3;
+/** Citizen.Flags.Unemployed is a 0-7 counter of weeks without work, not a single bit */
+export const unemployedWeeks = (f: number) => (f >>> 21) & 7;
+/** Citizen.GetAgeGroup: 0 child, 1 teen, 2 young, 3 adult, 4 senior */
+export const ageGroup = (age: number) => (age < 15 ? 0 : age < 45 ? 1 : age < 90 ? 2 : age < 180 ? 3 : 4);
+
+/**
+ * Every citizen, indexed by citizen id (0 = unused slot). Dropped after aggregation (sim/people.ts): the page never
+ * gets these. ponytail: id-indexed (~15 MB for 1M slots) instead of packed; pack if phones run short of memory.
+ */
+export interface SavePeople {
+  flags: Uint32Array; age: Uint16Array;
+  /** Citizen.TouristType 0-4: generic, sightseeing, shopping, business, nature (tourists only) */
+  touristType: Uint8Array;
+  /** building of the citizen's Home / Work / Student / Visit / Hotel unit, 0 = none */
+  home: Uint16Array; work: Uint16Array; school: Uint16Array; visit: Uint16Array; hotel: Uint16Array;
+  /** CitizenInstance of every citizen on the move: its citizen, the building it left and the one it heads for, its path unit */
+  trips: { citizen: Uint32Array; source: Uint16Array; target: Uint16Array; path: Uint32Array };
+}
+
+export function readOccupancy(sd: SaveData, b: SaveBuildings): BuildingOccupancy { return readCitizens(sd, b).occupancy; }
+
+export function readCitizens(sd: SaveData, b: SaveBuildings): { occupancy: BuildingOccupancy; people: SavePeople } {
   const sec = section(sd, 'CitizenManager');
   if (!sec) throw new SaveError('corrupt', 'CitizenManager section missing');
   const { s, end } = sec;
@@ -48,13 +77,17 @@ export function readOccupancy(sd: SaveData, b: SaveBuildings): BuildingOccupancy
   s.eaU32(NC - 1, cflags.subarray(1));
   let nc = 0;
   for (let i = 1; i < NC; i++) if (cflags[i]) nc++;
-  const b8 = new Uint8Array(nc), b16 = new Uint16Array(nc);
-  s.eaU8(nc, b8); s.eaU8(nc, b8); s.eaU16(nc, b16); s.eaU8(nc, b8); s.eaU8(nc, b8); s.eaU8(nc, b8); // health wellbeing age family jobTitle touristType
+  const b8 = new Uint8Array(nc), ages = new Uint16Array(nc), tt = new Uint8Array(nc);
+  s.eaU8(nc, b8); s.eaU8(nc, b8); s.eaU16(nc, ages); s.eaU8(nc, b8); s.eaU8(nc, b8); s.eaU8(nc, tt); // health wellbeing age family jobTitle touristType
+  const age = new Uint16Array(NC), touristType = new Uint8Array(NC);
+  for (let i = 1, k = 0; i < NC; i++) if (cflags[i]) { age[i] = ages[k]; touristType[i] = tt[k++]; }
 
   const uflags = new Uint16Array(NU);
   s.eaU16(NU - 1, uflags.subarray(1));
   // per unit: next unit, and counts of present / present-at-Visit citizens (citizen flags are already read)
   const next = new Uint32Array(NU), present = new Uint8Array(NU), presentVisit = new Uint8Array(NU);
+  // unit members (5 slots per unit, 0 = empty), to tie each citizen to its home, work, school and visit building
+  const members = new Uint32Array(NU * 5);
   let nu = 0;
   for (let u = 1; u < NU; u++) {
     if (!uflags[u]) continue;
@@ -64,6 +97,7 @@ export function readOccupancy(sd: SaveData, b: SaveBuildings): BuildingOccupancy
     for (let k = 0; k < 5; k++) {
       if (!(m & (1 << k))) continue;
       const c = s.u24(), fl = cflags[c];
+      members[u * 5 + k] = c;
       if (fl & (C_DEAD | C_MOVING_IN)) continue;
       p++;
       if (((fl >>> C_LOCATION_SHIFT) & 3) === LOC_VISIT) pv++;
@@ -82,11 +116,16 @@ export function readOccupancy(sd: SaveData, b: SaveBuildings): BuildingOccupancy
   for (let i = 0; i < psz; i++) s.ustr();
   // performer/racerIndex from 121028; 121028 also had a u16 that 121029 dropped (Deserialize:661)
   const extra = sd.version >= 121029 ? 2 : sd.version >= 121028 ? 4 : 0;
+  const tc: number[] = [], ts: number[] = [], tt2: number[] = [], tp: number[] = [];
   for (let i = 1; i < NI; i++) {
     if (!iflags[i]) continue;
     // velocity, position (Vector3), targetPos (Vector4), targetDir (Vector2); [rgb if CustomColor]; citizen, path (u24);
     // pathPositionIndex lastPathOffset waitCounter targetSeed; [performer racer]; source, target building (u16)
-    s.skip(48 + (iflags[i] & 0x1000000 ? 3 : 0) + 6 + 4 + extra + 4);
+    s.skip(48 + (iflags[i] & 0x1000000 ? 3 : 0));
+    const c = s.u24(), path = s.u24();
+    s.skip(4 + extra);
+    const src = s.u16(), dst = s.u16();
+    if (c && location(cflags[c]) === 3 && !(cflags[c] & C_DEAD)) { tc.push(c); ts.push(src); tt2.push(dst); tp.push(path); }
   }
   s.skip(8); // oldest original resident (temp, final), fully educated original residents
   endSection(s, end, 'CitizenManager');
@@ -94,6 +133,7 @@ export function readOccupancy(sd: SaveData, b: SaveBuildings): BuildingOccupancy
   const N = BUILDING_COUNT;
   const mk = () => new Int32Array(N).fill(-1);
   const o: BuildingOccupancy = { residents: mk(), households: mk(), homes: mk(), workers: mk(), students: mk(), visitors: mk() };
+  const home = new Uint16Array(NC), work = new Uint16Array(NC), school = new Uint16Array(NC), visit = new Uint16Array(NC), hotel = new Uint16Array(NC);
   for (let id = 1; id < N; id++) {
     if (!b.flags[id]) continue;
     let homes = 0, households = 0, residents = 0, workers = 0, students = 0, visitors = 0, hasW = false, hasS = false, hasV = false;
@@ -101,6 +141,15 @@ export function readOccupancy(sd: SaveData, b: SaveBuildings): BuildingOccupancy
     for (let u = b.citizenUnits[id], guard = 0; u !== 0; u = next[u]) {
       if (++guard > NU) throw new SaveError('corrupt', `citizen unit chain of building ${id} loops`);
       const fl = uflags[u];
+      for (let k = u * 5; k < u * 5 + 5; k++) {
+        const c = members[k];
+        if (!c) continue;
+        if (fl & U_HOME) home[c] = id;
+        if (fl & U_WORK) work[c] = id;
+        if (fl & U_STUDENT) school[c] = id;
+        if (fl & U_VISIT) visit[c] = id;
+        if (fl & U_HOTEL) hotel[c] = id;
+      }
       if (fl & U_HOME) { homes++; residents += present[u]; if (present[u]) households++; }
       if (fl & U_WORK) { hasW = true; workers += present[u]; }
       if (fl & U_STUDENT) { hasS = true; students += present[u]; }
@@ -111,5 +160,6 @@ export function readOccupancy(sd: SaveData, b: SaveBuildings): BuildingOccupancy
     if (hasS) o.students[id] = students;
     if (hasV) o.visitors[id] = visitors;
   }
-  return o;
+  const trips = { citizen: Uint32Array.from(tc), source: Uint16Array.from(ts), target: Uint16Array.from(tt2), path: Uint32Array.from(tp) };
+  return { occupancy: o, people: { flags: cflags, age, touristType, home, work, school, visit, hotel, trips } };
 }

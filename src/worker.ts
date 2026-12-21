@@ -13,6 +13,7 @@ import { cityKeys, scanExport, scanIdentities, bornById, exportTime, type Histor
 import type { CityData } from './parse';
 import type { LaneCatalog } from './lane-infer';
 import { loadSim, transferables, type SimData } from './sim';
+import { buildingLinks, type SimPeople } from './sim/people';
 import { isSkysave, loadSkysave, makeSkysave } from './skysave';
 import { readVellummap, vellumToCity, vellumIdentities, isZip, FormatError } from './vellummap';
 import { isCmm, cmmIdentities, readCmm } from './cmm';
@@ -34,6 +35,8 @@ let lastHeight: { h: Float32Array; size: number } | null = null;
 let lastCity: CityData | null = null;
 /** the loaded save's full result (with its routing rules and prefabs), for exporting a .skysave of it, and the map it is for */
 let lastSim: { sim: SimData; city: CityData } | null = null;
+/** the loaded save's citizens and vehicles added up (sim/people.ts); the page asks for one building at a time ('simBuilding') */
+let lastPeople: { people: SimPeople; city: CityData } | null = null;
 let history: HistoryKeys | null = null;
 /** bumped by every sim load and clear: an older load that finishes late must not apply its rules */
 let simToken = 0;
@@ -69,7 +72,7 @@ self.onmessage = async (e: MessageEvent) => {
       const p = (s: string) => progress(s, 8 + (steps.indexOf(s) + 1) * 8.5);
       const city = await readCity(msg.buffer, p);
       lastHeight = { h: city.height, size: city.terrainSize };
-      lastCity = city; history = null; vellumCtx = null; lastSim = null;
+      lastCity = city; history = null; vellumCtx = null; lastSim = null; lastPeople = null;
       // a .cmm states each one-way direction exactly; other formats infer them (oneway.ts)
       const oneway = city.extras?.oneway ?? inferOneWay(city);
       const tolls = detectTolls(city);
@@ -151,7 +154,7 @@ self.onmessage = async (e: MessageEvent) => {
       // parsing can await (gzip): remember what this load was for, so a stale one never applies its rules
       const token = ++simToken, forRouter = router, forCity = lastCity;
       const vc = vellumCtx;
-      lastSim = null;
+      lastSim = null; lastPeople = null;
       const step = (step: string) => self.postMessage({ type: 'simProgress', id: msg.id, step });
       const vellum = vc ? (saved: Parameters<typeof vc.routingCopy>[2]) => vc.routingCopy(forCity, vc.cat, saved) : undefined;
       // a .skysave (what the app reads from a save, already matched to this export) or the game's own .crp
@@ -170,8 +173,8 @@ self.onmessage = async (e: MessageEvent) => {
         // densities of matched segments, for traffic-aware routing (used only once the page switches it on)
         if (current && result.traffic) router!.applyTraffic(result.traffic.ids, result.traffic.pct, result.trafficDir ?? undefined);
         // kept whole (the typed arrays below go to the page) so a .skysave can be made of it
-        if (current) { const { routing: _r, context: _c, ...keep } = result; lastSim = { sim: structuredClone(keep) as SimData, city: forCity }; }
-        delete result.rules; delete result.prefabs;
+        if (current) { const { routing: _r, context: _c, people, ...keep } = result; lastSim = { sim: structuredClone(keep) as SimData, city: forCity }; if (people) lastPeople = { people, city: forCity }; }
+        delete result.rules; delete result.prefabs; delete result.people;
       }
       self.postMessage({ type: 'sim', id: msg.id, result }, { transfer: transferables(result) });
     } else if (msg.type === 'skysaveExport') {
@@ -179,8 +182,13 @@ self.onmessage = async (e: MessageEvent) => {
       if (!lastSim || lastSim.city !== lastCity) { self.postMessage({ type: 'skysave', id: msg.id, buffer: null }); return; }
       const bytes = await makeSkysave(lastSim.sim, lastSim.city, msg.context ?? undefined);
       self.postMessage({ type: 'skysave', id: msg.id, buffer: bytes.buffer }, { transfer: [bytes.buffer as ArrayBuffer] });
+    } else if (msg.type === 'simBuilding') {
+      // homes of one matched building's workers and students, and its tourists by type (null: no save loaded for this map)
+      const p = lastPeople && lastPeople.city === lastCity ? buildingLinks(lastPeople.people, msg.building) : null;
+      // (also null for an id that isn't a building slot)
+      self.postMessage({ type: 'simBuilding', id: msg.id, result: p }, p ? { transfer: [p.workHomes.buffer, p.schoolHomes.buffer] } : undefined);
     } else if (msg.type === 'simClear') {
-      simToken++; lastSim = null;
+      simToken++; lastSim = null; lastPeople = null;
       router?.clearRules(); router?.clearTraffic(); router?.clearControls();
       // .vellummap: back to the estimated lanes
       if (vellumCtx?.savedRouter) { routeOn(vellumCtx.est, vellumCtx.stopNames, vellumCtx.closable); vellumCtx.savedRouter = false; }

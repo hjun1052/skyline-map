@@ -51,7 +51,7 @@ const kindOf = (c: CityData, name: string) => (/ramp|slip|link/i.test(name) ? 'r
 /** the vehicles with even (0) or odd (1) index */
 const halfOf = (v: SaveVehicles, k: number): SaveVehicles => {
   const idx = [...Array(v.n).keys()].filter((i) => i % 2 === k), pick = <T extends Uint8Array | Uint32Array | Float32Array>(a: T) => a.filter((_, i) => i % 2 === k) as T;
-  return { frame: v.frame, n: idx.length, path: pick(v.path), pathIndex: pick(v.pathIndex), velX: pick(v.velX), velZ: pick(v.velZ), posX: pick(v.posX), posZ: pick(v.posZ), block: pick(v.block), length: pick(v.length) };
+  return { frame: v.frame, n: idx.length, path: pick(v.path), pathIndex: pick(v.pathIndex), velX: pick(v.velX), velZ: pick(v.velZ), posX: pick(v.posX), posZ: pick(v.posZ), block: pick(v.block), length: pick(v.length), fleet: v.fleet };
 };
 const share = (x: DirFeatures) => { const r = splitDensity(50, x); return x.f.lanes && x.b.lanes ? r.f / (r.f + r.b) : 0.5; };
 

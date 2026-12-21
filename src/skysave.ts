@@ -17,6 +17,7 @@ import type { CityData } from './parse';
 import type { SimData, SimResult, RoadFact } from './sim';
 import type { SavePrefabs } from './lane-infer';
 import { IMM_RES, NAT_RES } from './sim/grids';
+import { PARK_TYPES } from './sim/city';
 
 export const SKYSAVE_VERSION = 1;
 const MAGIC = [0x53, 0x4b, 0x59, 0x53, 0x41, 0x56, 0x45]; // "SKYSAVE"
@@ -202,7 +203,9 @@ function cityOk(c: any): boolean {
   return nums(c, ['population', 'workers', 'workplaces', 'unemployed', 'unemploymentPct', 'births', 'deaths', 'tourists', 'happiness', 'crimeRatePct', 'landValue', 'groundPollutionPct'])
     && numArr(c.educationLevels, 4) && numArr(c.educationShares, 4) && numArr(c.touristsByWealth, 3)
     && ['elementary', 'highSchool', 'university'].every((k) => nums(c[k], SCHOOL)) && nums(c.library, ['capacity', 'visitors'])
-    && nums(c.taxRates, ['residentialLow', 'residentialHigh', 'commercialLow', 'commercialHigh', 'industrial', 'office']);
+    && nums(c.taxRates, ['residentialLow', 'residentialHigh', 'commercialLow', 'commercialHigh', 'industrial', 'office'])
+    && (c.parks === undefined || (Array.isArray(c.parks) && c.parks.every((p: any) => nums(p, ['id', 'level', 'weekResidents', 'weekTourists', 'totalVisitors', 'ticketPrice', 'ticketIncome', 'capacity', 'attractiveness'])
+      && (PARK_TYPES as readonly string[]).includes(p.type))));
 }
 function summaryOk(s: any) {
   return isObj(s) && ['oneway', 'speed', 'carRestrict', 'uturnBan', 'turnBan', 'track'].every((k) => isInt(s[k])) && ['restrictBan', 'leftHand', 'tmpe'].every((k) => typeof s[k] === 'boolean');
@@ -249,6 +252,6 @@ export async function loadSkysave(b: Uint8Array, city: CityData, step: (s: strin
 
 /** the .skysave of a loaded save (`sim`: loadSim's result, as the worker kept it) */
 export async function makeSkysave(sim: SimData, city: CityData, context?: unknown): Promise<Uint8Array> {
-  const { ok: _ok, ms: _ms, routing: _r, context: _c, ...rest } = sim;
+  const { ok: _ok, ms: _ms, routing: _r, context: _c, people: _p, ...rest } = sim;
   return encodeSkysave({ app: 'skyline-atlas', v: SKYSAVE_VERSION, created: new Date().toISOString(), map: { name: city.name, fingerprint: await mapFingerprint(city) }, sim: rest, ...(context ? { context } : {}) });
 }

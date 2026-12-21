@@ -15,6 +15,26 @@ export interface SaveVehicles {
   velX: Float32Array; velZ: Float32Array; posX: Float32Array; posZ: Float32Array;
   block: Uint8Array; // m_blockCounter: simulation steps in a row it couldn't move (resets when it moves)
   length: Uint8Array; // metres, a guess from the vehicle type (the save has no sizes)
+  /** every vehicle that leads (not a trailer, not cargo carried on another vehicle), spawned or not */
+  fleet: Fleet;
+}
+/** what a vehicle is, from its prefab name (the save stores no type); order matters, first match wins. ponytail: a guess
+ *  by name — a mod vehicle whose name says nothing (a farm truck named after a car model) lands in `car` */
+export const VEHICLE_KINDS = ['balloon', 'blimp', 'plane', 'helicopter', 'ship', 'monorail', 'cablecar', 'metro', 'train', 'tram', 'tourbus', 'bus', 'fire', 'ambulance', 'police', 'hearse', 'garbage', 'post', 'taxi', 'truck', 'bicycle', 'car'] as const;
+const KIND_RE = [/Balloon/i, /Blimp/i, /Aircraft|Airplane|Plane|Jet/i, /Helicopter/i, /Ship|Ferry|Boat/i, /Monorail/i, /Cable.?Car/i, /Metro/i, /Train/i, /Tram/i, /Sightseeing|Tour/i, /Bus|Coach/i, /Fire/i, /Ambulance/i, /Police/i, /Hearse/i, /Garbage/i, /Post|Mail/i, /Taxi/i,
+  /Truck|Lorry|Cargo|\bVan\b|Tractor/i, /Bicycle|(?<!Motor)Bike/i];
+/** private vehicles whose names read like work ones */
+const PRIVATE_RE = /Camper|Cybertruck|Motorbike|Motorcycle/i;
+export const vehicleKind = (info: string) => { const i = PRIVATE_RE.test(info) ? -1 : KIND_RE.findIndex((r) => r.test(info)); return i < 0 ? KIND_RE.length : i; };
+export interface Fleet {
+  n: number;
+  /** index into VEHICLE_KINDS */
+  kind: Uint8Array;
+  /** m_sourceBuilding / m_targetBuilding (0 = none), m_transportLine (0 = none) */
+  source: Uint16Array; target: Uint16Array; line: Uint16Array;
+  /** m_transferType (TransferManager.TransferReason) and m_transferSize summed over the vehicle's trailers: passengers
+   *  aboard on transit, the load on cargo */
+  transferType: Uint8Array; transferSize: Uint32Array;
 }
 export interface SavePaths {
   /** per path unit: first position in pos*, position count, next unit */
@@ -47,16 +67,19 @@ export function readVehicles(sd: SaveData): SaveVehicles {
   const keep: number[] = [];
   const tmp = { path: new Uint32Array(n), pi: new Uint8Array(n), vx: new Float32Array(n), vz: new Float32Array(n), px: new Float32Array(n), pz: new Float32Array(n), block: new Uint8Array(n), len: new Uint8Array(n) };
   const trailers = new Set<number>();
+  const fk = new Uint8Array(n), fsrc = new Uint16Array(n), fdst = new Uint16Array(n), fline = new Uint16Array(n), ftype = new Uint8Array(n), fsize = new Uint16Array(n), ftrail = new Uint16Array(n), fparent = new Uint16Array(n);
   for (let k = 0; k < n; k++) {
     tmp.vx[k] = s.f32(); s.f32(); tmp.vz[k] = s.f32(); // velocity
     tmp.px[k] = s.f32(); s.f32(); tmp.pz[k] = s.f32(); // position
     s.skip(4 * 4 + 4 + 16 * 4); // rotation, angle velocity, target positions 0-3
-    s.skip(2 + 2 + 2 + 2 + 1 + 1); // source/target building, line, transfer size/type, wait counter
+    fsrc[k] = s.u16(); fdst[k] = s.u16(); fline[k] = s.u16(); fsize[k] = s.u16(); ftype[k] = s.u8(); s.u8(); // wait counter
     tmp.block[k] = s.u8();
     s.u24(); // citizen units
     tmp.path[k] = s.u24(); tmp.pi[k] = s.u8(); s.u8(); // path, position index, last path offset
     const trailing = s.u16(), cargoParent = s.u16(); s.u16(); // custom
     if (trailing) trailers.add(trailing);
+    ftrail[k] = trailing; fparent[k] = cargoParent;
+    fk[k] = vehicleKind(names[infoIdx[k]] ?? '');
     const f = flags[live[k]];
     if (cargoParent || !(f & SPAWNED) || (f & WAITING_PATH) || !tmp.path[k]) continue;
     const info = names[infoIdx[k]] ?? '';
@@ -68,9 +91,20 @@ export function readVehicles(sd: SaveData): SaveVehicles {
   s.u32(); s.u32(); s.u8(); s.u32(); s.u32(); // traffic flow totals, vehicle counts
   endSection(s, end, 'VehicleManager');
   const ids = keep.filter((k) => !trailers.has(live[k] + 1));
+  // vehicle id = slot + 1; a lead's trailers add their load to it (a metro's cars, a train's wagons)
+  const slot = new Map<number, number>(live.map((v, k) => [v + 1, k]));
+  const leads: number[] = [];
+  for (let k = 0; k < n; k++) if (!fparent[k] && !trailers.has(live[k] + 1)) leads.push(k);
+  const fleet: Fleet = { n: leads.length, kind: new Uint8Array(leads.length), source: new Uint16Array(leads.length), target: new Uint16Array(leads.length),
+    line: new Uint16Array(leads.length), transferType: new Uint8Array(leads.length), transferSize: new Uint32Array(leads.length) };
+  leads.forEach((k, i) => {
+    let size = fsize[k];
+    for (let t = ftrail[k], g = 0; t && g < 64; g++) { const j = slot.get(t); if (j === undefined) break; size += fsize[j]; t = ftrail[j]; }
+    fleet.kind[i] = fk[k]; fleet.source[i] = fsrc[k]; fleet.target[i] = fdst[k]; fleet.line[i] = fline[k]; fleet.transferType[i] = ftype[k]; fleet.transferSize[i] = size;
+  });
   const pick = <T extends Uint8Array | Uint32Array | Float32Array>(a: T, ctor: new (n: number) => T) => { const o = new ctor(ids.length); ids.forEach((k, i) => (o[i] = a[k])); return o; };
   return { frame, n: ids.length, path: pick(tmp.path, Uint32Array), pathIndex: pick(tmp.pi, Uint8Array), velX: pick(tmp.vx, Float32Array), velZ: pick(tmp.vz, Float32Array),
-    posX: pick(tmp.px, Float32Array), posZ: pick(tmp.pz, Float32Array), block: pick(tmp.block, Uint8Array), length: pick(tmp.len, Uint8Array) };
+    posX: pick(tmp.px, Float32Array), posZ: pick(tmp.pz, Float32Array), block: pick(tmp.block, Uint8Array), length: pick(tmp.len, Uint8Array), fleet };
 }
 
 export function readPaths(sd: SaveData): SavePaths {

@@ -102,6 +102,11 @@ async function unit() {
   ok(pre.ok && pre.rules && pre.rules.laneMoves === undefined && pre.rules.turnBan.length === 1, 'rules from before lane moves still load');
   const badLanes = await loadSkysave(await encodeSkysave({ ...file, sim: { ...sim, rules: { ...(sim as any).rules, laneMoves: [{ from: 7, node: 2, to: 8, lanes: [4], targets: [[40]] }] } } as any }), city, step) as any;
   ok(badLanes.ok && badLanes.rules === undefined && badLanes.unavailable.includes('rules'), 'a lane move naming a lane a mask can\'t hold drops the rules');
+  const park = { id: 3, type: 'amusement', level: 5, weekResidents: 30, weekTourists: 96, totalVisitors: 49632, ticketPrice: 1061, ticketIncome: 0, capacity: 9606, attractiveness: 18 };
+  const parks = await loadSkysave(await encodeSkysave({ ...file, sim: { ...sim, city: { ...sim.city, parks: [park] } } as any }), city, step) as any;
+  ok(parks.ok && parks.city?.parks?.[0]?.ticketPrice === 1061, 'park areas load');
+  const badPark = await loadSkysave(await encodeSkysave({ ...file, sim: { ...sim, city: { ...sim.city, parks: [{ ...park, type: '<b>' }] } } as any }), city, step) as any;
+  ok(badPark.ok && badPark.city === null && badPark.unavailable.includes('city'), 'a park of an unknown type drops the city figures');
   // a part that doesn't check out is left out, like an unreadable part of a .crp; the rest still loads
   const broken = await loadSkysave(await encodeSkysave({ ...file, sim: { ...sim, traffic: { ids: Uint16Array.from([7, 8]), pct: Uint8Array.from([1]) }, controls: [{ seg: 7, node: 2, kind: 'banana' }], grids: { ...sim.grids, pollution: new Uint8Array(5) } } as any }), city, step) as any;
   ok(broken.ok && broken.traffic === null && broken.controls === null && broken.grids === null && broken.buildings !== null, 'malformed parts are dropped, the rest loads');
@@ -144,7 +149,7 @@ async function real() {
   console.log(`  .crp ${(crp.length / 1e6).toFixed(1)} MB (${(gzipSync(crp).length / 1e6).toFixed(1)} MB gzipped), loads in ${(tCrp / 1000).toFixed(1)} s; .skysave ${(file.length / 1e3).toFixed(0)} KB, loads in ${(tSky / 1000).toFixed(2)} s`);
   ok(file.length < 1e6, `a .skysave of the real save is under 1 MB (${(file.length / 1e3).toFixed(0)} KB)`);
   for (const k of Object.keys(s)) {
-    if (['ms', 'routing', 'ok'].includes(k)) continue;
+    if (['ms', 'routing', 'ok', 'people'].includes(k)) continue; // people: kept in the worker only, never in a .skysave
     ok(same(back[k] ?? null, s[k] ?? null), `real save: "${k}" is identical from the .skysave`);
   }
   ok(back.ok && same(back.context, context), 'real save: fares and tolls come along');
