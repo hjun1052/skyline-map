@@ -81,6 +81,8 @@ export function createSim(map: MLMap, deps: {
   onTrafficStyle?: (s: TrafficStyle) => void;
   /** a .skysave brought fares and toll prices: keep them (checked, and not over newer ones) */
   adoptContext?: (c: unknown) => Promise<void>;
+  /** the commute text in the place panel changed size (the page resizes that panel's sheet) */
+  onPanelResize?: () => void;
 }) {
   const st = {
     open: false, busy: false, step: '', file: '', id: 0, src: null as File | null,
@@ -176,6 +178,8 @@ export function createSim(map: MLMap, deps: {
 
   // ---------------------------------------------------------------- map layers
   function before() { return map.getLayersOrder().find((id) => map.getLayer(id)?.type === 'symbol'); }
+  /** where save layers go: under the commute lines when they are shown, so those stay on top whatever was drawn first */
+  function underCommute() { return map.getLayer(COMMUTE + '-line') ? COMMUTE + '-line' : before(); }
   /** heat grids sit on the ground: under roads and buildings, over land and lots */
   function firstRoadLayer() { return map.getLayersOrder().find((id) => (map.getLayer(id) as { source?: string } | undefined)?.source === 'roads'); }
   function removeLayers() {
@@ -218,7 +222,7 @@ export function createSim(map: MLMap, deps: {
           'line-opacity': ['step', ['zoom'], ['case', ['<', tv, floor], 0, ['==', ['get', 'brunnel'], 'tunnel'], 0.45, 0.95], DIR_ZOOM,
             ['case', ['<', tv, floor], 0, ['boolean', ['feature-state', 'td'], false], 0, ['==', ['get', 'brunnel'], 'tunnel'], 0.45, 0.95]] as ExpressionSpecification,
         },
-      }, before());
+      }, underCommute());
       const splitIds = st.mode === 'directional' ? [...st.dir].filter(([id, x]) => x.ok && st.traffic.has(id)).map(([id]) => id) : [];
       if (splitIds.length) {
         // each direction on the right of travel (left-hand-traffic saves get no split: sim/index.ts)
@@ -236,7 +240,7 @@ export function createSim(map: MLMap, deps: {
               'line-offset': ['interpolate', ['linear'], ['zoom'], DIR_ZOOM, 1.3 * sign * side, 16, 2.4 * sign * side, 18, 4.6 * sign * side],
               'line-opacity': ['case', ['!', ['boolean', ['feature-state', 'td'], false]], 0, ['<', v, floor], 0, ['==', ['get', 'brunnel'], 'tunnel'], 0.45, 0.95] as ExpressionSpecification,
             },
-          }, before());
+          }, underCommute());
         }
       }
     } else {
@@ -268,7 +272,7 @@ export function createSim(map: MLMap, deps: {
         // outline of the area the game keeps this grid for
         const ring = [[-half, -half], [half, -half], [half, half], [-half, half], [-half, -half]].map(([x, z]) => toLngLat(x, z));
         map.addSource(COVER, { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: ring } } });
-        map.addLayer({ id: COVER + '-line', type: 'line', source: COVER, paint: { 'line-color': '#5f6368', 'line-width': 1.5, 'line-dasharray': [2, 2], 'line-opacity': 0.8 } }, before());
+        map.addLayer({ id: COVER + '-line', type: 'line', source: COVER, paint: { 'line-color': '#5f6368', 'line-width': 1.5, 'line-dasharray': [2, 2], 'line-opacity': 0.8 } }, underCommute());
       }
     }
     syncChip();
@@ -460,7 +464,11 @@ export function createSim(map: MLMap, deps: {
   }
   function showCommute(c: Commute | null) {
     const box = document.querySelector<HTMLElement>('#panel .p-commute');
-    if (!c) { const o = box?.querySelector('.p-commute-out'); if (o) o.innerHTML = `<p>${esc(t('Not available for this building'))}</p>`; return; }
+    if (!c) {
+      if (box) { box.querySelector('.p-commute-out')!.innerHTML = `<p>${esc(t('Not available for this building'))}</p>`; box.querySelectorAll('[data-commute]').forEach((x) => x.setAttribute('aria-pressed', 'false')); }
+      deps.onPanelResize?.();
+      return;
+    }
     st.commute = c;
     drawCommute(c);
     if (c.places.length) {
@@ -477,7 +485,7 @@ export function createSim(map: MLMap, deps: {
     box.querySelector('.p-commute-out')!.innerHTML = c.total
       ? `<p><b>${esc(head)}</b><br>${esc(t('Half are within {d} in a straight line (an estimate of distance, not of travel time).', { d: fmtDist(c.median) }))}</p><button class="link-btn" data-commute-hide>${esc(t('Hide from map'))}</button>`
       : `<p>${esc(t('Nobody on the map is linked to this building in the save.'))}</p>`;
-    sheet.refresh();
+    deps.onPanelResize?.();
   }
   // the buttons live in the place panel (main.ts), not in this card
   document.addEventListener('click', (e) => {
@@ -493,6 +501,7 @@ export function createSim(map: MLMap, deps: {
     const box = b.closest<HTMLElement>('.p-commute')!;
     box.querySelectorAll('[data-commute]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
     box.querySelector('.p-commute-out')!.innerHTML = `<p>${esc(t('Reading the save…'))}</p>`;
+    deps.onPanelResize?.();
     askCommute(Number(box.dataset.bld), b.dataset.commute as CommuteKind);
   });
 
