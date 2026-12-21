@@ -9,6 +9,8 @@ const NC = 1048576, NU = 524288, NI = 65536;
 
 // Citizen.Flags (Citizen.cs:9) / CitizenUnit.Flags (CitizenUnit.cs:7)
 const C_DEAD = 0x8, C_MOVING_IN = 0x20, C_LOCATION_SHIFT = 19, LOC_VISIT = 2;
+// CitizenInstance.Flags: m_targetBuilding is a net node (the next stop of a tour), not a building
+const TARGET_IS_NODE = 0x8000000;
 const U_HOME = 0x10, U_WORK = 0x20, U_VISIT = 0x40, U_STUDENT = 0x100, U_HOTEL = 0x200;
 
 /**
@@ -62,7 +64,9 @@ export interface SavePeople {
   touristType: Uint8Array;
   /** building of the citizen's Home / Work / Student / Visit / Hotel unit, 0 = none */
   home: Uint16Array; work: Uint16Array; school: Uint16Array; visit: Uint16Array; hotel: Uint16Array;
-  /** CitizenInstance of every citizen on the move: its citizen, the building it left and the one it heads for, its path unit */
+  /** CitizenUnits: 5 citizen slots each (0 = empty) at members[u * 5], and the next unit of the chain (0 = last) */
+  units: { members: Uint32Array; next: Uint32Array };
+  /** CitizenInstance of every citizen on the move: its citizen, the building it left and the one it heads for (0 = none, or a stop of a tour), its path unit */
   trips: { citizen: Uint32Array; source: Uint16Array; target: Uint16Array; path: Uint32Array; pathIndex: Uint8Array };
 }
 
@@ -125,7 +129,7 @@ export function readCitizens(sd: SaveData, b: SaveBuildings): { occupancy: Build
     const c = s.u24(), path = s.u24();
     const pi = s.u8(); // >> 1 = position in the path unit, as for vehicles
     s.skip(3 + extra);
-    const src = s.u16(), dst = s.u16();
+    const src = s.u16(), dst = iflags[i] & TARGET_IS_NODE ? (s.u16(), 0) : s.u16();
     if (c && location(cflags[c]) === 3 && !(cflags[c] & C_DEAD)) { tc.push(c); ts.push(src); tt2.push(dst); tp.push(path); tpi.push(pi); }
   }
   s.skip(8); // oldest original resident (temp, final), fully educated original residents
@@ -162,5 +166,5 @@ export function readCitizens(sd: SaveData, b: SaveBuildings): { occupancy: Build
     if (hasV) o.visitors[id] = visitors;
   }
   const trips = { citizen: Uint32Array.from(tc), source: Uint16Array.from(ts), target: Uint16Array.from(tt2), path: Uint32Array.from(tp), pathIndex: Uint8Array.from(tpi) };
-  return { occupancy: o, people: { flags: cflags, age, touristType, home, work, school, visit, hotel, trips } };
+  return { occupancy: o, people: { flags: cflags, age, touristType, home, work, school, visit, hotel, trips, units: { members, next } } };
 }

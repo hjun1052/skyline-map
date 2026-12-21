@@ -9,6 +9,7 @@ import { readBuildings } from './buildings';
 import { readCitizens, CF, type BuildingOccupancy, type SavePeople } from './citizens';
 import { aggregatePeople, buildingCentres, type SimPeople } from './people';
 import { areasOf, type Areas } from './areas';
+import { ridersOf, OUTSIDE } from './riders';
 import { TOURIST_TYPES } from './visit';
 import { readTransport, type SaveLine } from './transport';
 import { readCityStats, type CityStats } from './city';
@@ -187,7 +188,11 @@ export async function loadSim(buf: ArrayBuffer, city: CityData, step: (s: string
     const buildings = cit ? buildingsOf(city, m.bld, cit.occupancy, bld) : null;
     // computed from data already read: a failure here is a bug, logged without marking any section unreadable
     let people: SimPeople | undefined, areas: Areas | null = null;
-    try { if (cit) areas = areasOf(cit.people, bld.happiness, buildingCentres(city), (b) => m.bld[b] === M.Verified); if (cit) people = aggregatePeople(cit.people, paths, veh?.fleet ?? null, (b) => m.bld[b] === M.Verified); if (cit && people && veh && paths) people.locals = localsOf(city, m.seg, cit.people, veh, paths); if (buildings && people) buildings.tourists = touristsOf(buildings.ids, people.tourists5); } catch (err) { console.warn('[atlas] sim: people', err); }
+    try { if (cit) areas = areasOf(cit.people, bld.happiness, buildingCentres(city), (b) => m.bld[b] === M.Verified); if (cit) people = aggregatePeople(cit.people, paths, veh?.fleet ?? null, (b) => m.bld[b] === M.Verified); if (cit && people && veh && paths) {
+      people.locals = localsOf(city, m.seg, cit.people, veh, paths);
+      const outside = (b: number) => /Connection$/.test(bld.prefabNames[bld.prefab[b]] ?? '');
+      people.riders = ridersOf(cit.people, paths, veh.fleet, city, onLines(veh.fleet, city, m.line), (s) => m.seg[s] === M.Verified, (s) => / Line$/.test(net.prefabNames[net.segPrefab[s]] ?? ''), (b) => (!b ? 0 : outside(b) ? OUTSIDE : m.bld[b] === M.Verified ? b : 0));
+    } if (buildings && people) buildings.tourists = touristsOf(buildings.ids, people.tourists5); } catch (err) { console.warn('[atlas] sim: people', err); }
     const tmpeData = tryRead('tmpe', () => readTmpe(sd.modData));
     const tmpe = tmpeData ? tmpeOf(simCity, tmpeData, net, m.seg) : null;
     const rules = tryRead('rules', () => buildRules(simCity, net, m.seg, tmpeData, sd.leftHandTraffic)) ?? undefined;
@@ -272,9 +277,14 @@ function localsOf(city: CityData, seg: Uint8Array, p: SavePeople, veh: SaveVehic
   return { rides: tripsOf(p.trips.path.filter(resident), p.trips.pathIndex.filter(resident), paths, (s) => kind[s] === 2), drives: tripsOf(veh.path.filter(offLine), veh.pathIndex.filter(offLine), paths, (s) => kind[s] === 1) };
 }
 
-function lineVehiclesOf(f: Fleet, city: CityData, lm: Uint8Array): LineVehicles {
+/** the vehicles (index in the fleet) of matched lines that head for one of their line's stops */
+function onLines(f: Fleet, city: CityData, lm: Uint8Array): number[] {
   const stops = new Map(city.transports.map((t) => [t.id, new Set(t.stops)]));
-  const on = Array.from(f.line.keys()).filter((i) => f.line[i] && lm[f.line[i]] === M.Verified && stops.get(f.line[i])?.has(f.target[i]));
+  return Array.from(f.line.keys()).filter((i) => f.line[i] && lm[f.line[i]] === M.Verified && stops.get(f.line[i])?.has(f.target[i]));
+}
+
+function lineVehiclesOf(f: Fleet, city: CityData, lm: Uint8Array): LineVehicles {
+  const on = onLines(f, city, lm);
   return { line: Uint16Array.from(on, (i) => f.line[i]), stop: Uint16Array.from(on, (i) => f.target[i]), x: Float32Array.from(on, (i) => f.x[i]), z: Float32Array.from(on, (i) => f.z[i]),
     riders: Uint16Array.from(on, (i) => Math.min(65535, f.transferSize[i])) };
 }

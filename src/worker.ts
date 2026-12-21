@@ -14,6 +14,7 @@ import type { CityData } from './parse';
 import type { LaneCatalog } from './lane-infer';
 import { loadSim, transferables, type SimData } from './sim';
 import { commuteOf, buildingCentres, type SimPeople } from './sim/people';
+import { lineRidersOf } from './sim/riders';
 import { localsOn } from './sim/locals';
 import { isSkysave, loadSkysave, makeSkysave } from './skysave';
 import { readVellummap, vellumToCity, vellumIdentities, isZip, FormatError } from './vellummap';
@@ -34,6 +35,8 @@ const schemCache = new Map<string, unknown>();
 
 let lastHeight: { h: Float32Array; size: number } | null = null;
 let lastCity: CityData | null = null;
+/** station name per stop node of that map */
+let stopNames = new Map<number, string>();
 /** the loaded save's full result (with its routing rules and prefabs), for exporting a .skysave of it, and the map it is for */
 let lastSim: { sim: SimData; city: CityData } | null = null;
 /** the loaded save's citizens and vehicles added up (sim/people.ts); the page asks for one building at a time ('commute') */
@@ -104,6 +107,7 @@ self.onmessage = async (e: MessageEvent) => {
         vellumCtx.stopNames = built.stopNames ?? new Map();
         vellumCtx.closable = { sources: { roads: { features: built.sources.roads.features.map((f) => ({ properties: f.properties })) }, rails: { features: built.sources.rails.features.map((f) => ({ properties: f.properties })) } } };
       }
+      stopNames = built.stopNames ?? new Map();
       delete built.stopNames;
       schemInput = built.schem ?? null; schemCache.clear();
       delete built.schem;
@@ -196,6 +200,11 @@ self.onmessage = async (e: MessageEvent) => {
       const lp = lastPeople && lastPeople.city === lastCity ? lastPeople : null;
       if (lp && !lp.centres) lp.centres = buildingCentres(lp.city);
       self.postMessage({ type: 'commute', id: msg.id, result: lp ? commuteOf(lp.people, lp.centres!, msg.building, msg.kind) : null });
+    } else if (msg.type === 'riders') {
+      // who is on one line now (sim/riders.ts); null as for 'commute', or when the save's vehicles weren't read
+      const lp = lastPeople && lastPeople.city === lastCity ? lastPeople : null;
+      if (lp && !lp.centres) lp.centres = buildingCentres(lp.city);
+      self.postMessage({ type: 'riders', id: msg.id, result: lp?.people.riders ? lineRidersOf(lp.people.riders, msg.line, lp.centres!, stopNames, lp.city.nodes) : null });
     } else if (msg.type === 'simClear') {
       simToken++; lastSim = null; lastPeople = null;
       router?.clearRules(); router?.clearTraffic(); router?.clearControls();
