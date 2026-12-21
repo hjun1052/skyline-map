@@ -13,6 +13,7 @@
 // A .skysave is tied to the export it was made from by a fingerprint of that map (ids, positions and connections), so it
 // is never applied to another map. Files can come from anyone (Send to Phone, Discord), so everything is checked before
 // use: sizes, types and ranges; anything that doesn't check out is left out, as an unreadable part of a .crp would be.
+import { AREA_KEYS, AREA_RES } from './sim/areas';
 import type { CityData } from './parse';
 import type { SimData, SimResult, RoadFact } from './sim';
 import type { SavePrefabs } from './lane-infer';
@@ -177,6 +178,7 @@ const check: { [K in keyof Skysave['sim']]?: (x: any) => boolean } = {
   lines: (x) => Array.isArray(x) && x.every((l: any) => isObj(l) && isInt(l.id) && ['residents', 'tourists', 'lastResidents', 'lastTourists'].every((k) => isNum(l[k]))
     && Array.isArray(l.ageShares) && l.ageShares.length === 5 && l.ageShares.every(isNum) && numOrNull(l.tripsSaved) && (l.ticketPrice === undefined || numOrNull(l.ticketPrice))),
   lineVehicles: (x) => isObj(x) && x.line?.length <= 16384 /* VehicleManager.MAX_VEHICLE_COUNT */ && allTA(x, ['line', 'stop', 'riders'], Uint16Array) && allTA(x, ['x', 'z'], Float32Array) && sameLen(x, ['line', 'stop', 'riders', 'x', 'z']) && [...x.x, ...x.z].every(isNum),
+  areas: (x) => isObj(x) && allTA(x, AREA_KEYS, Uint32Array) && x.cell.length <= AREA_RES * AREA_RES && sameLen(x, AREA_KEYS) && x.cell.every((c: number) => c < AREA_RES * AREA_RES),
   controls: (x) => Array.isArray(x) && x.every((c: any) => isObj(c) && isInt(c.seg) && isInt(c.node) && (c.kind === 'signal' || c.kind === 'stop' || c.kind === 'yield')),
   city: (x) => cityOk(x),
   rules: (x) => isObj(x)

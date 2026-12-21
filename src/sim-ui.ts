@@ -15,11 +15,12 @@ import { iconDataUrl } from './icons';
 type Feature = FC['features'][number];
 type TmSeg = NonNullable<SimData['tmpe']>['segs'][number];
 import { toLngLat, COMPASS } from './geo';
+import { AREA_CELL, AREA_LAYERS, AREA_MIN, AREA_RES, areaAverage, areaValue, type AreaLayer, type Areas } from './sim/areas';
 import { roadWidth } from './style';
 import { t, tn, locale } from './i18n';
 import { bottomSheet, isPhone } from './sheet';
 
-type Layer = 'none' | 'traffic' | 'landValue' | 'noise' | 'pollution' | 'crime';
+type Layer = 'none' | 'traffic' | 'landValue' | 'noise' | 'pollution' | 'crime' | AreaLayer;
 const LAYERS: Layer[] = ['none', 'traffic', 'landValue', 'noise', 'pollution', 'crime'];
 const TRAFFIC = 'sim-traffic', RASTER = 'sim-grid', COVER = 'sim-cover', COMMUTE = 'sim-commute', VISIT = 'sim-visit';
 /** how many places the tourist ranking lists and pins */
@@ -41,7 +42,18 @@ const RAMPS: Record<Exclude<Layer, 'none' | 'traffic'>, string[]> = {
   noise: ['#efe7f6', '#cbb7e3', '#9e86c8', '#7350ae', '#4a1486'],
   pollution: ['#fff1d6', '#f3c78a', '#d9904a', '#a8582a', '#6e3510'],
   crime: ['#fff3c4', '#fdc77a', '#f88d4f', '#e04a3a', '#a50f2d'],
+  population: ['#fee0b6', '#fdb072', '#f27a4a', '#cf3524', '#7f0d0d'],
+  young: ['#e0f3f0', '#a2d9ce', '#5fb8a8', '#2a8c7c', '#00584c'],
+  senior: ['#f3e6f5', '#d9b3e0', '#b57cc4', '#8b479f', '#571d6b'],
+  graduates: ['#fddfe6', '#f9aac2', '#ec669d', '#b8227f', '#650a5c'],
+  wealthy: ['#fbf1cf', '#f0d480', '#d9ae3c', '#a87a1c', '#66470c'],
+  happy: ['#d7483b', '#f0a35e', '#f3e08a', '#93cb74', '#2b9348'],
+  day: ['#4b3f9e', '#9a92cf', '#eeeaf0', '#f4b26a', '#d95f0e'],
 };
+/** the shares at the two ends of a resident layer's colours (population: 0 to nearly the city's fullest square) */
+const AREA_RANGE: Record<Exclude<AreaLayer, 'population'>, [number, number]> = { young: [0.2, 0.6], senior: [0, 0.3], graduates: [0, 1], wealthy: [0, 1], happy: [0.6, 1], day: [0, 1] };
+const AREA_NAMES: Record<AreaLayer, string> = { population: 'Where people live', young: 'Children and teens', senior: 'Seniors', graduates: 'Highly educated', wealthy: 'High wealth', happy: 'Happiness', day: 'Day and night' };
+const isArea = (l: Layer): l is AreaLayer => (AREA_LAYERS as Layer[]).includes(l);
 // i18n-keys
 void ['Simulation data', 'Close', 'Enhance your map with real traffic, population, transit, and other data from your Cities: Skylines save.',
   'Choose a save (.crp)', 'Tip: in the CSLMapView mod options, turn on “Auto export on saving game”. Every time you save, the mod writes a map export of the same moment, so the save and the export always match.',
@@ -75,7 +87,7 @@ void ['Simulation data', 'Close', 'Enhance your map with real traffic, populatio
   'Passengers per week', '{res} residents · {tour} tourists', 'Last full week', 'Car trips saved', 'as the game shows it',
   'Simulation data loaded', 'Simulation data removed', 'Used for directions',
   'General', 'Sightseeing', 'Shopping', 'Business', 'Nature', 'Park', 'Amusement park', 'Zoo', 'Nature reserve',
-  'Vehicles now', 'Passengers aboard now', 'Tourists now', 'Tourists now, whole place', 'Level', 'Visitors last week', 'Entrance fee, average last week', 'Visitors since it opened', 'Attractiveness', 'Ticket',
+  'Where people live', 'Children and teens', 'Seniors', 'High wealth', 'Day and night', 'Vehicles now', 'Passengers aboard now', 'Tourists now', 'Tourists now, whole place', 'Level', 'Visitors last week', 'Entrance fee, average last week', 'Visitors since it opened', 'Attractiveness', 'Ticket',
   'Directions, reach and closures now follow the traffic rules in your save: {list}.', 'Left-hand traffic: one-way directions and per-direction rules aren\'t applied yet.', 'Traffic density changes travel times only when you switch on traffic-aware routing in Directions, and then only as an estimate.'];
 // end i18n-keys
 
@@ -262,6 +274,8 @@ export function createSim(map: MLMap, deps: {
           }, underCommute());
         }
       }
+    } else if (isArea(st.layer)) {
+      if (d.areas) drawAreas(d.areas, st.layer);
     } else {
       const g = d.grids;
       if (!g) return;
@@ -296,12 +310,34 @@ export function createSim(map: MLMap, deps: {
     }
     syncChip();
   }
+  /** resident layers: whole squares, not smoothed, since each one is a count of its own */
+  function drawAreas(a: Areas, l: AreaLayer) {
+    const [lo, hi] = areaEnds(a, l), ramp = RAMPS[l].map(hexRgb), px = 8;
+    const cv = document.createElement('canvas'); cv.width = cv.height = AREA_RES * px;
+    const c = cv.getContext('2d')!;
+    for (let i = 0; i < a.cell.length; i++) {
+      const v = areaValue(a, i, l);
+      if (v === null) continue;
+      const k = Math.max(0, Math.min(1, (v - lo) / (hi - lo)));
+      c.fillStyle = `rgb(${rampAt(ramp, l === 'population' ? Math.sqrt(k) : k).join()})`;
+      c.fillRect((a.cell[i] % AREA_RES) * px, (AREA_RES - 1 - Math.floor(a.cell[i] / AREA_RES)) * px, px, px); // row 0 = north (+z)
+    }
+    const h = AREA_RES * AREA_CELL / 2;
+    map.addSource(RASTER, { type: 'image', url: cv.toDataURL('image/png'), coordinates: [toLngLat(-h, h), toLngLat(h, h), toLngLat(h, -h), toLngLat(-h, -h)] as [[number, number], [number, number], [number, number], [number, number]] });
+    map.addLayer({ id: RASTER, type: 'raster', source: RASTER, paint: { 'raster-opacity': 0.8, 'raster-resampling': 'nearest', 'raster-fade-duration': 0 } }, firstRoadLayer() ?? before());
+  }
+  /** the values at the ends of a resident layer's colours */
+  function areaEnds(a: Areas, l: AreaLayer): [number, number] {
+    if (l !== 'population') return AREA_RANGE[l];
+    const v = [...a.residents].filter(Boolean).sort((x, y) => x - y);
+    return [0, Math.max(10, Number((v[Math.floor(v.length * 0.98)] ?? 0).toPrecision(2)))];
+  }
   function hexRgb(h: string): [number, number, number] { return [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]; }
   function rampAt(r: [number, number, number][], k: number): [number, number, number] {
     const p = k * (r.length - 1), i = Math.min(r.length - 2, Math.floor(p)), f = p - i;
     return [0, 1, 2].map((j) => Math.round(r[i][j] + (r[i + 1][j] - r[i][j]) * f)) as [number, number, number];
   }
-  function layerName(l: Layer) { return t(l === 'none' ? 'Off' : l === 'traffic' ? 'Traffic' : l === 'landValue' ? 'Land value' : l === 'noise' ? 'Noise' : l === 'pollution' ? 'Ground pollution' : 'Crime'); }
+  function layerName(l: Layer) { return t(isArea(l) ? AREA_NAMES[l] : l === 'none' ? 'Off' : l === 'traffic' ? 'Traffic' : l === 'landValue' ? 'Land value' : l === 'noise' ? 'Noise' : l === 'pollution' ? 'Ground pollution' : 'Crime'); }
   function syncChip() {
     legendChip.hidden = st.open || !st.data || st.layer === 'none';
     const dirLabel = st.layer === 'traffic' && st.mode === 'directional' && st.data?.trafficDir?.ids.length;
@@ -314,10 +350,23 @@ export function createSim(map: MLMap, deps: {
   }
   function legend(l: Layer) {
     if (l === 'none') return '';
+    if (isArea(l)) return areaLegend(l);
     const [lo, hi] = l === 'traffic' ? [t('Free-flowing'), t('Jammed')] : [l === 'landValue' ? t('Low') : t('None'), t('High')];
     const note = l === 'traffic' ? (st.style === 'simple' ? t('Roads without slowdowns keep their usual colour.') + ' ' : '') + t('Matched roads only. The game\'s traffic view shows the same value.') + (st.dir.size && st.mode === 'directional' ? ' ' + t('Zoomed in, two-way roads with enough vehicles show one estimated line per direction; other roads keep the game\'s combined value.') : '') : l === 'pollution' ? t('Whole map.') : t('The game records this only for the central 25 tiles.');
     const simple = l === 'traffic' ? `<label class="switch-row sim-simple"><input type="checkbox" data-tstyle ${st.style === 'simple' ? 'checked' : ''}> <span><span>${esc(t('Simple view'))}</span><span class="switch-hint">${esc(t('Only slow and jammed roads are coloured.'))}</span></span></label>` : '';
     return `<div class="sim-legend">${legendBar(l)}<div class="sim-legend-ends"><span>${esc(lo)}</span><span>${esc(hi)}</span></div>${simple}<p class="sim-note">${esc(note)}</p></div>`;
+  }
+
+  function areaLegend(l: AreaLayer) {
+    const a = st.data?.areas;
+    if (!a) return '';
+    const [lo, hi] = areaEnds(a, l), avg = l === 'population' || l === 'day' ? null : areaAverage(a, l), share = (v: number) => pct(Math.round(v * 100));
+    const ends = l === 'population' ? ['0', t('{n} or more', { n: num(hi) })] : l === 'day' ? [t('Fuller at night'), t('Fuller by day')] : [lo ? t('{v} or less', { v: share(lo) }) : share(lo), hi < 1 ? t('{v} or more', { v: share(hi) }) : share(hi)];
+    const what = l === 'population' ? t('Residents per square of 160 m.')
+      : l === 'day' ? t('An estimate for squares of 160 m: by day, people are where they work or study; by night, at home. Tourists aren\'t counted.')
+      : (l === 'graduates' ? t('Share of adults who finished all three levels of school.') : l === 'wealthy' ? t('Share of residents the game counts as high wealth, which follows the level of their home.')
+        : l === 'happy' ? t('Average happiness of the homes, by number of residents.') : t('Share of residents.')) + ' ' + t('Squares of 160 m with fewer than {n} residents are left out.', { n: AREA_MIN });
+    return `<div class="sim-legend">${legendBar(l)}<div class="sim-legend-ends"><span>${esc(ends[0])}</span>${avg === null ? '' : `<span>${esc(t('City average {v}', { v: share(avg) }))}</span>`}<span>${esc(ends[1])}</span></div><p class="sim-note">${esc(what)}</p></div>`;
   }
 
   // ---------------------------------------------------------------- panel
@@ -392,8 +441,9 @@ export function createSim(map: MLMap, deps: {
     return `<h4>${t('Used for directions')}</h4><p class="sim-note sim-rules">${[rules, traffic].filter(Boolean).join(' ')}</p>`;
   }
   function layerPicker(d: SimData) {
+    const chips = (ls: Layer[]) => ls.map((l) => `<button role="radio" aria-checked="${st.layer === l}" data-layer="${l}">${esc(layerName(l))}</button>`).join('');
     const avail = (l: Layer) => l === 'none' || (l === 'traffic' ? !!d.traffic : !!d.grids);
-    return `<h4>${t('Map layer')}</h4><div class="sim-layers" role="radiogroup">${LAYERS.filter(avail).map((l) => `<button role="radio" aria-checked="${st.layer === l}" data-layer="${l}">${esc(layerName(l))}</button>`).join('')}</div>${legend(st.layer)}`;
+    return `<h4>${t('Map layer')}</h4><div class="sim-layers" role="radiogroup">${chips(LAYERS.filter(avail))}</div>${d.areas?.cell.length ? `<h5>${t('Residents')}</h5><div class="sim-layers" role="radiogroup" aria-label="${esc(t('Residents'))}">${chips(AREA_LAYERS)}</div>` : ''}${legend(st.layer)}`;
   }
   function cityStats(d: SimData) {
     const c = d.city;

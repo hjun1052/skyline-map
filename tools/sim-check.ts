@@ -18,8 +18,9 @@ import { buildRules } from '../src/sim/rules';
 import { laneStep } from '../src/sim/lanes';
 import { readTmpe } from '../src/sim/tmpe';
 import { commuteOf, buildingCentres, aggregatePeople } from '../src/sim/people';
-import { readCitizens } from '../src/sim/citizens';
+import { readCitizens, CF } from '../src/sim/citizens';
 import { readCityStats } from '../src/sim/city';
+import { AREA_KEYS, areaValue } from '../src/sim/areas';
 import { coverHalf, localsOn, tripsOf } from '../src/sim/locals';
 import { parkFee, touristPlaces } from '../src/sim/visit';
 import { vehicleKind, VEHICLE_KINDS } from '../src/sim/vehicles';
@@ -104,6 +105,15 @@ async function main() {
   // the fee isn't in the save (ticketPrice only scales an asset default): it comes out of the week's income, always a whole number of cents here
   const fees = [126, 124, 121, 125, 123].map((id) => { const p = r.ok ? r.city?.parks?.find((x) => x.id === id) : undefined; return p ? parkFee(p) : undefined; });
   check(fees.join() === '2122,566,1200,171,', `park fees from last week's income: ${fees.map((f) => f ?? 'none').join(', ')} cents`);
+  // residents per 160 m square: every living resident with a matched home once at home, and once by day
+  const ar = r.areas!, tot = (k: (typeof AREA_KEYS)[number]) => ar[k].reduce((x, y) => x + y, 0), ppl = readCitizens(sd, bld).people;
+  let homed = 0, kids = 0; for (let i = 1; i < ppl.flags.length; i++) if (ppl.flags[i] && !(ppl.flags[i] & (CF.dead | CF.tourist)) && centres.has(ppl.home[i])) { homed++; if (ppl.age[i] < 45) kids++; }
+  check(tot('residents') === homed && homed === 204868 && tot('young') === kids && tot('young') + tot('adults') === homed && tot('day') <= homed && tot('day') > homed * 0.95, `${tot('residents')} residents in ${ar.cell.length} squares, ${kids} of them children or teens; ${tot('day')} placed by day`);
+  check(ar.cell.every((x, i) => (!i || x > ar.cell[i - 1]) && ar.senior[i] <= ar.adults[i] && ar.graduates[i] <= ar.adults[i] && ar.wealthy[i] <= ar.residents[i] && ar.happy[i] <= ar.residents[i] * 100), 'no square has more of a group than it has people');
+  const spot = c.buildings.find((x) => ppl.home.includes(x.id))!, [sx, sz] = centres.get(spot.id)!, sq = ar.cell.indexOf((Math.floor(sz / 160) + 54) * 108 + Math.floor(sx / 160) + 54);
+  check(sq >= 0 && ar.residents[sq] > 0, 'a home is counted in the square it stands in');
+  const few = { residents: [19], young: [5], senior: [0], adults: [14], graduates: [7], wealthy: [0], happy: [1900], day: [1] };
+  check(areaValue(few, 0, 'young') === null && areaValue(few, 0, 'population') === 19 && areaValue(few, 0, 'day') === 0.05, 'no share from fewer than 20 people');
   // locals: trips under way, compared with routes. A trip covers its own route; the same roads the other way round are not it
   const lo = pp!.locals!, seq = (t: { start: Uint32Array; seg: Uint16Array }, i: number) => [...t.seg.subarray(t.start[i], t.start[i + 1])];
   const longest = Array.from({ length: lo.drives.start.length - 1 }, (_, i) => i).sort((x, y) => lo.drives.start[y + 1] - lo.drives.start[y] - lo.drives.start[x + 1] + lo.drives.start[x])[0];
