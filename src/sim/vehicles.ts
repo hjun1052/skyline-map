@@ -38,6 +38,8 @@ export interface Fleet {
   /** m_transferType (TransferManager.TransferReason) and m_transferSize summed over the vehicle's trailers: passengers
    *  aboard on transit, the load on cargo */
   transferType: Uint8Array; transferSize: Uint32Array;
+  /** first citizen units (passenger lists) of vehicle i and its trailers: units[unitStart[i]]..units[unitStart[i + 1]] */
+  unitStart: Uint32Array; units: Uint32Array;
 }
 export interface SavePaths {
   /** per path unit: first position in pos*, position count, next unit */
@@ -70,14 +72,14 @@ export function readVehicles(sd: SaveData): SaveVehicles {
   const keep: number[] = [];
   const tmp = { path: new Uint32Array(n), pi: new Uint8Array(n), vx: new Float32Array(n), vz: new Float32Array(n), px: new Float32Array(n), pz: new Float32Array(n), block: new Uint8Array(n), len: new Uint8Array(n) };
   const trailers = new Set<number>();
-  const fk = new Uint8Array(n), fsrc = new Uint16Array(n), fdst = new Uint16Array(n), fline = new Uint16Array(n), ftype = new Uint8Array(n), fsize = new Uint16Array(n), ftrail = new Uint16Array(n), fparent = new Uint16Array(n);
+  const fk = new Uint8Array(n), fsrc = new Uint16Array(n), fdst = new Uint16Array(n), fline = new Uint16Array(n), ftype = new Uint8Array(n), fsize = new Uint16Array(n), ftrail = new Uint16Array(n), fparent = new Uint16Array(n), funit = new Uint32Array(n);
   for (let k = 0; k < n; k++) {
     tmp.vx[k] = s.f32(); s.f32(); tmp.vz[k] = s.f32(); // velocity
     tmp.px[k] = s.f32(); s.f32(); tmp.pz[k] = s.f32(); // position
     s.skip(4 * 4 + 4 + 16 * 4); // rotation, angle velocity, target positions 0-3
     fsrc[k] = s.u16(); fdst[k] = s.u16(); fline[k] = s.u16(); fsize[k] = s.u16(); ftype[k] = s.u8(); s.u8(); // wait counter
     tmp.block[k] = s.u8();
-    s.u24(); // citizen units
+    funit[k] = s.u24();
     tmp.path[k] = s.u24(); tmp.pi[k] = s.u8(); s.u8(); // path, position index, last path offset
     const trailing = s.u16(), cargoParent = s.u16(); s.u16(); // custom
     if (trailing) trailers.add(trailing);
@@ -99,12 +101,16 @@ export function readVehicles(sd: SaveData): SaveVehicles {
   const leads: number[] = [];
   for (let k = 0; k < n; k++) if (!fparent[k] && !trailers.has(live[k] + 1)) leads.push(k);
   const fleet: Fleet = { n: leads.length, kind: new Uint8Array(leads.length), source: new Uint16Array(leads.length), target: new Uint16Array(leads.length),
-    line: new Uint16Array(leads.length), x: new Float32Array(leads.length), z: new Float32Array(leads.length), transferType: new Uint8Array(leads.length), transferSize: new Uint32Array(leads.length) };
+    line: new Uint16Array(leads.length), x: new Float32Array(leads.length), z: new Float32Array(leads.length), transferType: new Uint8Array(leads.length), transferSize: new Uint32Array(leads.length), unitStart: new Uint32Array(leads.length + 1), units: new Uint32Array(0) };
+  const units: number[] = [];
   leads.forEach((k, i) => {
     let size = fsize[k];
-    for (let t = ftrail[k], g = 0; t && g < 64; g++) { const j = slot.get(t); if (j === undefined) break; size += fsize[j]; t = ftrail[j]; }
+    if (funit[k]) units.push(funit[k]);
+    for (let t = ftrail[k], g = 0; t && g < 64; g++) { const j = slot.get(t); if (j === undefined) break; size += fsize[j]; if (funit[j]) units.push(funit[j]); t = ftrail[j]; }
+    fleet.unitStart[i + 1] = units.length;
     fleet.kind[i] = fk[k]; fleet.source[i] = fsrc[k]; fleet.target[i] = fdst[k]; fleet.line[i] = fline[k]; fleet.x[i] = tmp.px[k]; fleet.z[i] = tmp.pz[k]; fleet.transferType[i] = ftype[k]; fleet.transferSize[i] = size;
   });
+  fleet.units = Uint32Array.from(units);
   const pick = <T extends Uint8Array | Uint32Array | Float32Array>(a: T, ctor: new (n: number) => T) => { const o = new ctor(ids.length); ids.forEach((k, i) => (o[i] = a[k])); return o; };
   return { frame, n: ids.length, path: pick(tmp.path, Uint32Array), pathIndex: pick(tmp.pi, Uint8Array), velX: pick(tmp.vx, Float32Array), velZ: pick(tmp.vz, Float32Array),
     posX: pick(tmp.px, Float32Array), posZ: pick(tmp.pz, Float32Array), block: pick(tmp.block, Uint8Array), onLine: Uint8Array.from(ids, (k) => (fline[k] ? 1 : 0)), length: pick(tmp.len, Uint8Array), fleet };

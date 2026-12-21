@@ -720,6 +720,9 @@ body.closure-open .maplibregl-canvas { cursor: crosshair; }
 .locals-note b { font-weight: 600; color: var(--text); }
 .arr-h { margin: 8px 22px 2px; font-size: 13px; font-weight: 600; }
 .arr-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 22px; text-align: left; }
+.ride-key { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.ride-key i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; }
+.ride-key .ring { background: #fff; box-shadow: inset 0 0 0 2px #202124; }
 .arr-row:hover { background: var(--hover); }
 .arr-row .swatch { flex: none; margin: 0; }
 .arr-row .nm { flex: 1; min-width: 0; }

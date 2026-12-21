@@ -9,6 +9,7 @@ import type { BuiltCity, FC } from './build';
 import type { SimResult, SimData, SimFailure, SimLine, Arrival } from './sim';
 import { fmtTime } from './directions';
 import type { Commute, CommuteKind } from './sim/people';
+import type { LineRiders } from './sim/riders';
 import { touristPlaces, parkFee, VISIT_PARKS, type TouristPlace } from './sim/visit';
 import { iconDataUrl } from './icons';
 
@@ -32,6 +33,8 @@ const PIN = '#c5221f';
 const PARK_NAMES: Record<string, string> = { park: 'Park', amusement: 'Amusement park', zoo: 'Zoo', nature: 'Nature reserve' };
 /** commute lines: work trips orange, school trips blue (the same in light and dark themes) */
 const COMMUTE_COLOR: Record<CommuteKind, string> = { workers: '#e8710a', jobs: '#e8710a', students: '#1a73e8', schools: '#1a73e8' };
+/** a line's riders: where they set off, where they are going */
+const RIDE_FROM = '#1a73e8', RIDE_TO = '#d93025';
 /** from this zoom, two-way roads with a directional estimate show one line per direction */
 const DIR_ZOOM = 14;
 const IMM_HALF = 128 * 38.4; // immaterial grid: 256 cells of 38.4 m, central 25 tiles only
@@ -114,8 +117,8 @@ export function createSim(map: MLMap, deps: {
   const st = {
     open: false, busy: false, step: '', file: '', id: 0, src: null as File | null,
     data: null as SimData | null, fail: null as SimFailure | null,
-    /** the commute view on the map: the request in flight and the last answer (kept to redraw after a style change) */
-    commuteReq: 0, commute: null as Commute | null,
+    /** the commute or riders view on the map: the request in flight, and how to draw the last answer again after a style change */
+    commuteReq: 0, commute: null as (() => void) | null,
     layer: 'none' as Layer,
     /** which half of the card shows, and the places tourists are at (the save's counts per asset, with its lot on the map) */
     view: 'city' as 'city' | 'visit', places: [] as (TouristPlace & { lot: Feature })[],
@@ -161,9 +164,10 @@ export function createSim(map: MLMap, deps: {
     return buf ? new Blob([buf], { type: 'application/octet-stream' }) : null;
   }
   const skysaveName = () => `${(deps.city()?.meta.name ?? 'city').replace(/[\\/:*?"<>|]+/g, '_')}.skysave`;
-  function onMessage(m: { type: string; id: number; step?: string; result?: (SimResult & { context?: unknown }) | Commute | null; buffer?: ArrayBuffer | null }) {
+  function onMessage(m: { type: string; id: number; step?: string; result?: (SimResult & { context?: unknown }) | Commute | LineRiders | null; buffer?: ArrayBuffer | null }) {
     if (m.type === 'skysave') { exports.get(m.id)?.(m.buffer ?? null); exports.delete(m.id); return; }
     if (m.type === 'commute') { if (m.id === st.commuteReq) showCommute((m.result as Commute | null) ?? null); return; }
+    if (m.type === 'riders') { if (m.id === st.commuteReq) showRiders((m.result as LineRiders | null) ?? null); return; }
     if (m.id !== st.id) return;
     if (m.type === 'simProgress') { st.step = m.step ?? ''; render(); return; }
     st.busy = false;
@@ -578,7 +582,7 @@ export function createSim(map: MLMap, deps: {
   // ---------------------------------------------------------------- commute view
   function hideCommute() {
     st.commuteReq++; st.commute = null;
-    for (const id of [COMMUTE + '-line', COMMUTE + '-dot']) if (map.getLayer(id)) map.removeLayer(id);
+    for (const id of [COMMUTE + '-line', COMMUTE + '-dot', COMMUTE + '-stop']) if (map.getLayer(id)) map.removeLayer(id);
     if (map.getSource(COMMUTE)) map.removeSource(COMMUTE);
   }
   function askCommute(building: number, kind: CommuteKind) {
@@ -611,8 +615,8 @@ export function createSim(map: MLMap, deps: {
       deps.onPanelResize?.();
       return;
     }
-    st.commute = c;
-    drawCommute(c);
+    st.commute = () => drawCommute(c);
+    st.commute();
     if (c.places.length) {
       fitTo([c.from, ...c.places.map((p) => p.at)], document.getElementById('panel')!, map.getZoom() + 1);
     }
@@ -625,13 +629,62 @@ export function createSim(map: MLMap, deps: {
       : `<p>${esc(t('Nobody on the map is linked to this building in the save.'))}</p>`;
     deps.onPanelResize?.();
   }
+  /** a line's riders: a line per flow, blue where they set off and red where they are going, and a ring at each stop they get off at */
+  function drawRiders(r: LineRiders) {
+    const point = (at: [number, number], k: string, n: number) => ({ type: 'Feature' as const, properties: { k, n }, geometry: { type: 'Point' as const, coordinates: at } });
+    const features = [
+      ...r.flows.map((f) => ({ type: 'Feature' as const, properties: { k: 'flow', n: f.n }, geometry: { type: 'LineString' as const, coordinates: [r.from[f.from].at, r.to[f.to].at] } })),
+      ...r.from.map((x) => point(x.at, 'from', x.n)), ...r.to.map((x) => point(x.at, 'to', x.n)), ...r.off.map((x) => point(x.at, 'off', x.n)),
+    ];
+    if (!map.getSource(COMMUTE)) map.addSource(COMMUTE, { type: 'geojson', lineMetrics: true, data: { type: 'FeatureCollection', features } });
+    const b = before(), n: ExpressionSpecification = ['get', 'n'];
+    if (!map.getLayer(COMMUTE + '-line')) map.addLayer({ id: COMMUTE + '-line', type: 'line', source: COMMUTE, filter: ['==', ['get', 'k'], 'flow'],
+      paint: { 'line-gradient': ['interpolate', ['linear'], ['line-progress'], 0, RIDE_FROM, 1, RIDE_TO], 'line-opacity': ['interpolate', ['linear'], n, 1, 0.1, 5, 0.45, 15, 0.75], 'line-width': ['interpolate', ['linear'], n, 1, 0.8, 20, 3, 100, 7] } }, b);
+    if (!map.getLayer(COMMUTE + '-dot')) map.addLayer({ id: COMMUTE + '-dot', type: 'circle', source: COMMUTE, filter: ['in', ['get', 'k'], ['literal', ['from', 'to']]],
+      paint: { 'circle-color': ['match', ['get', 'k'], 'from', RIDE_FROM, RIDE_TO], 'circle-opacity': 0.7, 'circle-radius': ['interpolate', ['linear'], ['sqrt', n], 1, 2.5, 10, 9] } }, b);
+    if (!map.getLayer(COMMUTE + '-stop')) map.addLayer({ id: COMMUTE + '-stop', type: 'circle', source: COMMUTE, filter: ['==', ['get', 'k'], 'off'],
+      paint: { 'circle-color': '#fff', 'circle-opacity': 0.9, 'circle-radius': ['interpolate', ['linear'], ['sqrt', n], 1, 4, 20, 16], 'circle-stroke-width': 2.5, 'circle-stroke-color': '#202124' } }, b);
+  }
+  function showRiders(r: LineRiders | null) {
+    const box = document.querySelector<HTMLElement>('#panel .p-commute');
+    if (!r) {
+      if (box) { box.querySelector('.p-commute-out')!.innerHTML = `<p>${esc(t('Not available for this line'))}</p>`; box.querySelector('[data-riders]')?.setAttribute('aria-pressed', 'false'); }
+      deps.onPanelResize?.();
+      return;
+    }
+    st.commute = () => drawRiders(r);
+    st.commute();
+    const pts = [...r.from, ...r.to, ...r.off].map((x) => x.at);
+    if (pts.length) fitTo(pts, document.getElementById('panel')!);
+    if (!box || Number(box.dataset.riders) !== r.line) return;
+    const lines = deps.city()?.meta.lines ?? [], named = r.off.filter((o) => o.name).slice(0, 6), next = r.next.flatMap((x) => { const l = lines.find((q) => q.id === x.line); return l ? [{ l, n: x.n }] : []; });
+    const changing = r.next.reduce((s, x) => s + x.n, 0);
+    const legend = `<p class="ride-key"><span><i style="background:${RIDE_FROM}"></i>${esc(t('Where they set off'))}</span><span><i style="background:${RIDE_TO}"></i>${esc(t('Where they are going'))}</span><span><i class="ring"></i>${esc(t('Where they get off'))}</span></p>`;
+    const offs = named.length ? `<h4 class="arr-h">${t('Getting off at')}</h4>${named.map((o) => `<button class="arr-row" data-stop="${esc(o.name!)}"><span class="nm"><b>${esc(o.name!)}</b>${o.change ? `<small>${esc(t('{n} change to another line', { n: num(o.change) }))}</small>` : ''}</span><span class="when"><b>${num(o.n)}</b></span></button>`).join('')}` : '';
+    const nexts = next.length ? `<h4 class="arr-h">${t('Changing to')}</h4>${next.slice(0, 5).map(({ l, n }) => `<button class="arr-row" data-line="${l.id}"><i class="swatch" style="background:${l.color}"></i><span class="nm"><b>${esc(l.name)}</b></span><span class="when"><b>${num(n)}</b></span></button>`).join('')}` : '';
+    const notes = [t('{n} of {total} riders change to another line on this trip.', { n: num(changing), total: num(r.total) }),
+      r.outside ? t('{n} are coming from or going to places outside the city, which aren\'t on the map.', { n: num(r.outside) }) : '',
+      t('From the trip each rider was on when the game was saved.')].filter(Boolean).join(' ');
+    box.querySelector('.p-commute-out')!.innerHTML = r.total ? `${legend}${offs}${nexts}<p>${esc(notes)}</p><button class="link-btn" data-commute-hide>${esc(t('Hide from map'))}</button>` : `<p>${esc(t('Nobody was on this line.'))}</p>`;
+    deps.onPanelResize?.();
+  }
   // the buttons live in the place panel (main.ts), not in this card
   document.addEventListener('click', (e) => {
     const tg = e.target as HTMLElement;
     if (tg.closest('[data-commute-hide]')) {
       hideCommute();
       const box = document.querySelector('#panel .p-commute');
-      if (box) { box.querySelector('.p-commute-out')!.innerHTML = ''; box.querySelectorAll('[data-commute]').forEach((x) => x.setAttribute('aria-pressed', 'false')); }
+      if (box) { box.querySelector('.p-commute-out')!.innerHTML = ''; box.querySelectorAll('button[aria-pressed]').forEach((x) => x.setAttribute('aria-pressed', 'false')); }
+      return;
+    }
+    const rb = tg.closest<HTMLElement>('button[data-riders]');
+    if (rb) {
+      const box = rb.closest<HTMLElement>('.p-commute')!;
+      rb.setAttribute('aria-pressed', 'true');
+      box.querySelector('.p-commute-out')!.innerHTML = `<p>${esc(t('Reading the save…'))}</p>`;
+      deps.onPanelResize?.();
+      hideCommute();
+      deps.worker.postMessage({ type: 'riders', id: st.commuteReq, line: Number(rb.dataset.riders) });
       return;
     }
     const b = tg.closest<HTMLElement>('[data-commute]');
@@ -753,6 +806,8 @@ export function createSim(map: MLMap, deps: {
     const v = d.lineVehicles, on = v ? Array.from(v.line.keys()).filter((i) => v.line[i] === id) : [];
     if (on.length) rows += row('Vehicles now', num(on.length)) + row('Passengers aboard now', num(on.reduce((s, i) => s + v!.riders[i], 0)));
     if (l.tripsSaved !== null) rows += row('Car trips saved', pct(l.tripsSaved));
+    // who they are and where they are going (worker: sim/riders.ts)
+    if (d.commute && on.some((i) => v!.riders[i])) rows += `<div class="p-commute" data-riders="${id}"><div class="p-actions"><button class="pill" data-riders="${id}" aria-pressed="false">${esc(t('Where riders are going'))}</button></div><div class="p-commute-out"></div></div>`;
     return section(rows);
   }
 
@@ -785,7 +840,7 @@ export function createSim(map: MLMap, deps: {
     /** a new map was opened: simulation data belonged to the old one */
     reset() { clear(); st.fail = null; st.busy = false; st.id++; st.layer = 'none'; close(); },
     /** re-draw overlays after the style changed */
-    refresh() { if (st.data && st.layer !== 'none' && !map.getLayer(st.layer === 'traffic' ? TRAFFIC : RASTER)) draw(); if (st.commute && !map.getSource(COMMUTE)) drawCommute(st.commute); syncPins(); },
+    refresh() { if (st.data && st.layer !== 'none' && !map.getLayer(st.layer === 'traffic' ? TRAFFIC : RASTER)) draw(); if (st.commute && !map.getSource(COMMUTE)) st.commute(); syncPins(); },
     /** the place panel closed or shows something else: take the commute lines off the map */
     hideCommute,
     pick: () => { open(); input.click(); },

@@ -20,6 +20,7 @@ import { readTmpe } from '../src/sim/tmpe';
 import { commuteOf, buildingCentres, aggregatePeople } from '../src/sim/people';
 import { readCitizens, CF } from '../src/sim/citizens';
 import { readCityStats } from '../src/sim/city';
+import { lineRidersOf } from '../src/sim/riders';
 import { AREA_KEYS, areasOf, areaValue } from '../src/sim/areas';
 import { coverHalf, localsOn, tripsOf } from '../src/sim/locals';
 import { parkFee, touristPlaces } from '../src/sim/visit';
@@ -105,6 +106,15 @@ async function main() {
   // the fee isn't in the save (ticketPrice only scales an asset default): it comes out of the week's income, always a whole number of cents here
   const fees = [126, 124, 121, 125, 123].map((id) => { const p = r.ok ? r.city?.parks?.find((x) => x.id === id) : undefined; return p ? parkFee(p) : undefined; });
   check(fees.join() === '2122,566,1200,171,', `park fees from last week's income: ${fees.map((f) => f ?? 'none').join(', ')} cents`);
+  // riders: every passenger of the lines' vehicles, with the stop they get off at and the line they take next
+  const rd = pp!.riders!, lvs = r.lineVehicles!, names = new Map<number, string>(), onLine = (l: number) => lvs.line.reduce((n, x, i) => n + (x === l ? lvs.riders[i] : 0), 0);
+  const all = c.transports.map((l) => ({ l, r: lineRidersOf(rd, l.id, centres, names, c.nodes)! })), aboard = all.reduce((n, x) => n + x.r.total, 0);
+  check(aboard > 8000 && all.every(({ l, r }) => r.total === onLine(l.id)), `${aboard} riders on ${all.filter((x) => x.r.total).length} lines, on every line as many as its vehicles carry`);
+  check(all.every(({ r }) => [r.flows, r.from, r.to].every((x) => x.reduce((n, f) => n + f.n, 0) + r.outside + r.unknown === r.total)), 'every rider is on the map, outside the city or unknown');
+  check(all.every(({ l, r }) => r.next.every((x) => x.line !== l.id && c.transports.some((t) => t.id === x.line)) && r.off.reduce((n, o) => n + o.change, 0) === r.next.reduce((n, x) => n + x.n, 0)), 'riders change to other lines of this map, each at the stop they get off at');
+  let ends = 0; for (const { l } of all) for (let i = rd.start[l.id]; i < rd.start[l.id + 1]; i++) if (l.stops.includes(rd.off[i])) ends++;
+  check(ends >= aboard - 2 && all.reduce((n, x) => n + x.r.unknown, 0) < 20, `${ends} of them get off at a stop of their own line`);
+  check(lineRidersOf(rd, 0, centres, names, c.nodes) === null && lineRidersOf(rd, NaN, centres, names, c.nodes) === null && lineRidersOf(rd, 256, centres, names, c.nodes) === null, 'a bad line id gives none');
   // residents per 160 m square: every living resident with a matched home once at home, and once by day
   const ar = r.areas!, tot = (k: (typeof AREA_KEYS)[number]) => ar[k].reduce((x, y) => x + y, 0), ppl = readCitizens(sd, bld).people;
   let homed = 0, kids = 0; for (let i = 1; i < ppl.flags.length; i++) if (ppl.flags[i] && !(ppl.flags[i] & (CF.dead | CF.tourist)) && centres.has(ppl.home[i])) { homed++; if (ppl.age[i] < 45) kids++; }

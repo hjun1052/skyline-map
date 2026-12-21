@@ -62,6 +62,8 @@ export interface SavePeople {
   touristType: Uint8Array;
   /** building of the citizen's Home / Work / Student / Visit / Hotel unit, 0 = none */
   home: Uint16Array; work: Uint16Array; school: Uint16Array; visit: Uint16Array; hotel: Uint16Array;
+  /** CitizenUnits: 5 citizen slots each (0 = empty) at members[u * 5], and the next unit of the chain (0 = last) */
+  units: { members: Uint32Array; next: Uint32Array };
   /** CitizenInstance of every citizen on the move: its citizen, the building it left and the one it heads for, its path unit */
   trips: { citizen: Uint32Array; source: Uint16Array; target: Uint16Array; path: Uint32Array; pathIndex: Uint8Array };
 }
@@ -162,5 +164,5 @@ export function readCitizens(sd: SaveData, b: SaveBuildings): { occupancy: Build
     if (hasV) o.visitors[id] = visitors;
   }
   const trips = { citizen: Uint32Array.from(tc), source: Uint16Array.from(ts), target: Uint16Array.from(tt2), path: Uint32Array.from(tp), pathIndex: Uint8Array.from(tpi) };
-  return { occupancy: o, people: { flags: cflags, age, touristType, home, work, school, visit, hotel, trips } };
+  return { occupancy: o, people: { flags: cflags, age, touristType, home, work, school, visit, hotel, trips, units: { members, next } } };
 }
