@@ -20,7 +20,7 @@ import { readTmpe } from '../src/sim/tmpe';
 import { commuteOf, buildingCentres, aggregatePeople } from '../src/sim/people';
 import { readCitizens, CF } from '../src/sim/citizens';
 import { readCityStats } from '../src/sim/city';
-import { lineRidersOf } from '../src/sim/riders';
+import { lineRidersOf, OTHER } from '../src/sim/riders';
 import { AREA_KEYS, areasOf, areaValue } from '../src/sim/areas';
 import { coverHalf, localsOn, tripsOf } from '../src/sim/locals';
 import { parkFee, touristPlaces } from '../src/sim/visit';
@@ -111,9 +111,14 @@ async function main() {
   const all = c.transports.map((l) => ({ l, r: lineRidersOf(rd, l.id, centres, names, c.nodes)! })), aboard = all.reduce((n, x) => n + x.r.total, 0);
   check(aboard > 8000 && all.every(({ l, r }) => r.total === onLine(l.id)), `${aboard} riders on ${all.filter((x) => x.r.total).length} lines, on every line as many as its vehicles carry`);
   check(all.every(({ r }) => [r.flows, r.from, r.to].every((x) => x.reduce((n, f) => n + f.n, 0) + r.outside + r.unknown === r.total)), 'every rider is on the map, outside the city or unknown');
-  check(all.every(({ l, r }) => r.next.every((x) => x.line !== l.id && c.transports.some((t) => t.id === x.line)) && r.off.reduce((n, o) => n + o.change, 0) === r.next.reduce((n, x) => n + x.n, 0)), 'riders change to other lines of this map, each at the stop they get off at');
+  check(all.every(({ l, r }) => r.next.every((x) => x.line !== l.id && (x.line === OTHER || c.transports.some((t) => t.id === x.line))) && r.off.reduce((n, o) => n + o.change, 0) === r.next.reduce((n, x) => n + x.n, 0)), 'riders change to other lines, each at the stop they get off at');
   let ends = 0; for (const { l } of all) for (let i = rd.start[l.id]; i < rd.start[l.id + 1]; i++) if (l.stops.includes(rd.off[i])) ends++;
   check(ends >= aboard - 2 && all.reduce((n, x) => n + x.r.unknown, 0) < 20, `${ends} of them get off at a stop of their own line`);
+  // riders who get off at the terminus, walk to its other platform and board the same line again get off there, not where the second ride ends
+  const shuttle = c.transports.find((l) => l.name === '산포서림 1001')!, offAt = (k: number) => { let n = 0; for (let i = rd.start[shuttle.id]; i < rd.start[shuttle.id + 1]; i++) if (rd.off[i] === shuttle.stops[k]) n++; return n; };
+  check(offAt(13) === 65 && offAt(6) === 28, `산포서림 1001: ${offAt(13)} get off at its terminus, ${offAt(6)} at a stop past it`);
+  const noLine = all.reduce((n, x) => n + (x.r.next.find((q) => q.line === OTHER)?.n ?? 0), 0);
+  check(noLine >= 114, `${noLine} change to a service without a line (cable cars, intercity)`);
   check(lineRidersOf(rd, 0, centres, names, c.nodes) === null && lineRidersOf(rd, NaN, centres, names, c.nodes) === null && lineRidersOf(rd, 256, centres, names, c.nodes) === null, 'a bad line id gives none');
   // residents per 160 m square: every living resident with a matched home once at home, and once by day
   const ar = r.areas!, tot = (k: (typeof AREA_KEYS)[number]) => ar[k].reduce((x, y) => x + y, 0), ppl = readCitizens(sd, bld).people;

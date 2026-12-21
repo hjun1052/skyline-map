@@ -657,13 +657,16 @@ export function createSim(map: MLMap, deps: {
     const pts = [...r.from, ...r.to, ...r.off].map((x) => x.at);
     if (pts.length) fitTo(pts, document.getElementById('panel')!);
     if (!box || Number(box.dataset.riders) !== r.line) return;
-    const lines = deps.city()?.meta.lines ?? [], named = r.off.filter((o) => o.name).slice(0, 6), next = r.next.flatMap((x) => { const l = lines.find((q) => q.id === x.line); return l ? [{ l, n: x.n }] : []; });
-    const changing = r.next.reduce((s, x) => s + x.n, 0);
+    const lines = deps.city()?.meta.lines ?? [], sum = (l: { n: number }[]) => l.reduce((n, x) => n + x.n, 0);
+    const named = r.off.filter((o) => o.name).slice(0, 6), next = r.next.flatMap((x) => { const l = lines.find((q) => q.id === x.line); return l ? [{ l, n: x.n }] : []; }).slice(0, 5);
+    const noLine = r.next.find((x) => !lines.some((l) => l.id === x.line))?.n ?? 0; // riders.ts OTHER
+    const rest = (n: number, label: string) => (n ? `<div class="arr-row"><span class="nm">${esc(label)}</span><span class="when">${num(n)}</span></div>` : '');
     const legend = `<p class="ride-key"><span><i style="background:${RIDE_FROM}"></i>${esc(t('Where they set off'))}</span><span><i style="background:${RIDE_TO}"></i>${esc(t('Where they are going'))}</span><span><i class="ring"></i>${esc(t('Where they get off'))}</span></p>`;
-    const offs = named.length ? `<h4 class="arr-h">${t('Getting off at')}</h4>${named.map((o) => `<button class="arr-row" data-stop="${esc(o.name!)}"><span class="nm"><b>${esc(o.name!)}</b>${o.change ? `<small>${esc(t('{n} change to another line', { n: num(o.change) }))}</small>` : ''}</span><span class="when"><b>${num(o.n)}</b></span></button>`).join('')}` : '';
-    const nexts = next.length ? `<h4 class="arr-h">${t('Changing to')}</h4>${next.slice(0, 5).map(({ l, n }) => `<button class="arr-row" data-line="${l.id}"><i class="swatch" style="background:${l.color}"></i><span class="nm"><b>${esc(l.name)}</b></span><span class="when"><b>${num(n)}</b></span></button>`).join('')}` : '';
-    const notes = [t('{n} of {total} riders change to another line on this trip.', { n: num(changing), total: num(r.total) }),
+    const offs = named.length ? `<h4 class="arr-h">${t('Getting off at')}</h4>${named.map((o) => `<button class="arr-row" data-stop="${esc(o.name!)}"><span class="nm"><b>${esc(o.name!)}</b>${o.change ? `<small>${esc(t('{n} change here', { n: num(o.change) }))}</small>` : ''}</span><span class="when"><b>${num(o.n)}</b></span></button>`).join('')}${rest(sum(r.off) - sum(named), t('Other stops'))}` : '';
+    const nexts = r.next.length ? `<h4 class="arr-h">${t('Changing to')}</h4>${next.map(({ l, n }) => `<button class="arr-row" data-line="${l.id}"><i class="swatch" style="background:${l.color}"></i><span class="nm"><b>${esc(l.name)}</b></span><span class="when"><b>${num(n)}</b></span></button>`).join('')}${rest(sum(r.next) - sum(next) - noLine, t('Other lines'))}${rest(noLine, t('Services that aren\'t a line on this map, such as cable cars'))}` : '';
+    const notes = [t('{n} of {total} riders change to another line or service right after this one.', { n: num(sum(r.next)), total: num(r.total) }),
       r.outside ? t('{n} are coming from or going to places outside the city, which aren\'t on the map.', { n: num(r.outside) }) : '',
+      r.unknown ? t('For {n}, the map doesn\'t have the place they set off from or are going to.', { n: num(r.unknown) }) : '',
       t('From the trip each rider was on when the game was saved.')].filter(Boolean).join(' ');
     box.querySelector('.p-commute-out')!.innerHTML = r.total ? `${legend}${offs}${nexts}<p>${esc(notes)}</p><button class="link-btn" data-commute-hide>${esc(t('Hide from map'))}</button>` : `<p>${esc(t('Nobody was on this line.'))}</p>`;
     deps.onPanelResize?.();
@@ -807,7 +810,8 @@ export function createSim(map: MLMap, deps: {
     if (on.length) rows += row('Vehicles now', num(on.length)) + row('Passengers aboard now', num(on.reduce((s, i) => s + v!.riders[i], 0)));
     if (l.tripsSaved !== null) rows += row('Car trips saved', pct(l.tripsSaved));
     // who they are and where they are going (worker: sim/riders.ts)
-    if (d.commute && on.some((i) => v!.riders[i])) rows += `<div class="p-commute" data-riders="${id}"><div class="p-actions"><button class="pill" data-riders="${id}" aria-pressed="false">${esc(t('Where riders are going'))}</button></div><div class="p-commute-out"></div></div>`;
+    // (not on sightseeing buses, the lines with a ticket price: their riders are on the tour, not on the way somewhere)
+    if (d.commute && l.ticketPrice == null && on.some((i) => v!.riders[i])) rows += `<div class="p-commute" data-riders="${id}"><div class="p-actions"><button class="pill" data-riders="${id}" aria-pressed="false">${esc(t('Where riders are going'))}</button></div><div class="p-commute-out"></div></div>`;
     return section(rows);
   }
 

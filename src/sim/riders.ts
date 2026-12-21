@@ -10,6 +10,8 @@ import { LINE_COUNT } from './transport';
 
 /** instead of a building id: the city's outside connections (at or beyond the edge of the map) */
 export const OUTSIDE = 65535;
+/** instead of a line id: a ride that is on no line of this map (cable cars, intercity services, a line that didn't match) */
+export const OTHER = 65535;
 /** the side of the squares flows are drawn between, metres */
 const CELL = 640;
 
@@ -18,15 +20,16 @@ export interface Riders {
   start: Uint32Array;
   /** buildings (0 = unknown, OUTSIDE = beyond the map) */
   from: Uint16Array; to: Uint16Array;
-  /** node of the stop they get off at, and the line they take next (0 = none) */
+  /** node of the stop they get off at, and the line they change to there (0 = none, OTHER) */
   off: Uint16Array; next: Uint16Array;
 }
 
-export function ridersOf(p: SavePeople, paths: SavePaths, f: Fleet, city: CityData, on: number[], seg: (id: number) => boolean, building: (b: number) => number): Riders {
-  const lineOf = new Map<number, number>(), hop = new Map<number, { line: number; end: number }>();
+/** `seg`: a matched segment; `transit`: a segment of any transit service, on a line of this map or not; `building`: a save building id as in `Riders` */
+export function ridersOf(p: SavePeople, paths: SavePaths, f: Fleet, city: CityData, on: number[], seg: (id: number) => boolean, transit: (id: number) => boolean, building: (b: number) => number): Riders {
+  const lineOf = new Map<number, number>(), hop = new Map<number, { line: number; start: number; end: number }>();
   for (const l of city.transports) for (const s of l.stops) lineOf.set(s, l.id);
   // a line's own segments run from one stop to the next
-  for (const s of city.segs) if (s.path && lineOf.has(s.sn) && seg(s.id)) hop.set(s.id, { line: lineOf.get(s.sn)!, end: s.en });
+  for (const s of city.segs) if (s.path && lineOf.has(s.sn) && seg(s.id)) hop.set(s.id, { line: lineOf.get(s.sn)!, start: s.sn, end: s.en });
   const tripOf = new Map<number, number>();
   p.trips.citizen.forEach((c, t) => tripOf.set(c, t));
   const rows: [number, number, number, number, number][] = [];
@@ -34,14 +37,18 @@ export function ridersOf(p: SavePeople, paths: SavePaths, f: Fleet, city: CityDa
     for (let u = f.units[q], g = 0; u && g < 4096; u = p.units.next[u], g++) for (let k = u * 5; k < u * 5 + 5; k++) {
       const t = p.units.members[k] ? tripOf.get(p.units.members[k]) : undefined;
       if (t === undefined) continue;
-      let off = 0, next = 0, x = p.trips.pathIndex[t] === 255 ? 0 : p.trips.pathIndex[t] >> 1;
+      // the path from where the rider is now: hops of this line one after the other, until it goes anywhere else (that is
+      // where the game lets them off, HumanAI.TransportArriveAtTarget); then the first transit ride after that
+      let off = 0, next = 0, riding = true, x = p.trips.pathIndex[t] === 255 ? 0 : p.trips.pathIndex[t] >> 1;
       walk: for (let un = p.trips.path[t], n = 0; un && n < 4096; un = paths.next[un], n++, x = 0) {
         if (paths.start[un] < 0) break;
         for (; x < paths.count[un]; x++) {
-          const h = hop.get(paths.posSeg[paths.start[un] + x]);
-          if (!h) continue;
-          if (h.line !== f.line[i]) { if (off) next = h.line; break walk; }
-          off = h.end;
+          const id = paths.posSeg[paths.start[un] + x], h = hop.get(id);
+          if (riding && h?.line === f.line[i] && (!off || h.start === off)) { off = h.end; continue; }
+          if (!off) break walk; // not on a hop of this line: nothing to say about where they get off
+          riding = false;
+          // the same line again (across a terminus, say) is no change
+          if (h || transit(id)) { next = !h ? OTHER : h.line === f.line[i] ? 0 : h.line; break walk; }
         }
       }
       rows.push([f.line[i], building(p.trips.source[t]), building(p.trips.target[t]), off, next]);
@@ -58,7 +65,7 @@ export interface LineRiders {
   line: number; total: number;
   /** stops they get off at, most first, stops of one name together (null: a stop without a name); `change`: how many of them take another line next */
   off: { name: string | null; at: [number, number]; n: number; change: number }[];
-  /** lines they take next, most first */
+  /** lines they change to right after this one (or OTHER), most first */
   next: { line: number; n: number }[];
   /** where they set off and where they are going, added up over squares of the map (each at the middle of its trips' ends) */
   from: { at: [number, number]; n: number }[]; to: { at: [number, number]; n: number }[];
