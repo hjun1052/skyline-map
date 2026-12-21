@@ -348,7 +348,7 @@ export function createNav(d: NavDeps) {
     said: new Map<number, number>(), // maneuver → 1 far prompt said, 2 near prompt said
     pick(): SpeechSynthesisVoice | null {
       if (typeof speechSynthesis === 'undefined') return null;
-      const want = ({ en: 'en', ko: 'ko', ru: 'ru' } as Record<string, string>)[getLang()] ?? 'en';
+      const want = getLang();
       const vs = speechSynthesis.getVoices().filter((v) => v.lang.toLowerCase().replace('_', '-').startsWith(want));
       return vs.find((v) => v.default) ?? vs.find((v) => /premium|enhanced|natural/i.test(v.name)) ?? vs[0] ?? null;
     },
@@ -365,8 +365,8 @@ export function createNav(d: NavDeps) {
     stop() { if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel(); },
   };
   if (typeof speechSynthesis !== 'undefined') speechSynthesis.addEventListener?.('voiceschanged', () => { if (!el.hidden) controls(); });
-  /** "turn left onto X" inside a sentence: English and Russian lower the first letter, Korean has none */
-  const inner = (s: string) => (getLang() === 'ko' ? s : s.charAt(0).toLocaleLowerCase(locale()) + s.slice(1));
+  /** "turn left onto X" inside a sentence: only English and Russian lower the first letter */
+  const inner = (s: string) => (getLang() === 'en' || getLang() === 'ru' ? s.charAt(0).toLocaleLowerCase(locale()) + s.slice(1) : s);
   const spokenDist = spokenDistance;
   const phrase = (m: Maneuver) => (m.man === 'arrive' ? t('You will arrive at your destination') : m.text);
   function speak(s: number, v: number) {

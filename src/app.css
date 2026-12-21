@@ -19,6 +19,7 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; font-family: Pretendard, -apple-system, 'Apple SD Gothic Neo', 'Segoe UI', Roboto, sans-serif; color: var(--fg); background: #e4e2dd; -webkit-font-smoothing: antialiased; }
+html:lang(zh) body { font-family: Pretendard, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif; text-autospace: normal; }
 [hidden] { display: none !important; }
 button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; }
 svg { fill: currentColor; }
@@ -297,7 +298,11 @@ h1.brand { margin: 0; }
   .start-private { margin-left: 0; }
 }
 /* the header has no room for it beside the language buttons on a phone; the footer links to GitHub too */
-@media (max-width: 520px) { .start-gh { display: none; } }
+@media (max-width: 520px) {
+  .start-gh { display: none; }
+  .start-top { flex-wrap: wrap; justify-content: center; }
+  .start-top-right { justify-content: center; }
+}
 @media (max-width: 420px) {
   .start-top { gap: 10px; }
   .start-top .brand { font-size: 17px; }
@@ -930,6 +935,10 @@ body.closure-open .maplibregl-canvas { cursor: crosshair; }
 .lang-switch button.on, .unit-switch button.on, .mode-switch button.on { background: var(--accent-soft); color: var(--accent); }
 #unitsSection .unit-switch { margin: 0 20px 6px; }
 #langSection .lang-switch { margin: 0 20px 6px; }
+#langSection .lang-switch button { padding-inline: 10px; }
+@media (max-width: 360px) {
+  #langSection .lang-switch button { padding-inline: 6px; }
+}
 .lang-credit { margin: 4px 20px 8px; font-size: 12.5px; color: var(--muted); }
 .lang-credit a { color: var(--accent); text-decoration: none; }
 .lang-credit a:hover { text-decoration: underline; }

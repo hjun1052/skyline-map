@@ -3,11 +3,12 @@
 // {road|ro} → 서빛로로 / 중앙로로 / 강남대교로, {x|eul} → 을/를, {x|i} → 이/가, {x|eun} → 은/는.
 import { KO } from './i18n-ko';
 import { RU } from './i18n-ru';
+import { ZH } from './i18n-zh';
 import { type Lang, LANGS, LANG_KEY, LANG_EVENT, localeOf, pickLang, savedLang, browserLangs } from './lang';
 
 export { type Lang, LANGS };
 /** every language in LANGS needs a table here (English is the key itself) */
-export const DICTS: Record<Lang, Record<string, string>> = { en: {}, ko: KO, ru: RU };
+export const DICTS: Record<Lang, Record<string, string>> = { en: {}, ko: KO, ru: RU, zh: ZH };
 
 let lang: Lang = 'en';
 const subs = new Set<() => void>();
@@ -58,7 +59,7 @@ export function t(key: string, vars?: Record<string, string | number>): string {
     return j && lang === 'ko' ? josa(v, j) : v;
   });
 }
-/** count-dependent English forms ({n} is filled in); Korean uses one form for both keys */
+/** count-dependent English forms ({n} is filled in); Korean and Chinese use one form for both keys */
 export const tn = (n: number, one: string, other: string, vars?: Record<string, string | number>) => t(n === 1 ? one : other, { n, ...vars });
 
 /** fill elements marked data-i18n / data-i18n-html / data-i18n-title / -placeholder / -aria with the current language */
