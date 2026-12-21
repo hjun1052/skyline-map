@@ -11,7 +11,7 @@ const COUNTS = ['residents', 'young', 'senior', 'adults', 'graduates', 'wealthy'
 export const AREA_KEYS = ['cell', ...COUNTS] as const;
 /** One entry per square with anyone in it. `cell`: z * AREA_RES + x from the south-west corner. */
 export interface Areas extends Record<(typeof COUNTS)[number], Uint32Array> {
-  // residents: living there, tourists left out. young: children and teens. senior: seniors.
+  // residents: living there, as the building's own panel counts them (no tourists, nobody still moving in). young: children and teens. senior: seniors.
   // adults: young adults and older, of which `graduates` finished all three schools. wealthy: Citizen.Wealth High.
   // happy: sum of their homes' happiness (0-100 each). day: residents of the city who work or study there, or who live
   // there and do neither (an estimate of who is there by day)
@@ -36,7 +36,7 @@ export function areasOf(p: SavePeople, happiness: Uint8Array, centres: Map<numbe
   };
   for (let c = 1; c < p.flags.length; c++) {
     const f = p.flags[c], home = p.home[c];
-    if (!f || f & (CF.dead | CF.tourist) || !home) continue;
+    if (!f || f & (CF.dead | CF.tourist | CF.movingIn) || !home) continue;
     const s = at(home), age = ageGroup(p.age[c]);
     if (s) {
       s[1]++;

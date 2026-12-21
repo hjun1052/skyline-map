@@ -118,8 +118,9 @@ async function unit() {
   ok((await withFleet({ ...fleet, x: new Float32Array(2) })).lineVehicles === null && (await withFleet({ ...fleet, x: Float32Array.from([NaN]) })).lineVehicles === null, 'vehicles with missing or broken positions are dropped');
   const many = { line: new Uint16Array(16385), stop: new Uint16Array(16385), x: new Float32Array(16385), z: new Float32Array(16385), riders: new Uint16Array(16385) };
   ok((await withFleet(many)).lineVehicles === null, 'more vehicles than the game allows are dropped');
-  const areas = Object.fromEntries(AREA_KEYS.map((k) => [k, Uint32Array.from([30])])) as any;
+  const areas = Object.fromEntries(AREA_KEYS.map((k) => [k, Uint32Array.from([k === 'young' ? 0 : 30])])) as any;
   const withAreas = async (x: unknown) => (await loadSkysave(await encodeSkysave({ ...file, sim: { ...sim, areas: x } as any }), city, step) as any).areas;
+  ok((await withAreas({ ...areas, happy: Uint32Array.from([3001]) })) === null && (await withAreas(Object.fromEntries(AREA_KEYS.map((k) => [k, Uint32Array.from([areas[k][0], areas[k][0]])])))) === null, 'resident squares that cannot be (happier than 100%, the same square twice) are dropped');
   ok((await withAreas(areas))?.residents[0] === 30 && (await withAreas({ ...areas, cell: Uint32Array.from([108 * 108]) })) === null && (await withAreas({ ...areas, day: new Uint32Array(2) })) === null, 'resident squares load; ones off the map or cut short are dropped');
   const nb = (sim as any).buildings.ids.length;
   const withTourists = async (tourists: unknown) => await loadSkysave(await encodeSkysave({ ...file, sim: { ...sim, buildings: { ...(sim as any).buildings, tourists } } as any }), city, step) as any;

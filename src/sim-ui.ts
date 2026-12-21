@@ -186,6 +186,7 @@ export function createSim(map: MLMap, deps: {
     st.places = placesOf(r);
     // .vellummap: bike lanes the save names, for the cycling layer (style.ts, bikeFromSave)
     if (r.roadFacts) for (const [id, f] of r.roadFacts) if (f.bike) { map.setFeatureState({ source: 'roads', id }, { bike: true }); st.bikes.push(id); }
+    if (!hasLayer(r, st.layer)) st.layer = 'none';
     if (st.layer !== 'none') draw();
     deps.onData?.();
   }
@@ -360,13 +361,17 @@ export function createSim(map: MLMap, deps: {
   function areaLegend(l: AreaLayer) {
     const a = st.data?.areas;
     if (!a) return '';
-    const [lo, hi] = areaEnds(a, l), avg = l === 'population' || l === 'day' ? null : areaAverage(a, l), share = (v: number) => pct(Math.round(v * 100));
-    const ends = l === 'population' ? ['0', t('{n} or more', { n: num(hi) })] : l === 'day' ? [t('Fuller at night'), t('Fuller by day')] : [lo ? t('{v} or less', { v: share(lo) }) : share(lo), hi < 1 ? t('{v} or more', { v: share(hi) }) : share(hi)];
-    const what = l === 'population' ? t('Residents per square of 160 m.')
-      : l === 'day' ? t('An estimate for squares of 160 m: by day, people are where they work or study; by night, at home. Tourists aren\'t counted.')
-      : (l === 'graduates' ? t('Share of adults who finished all three levels of school.') : l === 'wealthy' ? t('Share of residents the game counts as high wealth, which follows the level of their home.')
-        : l === 'happy' ? t('Average happiness of the homes, by number of residents.') : t('Share of residents.')) + ' ' + t('Squares of 160 m with fewer than {n} residents are left out.', { n: AREA_MIN });
-    return `<div class="sim-legend">${legendBar(l)}<div class="sim-legend-ends"><span>${esc(ends[0])}</span>${avg === null ? '' : `<span>${esc(t('City average {v}', { v: share(avg) }))}</span>`}<span>${esc(ends[1])}</span></div><p class="sim-note">${esc(what)}</p></div>`;
+    const [lo, hi] = areaEnds(a, l), share = (v: number) => pct(Math.round(v * 100)), avg = areaAverage(a, l), v = avg === null ? '–' : share(avg);
+    // population is coloured by its square root: the middle of the bar is a quarter of the top
+    const ends = l === 'population' ? ['0', num(Math.round(hi / 4)), t('{n} or more', { n: num(hi) })] : l === 'day' ? [t('Fuller at night'), t('Fuller by day')] : [lo ? t('{v} or less', { v: share(lo) }) : share(lo), hi < 1 ? t('{v} or more', { v: share(hi) }) : share(hi)];
+    const few = t('Squares of 160 m with fewer than {n} residents are left out.', { n: AREA_MIN });
+    const note = l === 'population' ? [t('Residents per square of 160 m.')]
+      : l === 'day' ? [t('An estimate for squares of 160 m: by day, people are where they work or study; by night, at home. Tourists aren\'t counted.'), t('Squares with fewer than {n} people, day and night together, are left out.', { n: AREA_MIN })]
+      : l === 'graduates' ? [t('Share of adults who finished all three levels of school: {v} across the city.', { v }), few]
+      : l === 'wealthy' ? [t('Share of residents the game counts as high wealth, which follows the level of their home: {v} across the city.', { v }), few]
+      : l === 'happy' ? [t('Average happiness of the homes, by number of residents: {v} across the city.', { v }), few]
+      : [t('Share of residents: {v} across the city.', { v }), few];
+    return `<div class="sim-legend">${legendBar(l)}<div class="sim-legend-ends">${ends.map((x) => `<span>${esc(x)}</span>`).join('')}</div><p class="sim-note">${esc(note.join(' '))}</p></div>`;
   }
 
   // ---------------------------------------------------------------- panel
@@ -440,10 +445,11 @@ export function createSim(map: MLMap, deps: {
     const rules = parts.length ? esc(t('Directions, reach and closures now follow the traffic rules in your save: {list}.', { list: parts.join(', ') })) + (r!.leftHand ? ' ' + esc(t('Left-hand traffic: one-way directions and per-direction rules aren\'t applied yet.')) : '') : '';
     return `<h4>${t('Used for directions')}</h4><p class="sim-note sim-rules">${[rules, traffic].filter(Boolean).join(' ')}</p>`;
   }
+  /** what this save can show (an older .skysave has no resident layers) */
+  function hasLayer(d: SimData, l: Layer) { return l === 'none' || (l === 'traffic' ? !!d.traffic : isArea(l) ? !!d.areas?.cell.length : !!d.grids); }
   function layerPicker(d: SimData) {
-    const chips = (ls: Layer[]) => ls.map((l) => `<button role="radio" aria-checked="${st.layer === l}" data-layer="${l}">${esc(layerName(l))}</button>`).join('');
-    const avail = (l: Layer) => l === 'none' || (l === 'traffic' ? !!d.traffic : !!d.grids);
-    return `<h4>${t('Map layer')}</h4><div class="sim-layers" role="radiogroup">${chips(LAYERS.filter(avail))}</div>${d.areas?.cell.length ? `<h5>${t('Residents')}</h5><div class="sim-layers" role="radiogroup" aria-label="${esc(t('Residents'))}">${chips(AREA_LAYERS)}</div>` : ''}${legend(st.layer)}`;
+    const chips = (ls: Layer[]) => ls.filter((l) => hasLayer(d, l)).map((l) => `<button role="radio" aria-checked="${st.layer === l}" data-layer="${l}">${esc(layerName(l))}</button>`).join('');
+    return `<h4 id="simLayersH">${t('Map layer')}</h4><div role="radiogroup" aria-labelledby="simLayersH"><div class="sim-layers">${chips(LAYERS)}</div>${hasLayer(d, 'population') ? `<h5>${t('Residents')}</h5><div class="sim-layers">${chips(AREA_LAYERS)}</div>` : ''}</div>${legend(st.layer)}`;
   }
   function cityStats(d: SimData) {
     const c = d.city;
