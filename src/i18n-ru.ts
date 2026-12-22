@@ -1218,4 +1218,10 @@ export const RU: Record<string, string> = {
   "Video saved": "Видео сохранено",
   "Your browser couldn't record the video": "Браузер не смог записать видео",
   "Where people were going when the game was saved, at an estimated pace": "Куда направлялись люди в момент сохранения, скорость — оценка",
+  "Departure board": "Табло отправления",
+  "Line": "Линия",
+  "Direction": "Направление",
+  "Time": "Время",
+  "Aboard": "Пассажиры",
+  "Times are estimates from the moment the game was saved. The board doesn't move on.": "Время — оценка на момент сохранения игры. Табло не обновляется.",
 };

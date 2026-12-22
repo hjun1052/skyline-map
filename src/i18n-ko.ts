@@ -1218,4 +1218,10 @@ export const KO: Record<string, string> = {
   "Video saved": "영상을 저장했어요",
   "Your browser couldn't record the video": "브라우저가 영상을 녹화하지 못했어요",
   "Where people were going when the game was saved, at an estimated pace": "게임을 저장한 순간 사람들이 가던 길, 속도는 추정",
+  "Departure board": "전광판",
+  "Line": "노선",
+  "Direction": "방면",
+  "Time": "시간",
+  "Aboard": "탑승 인원",
+  "Times are estimates from the moment the game was saved. The board doesn't move on.": "게임을 저장한 순간을 기준으로 추정한 시간이에요. 전광판은 그 순간에 멈춰 있어요.",
 };

@@ -1226,4 +1226,10 @@ export const ZH: Record<string, string> = {
   "Video saved": "视频已保存",
   "Your browser couldn't record the video": "浏览器无法录制视频",
   "Where people were going when the game was saved, at an estimated pace": "保存游戏时人们的去向，速度为估算",
+  "Departure board": "发车信息屏",
+  "Line": "线路",
+  "Direction": "方向",
+  "Time": "时间",
+  "Aboard": "车上人数",
+  "Times are estimates from the moment the game was saved. The board doesn't move on.": "时间为保存游戏那一刻的估算值，信息屏不会继续更新。",
 };

@@ -658,7 +658,7 @@ export function createSim(map: MLMap, deps: {
     title: () => { const s = st.data?.save; return { city: deps.city()?.meta.name ?? s?.city ?? '', date: s?.gameDate ? t('In game {date}', { date: fmtDate(s.gameDate) }) : '' }; },
   });
   function hideCommute() {
-    st.commuteReq++; st.commute = null; follow.hide(); flow.hide();
+    st.commuteReq++; st.commute = null; follow.hide(); flow.hide(); board.close();
     for (const id of [COMMUTE + '-line', COMMUTE + '-dot', COMMUTE + '-stop']) if (map.getLayer(id)) map.removeLayer(id);
     if (map.getSource(COMMUTE)) map.removeSource(COMMUTE);
   }
@@ -864,6 +864,27 @@ export function createSim(map: MLMap, deps: {
     if (f && f.lanes === undefined && f.prefab) rows += `<p class="p-sim-note">${esc(t('Skyline Map doesn\'t know this road type, so its lanes and speed limit aren\'t shown.'))}</p>`;
     return section(rows);
   }
+  /** a station's or stop's next vehicles on a full-screen board, one row each, soonest first */
+  const board = document.createElement('dialog');
+  board.className = 'board'; document.body.append(board);
+  board.addEventListener('keydown', (e) => { if (e.key === 'Escape') e.stopPropagation(); }); // closes the board only, not the panel under it
+  board.addEventListener('click', (e) => { if (e.target === board || (e.target as HTMLElement).closest('.board-x')) board.close(); });
+  document.addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>('#panel [data-board]');
+    if (b) openBoard(b.dataset.board!.split(',').map(Number), document.querySelector('#panel .p-title')?.textContent ?? '');
+  });
+  const wayOf = (a: Arrival) => (a.to ? t('to {place}', { place: a.to }) : a.dir === undefined ? '' : t(COMPASS[a.dir]));
+  function openBoard(stops: number[], name: string) {
+    const lines = deps.city()?.meta.lines, seen = new Set<number>(), date = st.data?.save.gameDate;
+    const rows = stops.flatMap((s) => st.data?.arrivals?.get(s) ?? []).sort((a, b) => a.eta - b.eta)
+      .filter((a) => !seen.has(a.v) && !!seen.add(a.v)) // the same vehicle at the station's next platform
+      .flatMap((a) => { const l = lines?.find((x) => x.id === a.line); return l ? [`<tr><td><i style="background:${l.color}"></i>${esc(l.name)}</td><td>${esc(wayOf(a))}</td><td>${a.eta < 30 ? t('Arriving') : fmtTime(a.eta)}</td><td>${num(a.riders)}</td></tr>`] : []; });
+    board.setAttribute('aria-label', t('Departure board'));
+    board.innerHTML = `<div class="board-in"><div class="board-h"><h2>${esc(name)}</h2><button class="board-x" aria-label="${t('Close')}">×</button></div>
+      <div class="board-rows" tabindex="0"><table><thead><tr><th>${t('Line')}</th><th>${t('Direction')}</th><th>${t('Time')}</th><th>${t('Aboard')}</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>
+      <p>${date ? esc(t('In game {date}', { date: fmtDate(date) })) + ' · ' : ''}${t('Times are estimates from the moment the game was saved. The board doesn\'t move on.')}</p></div>`;
+    board.showModal();
+  }
   /** a station's or stop's next vehicles: the first two per line and direction, soonest first */
   function arrivalsHtml(stops: number[]) {
     const lines = deps.city()?.meta.lines, by = new Map<string, Arrival[]>();
@@ -875,10 +896,10 @@ export function createSim(map: MLMap, deps: {
     const next = [...by.values()];
     const rows = next.map((list) => {
       const l = lines?.find((x) => x.id === list[0].line);
-      const { to, dir } = list[0], way = to ? t('to {place}', { place: to }) : dir === undefined ? '' : t(COMPASS[dir]);
+      const way = wayOf(list[0]);
       return l ? `<button class="arr-row" data-line="${l.id}"><i class="swatch" style="background:${l.color}"></i><span class="nm"><b>${esc(l.name)}</b>${way ? `<small>${esc(way)}</small>` : ''}</span><span class="when">${list.slice(0, 2).map((a) => `<span><b>${a.eta < 30 ? t('Arriving') : fmtTime(a.eta)}</b> <small>${esc(t('{n} aboard', { n: num(a.riders) }))}</small></span>`).join('')}</span></button>` : '';
     }).join('');
-    return rows ? section(`<h4 class="arr-h">${t('Next vehicles')} <span class="est">${t('estimate')}</span></h4>${rows}<p>${t('Worked out from where each vehicle was when the game was saved. Passengers are the number aboard at that moment.')}</p>`) : '';
+    return rows ? section(`<h4 class="arr-h">${t('Next vehicles')} <span class="est">${t('estimate')}</span></h4>${rows}<p>${t('Worked out from where each vehicle was when the game was saved. Passengers are the number aboard at that moment.')}</p><div class="p-actions"><button class="pill" data-board="${stops.join()}">${t('Departure board')}</button></div>`) : '';
   }
   function lineHtml(id: number) {
     const d = st.data;
