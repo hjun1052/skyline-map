@@ -139,8 +139,8 @@ function slice(pts: XY[], a: number, b: number): XY[] {
   out.push(on(hi));
   return a < b ? out : out.reverse();
 }
-/** one line along these roads, from a point to a point (`end` null: to the far end of the last road) */
-function along(roads: XY[][], from: XY, end: XY | null): XY[] {
+/** one line along these roads, from a point to a point (`end` null: to the far end of the last road); `mark`: told how many points it has by the end of the first road */
+function along(roads: XY[][], from: XY, end: XY | null, mark?: (n: number) => void): XY[] {
   const out: XY[] = [from];
   roads.forEach((pts, i) => {
     const next = roads[i + 1], a = near(pts, out[out.length - 1]).at;
@@ -152,19 +152,21 @@ function along(roads: XY[][], from: XY, end: XY | null): XY[] {
       for (const k of [0, pts.length - 1]) { const n = near(next, pts[k]); if (n.d < best) { best = n.d; b = k; } }
     } else if (end) b = near(pts, end).at;
     out.push(...slice(pts, a, b));
+    if (!i) mark?.(out.length);
   });
   return out;
 }
 const KINDS: [RegExp, string][] = [[/^Cable/, 'cablecar'], [/^Airplane/, 'plane'], [/^Train/, 'train'], [/^Ship/, 'ship'], [/^Ferry/, 'ferry'], [/^Bus/, 'bus'], [/^Metro/, 'metro'], [/^Tram/, 'tram'], [/^Monorail/, 'monorail']];
 
 /** Lookups over the city, made once for a save; `hops`: rides worked out before (tens of thousands share a few hundred) */
-export interface FollowMap { segs: Map<number, CityData['segs'][number]>; line: Map<number, number>; nodes: CityData['nodes']; hops: Map<string, XY[]> }
+export interface FollowMap { segs: Map<number, CityData['segs'][number]>; line: Map<number, number>; nodes: CityData['nodes']; hops: Map<string, { pts: XY[]; first: XY[]; head: number }> }
 export function followMap(city: CityData): FollowMap {
   return { segs: new Map(city.segs.map((s) => [s.id, s])), line: new Map(city.transports.flatMap((l) => l.stops.map((n) => [n, l.id] as [number, number]))), nodes: city.nodes, hops: new Map() };
 }
 
-/** a stretch on foot or at the wheel, or one ride from a stop to the next (`ride`: its line segment, `hop`: its key in `hops`) */
-interface Leg { mode: number; pts: XY[]; ride?: CityData['segs'][number]; hop?: string }
+/** a stretch on foot or at the wheel, or one ride from a stop to the next (`ride`: its line segment). From point `own` on it is
+ *  the same for everyone with this `hop` */
+interface Leg { mode: number; pts: XY[]; ride?: CityData['segs'][number]; hop?: string; own?: number }
 /** the way ahead of trip t, in metres: each leg starts where the one before it ends */
 function legsOf(m: Movers, t: number, map: FollowMap, centres: Map<number, [number, number]>): Leg[] {
   const road = (id: number): XY[] => map.segs.get(id)?.pts.map((q): XY => [q.x, q.z]) ?? m.extra.get(id) ?? [];
@@ -175,18 +177,22 @@ function legsOf(m: Movers, t: number, map: FollowMap, centres: Map<number, [numb
   for (let k = a; k < z;) {
     if (m.mode[k] === RIDE) {
       const s = map.segs.get(m.seg[k])!, end = stop(s.en), aboard = k === a && !!m.aboard[t] && !!at, hop = s.id + (aboard ? ',' + at : '');
-      let pts = map.hops.get(hop);
-      if (!pts) {
+      let h = map.hops.get(hop);
+      if (!h) {
         let roads = (s.path ?? []).filter((x, i, l) => x !== l[i - 1]).map(road).filter((r) => r.length > 1);
         // already on the way to the next stop: the rest of this stretch, from the vehicle
         if (aboard) { let best = Infinity, j = 0; roads.forEach((r, i) => { const d = near(r, at!).d; if (d < best) { best = d; j = i; } }); roads = roads.slice(j); }
-        pts = along(roads, (aboard ? at : stop(s.sn)) ?? roads[0][0], end);
-        const last = pts[pts.length - 1];
+        let head = 1;
+        const pts = along(roads, (aboard ? at : stop(s.sn)) ?? roads[0][0], end, (n) => { head = n; }), last = pts[pts.length - 1];
         // the map lacks the last lanes of the way (a stop is within 13 m of its road)
         if (end && Math.hypot(end[0] - last[0], end[1] - last[1]) > 20) pts.push(end);
-        map.hops.set(hop, pts);
+        map.hops.set(hop, h = { pts, first: roads[0] ?? [], head });
       }
-      add({ mode: RIDE, pts: at ? [at, ...pts.slice(1)] : pts, ride: s, hop });
+      if (k === a && at && !aboard && h.head > 1) {
+        // on the platform, some way from the stop itself: along the first road from where they stand
+        const own = [at, ...slice(h.first, near(h.first, at).at, near(h.first, h.pts[h.head - 1]).at)];
+        add({ mode: RIDE, pts: [...own, ...h.pts.slice(h.head)], ride: s, hop: hop + '+', own: own.length });
+      } else add({ mode: RIDE, pts: at ? [at, ...h.pts.slice(1)] : h.pts, ride: s, hop, own: 1 });
       k++;
       continue;
     }
@@ -228,26 +234,30 @@ export const FLOW_KINDS = ['walk', 'cycle', 'drive', 'bus', 'rail', 'water', 'ai
 const FLOW_RIDE: [RegExp, number][] = [[/Pedestrian/, 0], [/bus/i, 3], [/Ship|Ferry/i, 5], [/Airplane|Helicopter|Blimp|Balloon/i, 6]];
 /** the way ahead of everyone in `Movers`, without who they are: person t starts at at[2t], at[2t + 1] and covers pieces
  *  way[start[t]]..way[start[t + 1] - 1]; piece p leads through points from[p]..from[p + 1] - 1 (x, z in metres). Rides are
- *  shared by all who take them */
-export interface Flow { at: Float32Array; start: Uint32Array; way: Uint32Array; from: Uint32Array; kind: Uint8Array; pts: Float32Array }
+ *  shared by all who take them. `lost`: how many the save has no place for (they start where their way does) */
+export interface Flow { lost: number; at: Float32Array; start: Uint32Array; way: Uint32Array; from: Uint32Array; kind: Uint8Array; pts: Float32Array }
 export function flowOf(m: Movers, map: FollowMap, centres: Map<number, [number, number]>): Flow {
   const at = new Float32Array(m.citizen.length * 2), start = [0], way: number[] = [], from = [0], kind: number[] = [], out: number[] = [], shared = new Map<string, number>();
+  let lost = 0;
   for (let t = 0; t < m.citizen.length; t++) {
     const legs = legsOf(m, t, map, centres);
     at.set(legs[0].pts[0], t * 2);
+    if (!Number.isFinite(m.x[t] + m.z[t])) lost++;
     for (const l of legs) {
-      let p = l.hop === undefined ? undefined : shared.get(l.hop);
-      if (p === undefined) {
-        p = kind.length;
+      // points a..b of the leg as a piece; the first one is where they come from (`at`, the end of the piece before), so it is left out
+      const add = (a: number, b?: number) => {
         kind.push(l.ride ? FLOW_RIDE.find(([r]) => r.test(l.ride!.name))?.[1] ?? 4 : l.mode === WALK ? 0 : l.mode === CYCLE ? 1 : 2);
-        // from the first point on the way: where they come from (`at`, the end of the piece before) is their own
-        for (const q of simplify(l.pts.slice(1), 3)) out.push(q[0], q[1]);
+        for (const q of simplify(l.pts.slice(a, b), 3)) out.push(q[0], q[1]);
         from.push(out.length / 2);
-        if (l.hop !== undefined) shared.set(l.hop, p);
-      }
+        return kind.length - 1;
+      };
+      if (l.hop === undefined) { way.push(add(1)); continue; }
+      if (l.own! > 1) way.push(add(1, l.own));
+      let p = shared.get(l.hop);
+      if (p === undefined) shared.set(l.hop, p = add(l.own!));
       way.push(p);
     }
     start.push(way.length);
   }
-  return { at, start: Uint32Array.from(start), way: Uint32Array.from(way), from: Uint32Array.from(from), kind: Uint8Array.from(kind), pts: Float32Array.from(out) };
+  return { lost, at, start: Uint32Array.from(start), way: Uint32Array.from(way), from: Uint32Array.from(from), kind: Uint8Array.from(kind), pts: Float32Array.from(out) };
 }

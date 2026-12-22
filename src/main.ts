@@ -503,7 +503,7 @@ function closePanel() { $('panel').hidden = true; panelSheet.hide(); setSelectio
 // phones: the info panel is a draggable sheet that peeks with the title and actions
 const panelSheet = bottomSheet($('panel'), {
   scroll: $('panel'), snaps: ['peek', 'half', 'full'], publish: true,
-  peek: () => { const q = $('panel').querySelector<HTMLElement>('.p-quick') ?? $('panel').querySelector<HTMLElement>('.p-head'); return q ? q.offsetTop + q.offsetHeight + 16 : 140; },
+  peek: () => { const q = $('panel').querySelector<HTMLElement>('.p-quick, .flow > .p-actions') ?? $('panel').querySelector<HTMLElement>('.p-head'); return q ? q.offsetTop + q.offsetHeight + 16 : 140; },
   top: () => 0,
 });
 $('panelClose').onclick = closePanel;
@@ -790,7 +790,7 @@ const sim = createSim(map, {
   onTrafficStyle: (s) => setTrafficStyle(s),
   adoptContext,
   onPanelResize: () => panelSheet.refresh(),
-  openPanel: (title, sub, body, refresh) => { panelPlace = null; setSelection([]); panelRefresh = refresh; panel(head(title, sub) + body); },
+  openPanel: (title, sub, body, refresh, low) => { panelPlace = null; setSelection([]); panelRefresh = refresh; panel(head(title, sub) + body); if (low) panelSheet.to('peek'); },
   closePanel: () => closePanel(),
   placeName: ({ properties: p }: { properties: any }) => nameOf(p) || L(p.cat) || t('Building'),
   modeName,

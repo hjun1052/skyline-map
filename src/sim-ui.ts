@@ -125,8 +125,8 @@ export function createSim(map: MLMap, deps: {
   onPanelResize?: () => void;
   /** open the place panel of a building or a park on the map (features of the lots and places sources) */
   openPlace: (f: Feature, layer: 'lots' | 'park-label') => void;
-  /** show this in the place panel; `refresh` draws it again (language or units changed, a save was loaded or cleared) */
-  openPanel: (title: string, sub: string, body: string, refresh: () => void) => void;
+  /** show this in the place panel; `refresh` draws it again (language or units changed, a save was loaded or cleared); `low`: on a phone only its top, for the map's sake */
+  openPanel: (title: string, sub: string, body: string, refresh: () => void, low?: boolean) => void;
   closePanel: () => void;
   /** a lot's name as its place panel shows it, and a transit mode's */
   placeName: (f: Feature) => string; modeName: (kind: string) => string;
@@ -651,7 +651,7 @@ export function createSim(map: MLMap, deps: {
     fit: (pts) => fitTo(pts, document.getElementById('panel')!), section: (rows) => section(rows),
   });
   const flow = createFlow(map, {
-    loaded: () => !!st.data, toast: deps.toast, closePanel: deps.closePanel,
+    loaded: () => !!st.data, closePanel: deps.closePanel,
     ask: () => deps.worker.postMessage({ type: 'flow', id: ++st.commuteReq }),
     openPanel: (...a) => { close(); deps.openPanel(...a); },
     fit: (pts) => fitTo(pts, document.getElementById('panel')!), section: (rows) => section(rows),

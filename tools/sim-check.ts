@@ -151,6 +151,9 @@ async function main() {
   check(rode > roads * 0.8 && rode < roads, `rides are ${(rode / roads * 100).toFixed(1)}% as long as the roads and tracks under them`);
   const nowIs = (k: string) => ways.filter((f) => f.now === k).length;
   check(nowIs('cycle') > 840 && nowIs('taxi') > 140 && ways.every((f) => f.now !== 'taxi' || !jumps(f.steps[0].pts).length), `${nowIs('cycle')} on a bicycle; ${nowIs('taxi')} waiting for a taxi, shown where they stand`);
+  // nobody waiting for a ride first goes back to the middle of the stop: they set off for the nearest point of the way
+  const back2 = ways.filter((f, t) => { const s = f.steps[0]; return s.mode === 'ride' && !mv.aboard[t] && Number.isFinite(mv.x[t]) && far(s.pts[0], s.pts[1]) > far(s.pts[0], s.pts[2] ?? s.pts[1]) + 1; }).length;
+  check(back2 < 30, `${back2} of ${nowIs('wait')} people waiting pass their own spot again on the way`);
   // the city flow: the same ways, everyone's, with the rides they share kept once; the animation takes all of them to their end
   {
     const fl = flowOf(mv, fm, centres);

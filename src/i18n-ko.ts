@@ -1208,7 +1208,9 @@ export const KO: Record<string, string> = {
   "Play the city flow": "도시의 흐름 보기",
   "Working out everyone's way\u2026": "모두의 길을 계산하는 중…",
   "{n} still on the way": "{n}명 이동 중",
-  "Rail": "철도",
   "Ferry or ship": "페리·배",
-  "Each dot is a person, from where they were when the game was saved along the way the game had planned for them. How fast they move is an estimate, and nobody waits at stops: the save doesn't say how long they will.": "점 하나가 한 사람이에요. 게임을 저장한 순간 있던 자리에서 게임이 정해 둔 길을 따라가요. 움직이는 속도는 추정이고, 정류장에서 기다리는 시간은 세이브에 없어서 넣지 않았어요.",
+  "Rail or cable car": "철도·케이블카",
+  "Aircraft": "항공기",
+  "Each dot is a person, from where they were when the game was saved along the way the game had planned for them. How fast they move is an estimate, and nobody waits at stops: the save doesn't say how long they will. Where this map lacks the lane of a ship or plane, they go straight.": "점 하나가 한 사람이에요. 게임을 저장한 순간 있던 자리에서 게임이 정해 둔 길을 따라가요. 움직이는 속도는 추정이고, 정류장에서 기다리는 시간은 세이브에 없어서 넣지 않았어요. 이 지도에 뱃길이나 항로가 없는 곳은 직선으로 가요.",
+  "The save has no place for {n} of them: they start where their way does.": "그중 {n}명은 세이브에 위치가 없어서 갈 길의 시작점에서 출발해요.",
 };

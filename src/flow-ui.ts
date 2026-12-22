@@ -7,15 +7,17 @@ import { elevationAt } from './dem';
 import { isPhone } from './sheet';
 import { t, locale } from './i18n';
 
-const DIM = 'sim-flow-dim', DOTS = 'sim-flow';
+const DOTS = 'sim-flow';
 const N = FLOW_KINDS.length, GONE = N; // GONE: arrived, not drawn
 const COLOR = ['#ffd27a', '#5fe08a', '#ff6f61', '#4db5ff', '#c08cff', '#38e0d8', '#ff8fd0'];
 /** typical metres a second, an estimate (the panel says so), and how much faster than that the animation runs */
 const PACE = [1.4, 4.6, 11, 8, 18, 8, 60], RATE = 60;
+/** the night the map is dimmed to: colour times opacity, opacity */
+const DIM = [0.021, 0.034, 0.067, 0.78];
 /** older places of each dot drawn behind it, and milliseconds between them */
 const TRAIL = 6, GAP = 70;
 // i18n-keys
-const LABEL = ['Walk', 'Cycling', 'Drive', 'Bus', 'Rail', 'Ferry or ship', 'Plane'];
+const LABEL = ['Walk', 'Cycling', 'Drive', 'Bus', 'Rail or cable car', 'Ferry or ship', 'Aircraft'];
 // end i18n-keys
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
@@ -67,6 +69,8 @@ const VERT = `#version 300 es
 uniform mat4 u_m; uniform float u_size; uniform vec3 u_c[${N}];
 in vec4 a; out vec3 c;
 void main() {
+  // no size: a triangle over the whole map, to dim it
+  if (u_size == 0.) { gl_Position = vec4(gl_VertexID == 1 ? 3. : -1., gl_VertexID == 2 ? 3. : -1., 0., 1.); c = vec3(0.); return; }
   int k = int(a.w);
   c = k < ${N} ? u_c[k] : vec3(0.);
   gl_Position = k < ${N} ? u_m * vec4(a.xyz, 1.) : vec4(2., 2., 2., 1.);
@@ -74,24 +78,23 @@ void main() {
 }`;
 const FRAG = `#version 300 es
 precision mediump float;
-uniform float u_a; in vec3 c; out vec4 o;
-void main() { float d = 1. - 2. * length(gl_PointCoord - .5); if (d <= 0.) discard; float k = u_a * min(1., d * 1.6); o = vec4(c * k, k * .75); }`;
+uniform float u_a; uniform vec4 u_dim; in vec3 c; out vec4 o;
+void main() { if (u_a == 0.) { o = u_dim; return; } float d = 1. - 2. * length(gl_PointCoord - .5); if (d <= 0.) discard; float k = u_a * min(1., d * 1.6); o = vec4(c * k, k); }`;
 
 export function createFlow(map: MLMap, deps: {
   loaded: () => boolean;
   /** ask the worker for everyone's way */
   ask: () => void;
-  openPanel: (title: string, sub: string, body: string, refresh: () => void) => void;
+  openPanel: (title: string, sub: string, body: string, refresh: () => void, low?: boolean) => void;
   closePanel: () => void;
   section: (rows: string) => string;
   fit: (pts: [number, number][]) => void;
-  toast: (m: string) => void;
 }) {
-  type Shown = { run: ReturnType<typeof flowRun>; playing: boolean; people: { shown: number; moving: number } };
+  type Shown = { run: ReturnType<typeof flowRun>; playing: boolean; /** not where the last frame had them: no trails */ jumped: boolean; lost: number; people: { shown: number; moving: number } };
   let cur: Shown | null = null, last = 0, told = 0, people = { shown: 0, moving: 0 };
 
   function layer(s: Shown): CustomLayerInterface {
-    let prog: WebGLProgram, bufs: { vao: WebGLVertexArrayObject; buf: WebGLBuffer }[] = [], head = 0, turned = 0;
+    let prog: WebGLProgram, bufs: { vao: WebGLVertexArrayObject; buf: WebGLBuffer }[] = [], head = 0, turned = 0, high = 0, turn = 0;
     const n = s.run.dots.length / 4, trail = isPhone() ? 3 : TRAIL, u: Record<string, WebGLUniformLocation | null> = {};
     return {
       id: DOTS, type: 'custom', renderingMode: '2d',
@@ -99,7 +102,7 @@ export function createFlow(map: MLMap, deps: {
         prog = gl.createProgram()!;
         for (const [type, src] of [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, FRAG]] as const) { const sh = gl.createShader(type)!; gl.shaderSource(sh, src); gl.compileShader(sh); gl.attachShader(prog, sh); gl.deleteShader(sh); }
         gl.bindAttribLocation(prog, 0, 'a'); gl.linkProgram(prog);
-        for (const k of ['u_m', 'u_size', 'u_c', 'u_a']) u[k] = gl.getUniformLocation(prog, k);
+        for (const k of ['u_m', 'u_size', 'u_c', 'u_a', 'u_dim']) u[k] = gl.getUniformLocation(prog, k);
         bufs = Array.from({ length: trail + 1 }, () => {
           const vao = gl.createVertexArray()!, buf = gl.createBuffer()!;
           gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, s.run.dots, gl.DYNAMIC_DRAW);
@@ -113,21 +116,25 @@ export function createFlow(map: MLMap, deps: {
         const now = performance.now(), dt = Math.min(100, now - last), dots = s.run.dots; // (a tab left in the background doesn't jump ahead)
         last = now;
         if (s.playing) {
-          if (!s.run.step((dt / 1000) * RATE)) { s.run.restart(); turned = 0; }
+          if (!s.run.step((dt / 1000) * RATE)) { s.run.restart(); s.jumped = true; }
           if (now - turned > GAP) { head = (head + 1) % bufs.length; turned = now; }
           if (now - told > 250) { told = now; counts(s); }
           map.triggerRepaint();
         }
-        const high = map.getTerrain()?.exaggeration ?? 0;
-        for (let o = 0; o < dots.length; o += 4) dots[o + 2] = high ? elevationAt(dots[o], dots[o + 1])! * high : 0;
-        gl.bindBuffer(gl.ARRAY_BUFFER, bufs[head].buf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, dots);
+        // on 3D terrain an eighth of the dots get their height each frame (it is slow, and they move a few metres), all when they jumped
+        const h = map.getTerrain()?.exaggeration ?? 0, all = s.jumped || h !== high;
+        if (all || (h && s.playing)) { turn = (turn + 1) % 8; for (let o = all ? 0 : turn * 4; o < dots.length; o += all ? 4 : 32) if (dots[o + 3] !== GONE) dots[o + 2] = h ? elevationAt(dots[o], dots[o + 1])! * h : 0; }
+        high = h; s.jumped = false;
+        for (const b of all ? bufs : [bufs[head]]) { gl.bindBuffer(gl.ARRAY_BUFFER, b.buf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, dots); }
         // metres to clip space, multiplied here in doubles: dots would jitter at street level in the shader's floats
         const M = args.defaultProjectionData.mainMatrix as ArrayLike<number>, k = 1 / 40075016.68557849, m = new Float32Array(16);
         for (let r = 0; r < 4; r++) { m[r] = M[r] * k; m[4 + r] = -M[4 + r] * k; m[8 + r] = M[8 + r] * k; m[12 + r] = M[12 + r] + (M[r] + M[4 + r]) / 2; }
         gl.useProgram(prog);
         gl.uniformMatrix4fv(u.u_m, false, m);
         gl.uniform3fv(u.u_c, COLOR.flatMap((c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255)));
-        gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); /* a crowd glows a little brighter than one dot, and keeps its colour */ gl.disable(gl.DEPTH_TEST); gl.disable(gl.STENCIL_TEST);
+        gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.DEPTH_TEST); gl.disable(gl.STENCIL_TEST);
+        gl.uniform4fv(u.u_dim, DIM); gl.uniform1f(u.u_size, 0); gl.uniform1f(u.u_a, 0);
+        gl.bindVertexArray(bufs[0].vao); gl.drawArrays(gl.TRIANGLES, 0, 3);
         const size = Math.min(14, 3.2 * 2 ** ((map.getZoom() - 12) * 0.45)) * map.getPixelRatio();
         for (let i = bufs.length - 1; i >= 0; i--) { // the oldest first
           const age = i / bufs.length;
@@ -138,10 +145,6 @@ export function createFlow(map: MLMap, deps: {
         gl.bindVertexArray(null);
       },
     };
-  }
-  function draw(s: Shown) {
-    map.addLayer({ id: DIM, type: 'background', paint: { 'background-color': '#070b16', 'background-opacity': 0.78 } });
-    map.addLayer(layer(s));
   }
   const num = (n: number) => n.toLocaleString(locale());
   function counts(s: Shown) {
@@ -156,44 +159,48 @@ export function createFlow(map: MLMap, deps: {
   }
   function hide() {
     cur = null;
-    for (const id of [DOTS, DIM]) if (map.getLayer(id)) map.removeLayer(id);
+    if (map.getLayer(DOTS)) map.removeLayer(DOTS);
   }
   function show(s: Shown) {
     const rows = FLOW_KINDS.map((_, k) => `<div class="p-row"><span><i class="flow-dot" style="background:${COLOR[k]}"></i>${esc(t(LABEL[k]))}</span><span data-flow-n></span></div>`).join('');
     // opening the panel calls hide()
     deps.openPanel(t('City flow'), t('Everyone on the move, all at once'), `<div class="flow"><div class="p-actions"><button class="pill" data-flow="play"></button><button class="pill" data-flow="restart">${t('Restart')}</button></div>` + deps.section(`<p class="follow-now"></p>${rows}
-      <p>${esc(t('Each dot is a person, from where they were when the game was saved along the way the game had planned for them. How fast they move is an estimate, and nobody waits at stops: the save doesn\'t say how long they will.'))} ${esc(crowd(s.people))}</p>`) + '</div>', () => (deps.loaded() ? show(s) : deps.closePanel()));
+      <p>${esc(t('Each dot is a person, from where they were when the game was saved along the way the game had planned for them. How fast they move is an estimate, and nobody waits at stops: the save doesn\'t say how long they will. Where this map lacks the lane of a ship or plane, they go straight.'))} ${esc(crowd(s.people))}${s.lost ? ' ' + esc(t('The save has no place for {n} of them: they start where their way does.', { n: num(s.lost) })) : ''}</p>`) + '</div>', () => (deps.loaded() ? show(s) : deps.closePanel()), true);
     cur = s; last = performance.now();
-    draw(s); counts(s); button(s);
+    map.addLayer(layer(s)); counts(s); button(s);
   }
   const crowd = (n: { shown: number; moving: number }) => t('{moving} people were on the move when the game was saved. The way ahead of {shown} of them can be shown; for the others, this map or the save lacks part of it.', { moving: num(n.moving), shown: num(n.shown) });
 
   document.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>('[data-flow]');
     if (!b) return;
-    if (b.dataset.flow === 'open') { deps.toast(t('Working out everyone\'s way…')); deps.ask(); return; }
+    if (b.dataset.flow === 'open') { (b as HTMLButtonElement).disabled = true; b.textContent = t('Working out everyone\'s way…'); deps.ask(); return; }
     if (!cur) return;
-    if (b.dataset.flow === 'restart') cur.run.restart(); else cur.playing = !cur.playing;
+    if (b.dataset.flow === 'restart') { cur.run.restart(); cur.jumped = true; } else cur.playing = !cur.playing;
     last = performance.now();
     counts(cur); button(cur); map.triggerRepaint();
   });
 
+  /** draw again after the style changed */
+  const refresh = () => { if (cur && !map.getLayer(DOTS)) map.addLayer(layer(cur)); };
+  // the browser took the graphics back (a phone's background tab): MapLibre restores its own layers only
+  map.on('webglcontextrestored', () => { void map.once('idle', refresh); });
+
   return {
-    hide,
+    hide, refresh,
     /** the worker's answer */
     answer(f: Flow | null) {
       if (!f) return;
       const run = flowRun(f), d = run.dots;
-      show({ run, playing: !matchMedia('(prefers-reduced-motion: reduce)').matches, people });
-      // the city, without the few far out on their way in
+      show({ run, jumped: true, lost: f.lost, playing: !matchMedia('(prefers-reduced-motion: reduce)').matches, people });
+      // the city, without the few far out on their way in; on a phone its busy middle, as the map can't move the whole city clear of the sheet
       const x: number[] = [], z: number[] = [];
       for (let i = 0; i < d.length; i += 4) { x.push(d[i]); z.push(d[i + 1]); }
       x.sort((a, b) => a - b); z.sort((a, b) => a - b);
-      const at = (l: number[], q: number) => l[Math.floor((l.length - 1) * q)];
-      deps.fit([toLngLat(at(x, 0.03), at(z, 0.03)), toLngLat(at(x, 0.97), at(z, 0.97))]);
+      const at = (l: number[], q: number) => l[Math.floor((l.length - 1) * q)], cut = isPhone() ? 0.15 : 0.03;
+      // (once the sheet has come to rest: the view keeps clear of it)
+      setTimeout(() => { if (cur?.run === run) deps.fit([toLngLat(at(x, cut), at(z, cut)), toLngLat(at(x, 1 - cut), at(z, 1 - cut))]); }, isPhone() ? 400 : 0);
     },
-    /** draw again after the style changed */
-    refresh() { if (cur && !map.getLayer(DOTS)) draw(cur); },
     /** the card's button; it remembers how many people there are */
     buttonHtml: (n: { shown: number; moving: number }) => { people = n; return `<button class="pill" data-flow="open">${t('Play the city flow')}</button>`; },
     crowd,
