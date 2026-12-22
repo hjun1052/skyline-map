@@ -69,7 +69,9 @@ export interface SavePeople {
   /** CitizenUnits: 5 citizen slots each (0 = empty) at members[u * 5], and the next unit of the chain (0 = last) */
   units: { members: Uint32Array; next: Uint32Array };
   /** CitizenInstance of every citizen on the move: its citizen, the building it left and the one it heads for (0 = none, or a stop of a tour), its path unit */
-  trips: { citizen: Uint32Array; source: Uint16Array; target: Uint16Array; path: Uint32Array; pathIndex: Uint8Array };
+  trips: { citizen: Uint32Array; source: Uint16Array; target: Uint16Array; path: Uint32Array; pathIndex: Uint8Array;
+    /** CitizenInstance.Flags, and where they are (metres) */
+    flags: Uint32Array; x: Float32Array; z: Float32Array };
 }
 
 export function readOccupancy(sd: SaveData, b: SaveBuildings): BuildingOccupancy { return readCitizens(sd, b).occupancy; }
@@ -122,17 +124,19 @@ export function readCitizens(sd: SaveData, b: SaveBuildings): { occupancy: Build
   for (let i = 0; i < psz; i++) s.ustr();
   // performer/racerIndex from 121028; 121028 also had a u16 that 121029 dropped (Deserialize:661)
   const extra = sd.version >= 121029 ? 2 : sd.version >= 121028 ? 4 : 0;
-  const tc: number[] = [], tpi: number[] = [], ts: number[] = [], tt2: number[] = [], tp: number[] = [];
+  const tc: number[] = [], tpi: number[] = [], ts: number[] = [], tt2: number[] = [], tp: number[] = [], tf: number[] = [], tx: number[] = [], tz: number[] = [];
   for (let i = 1; i < NI; i++) {
     if (!iflags[i]) continue;
     // velocity, position (Vector3), targetPos (Vector4), targetDir (Vector2); [rgb if CustomColor]; citizen, path (u24);
     // pathPositionIndex lastPathOffset waitCounter targetSeed; [performer racer]; source, target building (u16)
-    s.skip(48 + (iflags[i] & 0x1000000 ? 3 : 0));
+    s.skip(12);
+    const x = s.f32(); s.f32(); const z = s.f32();
+    s.skip(24 + (iflags[i] & 0x1000000 ? 3 : 0));
     const c = s.u24(), path = s.u24();
     const pi = s.u8(); // >> 1 = position in the path unit, as for vehicles
     s.skip(3 + extra);
     const src = s.u16(), dst = iflags[i] & TARGET_IS_NODE ? (s.u16(), 0) : s.u16();
-    if (c && location(cflags[c]) === 3 && !(cflags[c] & C_DEAD)) { tc.push(c); ts.push(src); tt2.push(dst); tp.push(path); tpi.push(pi); }
+    if (c && location(cflags[c]) === 3 && !(cflags[c] & C_DEAD)) { tc.push(c); ts.push(src); tt2.push(dst); tp.push(path); tpi.push(pi); tf.push(iflags[i]); tx.push(x); tz.push(z); }
   }
   s.skip(8); // oldest original resident (temp, final), fully educated original residents
   endSection(s, end, 'CitizenManager');
@@ -167,6 +171,7 @@ export function readCitizens(sd: SaveData, b: SaveBuildings): { occupancy: Build
     if (hasS) o.students[id] = students;
     if (hasV) { o.visitors[id] = visitors; o.visitPlaces[id] = visitPlaces; }
   }
-  const trips = { citizen: Uint32Array.from(tc), source: Uint16Array.from(ts), target: Uint16Array.from(tt2), path: Uint32Array.from(tp), pathIndex: Uint8Array.from(tpi) };
+  const trips = { citizen: Uint32Array.from(tc), source: Uint16Array.from(ts), target: Uint16Array.from(tt2), path: Uint32Array.from(tp), pathIndex: Uint8Array.from(tpi),
+    flags: Uint32Array.from(tf), x: Float32Array.from(tx), z: Float32Array.from(tz) };
   return { occupancy: o, people: { flags: cflags, age, touristType, home, work, school, visit, hotel, trips, units: { members, next } } };
 }

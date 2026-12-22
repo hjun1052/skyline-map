@@ -11,6 +11,7 @@ import { readCitizens, CF, type BuildingOccupancy, type SavePeople } from './cit
 import { aggregatePeople, buildingCentres, type SimPeople } from './people';
 import { areasOf, type Areas } from './areas';
 import { ridersOf, OUTSIDE } from './riders';
+import { moversOf } from './follow';
 import { TOURIST_TYPES } from './visit';
 import { readTransport, type SaveLine } from './transport';
 import { readCityStats, type CityStats } from './city';
@@ -114,6 +115,8 @@ export interface SimData {
   people?: SimPeople;
   /** set by the worker: it holds this save's `people` and answers 'commute' (false for a .skysave, which has none) */
   commute?: boolean;
+  /** set by the worker with `commute`: citizens on the move, and how many of them it can show ('follow') */
+  follow?: { shown: number; moving: number };
   /** a .skysave's fares and toll prices (unchecked: the page runs them through sanitizeContext) */
   context?: unknown;
   ms: number;
@@ -195,7 +198,9 @@ export async function loadSim(buf: ArrayBuffer, city: CityData, step: (s: string
     try { if (cit) areas = areasOf(cit.people, bld.happiness, buildingCentres(city), (b) => m.bld[b] === M.Verified); if (cit) people = aggregatePeople(cit.people, paths, veh?.fleet ?? null, (b) => m.bld[b] === M.Verified); if (cit && people && veh && paths) {
       people.locals = localsOf(city, m.seg, cit.people, veh, paths);
       const outside = (b: number) => /Connection$/.test(bld.prefabNames[bld.prefab[b]] ?? '');
-      people.riders = ridersOf(cit.people, paths, veh.fleet, city, onLines(veh.fleet, city, m.line), (s) => m.seg[s] === M.Verified, (s) => / Line$/.test(net.prefabNames[net.segPrefab[s]] ?? ''), (b) => (!b ? 0 : outside(b) ? OUTSIDE : m.bld[b] === M.Verified ? b : 0));
+      const place = (b: number) => (!b ? 0 : outside(b) ? OUTSIDE : m.bld[b] === M.Verified ? b : 0);
+      people.riders = ridersOf(cit.people, paths, veh.fleet, city, onLines(veh.fleet, city, m.line), (s) => m.seg[s] === M.Verified, (s) => / Line$/.test(net.prefabNames[net.segPrefab[s]] ?? ''), place);
+      people.movers = moversOf(cit.people, paths, veh.fleet, net, city, simCity.segTypes, (s) => m.seg[s] === M.Verified, place);
     } if (buildings && people) buildings.tourists = touristsOf(buildings.ids, people.tourists5); } catch (err) { console.warn('[atlas] sim: people', err); }
     const tmpeData = tryRead('tmpe', () => readTmpe(sd.modData));
     const tmpe = tmpeData ? tmpeOf(simCity, tmpeData, net, m.seg) : null;

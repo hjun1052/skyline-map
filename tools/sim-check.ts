@@ -23,12 +23,14 @@ import { readCityStats } from '../src/sim/city';
 import { lineRidersOf, OTHER } from '../src/sim/riders';
 import { AREA_KEYS, areasOf, areaValue } from '../src/sim/areas';
 import { coverHalf, localsOn, tripsOf } from '../src/sim/locals';
+import { followMap, followOf, jumps, pickMover, GONE } from '../src/sim/follow';
 import { busyPlaces, parkFee, touristPlaces } from '../src/sim/visit';
 import { kindsOf, problemName, problemsOf, SERIOUS } from '../src/sim/problems';
 import { vehicleKind, VEHICLE_KINDS } from '../src/sim/vehicles';
 import { Router } from '../src/router';
 import { trafficFactor } from '../src/sim/traffic';
 import { buildCity } from '../src/build';
+import { toLngLat } from '../src/geo';
 import { inferOneWay } from '../src/oneway';
 import { detectTolls } from '../src/tolls';
 
@@ -121,6 +123,24 @@ async function main() {
   const noLine = all.reduce((n, x) => n + (x.r.next.find((q) => q.line === OTHER)?.n ?? 0), 0);
   check(noLine >= 114, `${noLine} change to a service without a line (cable cars, intercity)`);
   check(lineRidersOf(rd, 0, centres, names, c.nodes) === null && lineRidersOf(rd, NaN, centres, names, c.nodes) === null && lineRidersOf(rd, 256, centres, names, c.nodes) === null, 'a bad line id gives none');
+  // follow a citizen: the way ahead of everyone on the move, from where they are to the door they are going to
+  const mv = pp!.movers!, fm = followMap(c), ways = Array.from(mv.citizen.keys(), (t) => followOf(mv, t, fm, centres, names)!), M_DEG = 111319.49; // metres a degree, at the equator, where the map sits
+  const far = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1]) * M_DEG;
+  check(mv.citizen.length === 44264 && ways.every((f) => f.steps.length && f.steps.every((s) => s.pts.length > 1 && s.len >= 0 && s.pts.flat().every(Number.isFinite))), `the way ahead of ${mv.citizen.length} of ${pp!.moving} people on the move is on the map`);
+  check(ways.every((f) => f.steps.every((s, i) => !i || far(f.steps[i - 1].pts.at(-1)!, s.pts[0]) < 0.1)), 'each stretch starts where the one before it ends');
+  const cut = ways.filter((f) => f.steps.some((s) => jumps(s.pts).length)), dry = cut.filter((f) => f.steps.some((s) => jumps(s.pts).length && s.mode !== 'ride')).length;
+  check(cut.length < ways.length * 0.1 && dry < 40, `${cut.length} of them cross a part the map lacks, ${dry} of these not on a ride`);
+  // two readings of the save agree: the line of the vehicle they sit in, and the line of the ride their path is on
+  const sat = new Map<number, number>(); all.forEach(({ l, r }) => sat.set(l.id, r.total));
+  const rides = new Map<number, number>();
+  // (left out: 85 people in a broken bus, which the save gives no line and no place)
+  ways.forEach((f, t) => { if (f.now === 'ride' && mv.x[t] === mv.x[t] && f.steps[0].line !== undefined) rides.set(f.steps[0].line, (rides.get(f.steps[0].line) ?? 0) + 1); });
+  const riding = [...rides.values()].reduce((a, b) => a + b, 0);
+  check(riding > aboard * 0.95 && [...rides].every(([l, n]) => n <= sat.get(l)!), `${riding} of the lines' ${aboard} riders are on a ride of that same line, on no line more than its vehicles carry`);
+  const short = ways.filter((f) => f.short).length, late = ways.filter((f) => !f.short && centres.has(f.to) && far(f.steps.at(-1)!.pts.at(-1)!, toLngLat(...centres.get(f.to)!)) > 301).length;
+  check(short < ways.length * 0.02 && !late, `${ways.length - short} ways lead to the building they are going to; ${short} stop short of it and say so`);
+  const homeId = mv.home.find((b) => b > 0 && b < GONE)!, first = pickMover(mv, homeId, 0, () => 0);
+  check([mv.home, mv.work, mv.school, mv.from, mv.to].some((a) => a[first] === homeId) && pickMover(mv, 0.5, 0) === -1 && pickMover(mv, null, 0) >= 0 && followOf(mv, -1, fm, centres, names) === null, 'a citizen of a building is linked to it; nobody for a building without one');
   // residents per 160 m square: every living resident with a matched home once at home, and once by day
   const ar = r.areas!, tot = (k: (typeof AREA_KEYS)[number]) => ar[k].reduce((x, y) => x + y, 0), ppl = readCitizens(sd, bld).people;
   let homed = 0, kids = 0; for (let i = 1; i < ppl.flags.length; i++) if (ppl.flags[i] && !(ppl.flags[i] & (CF.dead | CF.tourist)) && centres.has(ppl.home[i])) { homed++; if (ppl.age[i] < 45) kids++; }
