@@ -12,6 +12,8 @@ import type { Commute, CommuteKind } from './sim/people';
 import type { LineRiders } from './sim/riders';
 import type { Flow, Follow } from './sim/follow';
 import { createFollow } from './follow-ui';
+import { createSaves } from './saves-ui';
+import type { Brief } from './sim/brief';
 import { createFlow } from './flow-ui';
 import { busyPlaces, touristPlaces, parkFee, VISIT_PARKS, type BusyPlace, type TouristPlace } from './sim/visit';
 import { kindsOf, problemName, SERIOUS } from './sim/problems';
@@ -182,9 +184,17 @@ export function createSim(map: MLMap, deps: {
     const buf = await new Promise<ArrayBuffer | null>((res) => { exports.set(id, res); deps.worker.postMessage({ type: 'skysaveExport', id, context: context ?? null }); });
     return buf ? new Blob([buf], { type: 'application/octet-stream' }) : null;
   }
+  /** whole-city figures of other saves, one file at a time (saves-ui.ts) */
+  const briefs = new Map<number, (b: Brief | { error: string }) => void>();
+  let briefId = 0;
+  const saves = createSaves({
+    read: (buf) => new Promise((res) => { briefs.set(++briefId, res); deps.worker.postMessage({ type: 'brief', id: briefId, buffer: buf }, [buf]); }),
+    open: () => (st.data ? st.src : null), date: fmtDate, openPanel: (...a) => { close(); deps.openPanel(...a); },
+  });
   const skysaveName = () => `${(deps.city()?.meta.name ?? 'city').replace(/[\\/:*?"<>|]+/g, '_')}.skysave`;
   function onMessage(m: { type: string; id: number; step?: string; result?: (SimResult & { context?: unknown }) | Commute | LineRiders | Follow | null; buffer?: ArrayBuffer | null }) {
     if (m.type === 'skysave') { exports.get(m.id)?.(m.buffer ?? null); exports.delete(m.id); return; }
+    if (m.type === 'brief') { briefs.get(m.id)?.(m.result as unknown as Brief | { error: string }); briefs.delete(m.id); return; }
     if (m.type === 'commute') { if (m.id === st.commuteReq) showCommute((m.result as Commute | null) ?? null); return; }
     if (m.type === 'riders') { if (m.id === st.commuteReq) showRiders((m.result as LineRiders | null) ?? null); return; }
     if (m.type === 'flow') { if (m.id === st.commuteReq) flow.answer((m.result as Flow | null) ?? null); return; }
@@ -488,7 +498,8 @@ export function createSim(map: MLMap, deps: {
         ${stat('Tourists', num(c.tourists), t('as the game shows it'))}${stat('Happiness', pct(c.happiness))}${stat('Crime rate', pct(c.crimeRatePct))}${stat('Average land value', '₡' + num(c.landValue))}${stat('Ground pollution', pct(c.groundPollutionPct))}
       </div>
       <div class="sim-bars">${t('Education')}${c.educationLevels.map((n, i) => `<div class="sim-bar"><span>${esc(t(edu[i]))}</span><i style="--w:${c.educationShares[i]}%"></i><b>${pct(c.educationShares[i])}</b></div>`).join('')}</div>
-      <div class="sim-tax"><span>${t('Taxes')}</span>${[['Residential', tax.residentialLow, tax.residentialHigh], ['Commercial', tax.commercialLow, tax.commercialHigh]].map(([k, lo, hi]) => `<div><span>${esc(t(k as string))}</span><b>${lo}% <small>${t('low')}</small> · ${hi}% <small>${t('high')}</small></b></div>`).join('')}<div><span>${t('Industrial')}</span><b>${tax.industrial}%</b></div><div><span>${t('Office')}</span><b>${tax.office}%</b></div></div>`;
+      <div class="sim-tax"><span>${t('Taxes')}</span>${[['Residential', tax.residentialLow, tax.residentialHigh], ['Commercial', tax.commercialLow, tax.commercialHigh]].map(([k, lo, hi]) => `<div><span>${esc(t(k as string))}</span><b>${lo}% <small>${t('low')}</small> · ${hi}% <small>${t('high')}</small></b></div>`).join('')}<div><span>${t('Industrial')}</span><b>${tax.industrial}%</b></div><div><span>${t('Office')}</span><b>${tax.office}%</b></div></div>
+      <div class="tl-actions">${saves.buttonHtml()}</div>`;
   }
   // ---------------------------------------------------------------- places to visit
   /** the save's money, as the game writes it (cents) */

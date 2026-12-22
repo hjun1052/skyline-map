@@ -4,6 +4,7 @@
 import { AREA_KEYS } from '../src/sim/areas';
 import { existsSync, readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
+import { briefOf } from '../src/sim/brief';
 import { encodeSkysave, decodeSkysave, loadSkysave, makeSkysave, mapFingerprint, isSkysave, SKYSAVE_VERSION, type Skysave } from '../src/skysave';
 import { IMM_RES, NAT_RES } from '../src/sim/grids';
 import type { CityData } from '../src/parse';
@@ -169,6 +170,11 @@ async function real() {
   const tSky = performance.now() - t1;
   console.log(`  .crp ${(crp.length / 1e6).toFixed(1)} MB (${(gzipSync(crp).length / 1e6).toFixed(1)} MB gzipped), loads in ${(tCrp / 1000).toFixed(1)} s; .skysave ${(file.length / 1e3).toFixed(0)} KB, loads in ${(tSky / 1000).toFixed(2)} s`);
   ok(file.length < 1e6, `a .skysave of the real save is under 1 MB (${(file.length / 1e3).toFixed(0)} KB)`);
+  // the comparison of several saves reads the same city figures from either file
+  const whole = (b: Uint8Array) => briefOf(b.slice().buffer as ArrayBuffer), a = await whole(crp), b = await whole(file), { parks: _, ...figures } = s.city;
+  ok(same(a.stats, figures) && same(b.stats, figures) && a.gameDate === b.gameDate && a.city === b.city && a.lines === 32 && a.riders! > 4000 && b.lines === null, `the save and its .skysave compare alike (${a.city}, ${a.gameDate?.slice(0, 10)}, ${a.stats.population} people, ${a.lines} lines)`);
+  const later = file.slice(); later[7]++;
+  ok(await whole(later).then(() => '', (e) => e.code) === 'skysave-newer', 'a .skysave of a later version says so in the comparison');
   for (const k of Object.keys(s)) {
     if (['ms', 'routing', 'ok', 'people'].includes(k)) continue; // people: kept in the worker only, never in a .skysave
     ok(same(back[k] ?? null, s[k] ?? null), `real save: "${k}" is identical from the .skysave`);

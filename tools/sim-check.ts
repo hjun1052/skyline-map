@@ -28,6 +28,7 @@ import { flowOf, FLOW_KINDS, followMap, followOf, jumps, pickMover, GONE } from 
 import { FREIGHT, haulFlow, SERVICES } from '../src/sim/hauls';
 import { flowRun } from '../src/flow-ui';
 import { videoName, videoSize } from '../src/map-video';
+import { bySaveDate, sparkline, type SaveRow } from '../src/saves-ui';
 import { busyPlaces, parkFee, touristPlaces } from '../src/sim/visit';
 import { kindsOf, problemName, problemsOf, SERIOUS } from '../src/sim/problems';
 import { vehicleKind, VEHICLE_KINDS } from '../src/sim/vehicles';
@@ -563,4 +564,11 @@ function report() {
 // a video of the map: even sides no longer than 1920, and a file name any system takes
 check(videoSize(2560, 1600).join() === '1920,1200' && videoSize(751, 1625).join() === '752,1626', 'video sizes are even and at most 1920');
 check(videoName('A/B: "C"?', 'mp4') === 'A B C.mp4' && videoName('//', 'webm') === 'city.webm', 'video file names hold no reserved characters');
+// several saves side by side: by in-game time, one picked twice once; a chart leaves a gap where a save lacks the figure
+{
+  const row = (file: string, at: number, population: number) => ({ files: [file], at, b: { stats: { population }, lines: null } }) as unknown as SaveRow;
+  check(bySaveDate([row('b', 2, 20), row('a', 1, 10), row('b copy', 2, 20), row('c', 2, 21)]).map((r) => r.files.join('=')).join() === 'a,b=b copy,c', 'saves go by their date in the game, the same one once');
+  const s = sparkline([0, 1, 2, 4], [10, 20, null, 15]), flat = sparkline([5, 5], [3, 3]);
+  check(s.x.join() === '0,25,50,100' && s.y.join() === '92,8,,50' && s.d === 'M0.00 92.00L25.00 8.00M100.00 50.00h0' && flat.d === 'M50.00 50.00L50.00 50.00', 'a figure\'s line: placed by time, lowest to highest, with a gap where a save has none');
+}
 await main();
