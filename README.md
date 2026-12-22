@@ -1,6 +1,6 @@
 # Skyline Map
 
-**Google Maps for your Cities: Skylines city.** Open a [CSLMapView](https://steamcommunity.com/sharedfiles/filedetails/?id=845665815) export in the browser and get a real map with search, directions, an automatic metro map, travel-time maps and, if you add your save file, live traffic and city stats.
+**Google Maps for your Cities: Skylines city.** Open a [CSLMapView](https://steamcommunity.com/sharedfiles/filedetails/?id=845665815) export in the browser and get a real map with search, directions, an automatic metro map, travel-time maps and, if you add your save file, traffic, city stats and people on the move.
 
 **[Open the app →](https://skyline.codz.me)** · **[Try the sample city →](https://skyline.codz.me/?sample)**
 
@@ -11,6 +11,8 @@
 
 ## What it does
 
+[![City flow: everyone on the move in a city, one dot per person, coloured by how they travel](public/showcase/flow-poster.webp)](https://skyline.codz.me/showcase#flow)
+
 - **A real map:** roads at their true width, buildings and lots, water, forests, terrain and labels, in Default, Terrain and Night styles, with 3D buildings.
 - **Search and info panels:** stations, districts, roads, buildings and lines.
 - **Directions:** by car, transit, walking and bike, with alternatives, turn-by-turn steps, transfers, tolls and fares.
@@ -20,6 +22,12 @@
 - **What if it closes?** Close a road, bridge or station and see which trips and lines break.
 - **City time-lapse:** watch the city grow across older exports.
 - **Save file (optional):** load your `.crp` save for traffic, line ridership, land value, noise, crime and pollution. Directions then follow your TM:PE one-ways, speed limits, U-turn bans and lane arrows, with an optional traffic-aware mode. Export it as a small `.skysave` (about 1% of the save's size, with your fares and tolls) to reopen or share it with the same map export.
+- **City data from the save:** what was going on at the moment you saved, on the map:
+  - **On the move:** the citizens who were on their way somewhere, all at once, and the same for freight and city services. Follow one citizen from door to door, or save the animation as a video.
+  - **Who lives and works where:** where a workplace's employees or a school's students live, and map layers for age, wealth and day and night population.
+  - **Transit:** the next vehicles at a stop with the passengers aboard, and a station's full-screen departure board. Times are estimates.
+  - **Places:** the busiest shops, parks and sights, park and tour figures, and buildings with problems.
+  - **Compare saves:** population, jobs, happiness, transit and more over several saves of your city.
 - **CSLModernMap exports (experimental):** `.cmm` and `.cmm.gz` files open with the full map, lanes, exact one-way streets and speed limits (including TM:PE limits), the game's district boundaries and directions. Transit paths the file leaves out are rebuilt for ferries and walking tours and marked as estimated; ship and airplane lines aren't drawn. See `docs/research/cmm-format.md`.
 - **Vellum Bridge exports:** `.vellummap` files open as a map, with approximate directions. These files have no lane data, so speeds and one-way streets are estimated from each road's type and every route is labelled approximate. Adding the save (`.crp`) the export was made from brings traffic, ridership, the overlays and city statistics, and routes on the save's real lanes and one-way streets.
 - **English, Korean, Russian and Simplified Chinese** interface, desktop and phone layouts, with metric or imperial units.

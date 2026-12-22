@@ -80,6 +80,7 @@ h2 { font-size: var(--t-h2); max-width: 20ch; }
 figure { margin: 0; }
 .frame { border: var(--bar) solid var(--ink); background: var(--paper-3); }
 .frame > img, .compare > img { width: 100%; }
+.frame > video { display: block; width: 100%; height: auto; aspect-ratio: 1280 / 800; background: var(--ink); }
 .frame figcaption, .panel figcaption, .phone figcaption, .compare figcaption { display: flex; gap: var(--s2); align-items: baseline; padding: var(--s3) var(--s4); border-top: var(--bar) solid var(--ink); background: var(--paper); font: 500 0.8125rem/1.4 var(--mono); color: var(--ink-2); }
 .frame figcaption::before, .panel figcaption::before { content: ''; flex: none; width: 8px; height: 8px; background: var(--cobalt); transform: translateY(-1px); }
 .frame-ink { border-color: var(--paper-2); }
