@@ -878,7 +878,6 @@ export function createSim(map: MLMap, deps: {
   /** a station's or stop's next vehicles on a full-screen board, one row each, soonest first */
   const board = document.createElement('dialog');
   board.className = 'board'; document.body.append(board);
-  board.addEventListener('keydown', (e) => { if (e.key === 'Escape') e.stopPropagation(); }); // closes the board only, not the panel under it
   board.addEventListener('click', (e) => { if (e.target === board || (e.target as HTMLElement).closest('.board-x')) board.close(); });
   document.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>('#panel [data-board]');
@@ -886,9 +885,10 @@ export function createSim(map: MLMap, deps: {
   });
   const wayOf = (a: Arrival) => (a.to ? t('to {place}', { place: a.to }) : a.dir === undefined ? '' : t(COMPASS[a.dir]));
   function openBoard(stops: number[], name: string) {
-    const lines = deps.city()?.meta.lines, seen = new Set<number>(), date = st.data?.save.gameDate;
+    const lines = deps.city()?.meta.lines, seen = new Set<string>(), date = st.data?.save.gameDate;
     const rows = stops.flatMap((s) => st.data?.arrivals?.get(s) ?? []).sort((a, b) => a.eta - b.eta)
-      .filter((a) => !seen.has(a.v) && !!seen.add(a.v)) // the same vehicle at the station's next platform
+      // the same vehicle at the station's next platform; once more on its way back, as in arrivalsHtml
+      .filter((a) => { const k = `${a.line}:${a.to ?? a.dir}:${a.v}`; return !seen.has(k) && !!seen.add(k); })
       .flatMap((a) => { const l = lines?.find((x) => x.id === a.line); return l ? [`<tr><td><i style="background:${l.color}"></i>${esc(l.name)}</td><td>${esc(wayOf(a))}</td><td>${a.eta < 30 ? t('Arriving') : fmtTime(a.eta)}</td><td>${num(a.riders)}</td></tr>`] : []; });
     board.setAttribute('aria-label', t('Departure board'));
     board.innerHTML = `<div class="board-in"><div class="board-h"><h2>${esc(name)}</h2><button class="board-x" aria-label="${t('Close')}">×</button></div>

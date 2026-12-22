@@ -1262,7 +1262,7 @@ export const ZH: Record<string, string> = {
   "Your city over its saves": "从存档看城市变化",
   "Compare with other saves": "与其他存档比较",
   "Choose other saves": "选择其他存档",
-  "Reading save {n} of {all}\u2026": "正在读取第 {n} 个存档（共 {all} 个）…",
+  "Reading save {n} of {all}…": "正在读取第 {n} 个存档（共 {all} 个）…",
   "Not read: {list}": "未能读取：{list}",
   "It takes two saves from different moments to compare.": "至少需要两个不同时刻的存档才能比较。",
   "{n} saves, in game {from} to {to}": "{n} 个存档，游戏内 {from} 至 {to}",
@@ -1276,4 +1276,6 @@ export const ZH: Record<string, string> = {
   "Transit passengers a week": "每周公共交通乘客",
   "This save has no in-game date": "此存档没有游戏内日期",
   "{n} pts": "{n} 个百分点",
+  "Other services": "其他服务",
+  "{n} more hadn't set out yet, such as lorries waiting for room to enter the city. They aren't counted here.": "另有 {n} 辆尚未出发，例如等待进入城市的货车，此处未计入。",
 };

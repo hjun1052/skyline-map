@@ -1254,7 +1254,7 @@ export const RU: Record<string, string> = {
   "Your city over its saves": "Город по сохранениям",
   "Compare with other saves": "Сравнить с другими сохранениями",
   "Choose other saves": "Выбрать другие сохранения",
-  "Reading save {n} of {all}\u2026": "Чтение сохранения {n} из {all}…",
+  "Reading save {n} of {all}…": "Чтение сохранения {n} из {all}…",
   "Not read: {list}": "Не прочитано: {list}",
   "It takes two saves from different moments to compare.": "Для сравнения нужны хотя бы два сохранения разных моментов.",
   "{n} saves, in game {from} to {to}": "Сохранений: {n}, в игре с {from} по {to}",
@@ -1268,4 +1268,6 @@ export const RU: Record<string, string> = {
   "Transit passengers a week": "Пассажиров транспорта в неделю",
   "This save has no in-game date": "В сохранении нет игровой даты",
   "{n} pts": "{n} п. п.",
+  "Other services": "Другие службы",
+  "{n} more hadn't set out yet, such as lorries waiting for room to enter the city. They aren't counted here.": "Ещё {n} пока не выехали, например грузовики, ждущие места для въезда в город. Здесь они не учтены.",
 };

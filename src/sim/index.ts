@@ -205,7 +205,7 @@ export async function loadSim(buf: ArrayBuffer, city: CityData, step: (s: string
       people.riders = ridersOf(cit.people, paths, veh.fleet, city, onLines(veh.fleet, city, m.line), (s) => m.seg[s] === M.Verified, (s) => / Line$/.test(net.prefabNames[net.segPrefab[s]] ?? ''), place);
       const lanes = new Map(simCity.segs.map((s) => [s.id, simCity.segTypes.get(s.name)?.lanes]));
       people.movers = moversOf(cit.people, paths, veh.fleet, net, city, (s) => lanes.get(s), (s) => m.seg[s] === M.Verified, place);
-      const haul = (which: 'freight' | 'service') => haulsOf(which, veh.work, paths, net, city, (s) => m.seg[s] === M.Verified, (b) => (m.bld[b] === M.Verified ? b : 0));
+      const haul = (which: 'freight' | 'service') => haulsOf(which, veh.work, paths, net, city, (s) => lanes.get(s), (s) => m.seg[s] === M.Verified, (b) => (m.bld[b] === M.Verified ? b : 0));
       people.hauls = { freight: haul('freight'), service: haul('service') };
     } if (buildings && people) buildings.tourists = touristsOf(buildings.ids, people.tourists5); } catch (err) { console.warn('[atlas] sim: people', err); }
     const tmpeData = tryRead('tmpe', () => readTmpe(sd.modData));

@@ -1254,7 +1254,7 @@ export const KO: Record<string, string> = {
   "Your city over its saves": "세이브로 보는 도시의 변화",
   "Compare with other saves": "다른 세이브와 비교",
   "Choose other saves": "다른 세이브 고르기",
-  "Reading save {n} of {all}\u2026": "세이브 {all}개 중 {n}번째 읽는 중…",
+  "Reading save {n} of {all}…": "세이브 {all}개 중 {n}번째 읽는 중…",
   "Not read: {list}": "읽지 못한 파일: {list}",
   "It takes two saves from different moments to compare.": "비교하려면 서로 다른 순간의 세이브가 두 개 이상 필요해요.",
   "{n} saves, in game {from} to {to}": "세이브 {n}개, 게임 속 {from} ~ {to}",
@@ -1268,4 +1268,6 @@ export const KO: Record<string, string> = {
   "Transit passengers a week": "주간 대중교통 승객",
   "This save has no in-game date": "게임 속 날짜가 없는 세이브",
   "{n} pts": "{n}%p",
+  "Other services": "기타 서비스",
+  "{n} more hadn't set out yet, such as lorries waiting for room to enter the city. They aren't counted here.": "그 밖에 {n}대는 아직 출발 전이에요. 도시에 들어올 자리를 기다리는 트럭 같은 차량이고, 여기에는 세지 않았어요.",
 };
