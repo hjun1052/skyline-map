@@ -816,8 +816,9 @@ export function createSim(map: MLMap, deps: {
   const unmatched = () => `<div class="p-sim muted"><div class="p-sim-h">${t('From your save')}</div><p>${t('This object doesn\'t match the save, so no city data is shown for it.')}</p></div>`;
 
   const ofPlaces = (n: number, places = 0) => (places >= CAP_MIN ? `${num(n)} / ${num(places)}` : num(n));
+  const lotOf = (id: number) => deps.city()?.sources.lots.features.find((f) => f.properties.id === id)?.properties;
   /** the asset a building is part of (the map selects it as a whole) */
-  const groupId = (id: number) => Number(deps.city()?.sources.lots.features.find((f) => f.properties.id === id)?.properties.grp ?? id);
+  const groupId = (id: number) => Number(lotOf(id)?.grp ?? id);
   /** tourists at that asset */
   function touristRows(id: number) {
     const p = st.places.find((x) => x.group === groupId(id));
@@ -834,6 +835,7 @@ export function createSim(map: MLMap, deps: {
       + `<div class="p-row sub"><span></span><span>${esc(t('{res} residents · {tour} tourists', { res: num(p.weekResidents), tour: num(p.weekTourists) }))}</span></div>`
       + (fee === null ? '' : row('Entrance fee, average last week', cash(fee))) + row('Visitors since it opened', num(p.totalVisitors)) + (p.attraction === undefined ? '' : row('Attractiveness', num(p.attraction))));
   }
+  const ZONED = new Set(['Residential', 'Commercial', 'Industrial', 'Office']);
   function buildingHtml(id: number) {
     const d = st.data;
     if (!d?.buildings) return '';
@@ -850,7 +852,9 @@ export function createSim(map: MLMap, deps: {
     const whole = st.crowd.find((p) => p.group === groupId(id));
     if (whole && Number(whole.lot.properties.nparts) > 1) rows += row('Visitors now, whole place', ofPlaces(whole.n, whole.places));
     rows += touristRows(id);
-    if (has(b.residents) || has(b.workers)) rows += row('Happiness', pct(b.happiness[i]));
+    // only zoned buildings have one: the game sets Building.m_happiness in the residential, commercial, industrial and office
+    // AIs alone (their SimulationStepActive), so a school's or hospital's 0 is an unused field, not a value
+    if (ZONED.has(String(lotOf(id)?.srv)) && (has(b.residents) || has(b.workers))) rows += row('Happiness', pct(b.happiness[i]));
     // commute view: whom this building links to across the city (worker: sim/people.ts)
     const kinds: [CommuteKind, string][] = [];
     if (has(b.workers)) kinds.push(['workers', t('Where employees live')]);
