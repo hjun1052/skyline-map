@@ -55,7 +55,7 @@ export function createSaves(deps: {
   input.type = 'file'; input.accept = '.crp,.gz,.skysave'; input.multiple = true; input.hidden = true;
   document.body.appendChild(input);
   input.onchange = () => { const f = [...(input.files ?? [])]; input.value = ''; if (f.length) void load(f); };
-  const box = () => document.querySelector<HTMLElement>('#panel .saves');
+  const box = () => document.querySelector<HTMLElement>('#panel:not([hidden]) .saves');
 
   async function load(files: File[]) {
     const own = ++run, first = deps.open(), all = first ? [first, ...files] : files;
