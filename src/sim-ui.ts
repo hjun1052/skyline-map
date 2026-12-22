@@ -10,7 +10,8 @@ import type { SimResult, SimData, SimFailure, SimLine, Arrival } from './sim';
 import { fmtTime } from './directions';
 import type { Commute, CommuteKind } from './sim/people';
 import type { LineRiders } from './sim/riders';
-import { touristPlaces, parkFee, VISIT_PARKS, type TouristPlace } from './sim/visit';
+import { busyPlaces, touristPlaces, parkFee, VISIT_PARKS, type BusyPlace, type TouristPlace } from './sim/visit';
+import { kindsOf, problemName, SERIOUS } from './sim/problems';
 import { iconDataUrl } from './icons';
 
 type Feature = FC['features'][number];
@@ -21,6 +22,7 @@ import { roadWidth } from './style';
 import { t, tn, locale } from './i18n';
 import { bottomSheet, isPhone } from './sheet';
 
+type View = 'city' | 'visit' | 'problems';
 type Layer = 'none' | 'traffic' | 'landValue' | 'noise' | 'pollution' | 'crime' | AreaLayer;
 const LAYERS: Layer[] = ['none', 'traffic', 'landValue', 'noise', 'pollution', 'crime'];
 const TRAFFIC = 'sim-traffic', RASTER = 'sim-grid', COVER = 'sim-cover', COMMUTE = 'sim-commute', VISIT = 'sim-visit';
@@ -30,6 +32,12 @@ const TOP = 10;
 const TOURIST_NAMES = ['General', 'Sightseeing', 'Shopping', 'Business', 'Nature'];
 /** the ranking's pins and bars (the same in light and dark themes) */
 const PIN = '#c5221f';
+/** building problems: the ones the game shows as major, and the rest */
+const MAJOR = '#c5221f', MINOR = '#f29900';
+/** the services whose visitors are out shopping, sightseeing or at a park (not patients, prisoners or air passengers) */
+const FUN = new Set(['Commercial', 'Monument', 'Beautification', 'Museums', 'VarsitySports', 'Race']);
+/** show how full a place is from this size: the number that fits can be 4 too many */
+const CAP_MIN = 50;
 const PARK_NAMES: Record<string, string> = { park: 'Park', amusement: 'Amusement park', zoo: 'Zoo', nature: 'Nature reserve' };
 /** commute lines: work trips orange, school trips blue (the same in light and dark themes) */
 const COMMUTE_COLOR: Record<CommuteKind, string> = { workers: '#e8710a', jobs: '#e8710a', students: '#1a73e8', schools: '#1a73e8' };
@@ -58,6 +66,7 @@ const AREA_RANGE: Record<Exclude<AreaLayer, 'population'>, [number, number]> = {
 const AREA_NAMES: Record<AreaLayer, string> = { population: 'Where people live', young: 'Children and teens', senior: 'Seniors', graduates: 'Highly educated', wealthy: 'High wealth', happy: 'Happiness', day: 'Day and night' };
 const isArea = (l: Layer): l is AreaLayer => (AREA_LAYERS as Layer[]).includes(l);
 // i18n-keys
+void ['Burned down or collapsed', 'Abandoned', 'On fire', 'No electricity', 'No water', 'Sewage backing up', 'No heating', 'Garbage piling up', 'Crime', 'Dead waiting to be collected', 'Pollution, dirty water or noise', 'Flooded', 'Can\'t be reached', 'Not enough workers', 'Not enough educated workers', 'Not enough customers', 'Not enough goods to sell', 'Not enough raw materials', 'No room for products', 'No fuel', 'Storage full', 'Taxes too high', 'Low land value or too few services', 'Other', 'Problem', 'Serious problem', 'Visitors now, whole place'];
 void ['Simulation data', 'Close', 'Enhance your map with real traffic, population, transit, and other data from your Cities: Skylines save.',
   'Choose a save (.crp)', 'Tip: in the CSLMapView mod options, turn on “Auto export on saving game”. Every time you save, the mod writes a map export of the same moment, so the save and the export always match.',
   'Saves are in the game\'s Saves folder:', 'Your files stay on this computer. Nothing is uploaded.',
@@ -121,7 +130,9 @@ export function createSim(map: MLMap, deps: {
     commuteReq: 0, commute: null as (() => void) | null,
     layer: 'none' as Layer,
     /** which half of the card shows, and the places tourists are at (the save's counts per asset, with its lot on the map) */
-    view: 'city' as 'city' | 'visit', places: [] as (TouristPlace & { lot: Feature })[],
+    view: 'city' as View, places: [] as (TouristPlace & { lot: Feature })[],
+    /** the same for all visitors; which of the two rankings shows; buildings with a problem, and the kind picked in the list */
+    crowd: [] as (BusyPlace & { lot: Feature })[], rank: 'all' as 'all' | 'tourists', problems: [] as { mask: number; lot: Feature }[], kind: null as number | null, pins: '', shown: 'city' as View,
     bikes: [] as number[], traffic: new Map<number, number>(), dir: new Map<number, { f: number; b: number; ok: boolean; q: number; h: number }>(), mode: 'combined' as TrafficMode, style: 'gradient' as TrafficStyle, drawn: [] as number[], bld: new Map<number, number>(), tm: new Map<number, TmSeg>(), lines: new Map<number, SimLine>(),
   };
 
@@ -187,7 +198,7 @@ export function createSim(map: MLMap, deps: {
     if (r.buildings) for (let i = 0; i < r.buildings.ids.length; i++) st.bld.set(r.buildings.ids[i], i);
     if (r.tmpe) for (const s of r.tmpe.segs) st.tm.set(s.id, s);
     if (r.lines) for (const l of r.lines) st.lines.set(l.id, l);
-    st.places = placesOf(r);
+    Object.assign(st, placesOf(r)); st.rank = st.crowd.length ? 'all' : 'tourists';
     // .vellummap: bike lanes the save names, for the cycling layer (style.ts, bikeFromSave)
     if (r.roadFacts) for (const [id, f] of r.roadFacts) if (f.bike) { map.setFeatureState({ source: 'roads', id }, { bike: true }); st.bikes.push(id); }
     if (!hasLayer(r, st.layer)) st.layer = 'none';
@@ -199,7 +210,7 @@ export function createSim(map: MLMap, deps: {
     hideCommute();
     if (map.getSource('roads')) for (const id of st.bikes) map.removeFeatureState({ source: 'roads', id }, 'bike');
     st.bikes = [];
-    st.data = null; st.traffic.clear(); st.dir.clear(); st.bld.clear(); st.tm.clear(); st.lines.clear(); st.places = []; st.view = 'city';
+    st.data = null; st.traffic.clear(); st.dir.clear(); st.bld.clear(); st.tm.clear(); st.lines.clear(); st.places = []; st.crowd = []; st.problems = []; st.kind = null; st.view = 'city';
     hidePins();
     removeLayers();
     if (had) deps.onData?.();
@@ -477,15 +488,20 @@ export function createSim(map: MLMap, deps: {
     const r = (p.lot.geometry.coordinates as [number, number][][])[0].slice(1);
     return [r.reduce((s, q) => s + q[0], 0) / r.length, r.reduce((s, q) => s + q[1], 0) / r.length];
   }
-  function placesOf(d: SimData) {
-    const c = deps.city();
-    if (!c || !d.buildings?.tourists) return [];
+  function placesOf(d: SimData): Pick<typeof st, 'places' | 'crowd' | 'problems'> {
+    const c = deps.city(), b = d.buildings;
+    if (!c || !b) return { places: [], crowd: [], problems: [] };
     const lots = new Map(c.sources.lots.features.map((f) => [Number(f.properties.id), f]));
     const groupOf = (f: Feature) => Number(f.properties.grp ?? f.properties.id);
     // an asset with a part the save doesn't match has no total to show
-    const inSave = new Set(d.buildings.ids), partial = new Set(c.sources.lots.features.filter((f) => !inSave.has(Number(f.properties.id))).map(groupOf));
+    const inSave = new Set(b.ids), partial = new Set(c.sources.lots.features.filter((f) => !inSave.has(Number(f.properties.id))).map(groupOf));
     const group = (id: number) => { const f = lots.get(id), g = f && groupOf(f); return g === undefined || partial.has(g) ? undefined : lots.has(g) ? g : id; };
-    return touristPlaces(d.buildings, group).map((p) => ({ ...p, lot: lots.get(p.group)! }));
+    const lot = <T extends { group: number }>(p: T) => ({ ...p, lot: lots.get(p.group)! });
+    return {
+      places: touristPlaces(b, group).map(lot),
+      crowd: busyPlaces(b, (id) => (FUN.has(String(lots.get(id)?.properties.srv)) ? group(id) : undefined)).map(lot),
+      problems: Array.from(b.problems ?? []).flatMap((mask, i) => { const l = lots.get(b.ids[i]); return mask && l ? [{ mask, lot: l }] : []; }),
+    };
   }
   /** parks people visit, matched to the map by id and kind, busiest last week first */
   function parksOf(d: SimData) {
@@ -498,28 +514,54 @@ export function createSim(map: MLMap, deps: {
     return (d.lines ?? []).flatMap((l) => { const m = deps.city()?.meta.lines.find((x) => x.id === l.id); return m && (m.type === 'tour' || l.ticketPrice != null) ? [{ l, m }] : []; })
       .sort((a, b) => b.l.residents + b.l.tourists - a.l.residents - a.l.tourists);
   }
-  const hasVisit = (d: SimData) => st.places.length + parksOf(d).length + toursOf(d).length > 0;
+  const hasVisit = (d: SimData) => st.places.length + st.crowd.length + parksOf(d).length + toursOf(d).length > 0;
+  /** the ranking that shows */
+  const ranked = (): { group: number; n: number; places?: number; lot: Feature }[] => (st.rank === 'all' ? st.crowd : st.places).slice(0, TOP);
   function visit(d: SimData) {
-    const top = st.places.slice(0, TOP), parks = parksOf(d), tours = toursOf(d);
+    const top = ranked(), all = st.rank === 'all', parks = parksOf(d), tours = toursOf(d);
     const item = (attr: string, icon: string, name: string, facts: (string | null)[]) => `<button class="visit-row" ${attr}>${icon}<span><b>${esc(name)}</b><small>${esc(facts.filter(Boolean).join(' · '))}</small></span></button>`;
-    return (top.length ? `<h4>${t('Most tourists now')}</h4><p class="sim-note">${t('Tourists visiting or staying there when the game was saved.')}</p>
-      <div class="sim-lines">${top.map((p, i) => `<button class="sim-line" data-visit="${p.group}"><i class="rank">${i + 1}</i><span class="nm">${esc(String(p.lot.properties.name))}${p.lot.properties.district ? ` <small>${esc(String(p.lot.properties.district))}</small>` : ''}</span><span class="bar"><i style="width:${(p.n / top[0].n) * 100}%;background:${PIN}"></i></span><b>${num(p.n)}</b></button>`).join('')}</div>` : '')
+    const pick = st.crowd.length && st.places.length ? `<div class="sim-layers" role="radiogroup" aria-label="${esc(t('Who to count'))}">${([['all', t('All visitors')], ['tourists', t('Tourists')]] as const).map(([v, label]) => `<button role="radio" aria-checked="${st.rank === v}" data-rank="${v}">${esc(label)}</button>`).join('')}</div>` : '';
+    return (top.length ? `<h4>${all ? t('Busiest now') : t('Most tourists now')}</h4>${pick}<p class="sim-note">${all ? t('Visitors in shops, parks and sights when the game was saved. Only places that this map and the save both have are ranked.') : t('Tourists visiting or staying there when the game was saved.')}</p>
+      <div class="sim-lines">${top.map((p, i) => `<button class="sim-line" data-visit="${p.group}"><i class="rank">${i + 1}</i><span class="nm">${esc(String(p.lot.properties.name))}${p.places && p.places >= CAP_MIN ? ` <small>${esc(t('{p} full', { p: pct(Math.round((p.n / p.places) * 100)) }))}</small>` : p.lot.properties.district ? ` <small>${esc(String(p.lot.properties.district))}</small>` : ''}</span><span class="bar"><i style="width:${(p.n / top[0].n) * 100}%;background:${PIN}"></i></span><b>${num(p.n)}</b></button>`).join('')}</div>` : '')
       + (parks.length ? `<h4>${t('Parks')}</h4>${parks.map(({ p, f }) => { const fee = parkFee(p); return item(`data-park="${p.id}"`, `<img src="${iconDataUrl(String(f.properties.poi))}" alt="">`, String(f.properties.name),
         [t(PARK_NAMES[String(f.properties.poi)]), t('Level {n}', { n: p.level }), t('{n} visitors last week', { n: num(p.weekResidents + p.weekTourists) }), fee === null ? null : t('{price} entry', { price: cash(fee) })]); }).join('')}` : '')
       + (tours.length ? `<h4>${t('Tours')}</h4>${tours.map(({ l, m }) => item(`data-line="${l.id}"`, `<img src="${iconDataUrl(m.type, m.color)}" alt="">`, m.name,
         [m.type === 'tour' ? t('Walking tour') : t('Sightseeing bus'), tn(m.stops, '{n} stop', '{n} stops'), t('{n} passengers per week', { n: num(l.residents + l.tourists) }), l.ticketPrice == null ? null : cash(l.ticketPrice)])).join('')}` : '');
   }
-  /** numbered pins of the ranking, while the card shows it */
+  /** buildings with a problem of the picked kind (or any) that the map draws, major ones first */
+  function shownProblems() {
+    return st.problems.filter((p) => st.kind === null || p.mask & (1 << st.kind)).sort((a, b) => Number(b.mask > SERIOUS) - Number(a.mask > SERIOUS));
+  }
+  function problems(d: SimData) {
+    const total = d.buildings!.problemTotal!, off = total - st.problems.length;
+    if (!total) return `<p class="sim-note">${t('No building had a problem when the game was saved.')}</p>`;
+    const n = new Map<number, number>();
+    for (const p of st.problems) for (const k of kindsOf(p.mask)) n.set(k, (n.get(k) ?? 0) + 1);
+    const kinds = [...n].sort((a, b) => b[1] - a[1] || a[0] - b[0]), list = st.kind === null ? [] : shownProblems();
+    return `<h4>${t('Building problems')}</h4><p class="sim-note">${esc(tn(total, '{n} building had a problem icon when the game was saved.', '{n} buildings had a problem icon when the game was saved.'))}${off ? ' ' + esc(t('{n} of them can\'t be shown: they aren\'t on this map, or differ from it.', { n: num(off) })) : ''}</p>
+      <p class="ride-key"><span><i style="background:${MAJOR}"></i>${t('Serious')}</span><span><i style="background:${MINOR}"></i>${t('Minor')}</span></p>
+      <div class="sim-lines">${kinds.map(([k, c]) => `<button class="sim-line problem" data-kind="${k}" aria-pressed="${st.kind === k}"><span class="nm">${esc(t(problemName(k)))}</span><b>${num(c)}</b></button>${st.kind === k ? list.slice(0, TOP).map((p, i) => `<button class="visit-row" data-problem="${i}"><i class="dot" style="background:${p.mask & SERIOUS ? MAJOR : MINOR}"></i><span><b>${esc(String(p.lot.properties.name))}</b>${p.lot.properties.district ? `<small>${esc(String(p.lot.properties.district))}</small>` : ''}</span></button>`).join('') + (list.length > TOP ? `<p class="sim-note">${esc(t('{n} more on the map', { n: num(list.length - TOP) }))}</p>` : '') : ''}`).join('')}</div>`;
+  }
+  const fitPins = () => { const p = st.view === 'visit' ? ranked() : st.view === 'problems' ? shownProblems() : []; if (p.length) fitTo(p.map(at), el); };
+  /** the pins of the card's list, while it shows: the ranking's numbers, or a dot per building with a problem */
   function pinAt(p: { x: number; y: number }) {
     const f = map.getLayer(VISIT) && map.queryRenderedFeatures([[p.x - 4, p.y - 4], [p.x + 4, p.y + 4]], { layers: [VISIT] })[0];
-    return f ? st.places[Number(f.properties.rank)] : undefined;
+    return f && (st.view === 'visit' ? ranked()[Number(f.properties.rank)]?.lot : shownProblems()[Number(f.properties.rank)]?.lot);
   }
   function hidePins() { for (const id of [VISIT + '-n', VISIT]) if (map.getLayer(id)) map.removeLayer(id); if (map.getSource(VISIT)) map.removeSource(VISIT); }
   function syncPins() {
-    const on = st.open && st.view === 'visit' && !!st.data && st.places.length > 0;
-    if (on === !!map.getSource(VISIT)) return;
-    if (!on) return hidePins();
-    map.addSource(VISIT, { type: 'geojson', data: { type: 'FeatureCollection', features: st.places.slice(0, TOP).map((p, i) => ({ type: 'Feature', properties: { n: String(i + 1), rank: i }, geometry: { type: 'Point', coordinates: at(p) } })) } });
+    const visit = st.view === 'visit', on = st.open && !!st.data && (visit ? ranked() : st.view === 'problems' ? shownProblems() : []).length > 0;
+    const key = [st.view, st.rank, st.kind].join();
+    if (on === !!map.getSource(VISIT) && (!on || key === st.pins)) return;
+    hidePins();
+    if (!on) return;
+    st.pins = key;
+    if (!visit) {
+      map.addSource(VISIT, { type: 'geojson', data: { type: 'FeatureCollection', features: shownProblems().map((p, i) => ({ type: 'Feature', properties: { rank: i, major: p.mask & SERIOUS ? 1 : 0 }, geometry: { type: 'Point', coordinates: at(p) } })) } });
+      map.addLayer({ id: VISIT, type: 'circle', source: VISIT, layout: { 'circle-sort-key': ['get', 'major'] }, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 4, 15, 8], 'circle-color': ['case', ['==', ['get', 'major'], 1], MAJOR, MINOR], 'circle-stroke-width': 1.5, 'circle-stroke-color': '#fff' } });
+      return;
+    }
+    map.addSource(VISIT, { type: 'geojson', data: { type: 'FeatureCollection', features: ranked().map((p, i) => ({ type: 'Feature', properties: { n: String(i + 1), rank: i }, geometry: { type: 'Point', coordinates: at(p) } })) } });
     map.addLayer({ id: VISIT, type: 'circle', source: VISIT, layout: { 'circle-sort-key': ['-', ['get', 'rank']] }, paint: { 'circle-radius': 11, 'circle-color': PIN, 'circle-stroke-width': 2, 'circle-stroke-color': '#fff' } });
     map.addLayer({ id: VISIT + '-n', type: 'symbol', source: VISIT, layout: { 'text-field': ['get', 'n'], 'text-font': ['Pretendard Bold'], 'text-size': 12, 'text-allow-overlap': true, 'text-ignore-placement': true }, paint: { 'text-color': '#fff' } });
   }
@@ -542,13 +584,18 @@ export function createSim(map: MLMap, deps: {
     else {
       const d = st.data;
       const un = d.unavailable.map((k) => t(k === 'buildings' ? 'building occupancy' : k === 'transit' ? 'transit ridership' : k === 'tmpe' ? 'traffic rules' : k === 'city' ? 'city statistics' : k === 'vehicles' ? 'traffic by direction' : 'map layers'));
-      const tabs = hasVisit(d) ? `<div class="sim-layers sim-views" role="radiogroup" aria-label="${esc(t('Simulation data'))}">${([['city', t('City figures')], ['visit', t('Places to visit')]] as const).map(([v, label]) => `<button role="radio" aria-checked="${st.view === v}" data-view="${v}">${esc(label)}</button>`).join('')}</div>` : '';
-      body = status(d) + tabs + (st.view === 'visit' ? visit(d) : rulesInfo(d) + layerPicker(d) + cityStats(d) + ridership(d)) +
+      const views = ([['city', t('City figures')], ['visit', t('Places to visit')], ['problems', t('Building problems')]] as [View, string][]).filter(([v]) => v === 'city' || (v === 'visit' ? hasVisit(d) : !!d.buildings?.problems));
+      const tabs = views.length > 1 ? `<div class="sim-layers sim-views" role="radiogroup" aria-label="${esc(t('Simulation data'))}">${views.map(([v, label]) => `<button role="radio" aria-checked="${st.view === v}" data-view="${v}">${esc(label)}</button>`).join('')}</div>` : '';
+      body = status(d) + tabs + (st.view === 'visit' ? visit(d) : st.view === 'problems' ? problems(d) : rulesInfo(d) + layerPicker(d) + cityStats(d) + ridership(d)) +
         (un.length ? `<p class="sim-note">${esc(t('Some data couldn\'t be read from this save: {list}.', { list: un.join(', ') }))}</p>` : '') +
         `<div class="tl-actions sim-foot"><button class="pill" data-a="pick">${t('Choose another save')}</button><button class="pill" data-a="export">${t('Export .skysave')}</button><button class="pill" data-a="remove">${t('Remove simulation data')}</button></div>
         <p class="sim-note">${esc(t('A .skysave keeps what Skyline Map uses from this save (and your fares and toll prices) in a small file that opens with this map export.'))}</p>`;
     }
+    // a choice in the list keeps its place; another tab starts at the top
+    const top = st.shown === st.view ? el.querySelector('.sim-scroll')?.scrollTop ?? 0 : 0;
+    st.shown = st.view;
     el.innerHTML = `${head}<div class="sim-scroll">${body}</div>`;
+    el.querySelector('.sim-scroll')!.scrollTop = top;
     sheet.refresh();
   }
   el.addEventListener('click', (e) => {
@@ -568,10 +615,16 @@ export function createSim(map: MLMap, deps: {
     if (a === 'remove') { clear(); st.fail = null; st.layer = 'none'; render(); deps.toast(t('Simulation data removed')); return; }
     const l = (tg.closest('[data-layer]') as HTMLElement | null)?.dataset.layer as Layer | undefined;
     if (l) { st.layer = l; draw(); render(); return; }
-    const v = (tg.closest('[data-view]') as HTMLElement | null)?.dataset.view as 'city' | 'visit' | undefined;
-    if (v) { if (v !== st.view) { st.view = v; render(); if (v === 'visit' && st.places.length) fitTo(st.places.slice(0, TOP).map(at), el); } return; }
+    const v = (tg.closest('[data-view]') as HTMLElement | null)?.dataset.view as View | undefined;
+    if (v) { if (v !== st.view) { st.view = v; render(); fitPins(); } return; }
+    const rank = (tg.closest('[data-rank]') as HTMLElement | null)?.dataset.rank as 'all' | 'tourists' | undefined;
+    if (rank) { if (rank !== st.rank) { st.rank = rank; render(); fitPins(); } return; }
+    const kind = (tg.closest('[data-kind]') as HTMLElement | null)?.dataset.kind;
+    if (kind) { st.kind = st.kind === +kind ? null : +kind; render(); fitPins(); return; }
+    const pb = (tg.closest('[data-problem]') as HTMLElement | null)?.dataset.problem;
+    if (pb) { const p = shownProblems()[+pb]; if (p) { close(); deps.openPlace(p.lot, 'lots'); } return; }
     const bld = (tg.closest('[data-visit]') as HTMLElement | null)?.dataset.visit;
-    if (bld) { const p = st.places.find((x) => x.group === +bld); if (p) { close(); deps.openPlace(p.lot, 'lots'); } return; }
+    if (bld) { const p = ranked().find((x) => x.group === +bld); if (p) { close(); deps.openPlace(p.lot, 'lots'); } return; }
     const pk = (tg.closest('[data-park]') as HTMLElement | null)?.dataset.park;
     if (pk) { const p = st.data && parksOf(st.data).find((x) => x.p.id === +pk); if (p) { close(); deps.openPlace(p.f, 'park-label'); } return; }
     if (tg.matches('[data-tstyle]')) { deps.onTrafficStyle?.((tg as HTMLInputElement).checked ? 'simple' : 'gradient'); return; }
@@ -704,10 +757,12 @@ export function createSim(map: MLMap, deps: {
   const section = (rows: string) => rows ? `<div class="p-sim"><div class="p-sim-h">${t('From your save')}${st.data?.save.gameDate ? ` · ${esc(t('In game {date}', { date: fmtDate(st.data.save.gameDate) }))}` : ''}</div>${rows}</div>` : '';
   const unmatched = () => `<div class="p-sim muted"><div class="p-sim-h">${t('From your save')}</div><p>${t('This object doesn\'t match the save, so no simulation data is shown for it.')}</p></div>`;
 
-  /** tourists at the asset a building is part of (the map selects it as a whole) */
+  const ofPlaces = (n: number, places = 0) => (places >= CAP_MIN ? `${num(n)} / ${num(places)}` : num(n));
+  /** the asset a building is part of (the map selects it as a whole) */
+  const groupId = (id: number) => Number(deps.city()?.sources.lots.features.find((f) => f.properties.id === id)?.properties.grp ?? id);
+  /** tourists at that asset */
   function touristRows(id: number) {
-    const g = deps.city()?.sources.lots.features.find((f) => f.properties.id === id)?.properties.grp ?? id;
-    const p = st.places.find((x) => x.group === Number(g));
+    const p = st.places.find((x) => x.group === groupId(id));
     if (!p) return '';
     const kinds = p.types.slice(1).some(Boolean) ? `<div class="p-row sub"><span></span><span>${esc(p.types.flatMap((n, k) => (n ? [`${t(TOURIST_NAMES[k])} ${num(n)}`] : [])).join(' · '))}</span></div>` : '';
     return row(Number(p.lot.properties.nparts) > 1 ? 'Tourists now, whole place' : 'Tourists now', num(p.n)) + kinds;
@@ -727,12 +782,15 @@ export function createSim(map: MLMap, deps: {
     const i = st.bld.get(id);
     if (i === undefined) return unmatched();
     const b = d.buildings, has = (a: Int32Array) => a[i] >= 0;
-    let rows = '';
+    const bad = kindsOf(b.problems?.[i] ?? 0).map((k) => t(problemName(k))).join(' · ');
+    let rows = bad ? row(b.problems![i] & SERIOUS ? 'Serious problem' : 'Problem', bad) : '';
     if (has(b.residents)) rows += row('Residents', num(b.residents[i]));
     if (has(b.homes) && b.homes[i] > 0) rows += row('Households', `${num(b.households[i])} / ${num(b.homes[i])}`);
     if (has(b.workers)) rows += row('Workers now', num(b.workers[i]));
     if (has(b.students)) rows += row('Students', num(b.students[i]));
-    if (has(b.visitors)) rows += row('Visitors now', num(b.visitors[i]));
+    if (has(b.visitors)) rows += row('Visitors now', ofPlaces(b.visitors[i], b.visitPlaces?.[i]));
+    const whole = st.crowd.find((p) => p.group === groupId(id));
+    if (whole && Number(whole.lot.properties.nparts) > 1) rows += row('Visitors now, whole place', ofPlaces(whole.n, whole.places));
     rows += touristRows(id);
     if (has(b.residents) || has(b.workers)) rows += row('Happiness', pct(b.happiness[i]));
     // commute view: whom this building links to across the city (worker: sim/people.ts)
@@ -818,7 +876,7 @@ export function createSim(map: MLMap, deps: {
   return {
     open, close, onMessage, buildingHtml, roadHtml, lineHtml, parkHtml, arrivalsHtml,
     /** open the ranked place whose pin is at a screen point */
-    openPin: (p: { x: number; y: number }) => { const x = pinAt(p); if (x) { close(); deps.openPlace(x.lot, 'lots'); } return !!x; },
+    openPin: (p: { x: number; y: number }) => { const x = pinAt(p); if (x) { close(); deps.openPlace(x, 'lots'); } return !!x; },
     isOpen: () => st.open,
     /** the worker's router follows this save's traffic rules */
     hasRules: () => !!st.data?.rulesSummary,

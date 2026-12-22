@@ -2,6 +2,7 @@
 // Runs in the worker: reads the save, checks it shows the same city state as the map (validate.ts), and
 // returns only values attached to individually matched objects, plus save-wide statistics labelled as such.
 // The map itself always comes from the export; nothing here changes it.
+import { problemsOf } from './problems';
 import type { CityData } from '../parse';
 import { SaveError, readCrp, readSaveMeta, openSaveData, loadBytes, ASSET_DATA, ASSET_SAVE_META, type SaveData } from './reader';
 import { readNet, segmentLanes, type SaveNet } from './net';
@@ -70,7 +71,10 @@ export interface SimData {
   /** occupancy for matched buildings only; -1 = the building has no units of that kind */
   buildings: { ids: Uint16Array; residents: Int32Array; households: Int32Array; homes: Int32Array; workers: Int32Array; students: Int32Array; visitors: Int32Array; level: Uint8Array; happiness: Uint8Array;
     /** tourists there now, visiting or staying at it as a hotel, by Citizen.TouristType [i * 5 + type] (absent in .skysave files made before it was read) */
-    tourists?: Uint16Array } | null;
+    tourists?: Uint16Array;
+    /** how many visitors fit (up to 4 too many, sim/citizens.ts), -1 = no visit units; problem icons as in sim/problems.ts, and how many
+     *  buildings of the whole save have one, matched or not (all absent in .skysave files made before they were read) */
+    visitPlaces?: Int32Array; problems?: Uint32Array; problemTotal?: number } | null;
   /** TM:PE per matched segment: distinct custom lane speed limits (km/h, TMPE_UNLIMITED_KMH = none), the prefab default override, parking */
   tmpe: { segs: { id: number; kmh: number[]; typeDefault: number | null; parking: [boolean, boolean] | null }[]; modVersion: string | null } | null;
   /** ridership for matched lines only */
@@ -232,6 +236,7 @@ function buildingsOf(city: CityData, bm: Uint8Array, occ: BuildingOccupancy, bld
     residents: col(occ.residents), households: col(occ.households), homes: col(occ.homes),
     workers: col(occ.workers), students: col(occ.students), visitors: col(occ.visitors),
     level: Uint8Array.from(ids, (i) => bld.level[i]), happiness: Uint8Array.from(ids, (i) => bld.happiness[i]),
+    visitPlaces: col(occ.visitPlaces), problems: Uint32Array.from(ids, (i) => problemsOf(bld, i)), problemTotal: bld.flags.reduce((n, f, i) => n + (f && problemsOf(bld, i) ? 1 : 0), 0),
   };
 }
 
@@ -298,7 +303,7 @@ export function transferables(r: SimResult): ArrayBuffer[] {
   if (r.buildings) for (const k of ['ids', 'residents', 'households', 'homes', 'workers', 'students', 'visitors', 'level', 'happiness'] as const) out.push(r.buildings[k].buffer);
   if (r.lineVehicles) for (const a of Object.values(r.lineVehicles)) out.push(a.buffer);
   if (r.areas) for (const a of Object.values(r.areas)) out.push(a.buffer);
-  if (r.buildings?.tourists) out.push(r.buildings.tourists.buffer);
+  for (const a of [r.buildings?.tourists, r.buildings?.visitPlaces, r.buildings?.problems]) if (a) out.push(a.buffer);
   if (r.grids) out.push(r.grids.landValue.buffer, r.grids.noise.buffer, r.grids.crime.buffer, r.grids.pollution.buffer);
   return [...new Set(out)] as ArrayBuffer[];
 }

@@ -39,6 +39,8 @@ export interface BuildingOccupancy {
   /** present citizens in Visit units whose location is Visit — GetVisitBehaviour:3530 aliveCount (Citizen.GetCitizenVisitBehaviour:1766);
    *  includes tourists. Park/monument panels show a weekly peak of this (m_customBuffer2), not the live value. */
   visitors: Int32Array;
+  /** how many visitors fit: 5 per Visit unit, so up to 4 more than the building's own limit (CitizenManager.CreateUnits rounds up) */
+  visitPlaces: Int32Array;
 }
 
 /** Citizen.Flags bits and fields (Citizen.cs:9), checked against Seorang and Хольмслонд saves */
@@ -137,11 +139,11 @@ export function readCitizens(sd: SaveData, b: SaveBuildings): { occupancy: Build
 
   const N = BUILDING_COUNT;
   const mk = () => new Int32Array(N).fill(-1);
-  const o: BuildingOccupancy = { residents: mk(), households: mk(), homes: mk(), workers: mk(), students: mk(), visitors: mk() };
+  const o: BuildingOccupancy = { residents: mk(), households: mk(), homes: mk(), workers: mk(), students: mk(), visitors: mk(), visitPlaces: mk() };
   const home = new Uint16Array(NC), work = new Uint16Array(NC), school = new Uint16Array(NC), visit = new Uint16Array(NC), hotel = new Uint16Array(NC);
   for (let id = 1; id < N; id++) {
     if (!b.flags[id]) continue;
-    let homes = 0, households = 0, residents = 0, workers = 0, students = 0, visitors = 0, hasW = false, hasS = false, hasV = false;
+    let homes = 0, households = 0, residents = 0, workers = 0, students = 0, visitors = 0, visitPlaces = 0, hasW = false, hasS = false, hasV = false;
     // same walk as CommonBuildingAI.GetHomeBehaviour & co.; the game logs "Invalid list" past 524288 steps, we refuse the data
     for (let u = b.citizenUnits[id], guard = 0; u !== 0; u = next[u]) {
       if (++guard > NU) throw new SaveError('corrupt', `citizen unit chain of building ${id} loops`);
@@ -158,12 +160,12 @@ export function readCitizens(sd: SaveData, b: SaveBuildings): { occupancy: Build
       if (fl & U_HOME) { homes++; residents += present[u]; if (present[u]) households++; }
       if (fl & U_WORK) { hasW = true; workers += present[u]; }
       if (fl & U_STUDENT) { hasS = true; students += present[u]; }
-      if (fl & U_VISIT) { hasV = true; visitors += presentVisit[u]; }
+      if (fl & U_VISIT) { hasV = true; visitors += presentVisit[u]; visitPlaces += 5; }
     }
     if (homes) { o.homes[id] = homes; o.households[id] = households; o.residents[id] = residents; }
     if (hasW) o.workers[id] = workers;
     if (hasS) o.students[id] = students;
-    if (hasV) o.visitors[id] = visitors;
+    if (hasV) { o.visitors[id] = visitors; o.visitPlaces[id] = visitPlaces; }
   }
   const trips = { citizen: Uint32Array.from(tc), source: Uint16Array.from(ts), target: Uint16Array.from(tt2), path: Uint32Array.from(tp), pathIndex: Uint8Array.from(tpi) };
   return { occupancy: o, people: { flags: cflags, age, touristType, home, work, school, visit, hotel, trips, units: { members, next } } };
