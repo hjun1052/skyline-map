@@ -153,7 +153,8 @@ export function createSim(map: MLMap, deps: {
   document.body.appendChild(el);
   const sheet = bottomSheet(el, {
     scroll: () => el.querySelector<HTMLElement>('.sim-scroll') ?? el, snaps: ['peek', 'half', 'full'], publish: true,
-    peek: () => { const v = el.querySelector<HTMLElement>('.sim-tabs') ?? el.querySelector<HTMLElement>('.sim-status') ?? el.querySelector<HTMLElement>('.m-head'); return v ? v.getBoundingClientRect().bottom - el.getBoundingClientRect().top + 12 : 130; },
+    // (with "Manage save" open the tabs are far down)
+    peek: () => { const v = el.querySelector<HTMLElement>('.sim-save[open] summary') ?? el.querySelector<HTMLElement>('.sim-tabs') ?? el.querySelector<HTMLElement>('.sim-status') ?? el.querySelector<HTMLElement>('.m-head'); return v ? v.getBoundingClientRect().bottom - el.getBoundingClientRect().top + 12 : 130; },
     top: () => 56, onDismiss: () => close(),
   });
   const legendChip = document.createElement('button');
