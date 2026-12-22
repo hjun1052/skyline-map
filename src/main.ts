@@ -561,7 +561,12 @@ function describe(f: MapGeoJSONFeature, lng: number, lat: number) {
   if (layer === 'district-label') { showDistrict(p.name); return; }
   if (layer === 'park-label') { panel(head(p.name, L(p.poi) ?? t('Park area'), iconDataUrl(p.poi)) + `<div class="p-rows">${row('Type', L(p.poi))}${row('Position', coordText(lng, lat))}</div>${sim.parkHtml(Number(p.pid))}`, '#34a05a'); return; }
   if (layer === 'toll') { showToll(p); panelRefresh = () => showToll(p); return; }
-  if (layer === 'poi') { panel(head(p.name, L(p.poi) ?? t('Point of interest'), iconDataUrl(p.poi)) + `<div class="p-rows">${row('Lot area', p.area ? fmtAreaSmall(p.area) : null)}${row('Position', coordText(lng, lat))}</div>`); return; }
+  if (layer === 'poi') {
+    // the label stands for its building (the main one of its asset): same selection and save rows as a click on it
+    const n = Number(selectAsset(Number(p.id))?.properties.nparts);
+    panel(head(p.name, L(p.poi) ?? t('Point of interest'), iconDataUrl(p.poi)) + `<div class="p-rows">${row('Buildings in asset', n > 1 ? n : null)}${row('Lot area', p.area ? fmtAreaSmall(p.area) : null)}${row('Position', coordText(lng, lat))}</div>${sim.buildingHtml(Number(p.id))}`);
+    return;
+  }
   describeRest(f, p, layer, geom, lng, lat);
 }
 function showToll(p: any) {
@@ -576,14 +581,18 @@ function tollFeeEditor(id: number, unconfirmed: boolean) {
   return `<div class="p-fee"><div><b>${t('Toll fee')}</b><div class="muted small">${f.source === 'own' ? t('Set for this booth') : f.source === 'default' ? t('Using the city default') : t('Not in the export: add your own')}</div></div>${moneyField(pricing, `data-panel-booth="${id}" aria-label="${esc(t('Toll fee'))}"`, f.source === 'own' ? f.fee : null, ph)}</div>
     <div class="p-fee-foot"><button class="link-btn" data-open-pricing="tolls">${t('All toll fees & currency')}</button></div>`;
 }
+/** selects the building's asset as a whole (station halls, stadium stands…); returns the building's own lot */
+function selectAsset(id: number) {
+  const lots = state.city!.sources.lots.features as any[], lot = lots.find((x) => x.properties.id === id);
+  const parts = Number(lot?.properties.nparts) > 1 ? lots.filter((x) => (x.properties.grp ?? x.properties.id) === lot.properties.grp) : lot ? [lot] : [];
+  setSelection(parts.map((x) => ({ type: 'Feature', geometry: x.geometry, properties: {} })));
+  return lot;
+}
 function describeRest(f: MapGeoJSONFeature, p: any, layer: string, geom: any, lng: number, lat: number) {
   if (layer.startsWith('building') || layer === 'lots') {
     const c = state.city!;
-    const lot = c.sources.lots.features.find((x) => x.properties.id === p.id) as any;
     const bld = c.sources.buildings.features.find((x) => x.properties.id === p.id) as any;
-    // a multi-part asset (station halls, stadium stands…) is selected as a whole
-    const grp = p.grp ?? p.id, parts = Number(p.nparts) > 1 ? c.sources.lots.features.filter((x) => (x.properties.grp ?? x.properties.id) === grp) as any[] : lot ? [lot] : [];
-    setSelection(parts.map((x) => ({ type: 'Feature', geometry: x.geometry, properties: {} })));
+    selectAsset(p.id);
     const level = /Level ?(\d)/.exec(p.icls ?? '')?.[1];
     panel(head(nameOf(p) || L(p.cat) || t('Building'), L(p.cat) ?? p.cat) + `<div class="p-rows">${row('District', p.district)}${row('This part', p.part ? p.asset : null)}${row('Buildings in asset', Number(p.nparts) > 1 ? p.nparts : null)}${row('Zone / service', String(p.srv ?? '').replace(/([a-z])([A-Z])/g, '$1 $2'))}${row('Class', p.icls)}${p.named && !p.part ? row('Asset', p.asset) : ''}${row('Level', level)}${row('Lot area', p.area ? fmtAreaSmall(p.area) : null)}${row('Est. height', bld?.properties.h ? fmtHeight(bld.properties.h) : null)}${row('Asset ID', p.id)}</div>${sim.buildingHtml(Number(p.id))}`);
     return;
@@ -923,7 +932,9 @@ function choose(s: SearchEntry) {
   else {
     map.once('moveend', () => {
       const pt = map.project(s.center);
-      const f = map.queryRenderedFeatures([[pt.x - 20, pt.y - 20], [pt.x + 20, pt.y + 20]], { layers: ['district-label', 'park-label', 'poi', 'station'].filter((l) => map.getLayer(l)) }).find((x) => x.properties.name === s.name);
+      // a landmark's own place, found by position: its label may be hidden behind another one
+      const poi = s.kind === 'poi' && state.city?.sources.places.features.find((x) => x.properties.kind === 'poi' && x.properties.name === s.name && String((x.geometry as any).coordinates) === String(s.center));
+      const f = poi ? { ...poi, layer: { id: 'poi' }, source: 'places' } as unknown as MapGeoJSONFeature : map.queryRenderedFeatures([[pt.x - 20, pt.y - 20], [pt.x + 20, pt.y + 20]], { layers: ['district-label', 'park-label', 'poi', 'station'].filter((l) => map.getLayer(l)) }).find((x) => x.properties.name === s.name);
       if (s.kind === 'district') showDistrict(s.name);
       else if (f) describe(f, s.center[0], s.center[1]);
       else panel(head(s.name, s.kind === 'district' ? t('District') : L(s.sub) ?? s.sub));

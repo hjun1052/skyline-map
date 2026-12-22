@@ -74,6 +74,10 @@ for (const f of files) {
   for (const [p, h] of groups) if (groups.has(h) || p === h) { fail(`part ${p} resolves to non-head ${h}`); break; }
 
   const built = buildCity(city);
+  // a landmark's label opens its building's panel: it must name a lot on the map, and never a part of an asset
+  const lotById = new Map(built.sources.lots.features.map((f) => [f.properties.id, f.properties]));
+  const loose = built.sources.places.features.filter((f) => f.properties.kind === 'poi' && lotById.get(f.properties.id)?.part !== 0);
+  if (loose.length) fail(`${loose.length} landmark labels without their building, such as ${loose[0].properties.name}`);
   const st = built.meta.stats;
   console.log(`  parts drawn ${st['bld:part'] ?? 0}; buildings skipped ${st['bld:skipped'] ?? 0}`);
   // stations

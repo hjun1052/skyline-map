@@ -524,7 +524,7 @@ export function buildCity(city: CityData, progress: (msg: string) => void = () =
       poiSeen.push({ name: nm, x: cx, z: cz, poi, area });
       let rank = poi === 'hospital' && cat.height > 20 ? 3 : poi === 'landmark' ? (area > 8000 ? 4 : 5) : poi === 'school' && /University/i.test(b.icls) ? 4 : 6;
       if (b.myname) rank = Math.min(rank, 4); // names the player chose get shown early
-      places.push({ type: 'Feature', properties: { kind: 'poi', poi, name: nm, rank, area: Math.round(area) }, geometry: { type: 'Point', coordinates: toLngLat(cx, cz) } });
+      places.push({ type: 'Feature', properties: { kind: 'poi', id: b.id, poi, name: nm, rank, area: Math.round(area) }, geometry: { type: 'Point', coordinates: toLngLat(cx, cz) } });
       search.push({ name: nm, kind: 'poi', sub: poi, center: toLngLat(cx, cz), zoom: 17 });
     }
   }
