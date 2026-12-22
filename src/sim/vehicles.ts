@@ -40,6 +40,8 @@ export interface Fleet {
   transferType: Uint8Array; transferSize: Uint32Array;
   /** first citizen units (passenger lists) of vehicle i and its trailers: units[unitStart[i]]..units[unitStart[i + 1]] */
   unitStart: Uint32Array; units: Uint32Array;
+  /** m_path (0 = none, or still being searched), m_pathPositionIndex */
+  path: Uint32Array; pathIndex: Uint8Array;
 }
 export interface SavePaths {
   /** per path unit: first position in pos*, position count, next unit */
@@ -101,14 +103,14 @@ export function readVehicles(sd: SaveData): SaveVehicles {
   const leads: number[] = [];
   for (let k = 0; k < n; k++) if (!fparent[k] && !trailers.has(live[k] + 1)) leads.push(k);
   const fleet: Fleet = { n: leads.length, kind: new Uint8Array(leads.length), source: new Uint16Array(leads.length), target: new Uint16Array(leads.length),
-    line: new Uint16Array(leads.length), x: new Float32Array(leads.length), z: new Float32Array(leads.length), transferType: new Uint8Array(leads.length), transferSize: new Uint32Array(leads.length), unitStart: new Uint32Array(leads.length + 1), units: new Uint32Array(0) };
+    line: new Uint16Array(leads.length), x: new Float32Array(leads.length), z: new Float32Array(leads.length), transferType: new Uint8Array(leads.length), transferSize: new Uint32Array(leads.length), unitStart: new Uint32Array(leads.length + 1), units: new Uint32Array(0), path: new Uint32Array(leads.length), pathIndex: new Uint8Array(leads.length) };
   const units: number[] = [];
   leads.forEach((k, i) => {
     let size = fsize[k];
     if (funit[k]) units.push(funit[k]);
     for (let t = ftrail[k], g = 0; t && g < 64; g++) { const j = slot.get(t); if (j === undefined) break; size += fsize[j]; if (funit[j]) units.push(funit[j]); t = ftrail[j]; }
     fleet.unitStart[i + 1] = units.length;
-    fleet.kind[i] = fk[k]; fleet.source[i] = fsrc[k]; fleet.target[i] = fdst[k]; fleet.line[i] = fline[k]; fleet.x[i] = tmp.px[k]; fleet.z[i] = tmp.pz[k]; fleet.transferType[i] = ftype[k]; fleet.transferSize[i] = size;
+    fleet.kind[i] = fk[k]; fleet.source[i] = fsrc[k]; fleet.target[i] = fdst[k]; fleet.line[i] = fline[k]; fleet.x[i] = tmp.px[k]; fleet.z[i] = tmp.pz[k]; fleet.transferType[i] = ftype[k]; fleet.transferSize[i] = size; fleet.path[i] = flags[live[k]] & WAITING_PATH ? 0 : tmp.path[k]; fleet.pathIndex[i] = tmp.pi[k];
   });
   fleet.units = Uint32Array.from(units);
   const pick = <T extends Uint8Array | Uint32Array | Float32Array>(a: T, ctor: new (n: number) => T) => { const o = new ctor(ids.length); ids.forEach((k, i) => (o[i] = a[k])); return o; };

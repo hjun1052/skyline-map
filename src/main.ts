@@ -167,7 +167,7 @@ worker.onmessage = (e) => {
   else if (m.type === 'schematic') schem.onMessage(m);
   else if (m.type === 'reach') reach.onResult(m);
   else if (m.type === 'closure' || m.type === 'closureReach') closure.onMessage(m);
-  else if (m.type === 'sim' || m.type === 'simProgress' || m.type === 'skysave' || m.type === 'commute' || m.type === 'riders') sim.onMessage(m);
+  else if (m.type === 'sim' || m.type === 'simProgress' || m.type === 'skysave' || m.type === 'commute' || m.type === 'riders' || m.type === 'follow') sim.onMessage(m);
   else if (m.type === 'contours') { (map.getSource('contours') as GeoJSONSource).setData(m.fc); state.contoursLoaded = true; }
 };
 function requestContours() { state.contoursLoaded = true; worker.postMessage({ type: 'contours', interval: 10, major: 50 }); }
@@ -790,6 +790,10 @@ const sim = createSim(map, {
   onTrafficStyle: (s) => setTrafficStyle(s),
   adoptContext,
   onPanelResize: () => panelSheet.refresh(),
+  openPanel: (title, sub, body, refresh) => { panelPlace = null; setSelection([]); panelRefresh = refresh; panel(head(title, sub) + body); },
+  closePanel: () => closePanel(),
+  placeName: ({ properties: p }: { properties: any }) => nameOf(p) || L(p.cat) || t('Building'),
+  modeName,
   openPlace: (f, layer) => {
     const ring = layer === 'lots' ? (f.geometry as any).coordinates[0].slice(1) as [number, number][] : [(f.geometry as any).coordinates as [number, number]];
     const c: [number, number] = [ring.reduce((s, q) => s + q[0], 0) / ring.length, ring.reduce((s, q) => s + q[1], 0) / ring.length];

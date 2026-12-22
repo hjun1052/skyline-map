@@ -3,6 +3,7 @@
 // Saves:   $CS_SAVES_DIR  (default: the game's Saves folder on macOS)
 // Exports: $CSLMAP_DIR    (default: CSLMapView's folder in the game install)
 // Pairs that aren't present are reported as skipped, never as passed.
+import { gunzipSync } from 'node:zlib';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -23,12 +24,14 @@ import { readCityStats } from '../src/sim/city';
 import { lineRidersOf, OTHER } from '../src/sim/riders';
 import { AREA_KEYS, areasOf, areaValue } from '../src/sim/areas';
 import { coverHalf, localsOn, tripsOf } from '../src/sim/locals';
+import { followMap, followOf, jumps, pickMover, GONE } from '../src/sim/follow';
 import { busyPlaces, parkFee, touristPlaces } from '../src/sim/visit';
 import { kindsOf, problemName, problemsOf, SERIOUS } from '../src/sim/problems';
 import { vehicleKind, VEHICLE_KINDS } from '../src/sim/vehicles';
 import { Router } from '../src/router';
 import { trafficFactor } from '../src/sim/traffic';
 import { buildCity } from '../src/build';
+import { toLngLat } from '../src/geo';
 import { inferOneWay } from '../src/oneway';
 import { detectTolls } from '../src/tolls';
 
@@ -54,6 +57,17 @@ const REF_EXPORT = '서랑시-20261107-234707.cslmap', REF_SAVE = '!w_nweg_23%00
 
 async function main() {
   const refE = exportFile(REF_EXPORT), refS = saveFile(REF_SAVE);
+  console.log('\n0. Rides on the sample map (no save needed)');
+  {
+    const c = parseCity(gunzipSync(readFileSync('public/samples/seorang.cslmap.gz')).toString('utf8')), fm = followMap(c), one = [0], none = Uint8Array.of(0);
+    // its airplane lines end in lanes the export leaves out: the ride still gets to its stop, across a dotted part
+    const rides = c.segs.filter((s) => s.path?.some((x) => fm.segs.has(x)) && fm.nodes.has(s.sn) && fm.nodes.has(s.en)).map((s) => {
+      const m = { citizen: one, flags: one, age: one, home: one, work: one, school: one, from: one, to: one, x: [NaN], z: [NaN], aboard: none, waiting: none, taxi: none, start: [0, 1], seg: [s.id], mode: [3], extra: new Map() } as unknown as Parameters<typeof followOf>[0];
+      const { pts } = followOf(m, 0, fm, new Map(), new Map())!.steps[0], q = pts.at(-1)!, e = fm.nodes.get(s.en)!, g = toLngLat(e.x, e.z);
+      return { id: s.id, gap: Math.hypot(q[0] - g[0], q[1] - g[1]) * 111319.49, cut: jumps(pts).length };
+    });
+    check(rides.length > 500 && rides.every((r) => r.gap < 20) && [516, 1035].every((id) => rides.find((r) => r.id === id)!.cut > 0), `all ${rides.length} rides get to their stop, at most ${Math.max(...rides.map((r) => r.gap)).toFixed(1)} m from it`);
+  }
   console.log('\n1. Matching export and save (CSLMapView "Auto export on saving game" pair)');
   if (!refE || !refS) { skip(`${REF_EXPORT} + ${REF_SAVE} not found`); return report(); }
   const c = city(refE);
@@ -121,6 +135,32 @@ async function main() {
   const noLine = all.reduce((n, x) => n + (x.r.next.find((q) => q.line === OTHER)?.n ?? 0), 0);
   check(noLine >= 114, `${noLine} change to a service without a line (cable cars, intercity)`);
   check(lineRidersOf(rd, 0, centres, names, c.nodes) === null && lineRidersOf(rd, NaN, centres, names, c.nodes) === null && lineRidersOf(rd, 256, centres, names, c.nodes) === null, 'a bad line id gives none');
+  // follow a citizen: the way ahead of everyone on the move, from where they are to the door they are going to
+  const mv = pp!.movers!, fm = followMap(c), ways = Array.from(mv.citizen.keys(), (t) => followOf(mv, t, fm, centres, names)!), M_DEG = 111319.49; // metres a degree, at the equator, where the map sits
+  const far = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1]) * M_DEG;
+  check(mv.citizen.length === 44268 && ways.every((f) => f.steps.length && f.steps.every((s) => s.pts.length > 1 && s.len >= 0 && s.pts.flat().every(Number.isFinite))), `the way ahead of ${mv.citizen.length} of ${pp!.moving} people on the move is on the map`);
+  check(ways.every((f) => f.steps.every((s, i) => !i || far(f.steps[i - 1].pts.at(-1)!, s.pts[0]) < 0.1)), 'each stretch starts where the one before it ends');
+  const cut = ways.filter((f) => f.steps.some((s) => jumps(s.pts).length)), dry = cut.filter((f) => f.steps.some((s) => jumps(s.pts).length && s.mode !== 'ride')).length;
+  check(cut.length < ways.length * 0.1 && dry < 40, `${cut.length} of them cross a part the map lacks, ${dry} of these not on a ride`);
+  check(mv.extra.size > 800 && mv.seg.every((id, i) => mv.mode[i] !== 1 || !mv.extra.has(id)), `nobody drives on the ${mv.extra.size} footpaths inside stations and buildings`);
+  // the export repeats road ids in a line's path: a ride is no longer than the roads it runs on, each taken once
+  const roadLen = (id: number) => { const q = fm.segs.get(id)?.pts ?? []; return q.reduce((n, a, i) => (i ? n + Math.hypot(a.x - q[i - 1].x, a.z - q[i - 1].z) : 0), 0); }, hopLen = new Map<number, number>();
+  for (const s of c.segs) if (s.path) hopLen.set(s.id, s.path.filter((x, i, l) => x !== l[i - 1]).reduce((n, x) => n + roadLen(x), 0));
+  let rode = 0, roads = 0; ways.forEach((f, t) => { if (f.steps.some((s) => jumps(s.pts).length)) return; f.steps.forEach((s) => { if (s.mode === 'ride') rode += s.len; }); for (let k = mv.start[t]; k < mv.start[t + 1]; k++) if (mv.mode[k] === 3) roads += hopLen.get(mv.seg[k])!; });
+  check(rode > roads * 0.8 && rode < roads, `rides are ${(rode / roads * 100).toFixed(1)}% as long as the roads and tracks under them`);
+  const nowIs = (k: string) => ways.filter((f) => f.now === k).length;
+  check(nowIs('cycle') > 840 && nowIs('taxi') > 140 && ways.every((f) => f.now !== 'taxi' || !jumps(f.steps[0].pts).length), `${nowIs('cycle')} on a bicycle; ${nowIs('taxi')} waiting for a taxi, shown where they stand`);
+  // two readings of the save agree: the line of the vehicle they sit in, and the line of the ride their path is on
+  const sat = new Map<number, number>(); all.forEach(({ l, r }) => sat.set(l.id, r.total));
+  const rides = new Map<number, number>();
+  // (left out: 85 people in a broken bus, which the save gives no line and no place)
+  ways.forEach((f, t) => { if (f.now === 'ride' && mv.x[t] === mv.x[t] && f.steps[0].line !== undefined) rides.set(f.steps[0].line, (rides.get(f.steps[0].line) ?? 0) + 1); });
+  const riding = [...rides.values()].reduce((a, b) => a + b, 0);
+  check(riding > aboard * 0.95 && [...rides].every(([l, n]) => n <= sat.get(l)!), `${riding} of the lines' ${aboard} riders are on a ride of that same line, on no line more than its vehicles carry`);
+  const short = ways.filter((f) => f.short).length, late = ways.filter((f) => !f.short && centres.has(f.to) && far(f.steps.at(-1)!.pts.at(-1)!, toLngLat(...centres.get(f.to)!)) > 301).length;
+  check(short < ways.length * 0.02 && !late, `${ways.length - short} ways lead to the building they are going to; ${short} stop short of it and say so`);
+  const homeId = mv.home.find((b) => b > 0 && b < GONE)!, first = pickMover(mv, homeId, 0, () => 0);
+  check([mv.home, mv.work, mv.school, mv.from, mv.to].some((a) => a[first] === homeId) && pickMover(mv, 0.5, 0) === -1 && pickMover(mv, null, 0) >= 0 && followOf(mv, -1, fm, centres, names) === null, 'a citizen of a building is linked to it; nobody for a building without one');
   // residents per 160 m square: every living resident with a matched home once at home, and once by day
   const ar = r.areas!, tot = (k: (typeof AREA_KEYS)[number]) => ar[k].reduce((x, y) => x + y, 0), ppl = readCitizens(sd, bld).people;
   let homed = 0, kids = 0; for (let i = 1; i < ppl.flags.length; i++) if (ppl.flags[i] && !(ppl.flags[i] & (CF.dead | CF.tourist)) && centres.has(ppl.home[i])) { homed++; if (ppl.age[i] < 45) kids++; }

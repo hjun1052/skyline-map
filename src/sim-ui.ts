@@ -10,6 +10,8 @@ import type { SimResult, SimData, SimFailure, SimLine, Arrival } from './sim';
 import { fmtTime } from './directions';
 import type { Commute, CommuteKind } from './sim/people';
 import type { LineRiders } from './sim/riders';
+import type { Follow } from './sim/follow';
+import { createFollow } from './follow-ui';
 import { busyPlaces, touristPlaces, parkFee, VISIT_PARKS, type BusyPlace, type TouristPlace } from './sim/visit';
 import { kindsOf, problemName, SERIOUS } from './sim/problems';
 import { iconDataUrl } from './icons';
@@ -122,6 +124,11 @@ export function createSim(map: MLMap, deps: {
   onPanelResize?: () => void;
   /** open the place panel of a building or a park on the map (features of the lots and places sources) */
   openPlace: (f: Feature, layer: 'lots' | 'park-label') => void;
+  /** show this in the place panel; `refresh` draws it again (language or units changed, a save was loaded or cleared) */
+  openPanel: (title: string, sub: string, body: string, refresh: () => void) => void;
+  closePanel: () => void;
+  /** a lot's name as its place panel shows it, and a transit mode's */
+  placeName: (f: Feature) => string; modeName: (kind: string) => string;
 }) {
   const st = {
     open: false, busy: false, step: '', file: '', id: 0, src: null as File | null,
@@ -175,10 +182,11 @@ export function createSim(map: MLMap, deps: {
     return buf ? new Blob([buf], { type: 'application/octet-stream' }) : null;
   }
   const skysaveName = () => `${(deps.city()?.meta.name ?? 'city').replace(/[\\/:*?"<>|]+/g, '_')}.skysave`;
-  function onMessage(m: { type: string; id: number; step?: string; result?: (SimResult & { context?: unknown }) | Commute | LineRiders | null; buffer?: ArrayBuffer | null }) {
+  function onMessage(m: { type: string; id: number; step?: string; result?: (SimResult & { context?: unknown }) | Commute | LineRiders | Follow | null; buffer?: ArrayBuffer | null }) {
     if (m.type === 'skysave') { exports.get(m.id)?.(m.buffer ?? null); exports.delete(m.id); return; }
     if (m.type === 'commute') { if (m.id === st.commuteReq) showCommute((m.result as Commute | null) ?? null); return; }
     if (m.type === 'riders') { if (m.id === st.commuteReq) showRiders((m.result as LineRiders | null) ?? null); return; }
+    if (m.type === 'follow') { if (m.id === st.commuteReq) follow.answer((m.result as Follow | null) ?? null); return; }
     if (m.id !== st.id) return;
     if (m.type === 'simProgress') { st.step = m.step ?? ''; render(); return; }
     st.busy = false;
@@ -586,7 +594,7 @@ export function createSim(map: MLMap, deps: {
       const un = d.unavailable.map((k) => t(k === 'buildings' ? 'building occupancy' : k === 'transit' ? 'transit ridership' : k === 'tmpe' ? 'traffic rules' : k === 'city' ? 'city statistics' : k === 'vehicles' ? 'traffic by direction' : 'map layers'));
       const views = ([['city', t('City figures')], ['visit', t('Places to visit')], ['problems', t('Building problems')]] as [View, string][]).filter(([v]) => v === 'city' || (v === 'visit' ? hasVisit(d) : !!d.buildings?.problems));
       const tabs = views.length > 1 ? `<div class="sim-layers sim-views" role="radiogroup" aria-label="${esc(t('Simulation data'))}">${views.map(([v, label]) => `<button role="radio" aria-checked="${st.view === v}" data-view="${v}">${esc(label)}</button>`).join('')}</div>` : '';
-      body = status(d) + tabs + (st.view === 'visit' ? visit(d) : st.view === 'problems' ? problems(d) : rulesInfo(d) + layerPicker(d) + cityStats(d) + ridership(d)) +
+      body = status(d) + tabs + (st.view === 'visit' ? visit(d) : st.view === 'problems' ? problems(d) : rulesInfo(d) + layerPicker(d) + (d.follow ? follow.cardHtml(d.follow) : '') + cityStats(d) + ridership(d)) +
         (un.length ? `<p class="sim-note">${esc(t('Some data couldn\'t be read from this save: {list}.', { list: un.join(', ') }))}</p>` : '') +
         `<div class="tl-actions sim-foot"><button class="pill" data-a="pick">${t('Choose another save')}</button><button class="pill" data-a="export">${t('Export .skysave')}</button><button class="pill" data-a="remove">${t('Remove simulation data')}</button></div>
         <p class="sim-note">${esc(t('A .skysave keeps what Skyline Map uses from this save (and your fares and toll prices) in a small file that opens with this map export.'))}</p>`;
@@ -633,8 +641,15 @@ export function createSim(map: MLMap, deps: {
   });
 
   // ---------------------------------------------------------------- commute view
+  const follow = createFollow(map, {
+    city: deps.city, loaded: () => !!st.data, toast: deps.toast, placeName: deps.placeName, modeName: deps.modeName, closePanel: deps.closePanel,
+    ask: (building, not) => deps.worker.postMessage({ type: 'follow', id: ++st.commuteReq, building, not }),
+    openPanel: (...a) => { close(); deps.openPanel(...a); },
+    openPlace: (f) => deps.openPlace(f, 'lots'),
+    fit: (pts) => fitTo(pts, document.getElementById('panel')!), section: (rows) => section(rows),
+  });
   function hideCommute() {
-    st.commuteReq++; st.commute = null;
+    st.commuteReq++; st.commute = null; follow.hide();
     for (const id of [COMMUTE + '-line', COMMUTE + '-dot', COMMUTE + '-stop']) if (map.getLayer(id)) map.removeLayer(id);
     if (map.getSource(COMMUTE)) map.removeSource(COMMUTE);
   }
@@ -798,7 +813,7 @@ export function createSim(map: MLMap, deps: {
     if (has(b.workers)) kinds.push(['workers', t('Where employees live')]);
     if (has(b.students)) kinds.push(['students', t('Where students live')]);
     if (b.homes[i] > 0) kinds.push(['jobs', t('Where residents work')], ['schools', t('Where residents study')]);
-    if (kinds.length && d.commute) rows += `<div class="p-commute" data-bld="${id}"><div class="p-actions">${kinds.map(([k, label]) => `<button class="pill" data-commute="${k}" aria-pressed="false">${esc(label)}</button>`).join('')}</div><div class="p-commute-out"></div></div>`;
+    if ((kinds.length && d.commute) || d.follow) rows += `<div class="p-commute" data-bld="${id}"><div class="p-actions">${d.commute ? kinds.map(([k, label]) => `<button class="pill" data-commute="${k}" aria-pressed="false">${esc(label)}</button>`).join('') : ''}${d.follow ? `<button class="pill" data-follow="here" data-bld="${id}">${esc(t('Follow someone here'))}</button>` : ''}</div><div class="p-commute-out"></div></div>`;
     return section(rows);
   }
   /** `oneWay`: the road carries traffic one way only (then its single value is that direction's) */
@@ -902,7 +917,7 @@ export function createSim(map: MLMap, deps: {
     /** a new map was opened: simulation data belonged to the old one */
     reset() { clear(); st.fail = null; st.busy = false; st.id++; st.layer = 'none'; close(); },
     /** re-draw overlays after the style changed */
-    refresh() { if (st.data && st.layer !== 'none' && !map.getLayer(st.layer === 'traffic' ? TRAFFIC : RASTER)) draw(); if (st.commute && !map.getSource(COMMUTE)) st.commute(); syncPins(); },
+    refresh() { if (st.data && st.layer !== 'none' && !map.getLayer(st.layer === 'traffic' ? TRAFFIC : RASTER)) draw(); if (st.commute && !map.getSource(COMMUTE)) st.commute(); follow.refresh(); syncPins(); },
     /** the place panel closed or shows something else: take the commute lines off the map */
     hideCommute,
     pick: () => { open(); input.click(); },

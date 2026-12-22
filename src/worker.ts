@@ -16,6 +16,7 @@ import { loadSim, transferables, type SimData } from './sim';
 import { commuteOf, buildingCentres, type SimPeople } from './sim/people';
 import { lineRidersOf } from './sim/riders';
 import { localsOn } from './sim/locals';
+import { followMap, followOf, pickMover, type FollowMap } from './sim/follow';
 import { isSkysave, loadSkysave, makeSkysave } from './skysave';
 import { readVellummap, vellumToCity, vellumIdentities, isZip, FormatError } from './vellummap';
 import { isCmm, cmmIdentities, readCmm } from './cmm';
@@ -40,7 +41,7 @@ let stopNames = new Map<number, string>();
 /** the loaded save's full result (with its routing rules and prefabs), for exporting a .skysave of it, and the map it is for */
 let lastSim: { sim: SimData; city: CityData } | null = null;
 /** the loaded save's citizens and vehicles added up (sim/people.ts); the page asks for one building at a time ('commute') */
-let lastPeople: { people: SimPeople; city: CityData; centres?: Map<number, [number, number]>; hops?: Map<string, number> } | null = null;
+let lastPeople: { people: SimPeople; city: CityData; centres?: Map<number, [number, number]>; hops?: Map<string, number>; follow?: FollowMap } | null = null;
 let history: HistoryKeys | null = null;
 /** bumped by every sim load and clear: an older load that finishes late must not apply its rules */
 let simToken = 0;
@@ -188,6 +189,7 @@ self.onmessage = async (e: MessageEvent) => {
         if (current && result.lineVehicles) result.arrivals = router!.arrivals(result.lineVehicles);
         delete result.rules; delete result.prefabs; delete result.people;
         result.commute = !!current && !!lastPeople;
+        if (current && lastPeople?.people.movers?.citizen.length) result.follow = { shown: lastPeople.people.movers.citizen.length, moving: lastPeople.people.moving };
       }
       self.postMessage({ type: 'sim', id: msg.id, result }, { transfer: transferables(result) });
     } else if (msg.type === 'skysaveExport') {
@@ -205,6 +207,11 @@ self.onmessage = async (e: MessageEvent) => {
       const lp = lastPeople && lastPeople.city === lastCity ? lastPeople : null;
       if (lp && !lp.centres) lp.centres = buildingCentres(lp.city);
       self.postMessage({ type: 'riders', id: msg.id, result: lp?.people.riders ? lineRidersOf(lp.people.riders, msg.line, lp.centres!, stopNames, lp.city.nodes) : null });
+    } else if (msg.type === 'follow') {
+      // one citizen on the move, linked to a building or anyone (sim/follow.ts); null: nobody, or no save as for 'commute'
+      const lp = lastPeople && lastPeople.city === lastCity ? lastPeople : null, m = lp?.people.movers;
+      if (lp && m) { lp.centres ??= buildingCentres(lp.city); lp.follow ??= followMap(lp.city); }
+      self.postMessage({ type: 'follow', id: msg.id, result: lp && m ? followOf(m, pickMover(m, msg.building, msg.not), lp.follow!, lp.centres!, stopNames) : null });
     } else if (msg.type === 'simClear') {
       simToken++; lastSim = null; lastPeople = null;
       router?.clearRules(); router?.clearTraffic(); router?.clearControls();
