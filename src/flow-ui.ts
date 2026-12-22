@@ -142,7 +142,7 @@ export function createFlow(map: MLMap, deps: {
         if (s.playing) {
           if (!s.run.step((dt / 1000) * RATE)) { video?.stop(); /* one run is the longest video */ s.run.restart(); s.jumped = true; }
           if (now - turned > GAP) { head = (head + 1) % bufs.length; turned = now; }
-          if (now - told > 250) { told = now; counts(s); if (video) button(s); }
+          if (now - told > 250) { told = now; counts(s); if (video) { button(s); if (s.run.left.reduce((a, b) => a + b, 0) < dots.length / 400) video.stop(); /* the last 1% on an empty map make no video */ } }
           map.triggerRepaint();
         }
         // on 3D terrain an eighth of the dots get their height each frame (it is slow, and they move a few metres), all when they jumped
@@ -183,7 +183,7 @@ export function createFlow(map: MLMap, deps: {
     const v = document.querySelector('#panel [data-flow="video"]'), sec = video?.seconds() ?? 0;
     if (v) v.textContent = video ? t('Stop and save {time}', { time: `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}` }) : t('Save as video');
   }
-  /** a video of the map from the start of the run, until stopped or everyone has arrived */
+  /** a video of the map from the start of the run, until stopped or nearly everyone has arrived */
   function record(s: Shown) {
     if (video) { video.stop(); return; }
     const { city, date } = deps.title();
@@ -191,7 +191,7 @@ export function createFlow(map: MLMap, deps: {
     s.run.restart(); s.jumped = true; s.playing = true;
     try {
       video = recordMap(map, city, { title: [city, date].filter(Boolean).join(' · '), note: `${t(set.video)} · skyline.codz.me`, legend: COLOR[s.of].map((c, k) => [c, t(set.label[k])]) },
-        (ok) => { video = null; if (cur) button(cur); deps.toast(ok ? t('Video saved') : t('Your browser couldn\'t record the video')); });
+        () => !!map.getLayer(DOTS) && !!cur?.playing, (ok) => { video = null; if (cur) button(cur); deps.toast(ok ? t('Video saved') : t('Your browser couldn\'t record the video')); });
     } catch { deps.toast(t('Your browser couldn\'t record the video')); }
   }
   function hide() {
@@ -219,7 +219,7 @@ export function createFlow(map: MLMap, deps: {
     if (!b) return;
     if (b.dataset.flow === 'open') { (b as HTMLButtonElement).disabled = true; b.textContent = t('Working out everyone\'s way…'); deps.ask(asked = b.dataset.of as FlowSet); return; }
     if (!cur) return;
-    if (b.dataset.flow === 'restart') { cur.run.restart(); cur.jumped = true; } else if (b.dataset.flow === 'video') record(cur); else cur.playing = !cur.playing;
+    if (b.dataset.flow === 'restart') { cur.run.restart(); cur.jumped = true; } else if (b.dataset.flow === 'video') record(cur); else { cur.playing = !cur.playing; video?.sync(); }
     last = performance.now();
     counts(cur); button(cur); map.triggerRepaint();
   });
