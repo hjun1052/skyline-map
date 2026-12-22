@@ -184,8 +184,10 @@ export function followOf(m: Movers, t: number, map: FollowMap, centres: Map<numb
       let roads = (s.path ?? []).filter((x, i, l) => x !== l[i - 1]).map(road).filter((r) => r.length > 1);
       // already on the way to the next stop: the rest of this stretch, from the vehicle
       if (k === a && m.aboard[t] && at) { let best = Infinity, j = 0; roads.forEach((r, i) => { const d = near(r, at!).d; if (d < best) { best = d; j = i; } }); roads = roads.slice(j); }
-      const p = steps[steps.length - 1];
-      add({ mode: 'ride', line, kind, from: stopNames.get(s.sn) ?? null, to: stopNames.get(s.en) ?? null, stops: 1 }, along(roads, at ?? stop(s.sn) ?? roads[0][0], end), off === s.sn && p?.line === line && p.kind === kind);
+      const p = steps[steps.length - 1], pts = along(roads, at ?? stop(s.sn) ?? roads[0][0], end), last = pts[pts.length - 1];
+      // the map lacks the last lanes of the way (a stop is within 13 m of its road)
+      if (end && Math.hypot(end[0] - last[0], end[1] - last[1]) > 20) pts.push(end);
+      add({ mode: 'ride', line, kind, from: stopNames.get(s.sn) ?? null, to: stopNames.get(s.en) ?? null, stops: 1 }, pts, off === s.sn && p?.line === line && p.kind === kind);
       off = s.en; k++;
       continue;
     }

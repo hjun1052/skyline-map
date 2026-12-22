@@ -3,6 +3,7 @@
 // Saves:   $CS_SAVES_DIR  (default: the game's Saves folder on macOS)
 // Exports: $CSLMAP_DIR    (default: CSLMapView's folder in the game install)
 // Pairs that aren't present are reported as skipped, never as passed.
+import { gunzipSync } from 'node:zlib';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -56,6 +57,17 @@ const REF_EXPORT = '서랑시-20261107-234707.cslmap', REF_SAVE = '!w_nweg_23%00
 
 async function main() {
   const refE = exportFile(REF_EXPORT), refS = saveFile(REF_SAVE);
+  console.log('\n0. Rides on the sample map (no save needed)');
+  {
+    const c = parseCity(gunzipSync(readFileSync('public/samples/seorang.cslmap.gz')).toString('utf8')), fm = followMap(c), one = [0], none = Uint8Array.of(0);
+    // its airplane lines end in lanes the export leaves out: the ride still gets to its stop, across a dotted part
+    const rides = c.segs.filter((s) => s.path?.some((x) => fm.segs.has(x)) && fm.nodes.has(s.sn) && fm.nodes.has(s.en)).map((s) => {
+      const m = { citizen: one, flags: one, age: one, home: one, work: one, school: one, from: one, to: one, x: [NaN], z: [NaN], aboard: none, waiting: none, taxi: none, start: [0, 1], seg: [s.id], mode: [3], extra: new Map() } as unknown as Parameters<typeof followOf>[0];
+      const { pts } = followOf(m, 0, fm, new Map(), new Map())!.steps[0], q = pts.at(-1)!, e = fm.nodes.get(s.en)!, g = toLngLat(e.x, e.z);
+      return { id: s.id, gap: Math.hypot(q[0] - g[0], q[1] - g[1]) * 111319.49, cut: jumps(pts).length };
+    });
+    check(rides.length > 500 && rides.every((r) => r.gap < 20) && [516, 1035].every((id) => rides.find((r) => r.id === id)!.cut > 0), `all ${rides.length} rides get to their stop, at most ${Math.max(...rides.map((r) => r.gap)).toFixed(1)} m from it`);
+  }
   console.log('\n1. Matching export and save (CSLMapView "Auto export on saving game" pair)');
   if (!refE || !refS) { skip(`${REF_EXPORT} + ${REF_SAVE} not found`); return report(); }
   const c = city(refE);
