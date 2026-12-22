@@ -805,6 +805,7 @@ const sim = createSim(map, {
   onOpen: () => { closeDrawer(); closePanel(); hideCtx(); if (dir.isOpen()) dir.close(); if (reach.isActive()) reach.close(); if (measure.isActive()) measure.close(); if (timelapse.isActive()) timelapse.close(); discoveries.close(); closure.close(); },
 });
 $('simMenu').onclick = () => sim.open();
+$('openSave').onclick = () => sim.pick();
 $('simChip').onclick = () => sim.toggle();
 /** What a click while closing picks: a station, a railway, or a road (nearest of each in a small box). */
 function closurePickAt(pt: { x: number; y: number }) {

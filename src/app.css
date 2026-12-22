@@ -100,6 +100,7 @@ svg { fill: currentColor; }
 .drawer-body { overflow: auto; flex: 1; padding-bottom: 20px; }
 .drawer-body section { padding: 10px 0; border-bottom: 1px solid var(--line); }
 .drawer-body section:last-child { border: 0; }
+.drawer-body h4 { margin: 8px 20px 6px; font-size: 13px; font-weight: 500; }
 .drawer-body h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 6px 20px 8px; font-weight: 600; }
 .menu-item { display: flex; align-items: center; gap: 18px; width: 100%; padding: 10px 20px; font-size: 14px; text-align: left; }
 .menu-item:hover { background: var(--hover); }
@@ -122,7 +123,7 @@ h1.brand { margin: 0; }
 .line-item .bullet { width: 26px; height: 18px; border-radius: 9px; flex: none; box-shadow: inset 0 0 0 1px rgba(0,0,0,.08); }
 .line-item .lname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .line-item .lmode { font-size: 11.5px; color: var(--muted); text-transform: capitalize; }
-#about { padding: 14px 20px; line-height: 1.5; }
+#about { margin: 0; padding: 8px 20px 4px; line-height: 1.5; }
 
 /* ---------- layer switcher ---------- */
 #layerSwitch { position: absolute; left: 12px; bottom: 28px; z-index: 4; }
