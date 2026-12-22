@@ -71,14 +71,15 @@ if (glide) {
     for (const e of entries) {
       const v = e.target as HTMLVideoElement;
       inView = e.isIntersecting;
-      if (inView) void v.play().catch(() => { /* not allowed: Play is there */ }); else v.pause();
+      if (!inView) v.pause(); else if (!held) void v.play().catch(() => { /* not allowed: Play is there */ });
     }
   }, { threshold: 0.35 });
   const v = document.querySelector<HTMLVideoElement>('video[data-loop]')!;
-  let inView = false;
+  let inView = false, held = false;
   seen.observe(v);
-  // paused by the reader: it stays paused
-  v.addEventListener('pause', () => { if (inView) seen.unobserve(v); });
+  // paused by the reader: it stays paused until they press Play
+  v.addEventListener('pause', () => { held = inView; });
+  v.addEventListener('play', () => { held = false; });
 }
 
 // Lightbox: the full-size screenshot
