@@ -1163,5 +1163,5 @@ export const KO: Record<string, string> = {
   "{n} buildings had a problem icon when the game was saved.": "게임을 저장한 순간 건물 {n}곳에 문제 아이콘이 떠 있었어요.",
   "{n} of them can't be shown: they aren't on this map, or differ from it.": "그중 {n}곳은 이 지도에 없거나 지도와 달라서 표시하지 못했어요.",
   "Visitors in shops, parks and sights when the game was saved. Only places that this map and the save both have are ranked.": "게임을 저장한 순간 가게, 공원, 명소에 있던 방문객이에요. 이 지도와 세이브에 모두 있는 곳만 순위에 넣었어요.",
-  "Visitors now, whole place": "현재 방문객, 전체",
+  "Visitors now, whole place": "현재 방문객 (시설 전체)",
 };
