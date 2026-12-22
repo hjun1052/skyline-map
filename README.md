@@ -1,6 +1,6 @@
 # Skyline Map
 
-**Google Maps for your Cities: Skylines city.** Open a [CSLMapView](https://steamcommunity.com/sharedfiles/filedetails/?id=845665815) export in the browser and get a real map with search, directions, an automatic metro map, travel-time maps and, if you add your save file, traffic, city stats and everyone on the move.
+**Google Maps for your Cities: Skylines city.** Open a [CSLMapView](https://steamcommunity.com/sharedfiles/filedetails/?id=845665815) export in the browser and get a real map with search, directions, an automatic metro map, travel-time maps and, if you add your save file, traffic, city stats and people on the move.
 
 **[Open the app →](https://skyline.codz.me)** · **[Try the sample city →](https://skyline.codz.me/?sample)**
 
@@ -22,8 +22,8 @@
 - **What if it closes?** Close a road, bridge or station and see which trips and lines break.
 - **City time-lapse:** watch the city grow across older exports.
 - **Save file (optional):** load your `.crp` save for traffic, line ridership, land value, noise, crime and pollution. Directions then follow your TM:PE one-ways, speed limits, U-turn bans and lane arrows, with an optional traffic-aware mode. Export it as a small `.skysave` (about 1% of the save's size, with your fares and tolls) to reopen or share it with the same map export.
-- **City data from the save:** everything the save held at the moment you saved, on the map:
-  - **On the move:** every citizen on the way to where they were going, all at once, and the same for freight and city services. Follow one citizen from door to door, or save the animation as a video.
+- **City data from the save:** what was going on at the moment you saved, on the map:
+  - **On the move:** the citizens who were on their way somewhere, all at once, and the same for freight and city services. Follow one citizen from door to door, or save the animation as a video.
   - **Who lives and works where:** where a workplace's employees or a school's students live, and map layers for age, wealth and day and night population.
   - **Transit:** the next vehicles at a stop with the passengers aboard, and a station's full-screen departure board. Times are estimates.
   - **Places:** the busiest shops, parks and sights, park and tour figures, and buildings with problems.
