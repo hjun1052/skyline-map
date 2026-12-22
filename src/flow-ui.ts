@@ -19,22 +19,27 @@ const DIM = [0.021, 0.034, 0.067, 0.78];
 /** older places of each dot drawn behind it, and milliseconds between them */
 const TRAIL = 6, GAP = 70;
 export type FlowSet = 'people' | 'freight' | 'service';
-interface SetInfo { title: string; sub: string; left: string; note: string; video: string; play: string; label: string[] }
+interface SetInfo { title: string; sub: string; left: string; note: string; video: string; label: string[] }
 const COLOR: Record<FlowSet, string[]> = {
   people: ['#ffd27a', '#5fe08a', '#ff6f61', '#4db5ff', '#c08cff', '#38e0d8', '#ff8fd0'],
   freight: ['#4db5ff', '#5fe08a', '#c9a36b', '#c08cff', '#ff8fd0', '#ffd27a', '#8b95a5'],
   service: ['#4db5ff', '#ff6f61', '#ffffff', '#c08cff', '#5fe08a', '#ffd27a', '#8b95a5'],
 };
+const ICON: Record<FlowSet, string> = {
+  people: 'M16 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm-8 0a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm0 2c-2.3 0-7 1.2-7 3.5V19h14v-2.5C15 14.2 10.3 13 8 13zm8 0-1 .1c1.2.8 2 1.9 2 3.4V19h6v-2.5c0-2.3-4.7-3.5-7-3.5z',
+  freight: 'M20 8h-3V4H3a2 2 0 0 0-2 2v11h2a3 3 0 0 0 6 0h6a3 3 0 0 0 6 0h2v-5zM6 18.5a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm13.5-9 2 2.5H17V9.5zM18 18.5a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z',
+  service: 'M12 1 3 5v6c0 5.6 3.8 10.7 9 12 5.2-1.3 9-6.4 9-12V5zm0 11h7c-.5 4.1-3.3 7.8-7 8.9V12H5V6.3l7-3.1z',
+};
 // i18n-keys
 /** what each animation shows; colours and labels by FLOW_KINDS, FREIGHT and SERVICES */
 const SETS: Record<FlowSet, SetInfo> = {
-  people: { title: 'City flow', sub: 'Everyone on the move, all at once', left: '{n} still on the way', play: 'Play the city flow', video: 'Where people were going when the game was saved, at an estimated pace',
+  people: { title: 'City flow', sub: 'Everyone on the move, all at once', left: '{n} still on the way', video: 'Where people were going when the game was saved, at an estimated pace',
     note: 'Each dot is a person, from where they were when the game was saved along the way the game had planned for them. How fast they move is an estimate, and nobody waits at stops: the save doesn\'t say how long they will. Where this map lacks the lane of a ship or plane, they go straight.',
     label: ['Walk', 'Cycling', 'Drive', 'Bus', 'Rail or cable car', 'Ferry or ship', 'Aircraft'] },
-  freight: { title: 'Freight on the move', sub: 'What the city was moving, all at once', left: '{n} vehicles and loads still on the way', play: 'Freight on the move', video: 'Where freight was going when the game was saved, at an estimated pace',
+  freight: { title: 'Freight on the move', sub: 'Loads on lorries, trains, ships and planes', left: '{n} vehicles and loads still on the way', video: 'Where freight was going when the game was saved, at an estimated pace',
     note: 'Each dot is a lorry, or one load aboard a train, ship or plane, from where it was when the game was saved along the way the game had planned for it. Loads aboard are followed on to where they are unloaded and delivered. How fast they move is an estimate, and where a road on the way has been demolished they go straight.',
     label: ['Goods', 'Farm products and fish', 'Forest products', 'Ore and metals', 'Oil products', 'Mail', 'Returning empty'] },
-  service: { title: 'City services on duty', sub: 'Service vehicles on the road, all at once', left: '{n} vehicles still on the way', play: 'City services on duty', video: 'Where service vehicles were going when the game was saved, at an estimated pace',
+  service: { title: 'City services on duty', sub: 'Police, fire, medical, garbage trucks and more', left: '{n} vehicles still on the way', video: 'Where service vehicles were going when the game was saved, at an estimated pace',
     note: 'Each dot is a service vehicle, from where it was when the game was saved along the way the game had planned for it. How fast they move is an estimate, and where a road on the way has been demolished they go straight.',
     label: ['Police vehicles', 'Fire vehicles', 'Medical vehicles', 'Hearses', 'Garbage trucks', 'Road and park upkeep', 'Other services'] },
 };
@@ -248,11 +253,11 @@ export function createFlow(map: MLMap, deps: {
       // (once the sheet has come to rest: the view keeps clear of it)
       setTimeout(() => { if (cur?.run === run) deps.fit([toLngLat(at(x, cut), at(z, cut)), toLngLat(at(x, 1 - cut), at(z, 1 - cut))]); }, isPhone() ? 400 : 0);
     },
-    /** the card's buttons; they remember how many there are */
-    buttonHtml: (n: { shown: number; moving: number } | undefined, h?: typeof hauls) => {
+    /** the card's rows; they remember how many there are */
+    rowsHtml: (n: { shown: number; moving: number } | undefined, h?: typeof hauls) => {
       people = n ?? { shown: 0, moving: 0 }; hauls = h;
       const has = (of: FlowSet) => of === 'people' ? !!n : !!hauls?.[of].some((c) => c.shown);
-      return (Object.keys(SETS) as FlowSet[]).filter(has).map((of) => `<button class="pill" data-flow="open" data-of="${of}">${t(SETS[of].play)}</button>`).join('');
+      return (Object.keys(SETS) as FlowSet[]).filter(has).map((of) => `<button class="visit-row act-row" data-flow="open" data-of="${of}"><svg viewBox="0 0 24 24"><path d="${ICON[of]}"/></svg><span><b>${esc(t(SETS[of].title))}</b><small>${esc(t(SETS[of].sub))}</small></span></button>`).join('');
     },
   };
 }

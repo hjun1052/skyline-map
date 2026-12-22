@@ -161,7 +161,7 @@ export async function loadSim(buf: ArrayBuffer, city: CityData, step: (s: string
     const { v, m } = validate(city, net, bld, transport ? transport.lines.map((l) => ({ id: l.id, created: (l.flags & 1) !== 0, firstStop: l.firstStop })) : null);
     if (v.verdict === 'incompatible') return { ok: false, code: 'incompatible', detail: v.reason, save, v };
 
-    step('Reading simulation data');
+    step('Reading city data');
     // a .vellummap names no prefabs: the save does, for every matched segment. Lanes, TM:PE rules and routing then use
     // those real prefabs wherever the lane catalogue knows them and their lane count lines up with the save's lane chain
     let simCity = city, routing: ReturnType<VellumRouting> | undefined, prefabs: SavePrefabs | undefined, savedLanes: SimData['savedLanes'] = null, roadFacts: SimData['roadFacts'] = null;

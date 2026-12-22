@@ -7,7 +7,7 @@ The research behind this is in [research/crp-vs-cslmap.md](research/crp-vs-cslma
 
 ## How it works
 
-1. **Load.** The user opens a map, then *Menu → Simulation data (.crp)* and picks a save.
+1. **Load.** The user opens a map, then *City data* (first button above the map, also in the menu) and picks a save.
 2. **Read.** The worker reads the save (`src/sim/index.ts`):
    - the CRP package header;
    - the MD5 checksum the game stored for the data block (`src/sim/md5.ts`);
@@ -15,7 +15,8 @@ The research behind this is in [research/crp-vs-cslmap.md](research/crp-vs-cslma
    - the sections it needs (network, buildings, citizens, transport, districts/economy, resource grids, TM:PE blob).
 3. **Check.** The worker compares the save with the open map object by object (`src/sim/validate.ts`) and returns a verdict.
 4. **Hand over.** Only values for individually matched objects go to the page, plus save-wide statistics labelled "whole city".
-   `src/sim-ui.ts` draws the card, the map layers and the info-panel rows.
+   `src/sim-ui.ts` draws the card, the map layers and the info-panel rows. The card has a tab for each thing to do with a
+   save: *On the move* (animations), *Map layers*, *Statistics* (with the comparison of saves) and *Places*; the save itself is under *Manage save*.
 
 Everything runs locally in the existing Web Worker; nothing is uploaded. A 45 MB save loads in about 0.3–0.6 s.
 The checksum alone takes about 0.12 s.

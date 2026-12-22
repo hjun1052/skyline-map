@@ -206,7 +206,7 @@ export function createFollow(map: MLMap, deps: {
     },
     /** draw again after the style changed */
     refresh() { if (cur && !map.getSource(FOLLOW)) draw(cur); },
-    /** the card's block: how many citizens can be followed, and `more` buttons after this one */
-    cardHtml: (n: { shown: number; moving: number }, more: string) => `<h4>${t('Follow a citizen')}</h4><p class="sim-note">${esc(t('{moving} people were on the move when the game was saved. The way ahead of {shown} of them can be shown; for the others, this map or the save lacks part of it.', { moving: n.moving.toLocaleString(locale()), shown: n.shown.toLocaleString(locale()) }))}</p><div class="tl-actions"><button class="pill" data-follow="any">${t('Follow someone')}</button>${more}</div>`,
+    /** the card's row, and how many citizens can be followed */
+    rowHtml: (n: { shown: number; moving: number }) => `<button class="visit-row act-row" data-follow="any"><svg viewBox="0 0 24 24"><path d="M13.5 5.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM9.8 8.9 7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3A7.3 7.3 0 0 0 19 13v-2a5 5 0 0 1-4.3-2.4l-1-1.6a2 2 0 0 0-1.7-1c-.3 0-.5.1-.8.1L6 8.3V13h2V9.6z"/></svg><span><b>${t('Follow a citizen')}</b><small>${t('One person, all the way to where they are going')}</small></span></button><p class="sim-note">${esc(t('{moving} people were on the move when the game was saved. The way ahead of {shown} of them can be shown; for the others, this map or the save lacks part of it.', { moving: n.moving.toLocaleString(locale()), shown: n.shown.toLocaleString(locale()) }))}</p>`,
   };
 }

@@ -249,7 +249,7 @@ export async function loadSkysave(b: Uint8Array, city: CityData, step: (s: strin
   if (!isObj(v) || !VERDICTS.has(v.verdict) || !REASONS.has(v.reason) || !['nodes', 'segments', 'buildings', 'lines'].every((k) => tallyOk(v[k])) || !isObj(v.share) || !saveOk(save)) {
     return { ok: false, code: 'skysave-bad', detail: 'header' };
   }
-  step('Reading simulation data');
+  step('Reading city data');
   const unavailable: string[] = Array.isArray(sim.unavailable) ? sim.unavailable.filter((u: unknown) => typeof u === 'string' && UNAVAILABLE.has(u)) : [];
   const out: any = { ok: true, save: { city: save.city, savedAt: save.savedAt, gameDate: save.gameDate, format: save.format }, v, unavailable };
   const part: Record<string, string> = { traffic: 'grids', trafficDir: 'vehicles', buildings: 'buildings', grids: 'grids', tmpe: 'tmpe', lines: 'transit', controls: 'controls', city: 'city', rules: 'rules' };

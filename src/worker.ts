@@ -159,7 +159,7 @@ self.onmessage = async (e: MessageEvent) => {
     } else if (msg.type === 'sim') {
       // optional simulation data from a save; never touches the map built above
       // i18n-keys: sim progress steps, shown translated by the page
-      void ['Reading save file', 'Checking it matches this map', 'Reading simulation data'];
+      void ['Reading save file', 'Checking it matches this map', 'Reading city data'];
       // end i18n-keys
       if (!lastCity) { self.postMessage({ type: 'sim', id: msg.id, result: { ok: false, code: 'corrupt', detail: 'no map open' } }); return; }
       router?.clearRules(); router?.clearTraffic(); router?.clearControls();

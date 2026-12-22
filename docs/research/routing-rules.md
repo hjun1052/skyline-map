@@ -57,7 +57,7 @@ save mixes cleanly.
 
 1. **Worker, after a successful `loadSim`:** build a `SimRules` object for matched segments, then call
    `router.applyRules(rules)`. Removing the save, or opening another map, calls `router.clearRules()`. The page sends
-   `simClear` on "Remove simulation data". Closures and reach share the router, so they follow automatically.
+   `simClear` on "Remove city data". Closures and reach share the router, so they follow automatically.
 2. **Edge changes in `router.ts`, small and additive:**
    - `speedF` / `speedB` (m/s), so `driveCost(e, fwd)` reads the direction-specific limit. The town factor stays,
      because it is a modelling assumption already documented, not save data.
