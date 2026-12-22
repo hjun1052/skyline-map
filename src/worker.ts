@@ -16,7 +16,7 @@ import { loadSim, transferables, type SimData } from './sim';
 import { commuteOf, buildingCentres, type SimPeople } from './sim/people';
 import { lineRidersOf } from './sim/riders';
 import { localsOn } from './sim/locals';
-import { followMap, followOf, pickMover, type FollowMap } from './sim/follow';
+import { flowOf, followMap, followOf, pickMover, type FollowMap } from './sim/follow';
 import { isSkysave, loadSkysave, makeSkysave } from './skysave';
 import { readVellummap, vellumToCity, vellumIdentities, isZip, FormatError } from './vellummap';
 import { isCmm, cmmIdentities, readCmm } from './cmm';
@@ -212,6 +212,12 @@ self.onmessage = async (e: MessageEvent) => {
       const lp = lastPeople && lastPeople.city === lastCity ? lastPeople : null, m = lp?.people.movers;
       if (lp && m) { lp.centres ??= buildingCentres(lp.city); lp.follow ??= followMap(lp.city); }
       self.postMessage({ type: 'follow', id: msg.id, result: lp && m ? followOf(m, pickMover(m, msg.building, msg.not), lp.follow!, lp.centres!, stopNames) : null });
+    } else if (msg.type === 'flow') {
+      // the way ahead of everyone on the move, without who they are (sim/follow.ts); null as for 'commute'
+      const lp = lastPeople && lastPeople.city === lastCity ? lastPeople : null, m = lp?.people.movers;
+      if (lp && m) { lp.centres ??= buildingCentres(lp.city); lp.follow ??= followMap(lp.city); }
+      const f = lp && m ? flowOf(m, lp.follow!, lp.centres!) : null;
+      self.postMessage({ type: 'flow', id: msg.id, result: f }, { transfer: f ? [f.at, f.start, f.way, f.from, f.kind, f.pts].map((x) => x.buffer as ArrayBuffer) : [] });
     } else if (msg.type === 'simClear') {
       simToken++; lastSim = null; lastPeople = null;
       router?.clearRules(); router?.clearTraffic(); router?.clearControls();

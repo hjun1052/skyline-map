@@ -24,7 +24,8 @@ import { readCityStats } from '../src/sim/city';
 import { lineRidersOf, OTHER } from '../src/sim/riders';
 import { AREA_KEYS, areasOf, areaValue } from '../src/sim/areas';
 import { coverHalf, localsOn, tripsOf } from '../src/sim/locals';
-import { followMap, followOf, jumps, pickMover, GONE } from '../src/sim/follow';
+import { flowOf, FLOW_KINDS, followMap, followOf, jumps, pickMover, GONE } from '../src/sim/follow';
+import { flowRun } from '../src/flow-ui';
 import { busyPlaces, parkFee, touristPlaces } from '../src/sim/visit';
 import { kindsOf, problemName, problemsOf, SERIOUS } from '../src/sim/problems';
 import { vehicleKind, VEHICLE_KINDS } from '../src/sim/vehicles';
@@ -150,6 +151,21 @@ async function main() {
   check(rode > roads * 0.8 && rode < roads, `rides are ${(rode / roads * 100).toFixed(1)}% as long as the roads and tracks under them`);
   const nowIs = (k: string) => ways.filter((f) => f.now === k).length;
   check(nowIs('cycle') > 840 && nowIs('taxi') > 140 && ways.every((f) => f.now !== 'taxi' || !jumps(f.steps[0].pts).length), `${nowIs('cycle')} on a bicycle; ${nowIs('taxi')} waiting for a taxi, shown where they stand`);
+  // nobody waiting for a ride first goes back to the middle of the stop: they set off for the nearest point of the way
+  const back2 = ways.filter((f, t) => { const s = f.steps[0]; return s.mode === 'ride' && !mv.aboard[t] && Number.isFinite(mv.x[t]) && far(s.pts[0], s.pts[1]) > far(s.pts[0], s.pts[2] ?? s.pts[1]) + 1; }).length;
+  check(back2 < 30, `${back2} of ${nowIs('wait')} people waiting pass their own spot again on the way`);
+  // the city flow: the same ways, everyone's, with the rides they share kept once; the animation takes all of them to their end
+  {
+    const fl = flowOf(mv, fm, centres);
+    const wayLen = (t: number) => { let n = 0, x = fl.at[t * 2], z = fl.at[t * 2 + 1]; for (let k = fl.start[t]; k < fl.start[t + 1]; k++) for (let i = fl.from[fl.way[k]]; i < fl.from[fl.way[k] + 1]; i++) { n += Math.hypot(fl.pts[i * 2] - x, fl.pts[i * 2 + 1] - z); x = fl.pts[i * 2]; z = fl.pts[i * 2 + 1]; } return n; };
+    check(fl.start.length === mv.citizen.length + 1 && ways.every((f, t) => { const l = f.steps.reduce((n, s) => n + s.len, 0); return Math.abs(wayLen(t) - l) < 10 + l * 0.01; }), `city flow: ${fl.start.length - 1} ways as long as the citizens' own, ${fl.way.length} stretches in ${fl.kind.length} pieces`);
+    const run = flowRun(fl), first = FLOW_KINDS.map((_, k) => ways.filter((_, t) => fl.kind[fl.way[fl.start[t]]] === k).length);
+    check([...run.left].join() === first.join() && first[1] === nowIs('cycle') && first[2] === nowIs('drive') + nowIs('taxi') - ways.filter((f) => f.now === 'taxi' && f.steps[0].mode !== 'drive').length, `at the start ${FLOW_KINDS.map((k, i) => `${first[i]} ${k}`).join(', ')}`);
+    let secs = 0, alive = mv.citizen.length, back = false; while (run.step(5) && secs < 9000) { secs += 5; const n = run.left.reduce((a, b) => a + b, 0); if (n > alive) back = true; alive = n; }
+    const ended = ways.every((_, t) => { const p = fl.from[fl.way[fl.start[t + 1] - 1] + 1] - 1; return run.dots[t * 4] === fl.pts[p * 2] && run.dots[t * 4 + 1] === fl.pts[p * 2 + 1]; });
+    check(!back && secs < 9000 && ended, `everyone gets to the end of their way, the last after ${Math.round(secs / 60)} min at an estimated pace`);
+    run.restart(); check([...run.left].join() === first.join(), 'and starts over from where they were');
+  }
   // two readings of the save agree: the line of the vehicle they sit in, and the line of the ride their path is on
   const sat = new Map<number, number>(); all.forEach(({ l, r }) => sat.set(l.id, r.total));
   const rides = new Map<number, number>();
