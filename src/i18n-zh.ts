@@ -1220,5 +1220,5 @@ export const ZH: Record<string, string> = {
   "Rail or cable car": "轨道交通或缆车",
   "Aircraft": "航空器",
   "Each dot is a person, from where they were when the game was saved along the way the game had planned for them. How fast they move is an estimate, and nobody waits at stops: the save doesn't say how long they will. Where this map lacks the lane of a ship or plane, they go straight.": "每个点代表一个人，从保存游戏时所在的位置出发，沿游戏规划的路线移动。移动速度为估算值；存档中没有等车时间，因此没有人在站点等待。此地图缺少船只或飞机航线的地方，按直线移动。",
-  "The save has no place for {n} of them: they start where their way does.": "其中 {n} 人在存档中没有位置，从其路线起点出发。",
+  "The save has no place for {n} of the people shown: they start where their way does.": "显示的人中有 {n} 人在存档中没有位置，从其路线起点出发。",
 };

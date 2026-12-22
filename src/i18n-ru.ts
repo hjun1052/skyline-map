@@ -1212,5 +1212,5 @@ export const RU: Record<string, string> = {
   "Rail or cable car": "Рельсы и канатная дорога",
   "Aircraft": "Воздушный транспорт",
   "Each dot is a person, from where they were when the game was saved along the way the game had planned for them. How fast they move is an estimate, and nobody waits at stops: the save doesn't say how long they will. Where this map lacks the lane of a ship or plane, they go straight.": "Каждая точка — человек: от места, где он был в момент сохранения, по пути, который запланировала игра. Скорость движения — оценка, и на остановках никто не ждёт: в сохранении нет времени ожидания. Там, где на этой карте нет пути корабля или самолёта, они движутся по прямой.",
-  "The save has no place for {n} of them: they start where their way does.": "Для {n} из них в сохранении нет местоположения: они начинают с начала своего пути.",
+  "The save has no place for {n} of the people shown: they start where their way does.": "Для {n} из показанных людей в сохранении нет местоположения: они начинают с начала своего пути.",
 };

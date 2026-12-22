@@ -165,7 +165,7 @@ export function createFlow(map: MLMap, deps: {
     const rows = FLOW_KINDS.map((_, k) => `<div class="p-row"><span><i class="flow-dot" style="background:${COLOR[k]}"></i>${esc(t(LABEL[k]))}</span><span data-flow-n></span></div>`).join('');
     // opening the panel calls hide()
     deps.openPanel(t('City flow'), t('Everyone on the move, all at once'), `<div class="flow"><div class="p-actions"><button class="pill" data-flow="play"></button><button class="pill" data-flow="restart">${t('Restart')}</button></div>` + deps.section(`<p class="follow-now"></p>${rows}
-      <p>${esc(t('Each dot is a person, from where they were when the game was saved along the way the game had planned for them. How fast they move is an estimate, and nobody waits at stops: the save doesn\'t say how long they will. Where this map lacks the lane of a ship or plane, they go straight.'))} ${esc(crowd(s.people))}${s.lost ? ' ' + esc(t('The save has no place for {n} of them: they start where their way does.', { n: num(s.lost) })) : ''}</p>`) + '</div>', () => (deps.loaded() ? show(s) : deps.closePanel()), true);
+      <p>${esc(t('Each dot is a person, from where they were when the game was saved along the way the game had planned for them. How fast they move is an estimate, and nobody waits at stops: the save doesn\'t say how long they will. Where this map lacks the lane of a ship or plane, they go straight.'))} ${esc(crowd(s.people))}${s.lost ? ' ' + esc(t('The save has no place for {n} of the people shown: they start where their way does.', { n: num(s.lost) })) : ''}</p>`) + '</div>', () => (deps.loaded() ? show(s) : deps.closePanel()), true);
     cur = s; last = performance.now();
     map.addLayer(layer(s)); counts(s); button(s);
   }
