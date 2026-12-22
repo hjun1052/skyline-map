@@ -805,6 +805,7 @@ const sim = createSim(map, {
   onOpen: () => { closeDrawer(); closePanel(); hideCtx(); if (dir.isOpen()) dir.close(); if (reach.isActive()) reach.close(); if (measure.isActive()) measure.close(); if (timelapse.isActive()) timelapse.close(); discoveries.close(); closure.close(); },
 });
 $('simMenu').onclick = () => sim.open();
+$('simChip').onclick = () => sim.toggle();
 /** What a click while closing picks: a station, a railway, or a road (nearest of each in a small box). */
 function closurePickAt(pt: { x: number; y: number }) {
   const r = 8, box: [[number, number], [number, number]] = [[pt.x - r, pt.y - r], [pt.x + r, pt.y + r]];
@@ -1099,7 +1100,7 @@ onLang(() => {
   applyStatic(); renderLangSwitches(); renderUnitSwitches(); applyStyle();
   if (state.city) { renderDrawer(state.city); cityTexts(state.city); }
   if (!$('panel').hidden) { if (panelRefresh) panelRefresh(); else closePanel(); }
-  dir.relang(); nav.relang(); measure.refresh(); pricingEd.refresh(); schem.relang(); discoveries.refresh(); closure.refresh();
+  dir.relang(); nav.relang(); sim.relang(); measure.refresh(); pricingEd.refresh(); schem.relang(); discoveries.refresh(); closure.refresh();
   if (!$('welcome').hidden) { loadLocalList(); void renderRecent(); }
 });
 renderLangSwitches();

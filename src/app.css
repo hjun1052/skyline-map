@@ -1120,6 +1120,17 @@ button.arr-row:hover { background: var(--hover); }
 .sim-line .bar i { display: block; height: 100%; border-radius: 3px; }
 .sim-line b { font-size: 12.5px; text-align: right; font-variant-numeric: tabular-nums; }
 .sim-views { margin-top: 12px; }
+.sim-tabs { position: sticky; top: 0; z-index: 1; display: flex; margin: 8px 0 6px; background: var(--bg); border-bottom: 1px solid var(--line); }
+.sim-tabs button { flex: 1 1 auto; padding: 10px 4px; border-bottom: 2px solid transparent; font-size: 13.5px; font-weight: 500; color: var(--muted); }
+.sim-tabs button:hover { color: var(--fg); }
+.sim-tabs button[aria-checked='true'] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.sim-save { font-size: 12.5px; color: var(--muted); }
+.sim-save summary { padding: 4px 0; cursor: pointer; }
+.sim-save summary::marker { font-size: 10px; }
+.sim-save summary svg { width: 15px; height: 15px; margin: 0 4px; vertical-align: -3px; fill: var(--sim-ok); }
+.sim-save summary b { font-weight: 600; color: var(--accent); }
+.sim-save .sim-status { color: var(--fg); }
+.sim-save .tl-actions { margin-top: 10px; }
 .sim-line:has(.rank) { grid-template-columns: 16px minmax(0, 1fr) 64px 44px; }
 .sim-line .rank { font-style: normal; font-size: 12.5px; font-weight: 600; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
 .sim-line .nm small { font-size: 11.5px; color: var(--muted); }
@@ -1129,6 +1140,7 @@ button.arr-row:hover { background: var(--hover); }
 .visit-row .dot { flex: none; width: 10px; height: 10px; margin: 0 8px; border-radius: 50%; }
 .visit-row:hover { background: var(--hover); }
 .visit-row img { width: 26px; height: 26px; flex: none; }
+.visit-row > svg { width: 24px; height: 24px; margin: 4px; flex: none; fill: var(--accent); }
 .visit-row span { min-width: 0; }
 .visit-row b { display: block; font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .visit-row small { font-size: 12px; line-height: 1.4; color: var(--muted); }
