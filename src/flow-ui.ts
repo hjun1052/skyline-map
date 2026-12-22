@@ -249,9 +249,9 @@ export function createFlow(map: MLMap, deps: {
       setTimeout(() => { if (cur?.run === run) deps.fit([toLngLat(at(x, cut), at(z, cut)), toLngLat(at(x, 1 - cut), at(z, 1 - cut))]); }, isPhone() ? 400 : 0);
     },
     /** the card's buttons; they remember how many there are */
-    buttonHtml: (n: { shown: number; moving: number }, h?: typeof hauls) => {
-      people = n; hauls = h;
-      const has = (of: FlowSet) => of === 'people' || !!hauls?.[of].some((c) => c.shown);
+    buttonHtml: (n: { shown: number; moving: number } | undefined, h?: typeof hauls) => {
+      people = n ?? { shown: 0, moving: 0 }; hauls = h;
+      const has = (of: FlowSet) => of === 'people' ? !!n : !!hauls?.[of].some((c) => c.shown);
       return (Object.keys(SETS) as FlowSet[]).filter(has).map((of) => `<button class="pill" data-flow="open" data-of="${of}">${t(SETS[of].play)}</button>`).join('');
     },
   };
