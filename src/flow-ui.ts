@@ -171,7 +171,7 @@ export function createFlow(map: MLMap, deps: {
     s.run.restart(); s.jumped = true; s.playing = true;
     try {
       video = recordMap(map, city, { title: [city, date].filter(Boolean).join(' · '), note: `${t('Where people were going when the game was saved, at an estimated pace')} · skyline.codz.me`, legend: COLOR.map((c, k) => [c, t(LABEL[k])]) },
-        () => !!map.getLayer(DOTS) && !!cur?.playing, (ok) => { video = null; if (cur) button(cur); deps.toast(ok ? t('Video saved') : t('Your browser couldn\'t record the video')); });
+        () => !!map.getLayer(DOTS) && !!cur?.playing, (ok, broke) => { video = null; if (cur) button(cur); deps.toast(ok ? broke ? t('The recording broke off; what there was is saved') : t('Video saved') : t('Your browser couldn\'t record the video')); });
     } catch { deps.toast(t('Your browser couldn\'t record the video')); }
   }
   function hide() {
