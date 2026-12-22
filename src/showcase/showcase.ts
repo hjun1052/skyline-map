@@ -65,6 +65,22 @@ document.addEventListener('click', (e) => {
   history.replaceState(null, '', a!.hash);
 });
 
+// The video plays while in view, muted, with its own controls. With reduced motion it waits for Play.
+if (glide) {
+  const seen = new IntersectionObserver((entries) => {
+    for (const e of entries) {
+      const v = e.target as HTMLVideoElement;
+      inView = e.isIntersecting;
+      if (inView) void v.play().catch(() => { /* not allowed: Play is there */ }); else v.pause();
+    }
+  }, { threshold: 0.35 });
+  const v = document.querySelector<HTMLVideoElement>('video[data-loop]')!;
+  let inView = false;
+  seen.observe(v);
+  // paused by the reader: it stays paused
+  v.addEventListener('pause', () => { if (inView) seen.unobserve(v); });
+}
+
 // Lightbox: the full-size screenshot
 const dlg = document.querySelector<HTMLDialogElement>('.lightbox')!;
 const big = dlg.querySelector('img')!, cap = dlg.querySelector<HTMLElement>('.lb-cap')!;

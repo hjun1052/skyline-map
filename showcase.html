@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Skyline Map tour: maps and transit for Cities: Skylines</title>
-  <meta name="description" content="A tour of Skyline Map in real screenshots: Cities: Skylines maps in three styles, 3D and terrain, driving and transit directions, transit maps, tolls and fares." />
+  <meta name="description" content="A tour of Skyline Map in real screenshots: Cities: Skylines maps in three styles, 3D and terrain, directions, transit maps, tolls and fares, and everyone on the move from your save." />
   <link rel="canonical" href="https://skyline.codz.me/showcase" />
   <meta name="theme-color" content="#1a73e8" />
   <meta name="color-scheme" content="light" />
@@ -13,7 +13,7 @@
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="Skyline Map" />
   <meta property="og:title" content="Skyline Map tour: maps and transit for Cities: Skylines" />
-  <meta property="og:description" content="A tour of Skyline Map in real screenshots: Cities: Skylines maps in three styles, 3D and terrain, driving and transit directions, transit maps, tolls and fares." />
+  <meta property="og:description" content="A tour of Skyline Map in real screenshots: Cities: Skylines maps in three styles, 3D and terrain, directions, transit maps, tolls and fares, and everyone on the move from your save." />
   <meta property="og:url" content="https://skyline.codz.me/showcase" />
   <meta property="og:image" content="https://skyline.codz.me/og-image.jpg" />
   <meta property="og:image:width" content="1200" />
@@ -23,7 +23,7 @@
   <meta property="og:locale:alternate" content="ko_KR" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Skyline Map tour: maps and transit for Cities: Skylines" />
-  <meta name="twitter:description" content="A tour of Skyline Map in real screenshots: Cities: Skylines maps in three styles, 3D and terrain, driving and transit directions, transit maps, tolls and fares." />
+  <meta name="twitter:description" content="A tour of Skyline Map in real screenshots: Cities: Skylines maps in three styles, 3D and terrain, directions, transit maps, tolls and fares, and everyone on the move from your save." />
   <meta name="twitter:image" content="https://skyline.codz.me/og-image.jpg" />
   <script type="application/ld+json">[{"@context": "https://schema.org", "@type": "WebApplication", "@id": "https://skyline.codz.me/#app", "name": "Skyline Map", "url": "https://skyline.codz.me/", "description": "A cartographic viewer for Cities: Skylines CSLMapView exports: detailed interactive maps with driving, walking, cycling and transit directions, automatic schematic transit maps and toll-aware routing.", "applicationCategory": "UtilitiesApplication", "operatingSystem": "Any (web browser)", "browserRequirements": "Requires JavaScript and WebGL", "inLanguage": ["en", "ko"], "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "image": "https://skyline.codz.me/og-image.jpg", "screenshot": ["https://skyline.codz.me/showcase/d-hero-1600.webp", "https://skyline.codz.me/showcase/d-3d-buildings-1600.webp", "https://skyline.codz.me/showcase/d-schem-1600.webp"], "featureList": ["Opens .cslmap and .cslmap.gz files from the CSLMapView mod", "Default, Terrain and Night map styles with 3D buildings and 3D terrain", "Driving, walking, cycling and public transit directions", "Automatic schematic transit map", "Toll detection, toll fees and Avoid tolls", "Transit fares, transfer rules and currency settings", "Travel-time map: everywhere reachable in 15 to 60 minutes", "City time-lapse from older exports", "English and Korean interface"]}, {"@context": "https://schema.org", "@type": "WebPage", "@id": "https://skyline.codz.me/showcase#page", "url": "https://skyline.codz.me/showcase", "name": "Skyline Map tour", "inLanguage": "en", "about": {"@id": "https://skyline.codz.me/#app"}, "primaryImageOfPage": "https://skyline.codz.me/showcase/d-hero-1600.webp", "isPartOf": {"@type": "WebSite", "name": "Skyline Map", "url": "https://skyline.codz.me/"}}]</script>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%231a73e8' d='M16 2C10.5 2 6 6.4 6 11.9 6 19.3 16 30 16 30s10-10.7 10-18.1C26 6.4 21.5 2 16 2z'/%3E%3Ccircle cx='16' cy='12' r='4' fill='white'/%3E%3C/svg%3E" />
@@ -41,6 +41,8 @@
       <nav class="line" aria-label="Sections">
         <ol>
           <li style="--c: #0033b7"><a href="#map">Map</a></li>
+          <li style="--c: #7a3db8"><a href="#flow">City flow</a></li>
+          <li style="--c: #7a3db8"><a href="#people">People</a></li>
           <li style="--c: #0033b7"><a href="#depth">3D</a></li>
           <li style="--c: #0033b7"><a href="#terrain">Terrain</a></li>
           <li style="--c: #00b800"><a href="#directions">Directions</a></li>
@@ -52,6 +54,7 @@
           <li style="--c: #b74c00"><a href="#prices">Prices</a></li>
           <li style="--c: #b74c00"><a href="#explore">Explore</a></li>
           <li style="--c: #b74c00"><a href="#timelapse">Time-lapse</a></li>
+          <li style="--c: #b74c00"><a href="#years">Years</a></li>
           <li style="--c: #b74c00"><a href="#discoveries">Discoveries</a></li>
           <li style="--c: #00a6da"><a href="#mobile">Mobile</a></li>
           <li style="--c: #00a6da"><a href="#languages">Languages</a></li>
@@ -110,6 +113,59 @@
             <figcaption>The whole region at once.</figcaption>
           </figure>
         </div>
+      </div>
+    </section>
+
+    <!-- city flow -->
+    <section class="band band-ink" id="flow" aria-labelledby="flow-h">
+      <div class="container sec">
+        <div class="sec-head">
+          <h2 id="flow-h">44,268 people, all at once.</h2>
+          <p class="lead">Add your save file and watch everyone who was on the move when the game was saved, each on the way the game had planned for them.</p>
+        </div>
+        <figure class="frame frame-ink wide">
+          <video data-loop muted loop playsinline controls preload="none" poster="/showcase/flow-poster.webp" width="1280" height="800" aria-label="City flow in Sarrant: thousands of dots move along streets, railways, ferry routes and flight paths, coloured by how each person travels">
+            <source src="/showcase/flow.mp4" type="video/mp4" />
+          </video>
+          <figcaption>One dot per person, at an estimated pace. The app can save it as a video.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <!-- people -->
+    <section class="sec container" id="people" aria-labelledby="people-h">
+      <div class="sec-head">
+        <h2 id="people-h">Then follow one of them.</h2>
+        <p class="lead">The save knows where people live, work and are heading. Pick a person, a school or a station and see it on the map.</p>
+      </div>
+      <div class="tabs" data-tabs>
+        <div class="tablist" role="tablist" aria-label="People and places from the save">
+          <button role="tab" id="t-follow" aria-controls="p-follow" aria-selected="true">A citizen</button>
+          <button role="tab" id="t-school" aria-controls="p-school" aria-selected="false" tabindex="-1">A school</button>
+          <button role="tab" id="t-board" aria-controls="p-board" aria-selected="false" tabindex="-1">A station</button>
+          <button role="tab" id="t-visit" aria-controls="p-visit" aria-selected="false" tabindex="-1">Busy places</button>
+          <button role="tab" id="t-freight" aria-controls="p-freight" aria-selected="false" tabindex="-1">Freight</button>
+        </div>
+        <figure class="frame zoomable" role="tabpanel" id="p-follow" aria-labelledby="t-follow">
+          <img data-shot="d-follow" data-sizes="(min-width: 90rem) 1312px, 100vw" alt="Citizen 45140 of Sarrant: home, workplace and the way ahead by bicycle, STX-A, Metro Line 2 and on foot" />
+          <figcaption>On the way home from the market: bicycle, STX-A, Metro Line 2, then a short walk.</figcaption>
+        </figure>
+        <figure class="frame zoomable" role="tabpanel" id="p-school" aria-labelledby="t-school" hidden>
+          <img data-shot="d-commute" data-sizes="(min-width: 90rem) 1312px, 100vw" alt="Skyfield High School with a line to each home its students live in, spread across the whole city" />
+          <figcaption>Skyfield High School: 1,200 students from 344 homes. Workplaces show where their employees live.</figcaption>
+        </figure>
+        <figure class="frame zoomable" role="tabpanel" id="p-board" aria-labelledby="t-board" hidden>
+          <img data-shot="d-board" data-sizes="(min-width: 90rem) 1312px, 100vw" alt="Departure board of Sarrant Station: line, direction, minutes and passengers aboard for each next train" />
+          <figcaption>Sarrant Station's next trains and how many people are aboard. Times are estimates.</figcaption>
+        </figure>
+        <figure class="frame zoomable" role="tabpanel" id="p-visit" aria-labelledby="t-visit" hidden>
+          <img data-shot="d-visit" data-sizes="(min-width: 90rem) 1312px, 100vw" alt="The City data card ranking the busiest places, with their pins on the map, and the parks below" />
+          <figcaption>The busiest shops, parks and sights, each pinned on the map.</figcaption>
+        </figure>
+        <figure class="frame zoomable" role="tabpanel" id="p-freight" aria-labelledby="t-freight" hidden>
+          <img data-shot="d-freight" data-sizes="(min-width: 90rem) 1312px, 100vw" alt="Freight on the move: dots along roads, railways and ship lanes, coloured by goods, farm, forest, ore and oil products" />
+          <figcaption>Lorries, trains, ships and planes, coloured by what they carry.</figcaption>
+        </figure>
       </div>
     </section>
 
@@ -415,6 +471,26 @@
       </div>
     </section>
 
+    <!-- years -->
+    <section class="sec container" id="years" aria-labelledby="years-h">
+      <div class="split">
+        <div class="sec-head">
+          <h2 id="years-h">Ten years of one city.</h2>
+          <p class="lead">Pick several saves of your city. Population, jobs, happiness, transit and more are drawn over the years in the game.</p>
+        </div>
+        <div class="pair">
+          <figure class="panel zoomable">
+            <img data-shot="e-compare" data-sizes="(min-width: 64rem) 392px, 90vw" alt="Your city over its saves: population, jobs, unemployment and education drawn across 11 saves from 2030 to 2041" />
+            <figcaption>11 saves of Sarrant, 2030 to 2041.</figcaption>
+          </figure>
+          <figure class="panel zoomable">
+            <img data-shot="e-citydata" data-sizes="(min-width: 64rem) 400px, 90vw" alt="The City data card with its tabs On the move, Map layers, Statistics and Places" />
+            <figcaption>All of it is in one card: City data.</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
     <!-- discoveries -->
     <section class="sec container" id="discoveries" aria-labelledby="disc-h">
       <div class="split">
@@ -453,6 +529,8 @@
       </div>
       <div class="phones" tabindex="0" aria-label="Phone screenshots, scroll sideways">
         <figure class="phone zoomable"><img data-shot="m-map" data-sizes="280px" alt="The map on a phone with overlay chips and round controls" /><figcaption>The map</figcaption></figure>
+        <figure class="phone zoomable"><img data-shot="m-flow" data-sizes="280px" alt="City flow on a phone, everyone on the move over the dimmed map" /><figcaption>City flow</figcaption></figure>
+        <figure class="phone zoomable"><img data-shot="m-citydata" data-sizes="280px" alt="The City data sheet on a phone" /><figcaption>City data</figcaption></figure>
         <figure class="phone zoomable"><img data-shot="m-station" data-sizes="280px" alt="A station's bottom sheet on a phone" /><figcaption>A station sheet</figcaption></figure>
         <figure class="phone zoomable"><img data-shot="m-transit" data-sizes="280px" alt="Transit options on a phone" /><figcaption>Transit options</figcaption></figure>
         <figure class="phone zoomable"><img data-shot="m-transit-steps" data-sizes="280px" alt="A transit itinerary with fare on a phone" /><figcaption>The itinerary</figcaption></figure>
@@ -466,8 +544,8 @@
     <section class="sec container" id="languages" aria-labelledby="lang-h">
       <div class="split">
         <div class="sec-head">
-          <h2 id="lang-h">English and 한국어.</h2>
-          <p class="lead">Switch at any time. Turn-by-turn directions are written in your language, with Korean particles fitted to every road name.</p>
+          <h2 id="lang-h">Four languages.</h2>
+          <p class="lead">English, <span lang="ko">한국어</span>, <span lang="ru">Русский</span> and <span lang="zh-Hans">简体中文</span>. Turn-by-turn directions are written in your language, with Korean particles fitted to every road name.</p>
           <p class="fine">Shown with the city's original Korean names.</p>
         </div>
         <figure class="frame zoomable">
@@ -486,6 +564,7 @@
             <li><b>1</b><span>Export your city in game with the CSLMapView mod.</span></li>
             <li><b>2</b><span>Open Skyline Map.</span></li>
             <li><b>3</b><span>Drop the .cslmap file. It is read in your browser; nothing is uploaded.</span></li>
+            <li><b>4</b><span>Add your save (.crp) for traffic, people and city figures. It stays on your computer too.</span></li>
           </ol>
           <a class="btn btn-primary btn-lg" href="/">Open your export</a>
         </div>
