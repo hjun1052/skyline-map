@@ -126,10 +126,18 @@ async function main() {
   // follow a citizen: the way ahead of everyone on the move, from where they are to the door they are going to
   const mv = pp!.movers!, fm = followMap(c), ways = Array.from(mv.citizen.keys(), (t) => followOf(mv, t, fm, centres, names)!), M_DEG = 111319.49; // metres a degree, at the equator, where the map sits
   const far = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1]) * M_DEG;
-  check(mv.citizen.length === 44264 && ways.every((f) => f.steps.length && f.steps.every((s) => s.pts.length > 1 && s.len >= 0 && s.pts.flat().every(Number.isFinite))), `the way ahead of ${mv.citizen.length} of ${pp!.moving} people on the move is on the map`);
+  check(mv.citizen.length === 44268 && ways.every((f) => f.steps.length && f.steps.every((s) => s.pts.length > 1 && s.len >= 0 && s.pts.flat().every(Number.isFinite))), `the way ahead of ${mv.citizen.length} of ${pp!.moving} people on the move is on the map`);
   check(ways.every((f) => f.steps.every((s, i) => !i || far(f.steps[i - 1].pts.at(-1)!, s.pts[0]) < 0.1)), 'each stretch starts where the one before it ends');
   const cut = ways.filter((f) => f.steps.some((s) => jumps(s.pts).length)), dry = cut.filter((f) => f.steps.some((s) => jumps(s.pts).length && s.mode !== 'ride')).length;
   check(cut.length < ways.length * 0.1 && dry < 40, `${cut.length} of them cross a part the map lacks, ${dry} of these not on a ride`);
+  check(mv.extra.size > 800 && mv.seg.every((id, i) => mv.mode[i] !== 1 || !mv.extra.has(id)), `nobody drives on the ${mv.extra.size} footpaths inside stations and buildings`);
+  // the export repeats road ids in a line's path: a ride is no longer than the roads it runs on, each taken once
+  const roadLen = (id: number) => { const q = fm.segs.get(id)?.pts ?? []; return q.reduce((n, a, i) => (i ? n + Math.hypot(a.x - q[i - 1].x, a.z - q[i - 1].z) : 0), 0); }, hopLen = new Map<number, number>();
+  for (const s of c.segs) if (s.path) hopLen.set(s.id, s.path.filter((x, i, l) => x !== l[i - 1]).reduce((n, x) => n + roadLen(x), 0));
+  let rode = 0, roads = 0; ways.forEach((f, t) => { if (f.steps.some((s) => jumps(s.pts).length)) return; f.steps.forEach((s) => { if (s.mode === 'ride') rode += s.len; }); for (let k = mv.start[t]; k < mv.start[t + 1]; k++) if (mv.mode[k] === 3) roads += hopLen.get(mv.seg[k])!; });
+  check(rode > roads * 0.8 && rode < roads, `rides are ${(rode / roads * 100).toFixed(1)}% as long as the roads and tracks under them`);
+  const nowIs = (k: string) => ways.filter((f) => f.now === k).length;
+  check(nowIs('cycle') > 840 && nowIs('taxi') > 140 && ways.every((f) => f.now !== 'taxi' || !jumps(f.steps[0].pts).length), `${nowIs('cycle')} on a bicycle; ${nowIs('taxi')} waiting for a taxi, shown where they stand`);
   // two readings of the save agree: the line of the vehicle they sit in, and the line of the ride their path is on
   const sat = new Map<number, number>(); all.forEach(({ l, r }) => sat.set(l.id, r.total));
   const rides = new Map<number, number>();

@@ -1177,7 +1177,6 @@ export const KO: Record<string, string> = {
   "Citizen #{n}": "시민 #{n}",
   "Nobody who lives, works or studies here, or is coming or going, was on the move with a way this map can show.": "여기 살거나 일하거나 다니는 사람, 여기로 오가는 사람 중에 지도에 길을 그릴 수 있는 사람이 없었어요.",
   "Nobody was on the move with a way this map can show.": "지도에 길을 그릴 수 있는 이동 중인 사람이 없었어요.",
-  "Nobody else linked to this place was on the move.": "여기와 관련된 사람 중 이동 중인 사람이 더 없어요.",
   "Follow a citizen": "시민 따라가기",
   "{moving} people were on the move when the game was saved. The way ahead of {shown} of them can be shown; for the others, this map or the save lacks part of it.": "게임을 저장한 순간 {moving}명이 이동 중이었어요. 그중 {shown}명의 갈 길을 보여 줄 수 있어요. 나머지는 이 지도나 세이브에 길의 일부가 없어요.",
   "Follow someone": "아무나 따라가기",
@@ -1199,4 +1198,9 @@ export const KO: Record<string, string> = {
   "The way in the save ends before the place they are going to.": "세이브에 있는 길은 목적지에 닿기 전에 끝나요.",
   "Plane": "비행기",
   "Ship": "배",
+  "Not in the save": "세이브에 없음",
+  "A stop of a walking tour": "도보 투어 정류장",
+  "A place this map has no details for": "이 지도에 정보가 없는 곳",
+  "Waiting for a taxi when the game was saved": "게임을 저장한 순간 택시 기다리는 중",
+  "Nobody else linked to this place was on the move with a way this map can show.": "여기와 관련된 사람 중 지도에 길을 그릴 수 있는 이동 중인 사람이 더 없어요.",
 };

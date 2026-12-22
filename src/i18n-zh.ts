@@ -1185,7 +1185,6 @@ export const ZH: Record<string, string> = {
   "Citizen #{n}": "市民 #{n}",
   "Nobody who lives, works or studies here, or is coming or going, was on the move with a way this map can show.": "在此居住、工作、上学或往来此处的人中，当时没有正在出行且路线能在此地图上显示的人。",
   "Nobody was on the move with a way this map can show.": "当时没有正在出行且路线能在此地图上显示的人。",
-  "Nobody else linked to this place was on the move.": "与此处有关的人中，没有其他人正在出行。",
   "Follow a citizen": "跟随市民",
   "{moving} people were on the move when the game was saved. The way ahead of {shown} of them can be shown; for the others, this map or the save lacks part of it.": "保存游戏时有 {moving} 人正在出行，可以显示其中 {shown} 人接下来的路线；其余的人，此地图或存档缺少部分路线。",
   "Follow someone": "随机跟随一人",
@@ -1207,4 +1206,9 @@ export const ZH: Record<string, string> = {
   "The way in the save ends before the place they are going to.": "存档中的路线在到达目的地之前就结束了。",
   "Plane": "飞机",
   "Ship": "轮船",
+  "Not in the save": "存档中没有",
+  "A stop of a walking tour": "步行游览站点",
+  "A place this map has no details for": "此地图没有其信息的地点",
+  "Waiting for a taxi when the game was saved": "保存游戏时正在等出租车",
+  "Nobody else linked to this place was on the move with a way this map can show.": "与此处有关的人中，没有其他正在出行且路线能在此地图上显示的人。",
 };

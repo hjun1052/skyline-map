@@ -3,7 +3,7 @@
 import { Marker, type Map as MLMap } from 'maplibre-gl';
 import type { BuiltCity, FC } from './build';
 import type { Follow, FollowMode } from './sim/follow';
-import { GONE, jumps } from './sim/follow';
+import { GONE, jumps, TOUR } from './sim/follow';
 import { OUTSIDE } from './sim/riders';
 import { MODES } from './directions';
 import { fmtDist } from './units';
@@ -48,8 +48,7 @@ export function createFollow(map: MLMap, deps: {
   /** playback: seconds since the start of the way, and whether the map moves along */
   let at = 0, playing = false, cam = false, step = -1;
 
-  const lot = (id: number) => (id && id < GONE ? deps.city()?.sources.lots.features.find((f) => f.properties.id === id) : undefined);
-  const middle = (f: Feature): LL => { const r = (f.geometry as { coordinates: LL[][] }).coordinates[0].slice(1); return [r.reduce((s, q) => s + q[0], 0) / r.length, r.reduce((s, q) => s + q[1], 0) / r.length]; };
+  const lot = (id: number) => deps.city()?.sources.lots.features.find((f) => f.properties.id === id);
   const lineOf = (s: Follow['steps'][number]) => deps.city()?.meta.lines.find((l) => l.id === s.line);
   const service = (kind: string) => (kind === 'plane' ? t('Plane') : kind === 'ship' ? t('Ship') : deps.modeName(kind));
   const color = (s: Follow['steps'][number]) => lineOf(s)?.color ?? COLOR[s.mode];
@@ -57,12 +56,13 @@ export function createFollow(map: MLMap, deps: {
 
   function body(f: Follow) {
     const place = (label: string, id: number) => {
-      if (!id) return '';
-      const l = lot(id), out = id === OUTSIDE ? t('Outside the city') : t('Not on this map');
+      // (no home, job or school is no news; a trip without an end is)
+      if (!id && label !== 'Set off from' && label !== 'Going to') return '';
+      const l = lot(id), out = !id ? t('Not in the save') : id === OUTSIDE ? t('Outside the city') : id === TOUR ? t('A stop of a walking tour') : id === GONE ? t('Not on this map') : t('A place this map has no details for');
       return `<div class="p-row"><span>${esc(t(label))}</span><span>${l ? `<button class="link-btn" data-follow-place="${id}">${esc(deps.placeName(l))}</button>` : esc(out)}</span></div>`;
     };
     const s0 = f.steps[0], ride = s0?.mode === 'ride' ? lineOf(s0)?.name ?? service(s0.kind!) : '';
-    const now = f.now === 'ride' ? t('On {line} when the game was saved', { line: ride }) : f.now === 'wait' ? t('Waiting for {line} when the game was saved', { line: ride }) : t(NOW[f.now]);
+    const now = f.now === 'ride' ? t('On {line} when the game was saved', { line: ride }) : f.now === 'taxi' ? t('Waiting for a taxi when the game was saved') : f.now === 'wait' ? t('Waiting for {line} when the game was saved', { line: ride }) : t(NOW[f.now]);
     const steps = f.steps.map((s, i) => {
       const l = lineOf(s), stops = s.stops && (l || s.stops > 1) ? tn(s.stops, '{n} stop', '{n} stops') : '';
       const small = s.mode !== 'ride' ? '' : [s.from && s.to ? `${s.from} → ${s.to}` : s.to ? t('to {place}', { place: s.to }) : '', stops, l ? '' : t('Not a line on this map')].filter(Boolean).join(' · ');
@@ -86,7 +86,7 @@ export function createFollow(map: MLMap, deps: {
     // a building that is two of these (going home, say) gets one dot with both names
     const names = new Map<number, string[]>();
     for (const [k, id] of [['Home', f.home], ['Workplace', f.work], ['School', f.school], ['Set off from', f.from], ['Going to', f.to]] as [string, number][]) names.set(id, [...(names.get(id) ?? []), t(k)]);
-    const places = [...names].flatMap(([id, n]) => { const l = lot(id); return l ? [dot(middle(l), id === f.to ? 'to' : 'place', n.join(' · '))] : []; });
+    const places = [...names].flatMap(([id, n]) => { const at = f.spots.find((x) => x[0] === id)?.[1]; return at ? [dot(at, id === f.to ? 'to' : 'place', n.join(' · '))] : []; });
     map.addSource(FOLLOW, { type: 'geojson', data: { type: 'FeatureCollection', features: [...f.steps.flatMap(lines), ...f.steps.slice(1).map((s) => dot(s.pts[0], 'change')), ...places] } });
     // over the transit lines, under the labels
     const order = map.getLayersOrder(), b = order.slice(order.indexOf('transit-line') + 1).find((id) => map.getLayer(id)?.type === 'symbol');
@@ -153,6 +153,9 @@ export function createFollow(map: MLMap, deps: {
   // moving the map by hand lets go of the citizen; the playback goes on
   // (not the map's own dragstart: moving along every frame stops a drag before it counts as one)
   for (const k of ['pointerdown', 'wheel'] as const) map.getCanvasContainer().addEventListener(k, () => { cam = false; }, { passive: true });
+  // nor do the map's buttons and keys get anywhere against it
+  map.getCanvas().addEventListener('keydown', () => { cam = false; });
+  document.getElementById('controls')?.addEventListener('click', () => { cam = false; }, true);
 
   const fit = (f: Follow) => deps.fit(f.steps.flatMap((s) => s.pts));
 
@@ -198,7 +201,7 @@ export function createFollow(map: MLMap, deps: {
         if (out) out.innerHTML = `<p>${esc(m)}</p>`; else deps.toast(from === null ? t('Nobody was on the move with a way this map can show.') : m);
         return;
       }
-      if (cur?.citizen === f.citizen) { deps.toast(t('Nobody else linked to this place was on the move.')); return; }
+      if (cur?.citizen === f.citizen) { deps.toast(t('Nobody else linked to this place was on the move with a way this map can show.')); return; }
       show(f, true);
     },
     /** draw again after the style changed */

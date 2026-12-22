@@ -1177,7 +1177,6 @@ export const RU: Record<string, string> = {
   "Citizen #{n}": "Житель № {n}",
   "Nobody who lives, works or studies here, or is coming or going, was on the move with a way this map can show.": "Среди тех, кто здесь живёт, работает, учится, едет сюда или отсюда, не было никого в пути, чей маршрут можно показать на этой карте.",
   "Nobody was on the move with a way this map can show.": "В пути не было никого, чей маршрут можно показать на этой карте.",
-  "Nobody else linked to this place was on the move.": "Больше никого, связанного с этим местом, в пути не было.",
   "Follow a citizen": "Проследить за жителем",
   "{moving} people were on the move when the game was saved. The way ahead of {shown} of them can be shown; for the others, this map or the save lacks part of it.": "В момент сохранения в пути было людей: {moving}. Дальнейший путь можно показать для {shown}; для остальных его части нет на карте или в сохранении.",
   "Follow someone": "Выбрать кого-нибудь",
@@ -1199,4 +1198,9 @@ export const RU: Record<string, string> = {
   "The way in the save ends before the place they are going to.": "Путь в сохранении обрывается до места назначения.",
   "Plane": "Самолёт",
   "Ship": "Корабль",
+  "Not in the save": "Нет в сохранении",
+  "A stop of a walking tour": "Остановка пешеходного тура",
+  "A place this map has no details for": "Место без сведений на этой карте",
+  "Waiting for a taxi when the game was saved": "В момент сохранения: ждёт такси",
+  "Nobody else linked to this place was on the move with a way this map can show.": "Больше никого, связанного с этим местом, чей маршрут можно показать на этой карте, в пути не было.",
 };
