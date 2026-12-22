@@ -5,7 +5,7 @@
 // Only reads; never keeps more than the views it is handed.
 
 export class SaveError extends Error {
-  constructor(public code: 'not-crp' | 'not-save' | 'unsupported-version' | 'truncated' | 'damaged' | 'corrupt', message: string) { super(message); }
+  constructor(public code: 'not-crp' | 'not-save' | 'unsupported-version' | 'truncated' | 'damaged' | 'corrupt' | 'skysave-newer' | 'no-city', message: string) { super(message); }
 }
 
 // ------------------------------------------------------------------ CRP container

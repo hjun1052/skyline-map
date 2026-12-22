@@ -31,7 +31,7 @@ import { junctionControls, type Control } from './controls';
 /** for a map without lanes (.vellummap): the worker's routing copy rebuilt with the real prefabs a matched save names */
 export type VellumRouting = (saved: SavePrefabs) => ReturnType<typeof import('../lane-infer')['routingCopy']>;
 
-export type SimErrorCode = 'not-crp' | 'not-save' | 'unsupported-version' | 'truncated' | 'damaged' | 'corrupt' | 'incompatible' | 'skysave-bad' | 'skysave-newer' | 'skysave-mismatch';
+export type SimErrorCode = 'not-crp' | 'not-save' | 'unsupported-version' | 'truncated' | 'damaged' | 'corrupt' | 'incompatible' | 'skysave-bad' | 'skysave-newer' | 'no-city' | 'skysave-mismatch';
 
 export interface SimSave {
   city: string | null;

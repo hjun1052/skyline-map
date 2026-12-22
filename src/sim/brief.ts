@@ -7,7 +7,8 @@ import { readTransport } from './transport';
 
 export interface Brief {
   city: string | null; gameDate: string | null; stats: CityStats;
-  /** complete transit lines and their weekly passengers; null in a .skysave, which keeps only the lines of its map */
+  /** complete transit lines and their weekly passengers; null when they couldn't be read, and in a .skysave,
+   *  which keeps only the lines of its map */
   lines: number | null; riders: number | null;
 }
 
@@ -15,7 +16,7 @@ export interface Brief {
 export async function briefOf(buf: ArrayBuffer): Promise<Brief> {
   if (isSkysave(new Uint8Array(buf, 0, Math.min(8, buf.byteLength)))) {
     const s = await skysaveCity(new Uint8Array(buf));
-    if (!s) throw new SaveError('corrupt', 'no city figures in this .skysave');
+    if (typeof s === 'string') throw new SaveError(s, 'no city figures from this .skysave');
     return { ...s, lines: null, riders: null };
   }
   const bytes = await loadBytes(buf), crp = readCrp(bytes);

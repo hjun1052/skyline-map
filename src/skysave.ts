@@ -225,10 +225,13 @@ const tallyOk = (t: any) => isObj(t) && ['exported', 'verified', 'changed', 'rep
  */
 const saveOk = (save: any) => isObj(save) && (save.city === null || str(save.city, 200)) && (save.savedAt === null || str(save.savedAt, 60)) && (save.gameDate === null || str(save.gameDate, 60)) && numOrNull(save.format);
 
-/** the whole-city figures of a .skysave, whatever map it was made for; null when it has none */
-export async function skysaveCity(b: Uint8Array): Promise<{ city: string | null; gameDate: string | null; stats: CityStats } | null> {
-  const d = await decodeSkysave(b), sim = d.ok ? (d.s.sim as any) : null;
-  if (!sim || !saveOk(sim.save) || !sim.city || !cityOk(sim.city)) return null;
+/** the whole-city figures of a .skysave, whatever map it was made for, or why there are none */
+export async function skysaveCity(b: Uint8Array): Promise<{ city: string | null; gameDate: string | null; stats: CityStats } | 'corrupt' | 'skysave-newer' | 'no-city'> {
+  const d = await decodeSkysave(b);
+  if (!d.ok) return d.why === 'newer' ? 'skysave-newer' : 'corrupt';
+  const sim = d.s.sim as any;
+  if (!sim || !saveOk(sim.save) || (sim.city && !cityOk(sim.city))) return 'corrupt';
+  if (!sim.city) return 'no-city';
   const { parks: _, ...stats } = sim.city;
   return { city: sim.save.city, gameDate: sim.save.gameDate, stats };
 }

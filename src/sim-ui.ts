@@ -189,7 +189,7 @@ export function createSim(map: MLMap, deps: {
   let briefId = 0;
   const saves = createSaves({
     read: (buf) => new Promise((res) => { briefs.set(++briefId, res); deps.worker.postMessage({ type: 'brief', id: briefId, buffer: buf }, [buf]); }),
-    open: () => (st.data ? st.src : null), date: (raw) => fmtDate(raw), openPanel: (...a) => { close(); deps.openPanel(...a); },
+    open: () => (st.data ? st.src : null), date: fmtDate, openPanel: (...a) => { close(); deps.openPanel(...a); },
   });
   const skysaveName = () => `${(deps.city()?.meta.name ?? 'city').replace(/[\\/:*?"<>|]+/g, '_')}.skysave`;
   function onMessage(m: { type: string; id: number; step?: string; result?: (SimResult & { context?: unknown }) | Commute | LineRiders | Follow | null; buffer?: ArrayBuffer | null }) {
