@@ -18,17 +18,19 @@ export const videoName = (city: string, ext: string) => `${city.replace(/[\\/:*?
 
 export interface Caption { title: string; note: string; legend: [color: string, label: string][] }
 
-/** starts recording; `stop` ends it and saves the file, then `done` says whether there is one */
-export function recordMap(map: MLMap, city: string, caption: Caption, done: (ok: boolean) => void): { stop: () => void; seconds: () => number } {
+/** starts recording; `stop` ends it and saves the file, then `done` says whether there is one. The times when `live` says no
+ *  are left out: call `sync` when that changes without the map being drawn */
+export function recordMap(map: MLMap, city: string, caption: Caption, live: () => boolean, done: (ok: boolean) => void): { stop: () => void; sync: () => void; seconds: () => number } {
   const src = map.getCanvas(), cv = document.createElement('canvas'), c = cv.getContext('2d', { alpha: false })!, type = typeOf()!;
   [cv.width, cv.height] = videoSize(src.width, src.height);
   const parts: Blob[] = [];
   let time = 0, last = performance.now(), over = false;
   const u = Math.min(cv.width, cv.height) / 100, font = (px: number, w = 400) => `${w} ${px * u}px system-ui, sans-serif`;
   function draw() {
+    sync();
+    if (rec.state !== 'recording') return;
     const now = performance.now();
-    if (rec.state === 'recording') time += now - last;
-    last = now;
+    time += now - last; last = now;
     // the window may change shape on the way: fill the frame
     const k = Math.max(cv.width / src.width, cv.height / src.height), w = src.width * k, h = src.height * k;
     c.drawImage(src, (cv.width - w) / 2, (cv.height - h) / 2, w, h);
@@ -55,26 +57,30 @@ export function recordMap(map: MLMap, city: string, caption: Caption, done: (ok:
     c.shadowBlur = 0;
   }
   // a tab in the background draws nothing: leave the gap out
-  const seen = () => { if (over) return; if (document.hidden) rec.pause(); else { last = performance.now(); rec.resume(); } };
+  function sync() {
+    const on = !document.hidden && live();
+    if (on && rec.state === 'paused') { last = performance.now(); rec.resume(); } else if (!on && rec.state === 'recording') rec.pause();
+  }
+  // leaving the page would lose the video: the browser asks first
+  const leave = (e: Event) => e.preventDefault();
   const stream = cv.captureStream(FPS), rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: BITS });
-  function end(ok: boolean) {
+  function end() {
     if (over) return;
     over = true;
-    map.off('render', draw); document.removeEventListener('visibilitychange', seen);
+    map.off('render', draw); document.removeEventListener('visibilitychange', sync); removeEventListener('beforeunload', leave);
     for (const x of stream.getTracks()) x.stop();
     const blob = new Blob(parts, { type: type.split(';')[0] });
-    if (ok && blob.size) {
+    if (blob.size) {
       const a = document.createElement('a'), url = URL.createObjectURL(blob);
       a.href = url; a.download = videoName(city, type.startsWith('video/mp4') ? 'mp4' : 'webm'); a.click();
       setTimeout(() => URL.revokeObjectURL(url), 60000);
     }
-    done(ok && blob.size > 0);
+    done(blob.size > 0);
   }
   rec.ondataavailable = (e) => { if (e.data.size) parts.push(e.data); };
-  rec.onstop = () => end(true);
-  rec.onerror = () => end(false);
-  map.on('render', draw); document.addEventListener('visibilitychange', seen);
-  rec.start(1000);
+  rec.onstop = end; // (after an error too, with what there is by then)
+  try { rec.start(1000); } catch (err) { for (const x of stream.getTracks()) x.stop(); throw err; }
+  map.on('render', draw); document.addEventListener('visibilitychange', sync); addEventListener('beforeunload', leave);
   map.triggerRepaint();
-  return { stop: () => { if (!over && rec.state !== 'inactive') rec.stop(); }, seconds: () => Math.floor(time / 1000) };
+  return { stop: () => { if (rec.state !== 'inactive') rec.stop(); }, sync, seconds: () => Math.floor(time / 1000) };
 }
