@@ -5,6 +5,7 @@ import { FLOW_KINDS, type Flow } from './sim/follow';
 import { toLngLat } from './geo';
 import { elevationAt } from './dem';
 import { isPhone } from './sheet';
+import { canRecord, recordMap } from './map-video';
 import { t, locale } from './i18n';
 
 const DOTS = 'sim-flow';
@@ -89,8 +90,12 @@ export function createFlow(map: MLMap, deps: {
   closePanel: () => void;
   section: (rows: string) => string;
   fit: (pts: [number, number][]) => void;
+  toast: (m: string) => void;
+  /** the city's name and the save's in-game date, for a video's caption */
+  title: () => { city: string; date: string };
 }) {
   type Shown = { run: ReturnType<typeof flowRun>; playing: boolean; /** not where the last frame had them: no trails */ jumped: boolean; lost: number; people: { shown: number; moving: number } };
+  let video: ReturnType<typeof recordMap> | null = null;
   let cur: Shown | null = null, last = 0, told = 0, people = { shown: 0, moving: 0 };
 
   function layer(s: Shown): CustomLayerInterface {
@@ -116,9 +121,9 @@ export function createFlow(map: MLMap, deps: {
         const now = performance.now(), dt = Math.min(100, now - last), dots = s.run.dots; // (a tab left in the background doesn't jump ahead)
         last = now;
         if (s.playing) {
-          if (!s.run.step((dt / 1000) * RATE)) { s.run.restart(); s.jumped = true; }
+          if (!s.run.step((dt / 1000) * RATE)) { video?.stop(); /* one run is the longest video */ s.run.restart(); s.jumped = true; }
           if (now - turned > GAP) { head = (head + 1) % bufs.length; turned = now; }
-          if (now - told > 250) { told = now; counts(s); }
+          if (now - told > 250) { told = now; counts(s); if (video) button(s); }
           map.triggerRepaint();
         }
         // on 3D terrain an eighth of the dots get their height each frame (it is slow, and they move a few metres), all when they jumped
@@ -156,15 +161,28 @@ export function createFlow(map: MLMap, deps: {
   function button(s: Shown) {
     const b = document.querySelector('#panel [data-flow="play"]');
     if (b) { b.textContent = s.playing ? t('Pause') : t('Play'); b.setAttribute('aria-pressed', String(s.playing)); }
+    const v = document.querySelector('#panel [data-flow="video"]'), sec = video?.seconds() ?? 0;
+    if (v) v.textContent = video ? t('Stop and save {time}', { time: `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}` }) : t('Save as video');
+  }
+  /** a video of the map from the start of the run, until stopped or everyone has arrived */
+  function record(s: Shown) {
+    if (video) { video.stop(); return; }
+    const { city, date } = deps.title();
+    s.run.restart(); s.jumped = true; s.playing = true;
+    try {
+      video = recordMap(map, city, { title: [city, date].filter(Boolean).join(' · '), note: `${t('Where people were going when the game was saved, at an estimated pace')} · skyline.codz.me`, legend: COLOR.map((c, k) => [c, t(LABEL[k])]) },
+        (ok) => { video = null; if (cur) button(cur); deps.toast(ok ? t('Video saved') : t('Your browser couldn\'t record the video')); });
+    } catch { deps.toast(t('Your browser couldn\'t record the video')); }
   }
   function hide() {
+    video?.stop();
     cur = null;
     if (map.getLayer(DOTS)) map.removeLayer(DOTS);
   }
   function show(s: Shown) {
     const rows = FLOW_KINDS.map((_, k) => `<div class="p-row"><span><i class="flow-dot" style="background:${COLOR[k]}"></i>${esc(t(LABEL[k]))}</span><span data-flow-n></span></div>`).join('');
     // opening the panel calls hide()
-    deps.openPanel(t('City flow'), t('Everyone on the move, all at once'), `<div class="flow"><div class="p-actions"><button class="pill" data-flow="play"></button><button class="pill" data-flow="restart">${t('Restart')}</button></div>` + deps.section(`<p class="follow-now"></p>${rows}
+    deps.openPanel(t('City flow'), t('Everyone on the move, all at once'), `<div class="flow"><div class="p-actions"><button class="pill" data-flow="play"></button><button class="pill" data-flow="restart">${t('Restart')}</button>${canRecord() ? '<button class="pill" data-flow="video"></button>' : ''}</div>` + deps.section(`<p class="follow-now"></p>${rows}
       <p>${esc(t('Each dot is a person, from where they were when the game was saved along the way the game had planned for them. How fast they move is an estimate, and nobody waits at stops: the save doesn\'t say how long they will. Where this map lacks the lane of a ship or plane, they go straight.'))} ${esc(crowd(s.people))}${s.lost ? ' ' + esc(t('The save has no place for {n} of the people shown: they start where their way does.', { n: num(s.lost) })) : ''}</p>`) + '</div>', () => (deps.loaded() ? show(s) : deps.closePanel()), true);
     cur = s; last = performance.now();
     map.addLayer(layer(s)); counts(s); button(s);
@@ -176,7 +194,7 @@ export function createFlow(map: MLMap, deps: {
     if (!b) return;
     if (b.dataset.flow === 'open') { (b as HTMLButtonElement).disabled = true; b.textContent = t('Working out everyone\'s way…'); deps.ask(); return; }
     if (!cur) return;
-    if (b.dataset.flow === 'restart') { cur.run.restart(); cur.jumped = true; } else cur.playing = !cur.playing;
+    if (b.dataset.flow === 'restart') { cur.run.restart(); cur.jumped = true; } else if (b.dataset.flow === 'video') record(cur); else cur.playing = !cur.playing;
     last = performance.now();
     counts(cur); button(cur); map.triggerRepaint();
   });
