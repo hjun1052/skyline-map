@@ -1144,7 +1144,6 @@ button.arr-row:hover { background: var(--hover); }
 .visit-row span { min-width: 0; }
 .visit-row b { display: block; font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .visit-row small { font-size: 12px; line-height: 1.4; color: var(--muted); }
-.sim-foot { margin-top: 16px; }
 #simLegend { position: absolute; left: 100px; bottom: 36px; z-index: 5; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; font-size: 12.5px; font-weight: 500; color: var(--fg); }
 /* the Layers menu stacks under it (inside the layer button's context) and sits where it does: it steps aside while open */
 body:has(#layerPop:not([hidden])) #simLegend { display: none; }

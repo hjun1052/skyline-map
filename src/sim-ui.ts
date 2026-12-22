@@ -153,7 +153,7 @@ export function createSim(map: MLMap, deps: {
   document.body.appendChild(el);
   const sheet = bottomSheet(el, {
     scroll: () => el.querySelector<HTMLElement>('.sim-scroll') ?? el, snaps: ['peek', 'half', 'full'], publish: true,
-    peek: () => { const v = el.querySelector<HTMLElement>('.sim-tabs') ?? el.querySelector<HTMLElement>('.sim-status') ?? el.querySelector<HTMLElement>('.m-head'); return v ? v.offsetTop + v.offsetHeight + 12 : 130; },
+    peek: () => { const v = el.querySelector<HTMLElement>('.sim-tabs') ?? el.querySelector<HTMLElement>('.sim-status') ?? el.querySelector<HTMLElement>('.m-head'); return v ? v.getBoundingClientRect().bottom - el.getBoundingClientRect().top + 12 : 130; },
     top: () => 56, onDismiss: () => close(),
   });
   const legendChip = document.createElement('button');
@@ -376,7 +376,7 @@ export function createSim(map: MLMap, deps: {
   }
   function layerName(l: Layer) { return t(isArea(l) ? AREA_NAMES[l] : l === 'none' ? 'Off' : l === 'traffic' ? 'Traffic' : l === 'landValue' ? 'Land value' : l === 'noise' ? 'Noise' : l === 'pollution' ? 'Ground pollution' : 'Crime'); }
   function syncChip() {
-    for (const c of document.querySelectorAll('#simChip')) { c.classList.toggle('on', st.open); c.setAttribute('aria-expanded', String(st.open)); }
+    const chip = document.getElementById('simChip')!; chip.classList.toggle('on', st.open); chip.setAttribute('aria-expanded', String(st.open));
     legendChip.hidden = st.open || !st.data || st.layer === 'none';
     const dirLabel = st.layer === 'traffic' && st.mode === 'directional' && st.data?.trafficDir?.ids.length;
     if (!legendChip.hidden) legendChip.innerHTML = `${legendBar(st.layer, true)}<span>${esc(dirLabel ? t('Traffic, directions where estimated') : layerName(st.layer))}</span>`;
@@ -640,9 +640,9 @@ export function createSim(map: MLMap, deps: {
   }
   /** on a phone, what was just opened isn't left below the edge */
   const raise = () => { if (sheet.snap === 'peek') sheet.to('half'); else sheet.refresh(); };
-  el.addEventListener('toggle', raise, true); // "Manage save"
   el.addEventListener('click', (e) => {
     const tg = e.target as HTMLElement;
+    if (tg.closest('summary')) requestAnimationFrame(raise); // once it has opened
     const a = (tg.closest('[data-a]') as HTMLElement | null)?.dataset.a;
     if (a === 'close') return close();
     if (a === 'pick') return input.click();
