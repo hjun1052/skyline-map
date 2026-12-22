@@ -7,20 +7,24 @@ import type { SaveNet } from './net';
 import type { SavePaths, WorkVehicles } from './vehicles';
 
 type XY = [number, number];
-/** by TransferManager.TransferReason; the last freight kind is lorries on the way back with nothing aboard */
+/** by TransferManager.TransferReason; the last freight kind is those on the way back with nothing aboard
+ *  (a post van's load is what it has collected, so its mail stays mail) */
 export const FREIGHT = ['goods', 'farm', 'forest', 'ore', 'oil', 'mail', 'empty'] as const;
 const FREIGHT_OF: Record<number, number> = { 17: 0, 105: 0, 16: 1, 32: 1, 97: 1, 98: 1, 108: 1, 15: 2, 37: 2, 99: 2, 100: 2, 14: 3, 19: 3, 103: 3, 104: 3, 13: 4, 31: 4, 101: 4, 102: 4, 92: 5, 93: 5, 94: 5, 95: 5, 96: 5 };
-export const SERVICES = ['police', 'fire', 'ambulance', 'hearse', 'garbage', 'upkeep'] as const;
-const SERVICE_OF: Record<number, number> = { 1: 0, 62: 0, 11: 1, 68: 1, 71: 1, 2: 2, 67: 2, 72: 2, 3: 3, 42: 3, 0: 4, 38: 4, 106: 4, 64: 5, 65: 5, 66: 5, 87: 5 };
-/** Vehicle.Flags: Emergency1 | Emergency2 (the blue lights are on), WaitingPath, GoingBack, Importing, Exporting */
-const EMERGENCY = 0xc0, SEARCHING = 0x100, BACK = 0x40000, IMPORT = 0x100000, EXPORT = 0x200000;
+export const SERVICES = ['police', 'fire', 'ambulance', 'hearse', 'garbage', 'upkeep', 'other'] as const;
+const SERVICE_OF: Record<number, number> = { 1: 0, 62: 0, 11: 1, 68: 1, 71: 1, 2: 2, 67: 2, 72: 2, 3: 3, 42: 3, 0: 4, 38: 4, 106: 4, 64: 5, 65: 5, 66: 5, 87: 5, 69: 6, 70: 6, 73: 6, 114: 6 };
+/** snow, road maintenance and flood water: these vehicles' target may be a road segment, not a building */
+const TO_ROAD = new Set([64, 66, 73]), MAIL = 92;
+/** Vehicle.Flags: Spawned, Emergency1 | Emergency2 (the blue lights are on), WaitingPath, GoingBack, Importing, Exporting */
+const SPAWNED = 4, EMERGENCY = 0xc0, SEARCHING = 0x100, BACK = 0x40000, IMPORT = 0x100000, EXPORT = 0x200000;
 const ROAD = FLOW_KINDS.indexOf('drive'), RAIL = FLOW_KINDS.indexOf('rail'), WATER = FLOW_KINDS.indexOf('water'), AIR = FLOW_KINDS.indexOf('air');
 
 /** metres: a wider gap left by demolished roads isn't drawn */
 const MAX_GAP = 1000;
 
-/** per kind: how many there are, how many of them can be shown, came from or go outside the city, or are on an emergency */
-export interface HaulCount { all: number; shown: number; imported: number; exported: number; emergency: number }
+/** per kind: how many are on the way, how many of them can be shown, came from or go outside the city, or are on an
+ *  emergency; `waiting`, not among them: not out yet, most of them lorries queueing for room to enter the city */
+export interface HaulCount { all: number; waiting: number; shown: number; imported: number; exported: number; emergency: number }
 export interface Hauls {
   counts: HaulCount[];
   /** the ones whose way is on the map: it follows seg[start[i]]..seg[start[i + 1]], each covered by `pace` (FLOW_KINDS) */
@@ -30,17 +34,17 @@ export interface Hauls {
   extra: Map<number, [XY, XY]>;
 }
 
-/** `ok`: a matched segment; `building`: a save building's id on this map, 0 when it isn't matched */
-export function haulsOf(which: 'freight' | 'service', w: WorkVehicles, paths: SavePaths, net: SaveNet, city: CityData, ok: (seg: number) => boolean, building: (b: number) => number): Hauls {
+/** `ok`: a matched segment; `lanes`: its lanes; `building`: a save building's id on this map, 0 when it isn't matched */
+export function haulsOf(which: 'freight' | 'service', w: WorkVehicles, paths: SavePaths, net: SaveNet, city: CityData, lanes: (seg: number) => { vType: string }[] | undefined, ok: (seg: number) => boolean, building: (b: number) => number): Hauls {
   const freight = which === 'freight', of = freight ? FREIGHT_OF : SERVICE_OF;
   const segs = new Map(city.segs.map((s) => [s.id, s])), extra: Hauls['extra'] = new Map(), known = new Map<number, number>();
-  const counts = (freight ? FREIGHT : SERVICES).map((): HaulCount => ({ all: 0, shown: 0, imported: 0, exported: 0, emergency: 0 }));
+  const counts = (freight ? FREIGHT : SERVICES).map((): HaulCount => ({ all: 0, waiting: 0, shown: 0, imported: 0, exported: 0, emergency: 0 }));
   /** what a segment is covered by; -1: this map lacks it or has another there; -2: gone from the save too, demolished after
    *  the way was planned (the game sends the vehicle another way once it gets there) */
   const look = (id: number): number => {
     const s = segs.get(id), a = net.segStart[id], b = net.segEnd[id];
     if (!a || !b) return -2;
-    if (s) return !ok(id) || s.path || s.pts.length < 2 ? -1 : (city.segTypes.get(s.name)?.lanes ?? []).some((l) => /Train/.test(l.vType)) ? RAIL : ROAD;
+    if (s) return !ok(id) || s.path || s.pts.length < 2 ? -1 : (lanes(id) ?? []).some((l) => /Train/.test(l.vType)) ? RAIL : ROAD;
     const name = net.prefabNames[net.segPrefab[id]] ?? '', m = /Ship/.test(name) ? WATER : /Airplane/.test(name) ? AIR : /^Cargo Connection/.test(name) ? ROAD : -1;
     if (m >= 0) extra.set(id, [[net.nodeX[a], net.nodeZ[a]], [net.nodeX[b], net.nodeZ[b]]]);
     return m;
@@ -69,14 +73,16 @@ export function haulsOf(which: 'freight' | 'service', w: WorkVehicles, paths: Sa
     let k: number | undefined = of[w.type[i]];
     if (k === undefined) continue;
     const f = w.flags[i], from = seg.length;
-    if (freight && f & BACK) k = FREIGHT.length - 1;
+    const empty = freight && !!(f & BACK) && !w.size[i] && w.type[i] !== MAIL;
+    if (empty) k = FREIGHT.length - 1;
     const c = counts[k];
+    if (!(f & SPAWNED)) { c.waiting++; continue; }
     c.all++;
-    if (freight && !(f & BACK)) { if (f & IMPORT) c.imported++; else if (f & EXPORT) c.exported++; }
+    if (freight && !empty) { if (f & IMPORT) c.imported++; else if (f & EXPORT) c.exported++; }
     if (!freight && f & EMERGENCY) c.emergency++;
     if (!w.path[i] || f & SEARCHING || !ahead(w.path[i], w.pathIndex[i], from) || (w.own[i] && !ahead(w.own[i], w.ownIndex[i], from)) || seg.length === from) { seg.length = pace.length = from; continue; }
     c.shown++;
-    kind.push(k); x.push(w.x[i]); z.push(w.z[i]); to.push(building(w.target[i])); start.push(seg.length);
+    kind.push(k); x.push(w.x[i]); z.push(w.z[i]); to.push(TO_ROAD.has(w.type[i]) ? 0 : building(w.target[i])); start.push(seg.length);
   }
   return { counts, kind: Uint8Array.from(kind), x: Float32Array.from(x), z: Float32Array.from(z), to: Uint16Array.from(to), start: Uint32Array.from(start), seg: Uint16Array.from(seg), pace: Uint8Array.from(pace), extra };
 }

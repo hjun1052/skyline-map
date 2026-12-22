@@ -23,8 +23,8 @@ export interface SaveVehicles {
 }
 /** vehicles off transit lines with a job (m_transferType), those carried on a train, ship or plane too: then x, z, path
  *  and pathIndex are the carrier's, and `own`, `ownIndex` the way on from where it unloads. `flags`: Vehicle.Flags,
- *  WaitingPath when either is still searching */
-export interface WorkVehicles { n: number; type: Uint8Array; flags: Uint32Array; target: Uint16Array; x: Float32Array; z: Float32Array; path: Uint32Array; pathIndex: Uint8Array; own: Uint32Array; ownIndex: Uint8Array }
+ *  WaitingPath when either is still searching, Spawned as the one that moves; `size`: m_transferSize */
+export interface WorkVehicles { n: number; type: Uint8Array; size: Uint16Array; flags: Uint32Array; target: Uint16Array; x: Float32Array; z: Float32Array; path: Uint32Array; pathIndex: Uint8Array; own: Uint32Array; ownIndex: Uint8Array }
 /** what a vehicle is, from its prefab name (the save stores no type); order matters, first match wins. ponytail: a guess
  *  by name — a mod vehicle whose name says nothing (a farm truck named after a car model) lands in `car` */
 export const VEHICLE_KINDS = ['balloon', 'blimp', 'plane', 'helicopter', 'ship', 'monorail', 'cablecar', 'metro', 'train', 'tram', 'tourbus', 'bus', 'fire', 'ambulance', 'police', 'hearse', 'garbage', 'post', 'taxi', 'truck', 'bicycle', 'car'] as const;
@@ -122,7 +122,7 @@ export function readVehicles(sd: SaveData): SaveVehicles {
   const jobs: number[] = [];
   for (let k = 0; k < n; k++) if (!trailers.has(live[k] + 1) && !fline[k] && ftype[k] !== 255) jobs.push(k);
   const by = jobs.map((k) => (fparent[k] ? slot.get(fparent[k]) ?? k : k)); // the vehicle that does the moving
-  const work: WorkVehicles = { n: jobs.length, type: Uint8Array.from(jobs, (k) => ftype[k]), flags: Uint32Array.from(jobs, (k, i) => flags[live[k]] | (flags[live[by[i]]] & WAITING_PATH)),
+  const work: WorkVehicles = { n: jobs.length, type: Uint8Array.from(jobs, (k) => ftype[k]), flags: Uint32Array.from(jobs, (k, i) => (flags[live[k]] & ~SPAWNED) | (flags[live[by[i]]] & (WAITING_PATH | SPAWNED))), size: Uint16Array.from(jobs, (k) => fsize[k]),
     target: Uint16Array.from(jobs, (k) => fdst[k]), x: Float32Array.from(by, (k) => tmp.px[k]), z: Float32Array.from(by, (k) => tmp.pz[k]), path: Uint32Array.from(by, (k) => tmp.path[k]), pathIndex: Uint8Array.from(by, (k) => tmp.pi[k]),
     own: Uint32Array.from(jobs, (k, i) => (by[i] === k ? 0 : tmp.path[k])), ownIndex: Uint8Array.from(jobs, (k) => tmp.pi[k]) };
   const pick = <T extends Uint8Array | Uint32Array | Float32Array>(a: T, ctor: new (n: number) => T) => { const o = new ctor(ids.length); ids.forEach((k, i) => (o[i] = a[k])); return o; };

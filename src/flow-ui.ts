@@ -23,7 +23,7 @@ interface SetInfo { title: string; sub: string; left: string; note: string; vide
 const COLOR: Record<FlowSet, string[]> = {
   people: ['#ffd27a', '#5fe08a', '#ff6f61', '#4db5ff', '#c08cff', '#38e0d8', '#ff8fd0'],
   freight: ['#4db5ff', '#5fe08a', '#c9a36b', '#c08cff', '#ff8fd0', '#ffd27a', '#8b95a5'],
-  service: ['#4db5ff', '#ff6f61', '#ffffff', '#c08cff', '#5fe08a', '#ffd27a'],
+  service: ['#4db5ff', '#ff6f61', '#ffffff', '#c08cff', '#5fe08a', '#ffd27a', '#8b95a5'],
 };
 // i18n-keys
 /** what each animation shows; colours and labels by FLOW_KINDS, FREIGHT and SERVICES */
@@ -36,7 +36,7 @@ const SETS: Record<FlowSet, SetInfo> = {
     label: ['Goods', 'Farm products and fish', 'Forest products', 'Ore and metals', 'Oil products', 'Mail', 'Returning empty'] },
   service: { title: 'City services on duty', sub: 'Service vehicles on the road, all at once', left: '{n} vehicles still on the way', play: 'City services on duty', video: 'Where service vehicles were going when the game was saved, at an estimated pace',
     note: 'Each dot is a service vehicle, from where it was when the game was saved along the way the game had planned for it. How fast they move is an estimate, and where a road on the way has been demolished they go straight.',
-    label: ['Police vehicles', 'Fire vehicles', 'Medical vehicles', 'Hearses', 'Garbage trucks', 'Road and park upkeep'] },
+    label: ['Police vehicles', 'Fire vehicles', 'Medical vehicles', 'Hearses', 'Garbage trucks', 'Road and park upkeep', 'Other services'] },
 };
 // end i18n-keys
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -211,7 +211,11 @@ export function createFlow(map: MLMap, deps: {
     map.addLayer(layer(s)); counts(s); button(s);
   }
   const pct = (v: number) => v.toLocaleString(locale(), { style: 'percent' });
-  const left = (c: HaulCount[]) => { const all = c.reduce((n, x) => n + x.all, 0), shown = c.reduce((n, x) => n + x.shown, 0); return t('{shown} of {all} can be shown; the others had no planned way when the game was saved, or this map lacks part of it.', { shown: num(shown), all: num(all) }); };
+  const left = (c: HaulCount[]) => {
+    const [all, shown, waiting] = (['all', 'shown', 'waiting'] as const).map((k) => c.reduce((n, x) => n + x[k], 0));
+    return t('{shown} of {all} can be shown; the others had no planned way when the game was saved, or this map lacks part of it.', { shown: num(shown), all: num(all) }) +
+      (waiting ? ' ' + t('{n} more hadn\'t set out yet, such as lorries waiting for room to enter the city. They aren\'t counted here.', { n: num(waiting) }) : '');
+  };
   const crowd = (n: { shown: number; moving: number }) => t('{moving} people were on the move when the game was saved. The way ahead of {shown} of them can be shown; for the others, this map or the save lacks part of it.', { moving: num(n.moving), shown: num(n.shown) });
 
   document.addEventListener('click', (e) => {

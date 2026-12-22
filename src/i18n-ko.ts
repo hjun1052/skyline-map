@@ -1251,4 +1251,6 @@ export const KO: Record<string, string> = {
   "{n} vehicles still on the way": "{n}대 이동 중",
   "{n} of {all} on an emergency": "{all}대 중 {n}대 긴급 출동",
   "{shown} of {all} can be shown; the others had no planned way when the game was saved, or this map lacks part of it.": "{all}대 중 {shown}대를 보여 줄 수 있어요. 나머지는 저장한 순간 정해진 길이 없었거나, 이 지도에 길의 일부가 없어요.",
+  "Other services": "기타 서비스",
+  "{n} more hadn't set out yet, such as lorries waiting for room to enter the city. They aren't counted here.": "그 밖에 {n}대는 아직 출발 전이에요. 도시에 들어올 자리를 기다리는 트럭 같은 차량이고, 여기에는 세지 않았어요.",
 };

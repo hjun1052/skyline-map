@@ -1251,4 +1251,6 @@ export const RU: Record<string, string> = {
   "{n} vehicles still on the way": "Машин в пути: {n}",
   "{n} of {all} on an emergency": "{n} из {all} на срочном вызове",
   "{shown} of {all} can be shown; the others had no planned way when the game was saved, or this map lacks part of it.": "Можно показать {shown} из {all}: у остальных в момент сохранения не было пути или на этой карте нет его части.",
+  "Other services": "Другие службы",
+  "{n} more hadn't set out yet, such as lorries waiting for room to enter the city. They aren't counted here.": "Ещё {n} пока не выехали, например грузовики, ждущие места для въезда в город. Здесь они не учтены.",
 };

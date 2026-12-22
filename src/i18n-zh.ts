@@ -1259,4 +1259,6 @@ export const ZH: Record<string, string> = {
   "{n} vehicles still on the way": "{n} 辆车仍在途中",
   "{n} of {all} on an emergency": "{all} 辆中有 {n} 辆紧急出动",
   "{shown} of {all} can be shown; the others had no planned way when the game was saved, or this map lacks part of it.": "{all} 辆中可显示 {shown} 辆；其余的在保存时没有规划路线，或此地图缺少其中一部分。",
+  "Other services": "其他服务",
+  "{n} more hadn't set out yet, such as lorries waiting for room to enter the city. They aren't counted here.": "另有 {n} 辆尚未出发，例如等待进入城市的货车，此处未计入。",
 };
