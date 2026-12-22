@@ -19,6 +19,8 @@ import { localsOn } from './sim/locals';
 import { haulFlow } from './sim/hauls';
 import { flowOf, followMap, followOf, pickMover, type FollowMap } from './sim/follow';
 import { isSkysave, loadSkysave, makeSkysave } from './skysave';
+import { briefOf } from './sim/brief';
+import { SaveError } from './sim/reader';
 import { readVellummap, vellumToCity, vellumIdentities, isZip, FormatError } from './vellummap';
 import { isCmm, cmmIdentities, readCmm } from './cmm';
 
@@ -195,6 +197,10 @@ self.onmessage = async (e: MessageEvent) => {
         if (hauls) result.hauls = { freight: hauls.freight.counts, service: hauls.service.counts };
       }
       self.postMessage({ type: 'sim', id: msg.id, result }, { transfer: transferables(result) });
+    } else if (msg.type === 'brief') {
+      // the whole-city figures of one more save, for the comparison (saves-ui.ts); the loaded save and the map stay as they are
+      const result = await briefOf(msg.buffer).catch((err) => ({ error: err instanceof SaveError ? err.code : err instanceof RangeError ? 'truncated' : 'corrupt' }));
+      self.postMessage({ type: 'brief', id: msg.id, result });
     } else if (msg.type === 'skysaveExport') {
       // the loaded save as a .skysave (with the city's fares and toll prices when the page passes them)
       if (!lastSim || lastSim.city !== lastCity) { self.postMessage({ type: 'skysave', id: msg.id, buffer: null }); return; }

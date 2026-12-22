@@ -18,7 +18,7 @@ import type { CityData } from './parse';
 import type { SimData, SimResult, RoadFact } from './sim';
 import type { SavePrefabs } from './lane-infer';
 import { IMM_RES, NAT_RES } from './sim/grids';
-import { PARK_TYPES } from './sim/city';
+import { PARK_TYPES, type CityStats } from './sim/city';
 import { TOURIST_TYPES } from './sim/visit';
 
 export const SKYSAVE_VERSION = 1;
@@ -223,6 +223,16 @@ const tallyOk = (t: any) => isObj(t) && ['exported', 'verified', 'changed', 'rep
  * The simulation data of a .skysave for the open map, or why not. `vellum`: rebuilds the routing copy from the save's
  * road prefabs on a .vellummap (as loadSim does from a .crp).
  */
+const saveOk = (save: any) => isObj(save) && (save.city === null || str(save.city, 200)) && (save.savedAt === null || str(save.savedAt, 60)) && (save.gameDate === null || str(save.gameDate, 60)) && numOrNull(save.format);
+
+/** the whole-city figures of a .skysave, whatever map it was made for; null when it has none */
+export async function skysaveCity(b: Uint8Array): Promise<{ city: string | null; gameDate: string | null; stats: CityStats } | null> {
+  const d = await decodeSkysave(b), sim = d.ok ? (d.s.sim as any) : null;
+  if (!sim || !saveOk(sim.save) || !sim.city || !cityOk(sim.city)) return null;
+  const { parks: _, ...stats } = sim.city;
+  return { city: sim.save.city, gameDate: sim.save.gameDate, stats };
+}
+
 export async function loadSkysave(b: Uint8Array, city: CityData, step: (s: string) => void, vellum?: (saved: SavePrefabs) => NonNullable<SimData['routing']>): Promise<SimResult & { context?: unknown }> {
   const t0 = performance.now();
   step('Reading save file');
@@ -233,8 +243,7 @@ export async function loadSkysave(b: Uint8Array, city: CityData, step: (s: strin
   if (s.map.fingerprint !== (await mapFingerprint(city))) return { ok: false, code: 'skysave-mismatch', detail: 'made for another export' };
   // what every result needs, or the file isn't usable at all
   const v = sim.v, save = sim.save;
-  if (!isObj(v) || !VERDICTS.has(v.verdict) || !REASONS.has(v.reason) || !['nodes', 'segments', 'buildings', 'lines'].every((k) => tallyOk(v[k])) || !isObj(v.share) || !isObj(save)
-    || !(save.city === null || str(save.city, 200)) || !(save.savedAt === null || str(save.savedAt, 60)) || !(save.gameDate === null || str(save.gameDate, 60)) || !numOrNull(save.format)) {
+  if (!isObj(v) || !VERDICTS.has(v.verdict) || !REASONS.has(v.reason) || !['nodes', 'segments', 'buildings', 'lines'].every((k) => tallyOk(v[k])) || !isObj(v.share) || !saveOk(save)) {
     return { ok: false, code: 'skysave-bad', detail: 'header' };
   }
   step('Reading simulation data');
