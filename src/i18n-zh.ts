@@ -17,7 +17,6 @@ export const ZH: Record<string, string> = {
   "Tiles": "地块",
   "Close": "关闭",
   "Close menu": "关闭菜单",
-  "Map": "地图",
   "Open another map…": "打开其他地图…",
   "Export view as PNG": "将当前视图导出为 PNG",
   "Tolls, fares & currency": "通行费、票价和货币",
@@ -700,6 +699,11 @@ export const ZH: Record<string, string> = {
 
   // City data
   "City data": "城市数据",
+  "Explore": "探索",
+  "Analyse": "分析",
+  "Settings": "设置",
+  "About": "关于",
+  "Open a save…": "打开存档…",
   "On the move": "动态",
   "Map layers": "地图图层",
   "Statistics": "统计",

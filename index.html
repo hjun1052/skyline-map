@@ -72,37 +72,50 @@
     <div class="drawer-body">
       <section id="cityInfo"></section>
       <section>
-        <h3 data-i18n="Map">Map</h3>
+        <h3 data-i18n="File">File</h3>
         <button class="menu-item" id="openOther"><svg viewBox="0 0 24 24"><path d="M20 6h-8l-2-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2zm0 12H4V8h16v10z"/></svg><span data-i18n="Open another map…">Open another map…</span></button>
+        <button class="menu-item" id="openSave"><svg viewBox="0 0 24 24"><path d="M20 6h-8l-2-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2zm0 12H4V8h16v10z"/></svg><span data-i18n="Open a save…">Open a save…</span></button>
         <button class="menu-item" id="sendPhone" hidden><svg viewBox="0 0 24 24"><path d="M16 1H8a2 2 0 0 0-2 2v18a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V3a2 2 0 0 0-2-2zm0 18H8V5h8v14zm-4 3a1 1 0 1 1 0-2 1 1 0 0 1 0 2z"/></svg><span data-i18n="Send to phone">Send to phone</span></button>
         <button class="menu-item" id="exportPng"><svg viewBox="0 0 24 24"><path d="M19 12v7H5v-7H3v7a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7h-2zm-6 .7 2.6-2.6L17 11.5 12 16.5l-5-5 1.4-1.4 2.6 2.6V3h2v9.7z"/></svg><span data-i18n="Export view as PNG">Export view as PNG</span></button>
+      </section>
+      <section>
+        <h3 data-i18n="Explore">Explore</h3>
+        <button class="menu-item" id="simMenu"><svg viewBox="0 0 24 24"><path d="M3 3h2v16h16v2H3zm4 11 3.5-4 3 2.5L18 7l1.5 1.3-6 6.9-3-2.5L8.5 15.3z"/></svg><span data-i18n="City data">City data</span></button>
         <button class="menu-item" id="schemBtn"><svg viewBox="0 0 24 24"><path d="M5 4a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm14 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM5 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm14 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM6 7.5V16h2V9.4l7.3 7.3 1.4-1.4L9.4 8H18V6H6z"/></svg><span data-i18n="Transit map">Transit map</span></button>
         <button class="menu-item" id="discoverMenu"><svg viewBox="0 0 24 24"><path d="M12 2l2.1 6.6L21 11l-6.9 2.4L12 20l-2.1-6.6L3 11l6.9-2.4zm7 13 .9 2.1 2.1.9-2.1.9L19 22l-.9-2.1L16 19l2.1-.9z"/></svg><span data-i18n="City discoveries">City discoveries</span></button>
-        <button class="menu-item" id="simMenu"><svg viewBox="0 0 24 24"><path d="M3 3h2v16h16v2H3zm4 11 3.5-4 3 2.5L18 7l1.5 1.3-6 6.9-3-2.5L8.5 15.3z"/></svg><span data-i18n="City data">City data</span></button>
-        <button class="menu-item" id="closureMenu"><svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M4 9h16v6H4zm2 1.6v2.8h2.2l2.8-2.8zm6.2 0-2.8 2.8h3.6l2.8-2.8zm5.4 0-2.8 2.8H18v-2.8zM6 16h2v4H6zm10 0h2v4h-2zM6 4h2v4H6zm10 0h2v4h-2z"/></svg><span data-i18n="What if it closes?">What if it closes?</span></button>
-        <button class="menu-item" id="reachBtn"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16zm0-13a5 5 0 1 0 0 10 5 5 0 0 0 0-10zm0 8a3 3 0 1 1 0-6 3 3 0 0 1 0 6z"/></svg><span data-i18n="How far can I get?">How far can I get?</span></button>
         <button class="menu-item" id="timelapseBtn"><svg viewBox="0 0 24 24"><path d="M13 3a9 9 0 0 0-9 9H1l3.9 3.9.1.1L9 12H6a7 7 0 1 1 2.1 5l-1.4 1.4A9 9 0 1 0 13 3zm-1 5v5l4.3 2.5.7-1.2-3.5-2.1V8z"/></svg><span data-i18n="City time-lapse">City time-lapse</span></button>
-        <button class="menu-item" id="pricingBtn"><svg viewBox="0 0 24 24"><path d="M21.4 11.6l-9-9A2 2 0 0 0 11 2H4a2 2 0 0 0-2 2v7c0 .6.2 1.1.6 1.4l9 9c.4.4.9.6 1.4.6s1-.2 1.4-.6l7-7c.4-.4.6-.9.6-1.4s-.2-1-.6-1.4zM5.5 7a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z"/></svg><span data-i18n="Tolls, fares &amp; currency">Tolls, fares &amp; currency</span></button>
-        <a class="menu-item" id="tourLink" href="/showcase"><svg viewBox="0 0 24 24"><path d="M12 3 2 8l10 5 8-4v6h2V8L12 3zm-6 9.2V16c0 1.7 2.7 3 6 3s6-1.3 6-3v-3.8l-6 3-6-3z"/></svg><span data-i18n="Product tour">Product tour</span></a>
-        <a class="menu-item" id="coffeeLink" href="https://buymeacoffee.com/hjun1052" target="_blank" rel="noopener"><svg viewBox="0 0 24 24"><path d="M18 8h-1V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v7a6 6 0 0 0 6 6h2a6 6 0 0 0 5.7-4H18a4 4 0 0 0 0-8zm0 6h-1.1c.1-.3.1-.7.1-1v-3h1a2 2 0 0 1 0 4zM6 2h2v3H6zm4 0h2v3h-2zm4 0h2v3h-2z"/></svg><span data-i18n="Buy me a coffee">Buy me a coffee</span></a>
-        <a class="menu-item" id="githubLink" href="https://github.com/hjun1052/skyline-map" target="_blank" rel="noopener"><svg viewBox="0 0 24 24"><path d="M12 2C6.5 2 2 6.6 2 12.2c0 4.5 2.9 8.3 6.8 9.6.5.1.7-.2.7-.5v-1.7c-2.8.6-3.4-1.4-3.4-1.4-.5-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.6 2.4 1.1 2.9.9.1-.7.4-1.1.6-1.4-2.2-.3-4.6-1.1-4.6-5 0-1.1.4-2 1-2.7-.1-.3-.4-1.3.1-2.7 0 0 .8-.3 2.8 1a9.5 9.5 0 0 1 5 0c1.9-1.3 2.8-1 2.8-1 .5 1.4.2 2.4.1 2.7.6.7 1 1.6 1 2.7 0 3.9-2.4 4.7-4.6 5 .4.3.7.9.7 1.9v2.8c0 .3.2.6.7.5A10.2 10.2 0 0 0 22 12.2C22 6.6 17.5 2 12 2z"/></svg><span data-i18n="Source code on GitHub">Source code on GitHub</span></a>
-        <a class="menu-item" id="issuesLink" href="https://github.com/hjun1052/skyline-map/issues/new/choose" target="_blank" rel="noopener"><svg viewBox="0 0 24 24"><path d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zm0 14H5.2L4 17.2V4h16v12zM11 12h2v2h-2zm0-6h2v4h-2z"/></svg><span data-i18n="Report a bug or suggest an idea">Report a bug or suggest an idea</span></a>
-        <button class="menu-item" data-consent><svg viewBox="0 0 24 24"><path d="M21.9 11.2a3 3 0 0 1-3.6-2.9 3 3 0 0 1-3.6-3.6A2 2 0 0 1 13 2.1 10 10 0 1 0 21.9 11.2zM8 9.5a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm-1 6a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm6 3a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3-5a1 1 0 1 1 0-2 1 1 0 0 1 0 2z"/></svg><span data-i18n="Cookie settings">Cookie settings</span></button>
         <button class="menu-item" id="fitCity"><svg viewBox="0 0 24 24"><path d="M5 15H3v4a2 2 0 0 0 2 2h4v-2H5v-4zM5 5h4V3H5a2 2 0 0 0-2 2v4h2V5zm14-2h-4v2h4v4h2V5a2 2 0 0 0-2-2zm0 16h-4v2h4a2 2 0 0 0 2-2v-4h-2v4zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg><span data-i18n="Show whole city">Show whole city</span></button>
       </section>
-      <section id="langSection">
-        <h3 data-i18n="Language">Language</h3>
+      <section>
+        <h3 data-i18n="Analyse">Analyse</h3>
+        <button class="menu-item" id="reachBtn"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16zm0-13a5 5 0 1 0 0 10 5 5 0 0 0 0-10zm0 8a3 3 0 1 1 0-6 3 3 0 0 1 0 6z"/></svg><span data-i18n="How far can I get?">How far can I get?</span></button>
+        <button class="menu-item" id="closureMenu"><svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M4 9h16v6H4zm2 1.6v2.8h2.2l2.8-2.8zm6.2 0-2.8 2.8h3.6l2.8-2.8zm5.4 0-2.8 2.8H18v-2.8zM6 16h2v4H6zm10 0h2v4h-2zM6 4h2v4H6zm10 0h2v4h-2z"/></svg><span data-i18n="What if it closes?">What if it closes?</span></button>
+        <button class="menu-item" id="pricingBtn"><svg viewBox="0 0 24 24"><path d="M21.4 11.6l-9-9A2 2 0 0 0 11 2H4a2 2 0 0 0-2 2v7c0 .6.2 1.1.6 1.4l9 9c.4.4.9.6 1.4.6s1-.2 1.4-.6l7-7c.4-.4.6-.9.6-1.4s-.2-1-.6-1.4zM5.5 7a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z"/></svg><span data-i18n="Tolls, fares &amp; currency">Tolls, fares &amp; currency</span></button>
+      </section>
+      <section>
+        <h3 data-i18n="Settings">Settings</h3>
+        <div id="langSection">
+        <h4 data-i18n="Language">Language</h4>
         <div class="lang-switch" role="radiogroup" aria-label="Language" data-i18n-aria="Language"></div>
         <p class="lang-credit"><span data-i18n="Russian translation:">Russian translation:</span> <a href="https://github.com/craftersmine" target="_blank" rel="noopener">craftersmine</a></p>
-      </section>
-      <section id="unitsSection">
-        <h3 data-i18n="Units">Units</h3>
+        </div>
+        <div id="unitsSection">
+        <h4 data-i18n="Units">Units</h4>
         <div class="unit-switch" role="radiogroup" aria-label="Units" data-i18n-aria="Units"></div>
+        </div>
+        <button class="menu-item" data-consent><svg viewBox="0 0 24 24"><path d="M21.9 11.2a3 3 0 0 1-3.6-2.9 3 3 0 0 1-3.6-3.6A2 2 0 0 1 13 2.1 10 10 0 1 0 21.9 11.2zM8 9.5a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm-1 6a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm6 3a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3-5a1 1 0 1 1 0-2 1 1 0 0 1 0 2z"/></svg><span data-i18n="Cookie settings">Cookie settings</span></button>
+      </section>
+      <section>
+        <h3 data-i18n="About">About</h3>
+        <a class="menu-item" id="tourLink" href="/showcase"><svg viewBox="0 0 24 24"><path d="M12 3 2 8l10 5 8-4v6h2V8L12 3zm-6 9.2V16c0 1.7 2.7 3 6 3s6-1.3 6-3v-3.8l-6 3-6-3z"/></svg><span data-i18n="Product tour">Product tour</span></a>
+        <a class="menu-item" id="issuesLink" href="https://github.com/hjun1052/skyline-map/issues/new/choose" target="_blank" rel="noopener"><svg viewBox="0 0 24 24"><path d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zm0 14H5.2L4 17.2V4h16v12zM11 12h2v2h-2zm0-6h2v4h-2z"/></svg><span data-i18n="Report a bug or suggest an idea">Report a bug or suggest an idea</span></a>
+        <a class="menu-item" id="githubLink" href="https://github.com/hjun1052/skyline-map" target="_blank" rel="noopener"><svg viewBox="0 0 24 24"><path d="M12 2C6.5 2 2 6.6 2 12.2c0 4.5 2.9 8.3 6.8 9.6.5.1.7-.2.7-.5v-1.7c-2.8.6-3.4-1.4-3.4-1.4-.5-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.6 2.4 1.1 2.9.9.1-.7.4-1.1.6-1.4-2.2-.3-4.6-1.1-4.6-5 0-1.1.4-2 1-2.7-.1-.3-.4-1.3.1-2.7 0 0 .8-.3 2.8 1a9.5 9.5 0 0 1 5 0c1.9-1.3 2.8-1 2.8-1 .5 1.4.2 2.4.1 2.7.6.7 1 1.6 1 2.7 0 3.9-2.4 4.7-4.6 5 .4.3.7.9.7 1.9v2.8c0 .3.2.6.7.5A10.2 10.2 0 0 0 22 12.2C22 6.6 17.5 2 12 2z"/></svg><span data-i18n="Source code on GitHub">Source code on GitHub</span></a>
+        <a class="menu-item" id="coffeeLink" href="https://buymeacoffee.com/hjun1052" target="_blank" rel="noopener"><svg viewBox="0 0 24 24"><path d="M18 8h-1V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v7a6 6 0 0 0 6 6h2a6 6 0 0 0 5.7-4H18a4 4 0 0 0 0-8zm0 6h-1.1c.1-.3.1-.7.1-1v-3h1a2 2 0 0 1 0 4zM6 2h2v3H6zm4 0h2v3h-2zm4 0h2v3h-2z"/></svg><span data-i18n="Buy me a coffee">Buy me a coffee</span></a>
+        <p class="muted small" id="about">
+          <span data-i18n="Rendered from CSLMapView exports. Map data © the city's mayor. Fonts: Pretendard (OFL).">Rendered from CSLMapView exports. Map data © the city's mayor. Fonts: Pretendard (OFL).</span>
+        </p>
       </section>
       <section id="lineList"></section>
-      <section class="muted small" id="about">
-        <span data-i18n="Rendered from CSLMapView exports. Map data © the city's mayor. Fonts: Pretendard (OFL).">Rendered from CSLMapView exports. Map data © the city's mayor. Fonts: Pretendard (OFL).</span>
-      </section>
     </div>
   </aside>
   <div id="scrim" hidden></div>
