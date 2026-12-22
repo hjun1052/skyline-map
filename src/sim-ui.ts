@@ -654,7 +654,8 @@ export function createSim(map: MLMap, deps: {
     loaded: () => !!st.data, closePanel: deps.closePanel,
     ask: () => deps.worker.postMessage({ type: 'flow', id: ++st.commuteReq }),
     openPanel: (...a) => { close(); deps.openPanel(...a); },
-    fit: (pts) => fitTo(pts, document.getElementById('panel')!), section: (rows) => section(rows),
+    fit: (pts) => fitTo(pts, document.getElementById('panel')!), section: (rows) => section(rows), toast: deps.toast,
+    title: () => { const s = st.data?.save; return { city: deps.city()?.meta.name ?? s?.city ?? '', date: s?.gameDate ? t('In game {date}', { date: fmtDate(s.gameDate) }) : '' }; },
   });
   function hideCommute() {
     st.commuteReq++; st.commute = null; follow.hide(); flow.hide();

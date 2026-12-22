@@ -26,6 +26,7 @@ import { AREA_KEYS, areasOf, areaValue } from '../src/sim/areas';
 import { coverHalf, localsOn, tripsOf } from '../src/sim/locals';
 import { flowOf, FLOW_KINDS, followMap, followOf, jumps, pickMover, GONE } from '../src/sim/follow';
 import { flowRun } from '../src/flow-ui';
+import { videoName, videoSize } from '../src/map-video';
 import { busyPlaces, parkFee, touristPlaces } from '../src/sim/visit';
 import { kindsOf, problemName, problemsOf, SERIOUS } from '../src/sim/problems';
 import { vehicleKind, VEHICLE_KINDS } from '../src/sim/vehicles';
@@ -542,4 +543,7 @@ function report() {
   if (failures) process.exit(1);
 }
 
+// a video of the map: even sides no longer than 1920, and a file name any system takes
+check(videoSize(2560, 1600).join() === '1920,1200' && videoSize(751, 1625).join() === '752,1626', 'video sizes are even and at most 1920');
+check(videoName('A/B: "C"?', 'mp4') === 'A B C.mp4' && videoName('//', 'webm') === 'city.webm', 'video file names hold no reserved characters');
 await main();
