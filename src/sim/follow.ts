@@ -2,7 +2,7 @@
 // The save holds that planned path; only its line between two points (where along a road, across a station) is worked out
 // here. Kept packed in the worker (about 3 bytes per road of a path); the page asks for one citizen at a time.
 import type { CityData } from '../parse';
-import { toLngLat } from '../geo';
+import { polylineLength, simplify, toLngLat } from '../geo';
 import { ageGroup, CF, education, wealth, type SavePeople } from './citizens';
 import type { Fleet, SavePaths } from './vehicles';
 import type { SaveNet } from './net';
@@ -157,38 +157,37 @@ function along(roads: XY[][], from: XY, end: XY | null): XY[] {
 }
 const KINDS: [RegExp, string][] = [[/^Cable/, 'cablecar'], [/^Airplane/, 'plane'], [/^Train/, 'train'], [/^Ship/, 'ship'], [/^Ferry/, 'ferry'], [/^Bus/, 'bus'], [/^Metro/, 'metro'], [/^Tram/, 'tram'], [/^Monorail/, 'monorail']];
 
-/** Lookups over the city, made once */
-export interface FollowMap { segs: Map<number, CityData['segs'][number]>; line: Map<number, number>; nodes: CityData['nodes'] }
+/** Lookups over the city, made once for a save; `hops`: rides worked out before (tens of thousands share a few hundred) */
+export interface FollowMap { segs: Map<number, CityData['segs'][number]>; line: Map<number, number>; nodes: CityData['nodes']; hops: Map<string, XY[]> }
 export function followMap(city: CityData): FollowMap {
-  return { segs: new Map(city.segs.map((s) => [s.id, s])), line: new Map(city.transports.flatMap((l) => l.stops.map((n) => [n, l.id] as [number, number]))), nodes: city.nodes };
+  return { segs: new Map(city.segs.map((s) => [s.id, s])), line: new Map(city.transports.flatMap((l) => l.stops.map((n) => [n, l.id] as [number, number]))), nodes: city.nodes, hops: new Map() };
 }
 
-export function followOf(m: Movers, t: number, map: FollowMap, centres: Map<number, [number, number]>, stopNames: Map<number, string>): Follow | null {
-  if (!(t >= 0 && t < m.citizen.length)) return null;
+/** a stretch on foot or at the wheel, or one ride from a stop to the next (`ride`: its line segment, `hop`: its key in `hops`) */
+interface Leg { mode: number; pts: XY[]; ride?: CityData['segs'][number]; hop?: string }
+/** the way ahead of trip t, in metres: each leg starts where the one before it ends */
+function legsOf(m: Movers, t: number, map: FollowMap, centres: Map<number, [number, number]>): Leg[] {
   const road = (id: number): XY[] => map.segs.get(id)?.pts.map((q): XY => [q.x, q.z]) ?? m.extra.get(id) ?? [];
   const stop = (n: number): XY | null => { const q = map.nodes.get(n); return q ? [q.x, q.z] : null; };
-  const a = m.start[t], z = m.start[t + 1], steps: Follow['steps'] = [];
+  const a = m.start[t], z = m.start[t + 1], legs: Leg[] = [], goal = centres.get(m.to[t]) ?? null;
   let at: XY | null = Number.isFinite(m.x[t] + m.z[t]) ? [m.x[t], m.z[t]] : null;
-  const goal = centres.get(m.to[t]) ?? null;
-  const add = (s: Omit<Follow['steps'][number], 'len' | 'pts'>, pts: XY[], join: boolean) => {
-    let len = 0;
-    for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
-    const ll = pts.map((q) => toLngLat(q[0], q[1]) as [number, number]), p = steps[steps.length - 1];
-    if (join) { p.len += len; p.pts.push(...ll.slice(1)); p.to = s.to; p.stops!++; } else steps.push({ ...s, len, pts: ll });
-    at = pts[pts.length - 1];
-  };
-  let off = -1; // the stop the last ride ended at
+  const add = (l: Leg) => { legs.push(l); at = l.pts[l.pts.length - 1]; };
   for (let k = a; k < z;) {
     if (m.mode[k] === RIDE) {
-      const s = map.segs.get(m.seg[k])!, end = stop(s.en), line = map.line.get(s.sn), kind = KINDS.find(([r]) => r.test(s.name))?.[1] ?? 'other';
-      let roads = (s.path ?? []).filter((x, i, l) => x !== l[i - 1]).map(road).filter((r) => r.length > 1);
-      // already on the way to the next stop: the rest of this stretch, from the vehicle
-      if (k === a && m.aboard[t] && at) { let best = Infinity, j = 0; roads.forEach((r, i) => { const d = near(r, at!).d; if (d < best) { best = d; j = i; } }); roads = roads.slice(j); }
-      const p = steps[steps.length - 1], pts = along(roads, at ?? stop(s.sn) ?? roads[0][0], end), last = pts[pts.length - 1];
-      // the map lacks the last lanes of the way (a stop is within 13 m of its road)
-      if (end && Math.hypot(end[0] - last[0], end[1] - last[1]) > 20) pts.push(end);
-      add({ mode: 'ride', line, kind, from: stopNames.get(s.sn) ?? null, to: stopNames.get(s.en) ?? null, stops: 1 }, pts, off === s.sn && p?.line === line && p.kind === kind);
-      off = s.en; k++;
+      const s = map.segs.get(m.seg[k])!, end = stop(s.en), aboard = k === a && !!m.aboard[t] && !!at, hop = s.id + (aboard ? ',' + at : '');
+      let pts = map.hops.get(hop);
+      if (!pts) {
+        let roads = (s.path ?? []).filter((x, i, l) => x !== l[i - 1]).map(road).filter((r) => r.length > 1);
+        // already on the way to the next stop: the rest of this stretch, from the vehicle
+        if (aboard) { let best = Infinity, j = 0; roads.forEach((r, i) => { const d = near(r, at!).d; if (d < best) { best = d; j = i; } }); roads = roads.slice(j); }
+        pts = along(roads, (aboard ? at : stop(s.sn)) ?? roads[0][0], end);
+        const last = pts[pts.length - 1];
+        // the map lacks the last lanes of the way (a stop is within 13 m of its road)
+        if (end && Math.hypot(end[0] - last[0], end[1] - last[1]) > 20) pts.push(end);
+        map.hops.set(hop, pts);
+      }
+      add({ mode: RIDE, pts: at ? [at, ...pts.slice(1)] : pts, ride: s, hop });
+      k++;
       continue;
     }
     let j = k;
@@ -197,8 +196,24 @@ export function followOf(m: Movers, t: number, map: FollowMap, centres: Map<numb
     const next = j < z ? (m.mode[j] === RIDE ? stop(map.segs.get(m.seg[j])!.sn) : road(m.seg[j]).reduce<XY | null>((b, q) => { const l = road(m.seg[j - 1]); return !b || near(l, q).d < near(l, b).d ? q : b; }, null)) : goal;
     const pts = along(Array.from(m.seg.subarray(k, j), road), at ?? road(m.seg[k])[0], next);
     if (j === z && goal && Math.hypot(goal[0] - pts[pts.length - 1][0], goal[1] - pts[pts.length - 1][1]) < 150) pts.push(goal);
-    add({ mode: FOLLOW_MODES[m.mode[k]] }, pts, false);
-    off = -1; k = j;
+    add({ mode: m.mode[k], pts });
+    k = j;
+  }
+  return legs;
+}
+
+export function followOf(m: Movers, t: number, map: FollowMap, centres: Map<number, [number, number]>, stopNames: Map<number, string>): Follow | null {
+  if (!(t >= 0 && t < m.citizen.length)) return null;
+  const a = m.start[t], steps: Follow['steps'] = [], goal = centres.get(m.to[t]) ?? null;
+  let at: XY | null = null, off = -1; // where they got to, and the stop the last ride ended at
+  for (const { mode, pts, ride: s } of legsOf(m, t, map, centres)) {
+    const len = polylineLength(pts), ll = pts.map((q) => toLngLat(q[0], q[1]) as [number, number]), p = steps[steps.length - 1];
+    at = pts[pts.length - 1];
+    if (!s) { steps.push({ mode: FOLLOW_MODES[mode], len, pts: ll }); off = -1; continue; }
+    const line = map.line.get(s.sn), kind = KINDS.find(([r]) => r.test(s.name))?.[1] ?? 'other', to = stopNames.get(s.en) ?? null;
+    if (off === s.sn && p?.line === line && p.kind === kind) { p.len += len; p.pts.push(...ll.slice(1)); p.to = to; p.stops!++; }
+    else steps.push({ mode: 'ride', line, kind, from: stopNames.get(s.sn) ?? null, to, stops: 1, len, pts: ll });
+    off = s.en;
   }
   const f = m.flags[t], first = FOLLOW_MODES[m.mode[a]];
   return { citizen: m.citizen[t], tourist: !!(f & CF.tourist), age: ageGroup(m.age[t]), education: education(f), wealth: wealth(f),
@@ -206,4 +221,33 @@ export function followOf(m: Movers, t: number, map: FollowMap, centres: Map<numb
     spots: [...new Set([m.home[t], m.work[t], m.school[t], m.from[t], m.to[t]])].flatMap((b): Follow['spots'] => { const q = centres.get(b); return q ? [[b, toLngLat(q[0], q[1])]] : []; }),
     now: m.taxi[t] ? 'taxi' : first === 'ride' && !m.aboard[t] ? (m.waiting[t] ? 'wait' : 'walk') : first,
     short: !!goal && !!at && Math.hypot(at[0] - goal[0], at[1] - goal[1]) > SHORT, steps };
+}
+
+/** what everyone moves by, in the crowd's animation ("City flow") */
+export const FLOW_KINDS = ['walk', 'cycle', 'drive', 'bus', 'rail', 'water', 'air'] as const;
+const FLOW_RIDE: [RegExp, number][] = [[/Pedestrian/, 0], [/bus/i, 3], [/Ship|Ferry/i, 5], [/Airplane|Helicopter|Blimp|Balloon/i, 6]];
+/** the way ahead of everyone in `Movers`, without who they are: person t starts at at[2t], at[2t + 1] and covers pieces
+ *  way[start[t]]..way[start[t + 1] - 1]; piece p leads through points from[p]..from[p + 1] - 1 (x, z in metres). Rides are
+ *  shared by all who take them */
+export interface Flow { at: Float32Array; start: Uint32Array; way: Uint32Array; from: Uint32Array; kind: Uint8Array; pts: Float32Array }
+export function flowOf(m: Movers, map: FollowMap, centres: Map<number, [number, number]>): Flow {
+  const at = new Float32Array(m.citizen.length * 2), start = [0], way: number[] = [], from = [0], kind: number[] = [], out: number[] = [], shared = new Map<string, number>();
+  for (let t = 0; t < m.citizen.length; t++) {
+    const legs = legsOf(m, t, map, centres);
+    at.set(legs[0].pts[0], t * 2);
+    for (const l of legs) {
+      let p = l.hop === undefined ? undefined : shared.get(l.hop);
+      if (p === undefined) {
+        p = kind.length;
+        kind.push(l.ride ? FLOW_RIDE.find(([r]) => r.test(l.ride!.name))?.[1] ?? 4 : l.mode === WALK ? 0 : l.mode === CYCLE ? 1 : 2);
+        // from the first point on the way: where they come from (`at`, the end of the piece before) is their own
+        for (const q of simplify(l.pts.slice(1), 3)) out.push(q[0], q[1]);
+        from.push(out.length / 2);
+        if (l.hop !== undefined) shared.set(l.hop, p);
+      }
+      way.push(p);
+    }
+    start.push(way.length);
+  }
+  return { at, start: Uint32Array.from(start), way: Uint32Array.from(way), from: Uint32Array.from(from), kind: Uint8Array.from(kind), pts: Float32Array.from(out) };
 }

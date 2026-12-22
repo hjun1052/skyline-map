@@ -167,7 +167,7 @@ worker.onmessage = (e) => {
   else if (m.type === 'schematic') schem.onMessage(m);
   else if (m.type === 'reach') reach.onResult(m);
   else if (m.type === 'closure' || m.type === 'closureReach') closure.onMessage(m);
-  else if (m.type === 'sim' || m.type === 'simProgress' || m.type === 'skysave' || m.type === 'commute' || m.type === 'riders' || m.type === 'follow') sim.onMessage(m);
+  else if (m.type === 'sim' || m.type === 'simProgress' || m.type === 'skysave' || m.type === 'commute' || m.type === 'riders' || m.type === 'follow' || m.type === 'flow') sim.onMessage(m);
   else if (m.type === 'contours') { (map.getSource('contours') as GeoJSONSource).setData(m.fc); state.contoursLoaded = true; }
 };
 function requestContours() { state.contoursLoaded = true; worker.postMessage({ type: 'contours', interval: 10, major: 50 }); }

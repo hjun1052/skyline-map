@@ -1211,4 +1211,12 @@ export const ZH: Record<string, string> = {
   "A place this map has no details for": "此地图没有其信息的地点",
   "Waiting for a taxi when the game was saved": "保存游戏时正在等出租车",
   "Nobody else linked to this place was on the move with a way this map can show.": "与此处有关的人中，没有其他正在出行且路线能在此地图上显示的人。",
+  "City flow": "城市人流",
+  "Everyone on the move, all at once": "同时显示所有正在出行的人",
+  "Play the city flow": "播放城市人流",
+  "Working out everyone's way\u2026": "正在计算每个人的路线…",
+  "{n} still on the way": "{n} 人仍在途中",
+  "Rail": "轨道交通",
+  "Ferry or ship": "渡轮或轮船",
+  "Each dot is a person, from where they were when the game was saved along the way the game had planned for them. How fast they move is an estimate, and nobody waits at stops: the save doesn't say how long they will.": "每个点代表一个人，从保存游戏时所在的位置出发，沿游戏规划的路线移动。移动速度为估算值；存档中没有等车时间，因此没有人在站点等待。",
 };

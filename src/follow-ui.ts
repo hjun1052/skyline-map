@@ -206,7 +206,7 @@ export function createFollow(map: MLMap, deps: {
     },
     /** draw again after the style changed */
     refresh() { if (cur && !map.getSource(FOLLOW)) draw(cur); },
-    /** the card's block: how many citizens can be followed */
-    cardHtml: (n: { shown: number; moving: number }) => `<h4>${t('Follow a citizen')}</h4><p class="sim-note">${esc(t('{moving} people were on the move when the game was saved. The way ahead of {shown} of them can be shown; for the others, this map or the save lacks part of it.', { moving: n.moving.toLocaleString(locale()), shown: n.shown.toLocaleString(locale()) }))}</p><div class="tl-actions"><button class="pill" data-follow="any">${t('Follow someone')}</button></div>`,
+    /** the card's block: how many citizens can be followed, and `more` buttons after this one */
+    cardHtml: (n: { shown: number; moving: number }, more: string) => `<h4>${t('Follow a citizen')}</h4><p class="sim-note">${esc(t('{moving} people were on the move when the game was saved. The way ahead of {shown} of them can be shown; for the others, this map or the save lacks part of it.', { moving: n.moving.toLocaleString(locale()), shown: n.shown.toLocaleString(locale()) }))}</p><div class="tl-actions"><button class="pill" data-follow="any">${t('Follow someone')}</button>${more}</div>`,
   };
 }

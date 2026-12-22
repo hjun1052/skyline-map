@@ -10,8 +10,9 @@ import type { SimResult, SimData, SimFailure, SimLine, Arrival } from './sim';
 import { fmtTime } from './directions';
 import type { Commute, CommuteKind } from './sim/people';
 import type { LineRiders } from './sim/riders';
-import type { Follow } from './sim/follow';
+import type { Flow, Follow } from './sim/follow';
 import { createFollow } from './follow-ui';
+import { createFlow } from './flow-ui';
 import { busyPlaces, touristPlaces, parkFee, VISIT_PARKS, type BusyPlace, type TouristPlace } from './sim/visit';
 import { kindsOf, problemName, SERIOUS } from './sim/problems';
 import { iconDataUrl } from './icons';
@@ -186,6 +187,7 @@ export function createSim(map: MLMap, deps: {
     if (m.type === 'skysave') { exports.get(m.id)?.(m.buffer ?? null); exports.delete(m.id); return; }
     if (m.type === 'commute') { if (m.id === st.commuteReq) showCommute((m.result as Commute | null) ?? null); return; }
     if (m.type === 'riders') { if (m.id === st.commuteReq) showRiders((m.result as LineRiders | null) ?? null); return; }
+    if (m.type === 'flow') { if (m.id === st.commuteReq) flow.answer((m.result as Flow | null) ?? null); return; }
     if (m.type === 'follow') { if (m.id === st.commuteReq) follow.answer((m.result as Follow | null) ?? null); return; }
     if (m.id !== st.id) return;
     if (m.type === 'simProgress') { st.step = m.step ?? ''; render(); return; }
@@ -594,7 +596,7 @@ export function createSim(map: MLMap, deps: {
       const un = d.unavailable.map((k) => t(k === 'buildings' ? 'building occupancy' : k === 'transit' ? 'transit ridership' : k === 'tmpe' ? 'traffic rules' : k === 'city' ? 'city statistics' : k === 'vehicles' ? 'traffic by direction' : 'map layers'));
       const views = ([['city', t('City figures')], ['visit', t('Places to visit')], ['problems', t('Building problems')]] as [View, string][]).filter(([v]) => v === 'city' || (v === 'visit' ? hasVisit(d) : !!d.buildings?.problems));
       const tabs = views.length > 1 ? `<div class="sim-layers sim-views" role="radiogroup" aria-label="${esc(t('Simulation data'))}">${views.map(([v, label]) => `<button role="radio" aria-checked="${st.view === v}" data-view="${v}">${esc(label)}</button>`).join('')}</div>` : '';
-      body = status(d) + tabs + (st.view === 'visit' ? visit(d) : st.view === 'problems' ? problems(d) : rulesInfo(d) + layerPicker(d) + (d.follow ? follow.cardHtml(d.follow) : '') + cityStats(d) + ridership(d)) +
+      body = status(d) + tabs + (st.view === 'visit' ? visit(d) : st.view === 'problems' ? problems(d) : rulesInfo(d) + layerPicker(d) + (d.follow ? follow.cardHtml(d.follow, flow.buttonHtml(d.follow)) : '') + cityStats(d) + ridership(d)) +
         (un.length ? `<p class="sim-note">${esc(t('Some data couldn\'t be read from this save: {list}.', { list: un.join(', ') }))}</p>` : '') +
         `<div class="tl-actions sim-foot"><button class="pill" data-a="pick">${t('Choose another save')}</button><button class="pill" data-a="export">${t('Export .skysave')}</button><button class="pill" data-a="remove">${t('Remove simulation data')}</button></div>
         <p class="sim-note">${esc(t('A .skysave keeps what Skyline Map uses from this save (and your fares and toll prices) in a small file that opens with this map export.'))}</p>`;
@@ -648,8 +650,14 @@ export function createSim(map: MLMap, deps: {
     openPlace: (f) => deps.openPlace(f, 'lots'),
     fit: (pts) => fitTo(pts, document.getElementById('panel')!), section: (rows) => section(rows),
   });
+  const flow = createFlow(map, {
+    loaded: () => !!st.data, toast: deps.toast, closePanel: deps.closePanel,
+    ask: () => deps.worker.postMessage({ type: 'flow', id: ++st.commuteReq }),
+    openPanel: (...a) => { close(); deps.openPanel(...a); },
+    fit: (pts) => fitTo(pts, document.getElementById('panel')!), section: (rows) => section(rows),
+  });
   function hideCommute() {
-    st.commuteReq++; st.commute = null; follow.hide();
+    st.commuteReq++; st.commute = null; follow.hide(); flow.hide();
     for (const id of [COMMUTE + '-line', COMMUTE + '-dot', COMMUTE + '-stop']) if (map.getLayer(id)) map.removeLayer(id);
     if (map.getSource(COMMUTE)) map.removeSource(COMMUTE);
   }
@@ -917,7 +925,7 @@ export function createSim(map: MLMap, deps: {
     /** a new map was opened: simulation data belonged to the old one */
     reset() { clear(); st.fail = null; st.busy = false; st.id++; st.layer = 'none'; close(); },
     /** re-draw overlays after the style changed */
-    refresh() { if (st.data && st.layer !== 'none' && !map.getLayer(st.layer === 'traffic' ? TRAFFIC : RASTER)) draw(); if (st.commute && !map.getSource(COMMUTE)) st.commute(); follow.refresh(); syncPins(); },
+    refresh() { if (st.data && st.layer !== 'none' && !map.getLayer(st.layer === 'traffic' ? TRAFFIC : RASTER)) draw(); if (st.commute && !map.getSource(COMMUTE)) st.commute(); follow.refresh(); flow.refresh(); syncPins(); },
     /** the place panel closed or shows something else: take the commute lines off the map */
     hideCommute,
     pick: () => { open(); input.click(); },

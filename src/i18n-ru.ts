@@ -1203,4 +1203,12 @@ export const RU: Record<string, string> = {
   "A place this map has no details for": "Место без сведений на этой карте",
   "Waiting for a taxi when the game was saved": "В момент сохранения: ждёт такси",
   "Nobody else linked to this place was on the move with a way this map can show.": "Больше никого, связанного с этим местом, чей маршрут можно показать на этой карте, в пути не было.",
+  "City flow": "Поток города",
+  "Everyone on the move, all at once": "Все, кто в пути, сразу",
+  "Play the city flow": "Показать поток города",
+  "Working out everyone's way\u2026": "Рассчитываем путь каждого…",
+  "{n} still on the way": "В пути: {n}",
+  "Rail": "Рельсовый транспорт",
+  "Ferry or ship": "Паром или корабль",
+  "Each dot is a person, from where they were when the game was saved along the way the game had planned for them. How fast they move is an estimate, and nobody waits at stops: the save doesn't say how long they will.": "Каждая точка — человек: от места, где он был в момент сохранения, по пути, который запланировала игра. Скорость движения — оценка, и на остановках никто не ждёт: в сохранении нет времени ожидания.",
 };
