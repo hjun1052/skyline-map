@@ -18,7 +18,13 @@ export interface SaveVehicles {
   length: Uint8Array; // metres, a guess from the vehicle type (the save has no sizes)
   /** every vehicle that leads (not a trailer, not cargo carried on another vehicle), spawned or not */
   fleet: Fleet;
+  /** lorries, their loads aboard trains and ships, and city service vehicles, for sim/hauls.ts */
+  work: WorkVehicles;
 }
+/** vehicles off transit lines with a job (m_transferType), those carried on a train, ship or plane too: then x, z, path
+ *  and pathIndex are the carrier's, and `own`, `ownIndex` the way on from where it unloads. `flags`: Vehicle.Flags,
+ *  WaitingPath when either is still searching */
+export interface WorkVehicles { n: number; type: Uint8Array; flags: Uint32Array; target: Uint16Array; x: Float32Array; z: Float32Array; path: Uint32Array; pathIndex: Uint8Array; own: Uint32Array; ownIndex: Uint8Array }
 /** what a vehicle is, from its prefab name (the save stores no type); order matters, first match wins. ponytail: a guess
  *  by name — a mod vehicle whose name says nothing (a farm truck named after a car model) lands in `car` */
 export const VEHICLE_KINDS = ['balloon', 'blimp', 'plane', 'helicopter', 'ship', 'monorail', 'cablecar', 'metro', 'train', 'tram', 'tourbus', 'bus', 'fire', 'ambulance', 'police', 'hearse', 'garbage', 'post', 'taxi', 'truck', 'bicycle', 'car'] as const;
@@ -113,9 +119,15 @@ export function readVehicles(sd: SaveData): SaveVehicles {
     fleet.kind[i] = fk[k]; fleet.source[i] = fsrc[k]; fleet.target[i] = fdst[k]; fleet.line[i] = fline[k]; fleet.x[i] = tmp.px[k]; fleet.z[i] = tmp.pz[k]; fleet.transferType[i] = ftype[k]; fleet.transferSize[i] = size; fleet.path[i] = flags[live[k]] & WAITING_PATH ? 0 : tmp.path[k]; fleet.pathIndex[i] = tmp.pi[k];
   });
   fleet.units = Uint32Array.from(units);
+  const jobs: number[] = [];
+  for (let k = 0; k < n; k++) if (!trailers.has(live[k] + 1) && !fline[k] && ftype[k] !== 255) jobs.push(k);
+  const by = jobs.map((k) => (fparent[k] ? slot.get(fparent[k]) ?? k : k)); // the vehicle that does the moving
+  const work: WorkVehicles = { n: jobs.length, type: Uint8Array.from(jobs, (k) => ftype[k]), flags: Uint32Array.from(jobs, (k, i) => flags[live[k]] | (flags[live[by[i]]] & WAITING_PATH)),
+    target: Uint16Array.from(jobs, (k) => fdst[k]), x: Float32Array.from(by, (k) => tmp.px[k]), z: Float32Array.from(by, (k) => tmp.pz[k]), path: Uint32Array.from(by, (k) => tmp.path[k]), pathIndex: Uint8Array.from(by, (k) => tmp.pi[k]),
+    own: Uint32Array.from(jobs, (k, i) => (by[i] === k ? 0 : tmp.path[k])), ownIndex: Uint8Array.from(jobs, (k) => tmp.pi[k]) };
   const pick = <T extends Uint8Array | Uint32Array | Float32Array>(a: T, ctor: new (n: number) => T) => { const o = new ctor(ids.length); ids.forEach((k, i) => (o[i] = a[k])); return o; };
   return { frame, n: ids.length, path: pick(tmp.path, Uint32Array), pathIndex: pick(tmp.pi, Uint8Array), velX: pick(tmp.vx, Float32Array), velZ: pick(tmp.vz, Float32Array),
-    posX: pick(tmp.px, Float32Array), posZ: pick(tmp.pz, Float32Array), block: pick(tmp.block, Uint8Array), onLine: Uint8Array.from(ids, (k) => (fline[k] ? 1 : 0)), length: pick(tmp.len, Uint8Array), fleet };
+    posX: pick(tmp.px, Float32Array), posZ: pick(tmp.pz, Float32Array), block: pick(tmp.block, Uint8Array), onLine: Uint8Array.from(ids, (k) => (fline[k] ? 1 : 0)), length: pick(tmp.len, Uint8Array), fleet, work };
 }
 
 export function readPaths(sd: SaveData): SavePaths {

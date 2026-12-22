@@ -122,7 +122,7 @@ export function pickMover(m: Movers, building: number | null, not: number, rando
 }
 
 /** the closest point of a polyline: how far it is, and where along the line (point index + fraction) */
-function near(pts: XY[], p: XY): { d: number; at: number } {
+export function near(pts: XY[], p: XY): { d: number; at: number } {
   let d = Infinity, at = 0;
   for (let i = 0; i + 1 < pts.length; i++) {
     const [ax, az] = pts[i], bx = pts[i + 1][0] - ax, bz = pts[i + 1][1] - az, l = bx * bx + bz * bz;
@@ -140,7 +140,7 @@ function slice(pts: XY[], a: number, b: number): XY[] {
   return a < b ? out : out.reverse();
 }
 /** one line along these roads, from a point to a point (`end` null: to the far end of the last road); `mark`: told how many points it has by the end of the first road */
-function along(roads: XY[][], from: XY, end: XY | null, mark?: (n: number) => void): XY[] {
+export function along(roads: XY[][], from: XY, end: XY | null, mark?: (n: number) => void): XY[] {
   const out: XY[] = [from];
   roads.forEach((pts, i) => {
     const next = roads[i + 1], a = near(pts, out[out.length - 1]).at;
@@ -235,7 +235,7 @@ const FLOW_RIDE: [RegExp, number][] = [[/Pedestrian/, 0], [/bus/i, 3], [/Ship|Fe
 /** the way ahead of everyone in `Movers`, without who they are: person t starts at at[2t], at[2t + 1] and covers pieces
  *  way[start[t]]..way[start[t + 1] - 1]; piece p leads through points from[p]..from[p + 1] - 1 (x, z in metres). Rides are
  *  shared by all who take them. `lost`: how many the save has no place for (they start where their way does) */
-export interface Flow { lost: number; at: Float32Array; start: Uint32Array; way: Uint32Array; from: Uint32Array; kind: Uint8Array; pts: Float32Array }
+export interface Flow { lost: number; at: Float32Array; start: Uint32Array; way: Uint32Array; from: Uint32Array; kind: Uint8Array; /** what each piece is covered by, as in FLOW_KINDS */ pace: Uint8Array; pts: Float32Array }
 export function flowOf(m: Movers, map: FollowMap, centres: Map<number, [number, number]>): Flow {
   const at = new Float32Array(m.citizen.length * 2), start = [0], way: number[] = [], from = [0], kind: number[] = [], out: number[] = [], shared = new Map<string, number>();
   let lost = 0;
@@ -259,5 +259,5 @@ export function flowOf(m: Movers, map: FollowMap, centres: Map<number, [number, 
     }
     start.push(way.length);
   }
-  return { lost, at, start: Uint32Array.from(start), way: Uint32Array.from(way), from: Uint32Array.from(from), kind: Uint8Array.from(kind), pts: Float32Array.from(out) };
+  return { lost, at, start: Uint32Array.from(start), way: Uint32Array.from(way), from: Uint32Array.from(from), kind: Uint8Array.from(kind), pace: Uint8Array.from(kind), pts: Float32Array.from(out) };
 }

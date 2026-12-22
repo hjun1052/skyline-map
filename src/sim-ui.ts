@@ -596,7 +596,7 @@ export function createSim(map: MLMap, deps: {
       const un = d.unavailable.map((k) => t(k === 'buildings' ? 'building occupancy' : k === 'transit' ? 'transit ridership' : k === 'tmpe' ? 'traffic rules' : k === 'city' ? 'city statistics' : k === 'vehicles' ? 'traffic by direction' : 'map layers'));
       const views = ([['city', t('City figures')], ['visit', t('Places to visit')], ['problems', t('Building problems')]] as [View, string][]).filter(([v]) => v === 'city' || (v === 'visit' ? hasVisit(d) : !!d.buildings?.problems));
       const tabs = views.length > 1 ? `<div class="sim-layers sim-views" role="radiogroup" aria-label="${esc(t('Simulation data'))}">${views.map(([v, label]) => `<button role="radio" aria-checked="${st.view === v}" data-view="${v}">${esc(label)}</button>`).join('')}</div>` : '';
-      body = status(d) + tabs + (st.view === 'visit' ? visit(d) : st.view === 'problems' ? problems(d) : rulesInfo(d) + layerPicker(d) + (d.follow ? follow.cardHtml(d.follow, flow.buttonHtml(d.follow)) : '') + cityStats(d) + ridership(d)) +
+      body = status(d) + tabs + (st.view === 'visit' ? visit(d) : st.view === 'problems' ? problems(d) : rulesInfo(d) + layerPicker(d) + (d.follow ? follow.cardHtml(d.follow, flow.buttonHtml(d.follow, d.hauls)) : '') + cityStats(d) + ridership(d)) +
         (un.length ? `<p class="sim-note">${esc(t('Some data couldn\'t be read from this save: {list}.', { list: un.join(', ') }))}</p>` : '') +
         `<div class="tl-actions sim-foot"><button class="pill" data-a="pick">${t('Choose another save')}</button><button class="pill" data-a="export">${t('Export .skysave')}</button><button class="pill" data-a="remove">${t('Remove simulation data')}</button></div>
         <p class="sim-note">${esc(t('A .skysave keeps what Skyline Map uses from this save (and your fares and toll prices) in a small file that opens with this map export.'))}</p>`;
@@ -652,7 +652,7 @@ export function createSim(map: MLMap, deps: {
   });
   const flow = createFlow(map, {
     loaded: () => !!st.data, closePanel: deps.closePanel,
-    ask: () => deps.worker.postMessage({ type: 'flow', id: ++st.commuteReq }),
+    ask: (of) => deps.worker.postMessage({ type: 'flow', id: ++st.commuteReq, of }),
     openPanel: (...a) => { close(); deps.openPanel(...a); },
     fit: (pts) => fitTo(pts, document.getElementById('panel')!), section: (rows) => section(rows), toast: deps.toast,
     title: () => { const s = st.data?.save; return { city: deps.city()?.meta.name ?? s?.city ?? '', date: s?.gameDate ? t('In game {date}', { date: fmtDate(s.gameDate) }) : '' }; },

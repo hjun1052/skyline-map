@@ -25,6 +25,7 @@ import { lineRidersOf, OTHER } from '../src/sim/riders';
 import { AREA_KEYS, areasOf, areaValue } from '../src/sim/areas';
 import { coverHalf, localsOn, tripsOf } from '../src/sim/locals';
 import { flowOf, FLOW_KINDS, followMap, followOf, jumps, pickMover, GONE } from '../src/sim/follow';
+import { FREIGHT, haulFlow, SERVICES } from '../src/sim/hauls';
 import { flowRun } from '../src/flow-ui';
 import { videoName, videoSize } from '../src/map-video';
 import { busyPlaces, parkFee, touristPlaces } from '../src/sim/visit';
@@ -167,6 +168,21 @@ async function main() {
     check(!back && secs < 9000 && ended, `everyone gets to the end of their way, the last after ${Math.round(secs / 60)} min at an estimated pace`);
     run.restart(); check([...run.left].join() === first.join(), 'and starts over from where they were');
   }
+  // freight and services: each to the door it was going to, without wide gaps, and all of them get there
+  for (const [of, kinds, all, shown] of [['freight', FREIGHT, 3816, 3494], ['service', SERVICES, 391, 371]] as const) {
+    const h = pp!.hauls![of], fl = haulFlow(h, fm, centres), run = flowRun(fl), n = fl.start.length - 1;
+    const sum = (k: 'all' | 'shown') => h.counts.reduce((a, x) => a + x[k], 0);
+    check(sum('all') === all && sum('shown') === shown && n === shown && kinds.every((_, k) => run.left[k] === h.counts[k].shown), `${of}: ${sum('all')} on the move, ${n} with a way to show (${kinds.map((k, i) => `${h.counts[i].all} ${k}`).join(', ')})`);
+    let wide = 0, off = 0, goals = 0;
+    for (let i = 0; i < n; i++) {
+      for (let k = h.start[i] + 1; k < h.start[i + 1]; k++) { const ends = (id: number) => fm.segs.get(id)?.pts.map((q) => [q.x, q.z]) ?? h.extra.get(id)!, a = ends(h.seg[k - 1]), b = ends(h.seg[k]); if (Math.min(...[a[0], a.at(-1)!].flatMap((p) => [b[0], b.at(-1)!].map((q) => Math.hypot(p[0] - q[0], p[1] - q[1])))) > 1100) wide++; }
+      const g = centres.get(h.to[i]), e = fl.from[fl.way[fl.start[i + 1] - 1] + 1] - 1;
+      if (g) { goals++; if (Math.hypot(fl.pts[e * 2] - g[0], fl.pts[e * 2 + 1] - g[1]) > 300) off++; }
+    }
+    let secs = 0; while (run.step(5) && secs < 9000) secs += 5;
+    check(!wide && off < goals * 0.02 && secs < 9000, `${of}: ${goals - off} of the ${goals} bound for a building on the map get to it, the last after ${Math.round(secs / 60)} min; ${wide} wide gaps`);
+  }
+  check(pp!.hauls!.service.counts[0].emergency === 28 && pp!.hauls!.freight.counts[0].imported === 408, 'police cars on a call and goods from outside the city, by the flags the game sets');
   // two readings of the save agree: the line of the vehicle they sit in, and the line of the ride their path is on
   const sat = new Map<number, number>(); all.forEach(({ l, r }) => sat.set(l.id, r.total));
   const rides = new Map<number, number>();
