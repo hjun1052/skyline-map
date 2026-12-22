@@ -12,6 +12,7 @@ import { aggregatePeople, buildingCentres, type SimPeople } from './people';
 import { areasOf, type Areas } from './areas';
 import { ridersOf, OUTSIDE } from './riders';
 import { moversOf } from './follow';
+import { haulsOf, type HaulCount } from './hauls';
 import { TOURIST_TYPES } from './visit';
 import { readTransport, type SaveLine } from './transport';
 import { readCityStats, type CityStats } from './city';
@@ -117,6 +118,8 @@ export interface SimData {
   commute?: boolean;
   /** set by the worker with `commute`: citizens on the move, and how many of them it can show ('follow') */
   follow?: { shown: number; moving: number };
+  /** likewise, set by the worker: freight and city service vehicles on the move, per kind (sim/hauls.ts) */
+  hauls?: { freight: HaulCount[]; service: HaulCount[] };
   /** a .skysave's fares and toll prices (unchecked: the page runs them through sanitizeContext) */
   context?: unknown;
   ms: number;
@@ -202,6 +205,8 @@ export async function loadSim(buf: ArrayBuffer, city: CityData, step: (s: string
       people.riders = ridersOf(cit.people, paths, veh.fleet, city, onLines(veh.fleet, city, m.line), (s) => m.seg[s] === M.Verified, (s) => / Line$/.test(net.prefabNames[net.segPrefab[s]] ?? ''), place);
       const lanes = new Map(simCity.segs.map((s) => [s.id, simCity.segTypes.get(s.name)?.lanes]));
       people.movers = moversOf(cit.people, paths, veh.fleet, net, city, (s) => lanes.get(s), (s) => m.seg[s] === M.Verified, place);
+      const haul = (which: 'freight' | 'service') => haulsOf(which, veh.work, paths, net, city, (s) => lanes.get(s), (s) => m.seg[s] === M.Verified, (b) => (m.bld[b] === M.Verified ? b : 0));
+      people.hauls = { freight: haul('freight'), service: haul('service') };
     } if (buildings && people) buildings.tourists = touristsOf(buildings.ids, people.tourists5); } catch (err) { console.warn('[atlas] sim: people', err); }
     const tmpeData = tryRead('tmpe', () => readTmpe(sd.modData));
     const tmpe = tmpeData ? tmpeOf(simCity, tmpeData, net, m.seg) : null;

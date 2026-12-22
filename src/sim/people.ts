@@ -9,6 +9,7 @@ import { CF, location, type SavePeople } from './citizens';
 import type { Locals } from './locals';
 import type { Riders } from './riders';
 import type { Movers } from './follow';
+import type { Hauls } from './hauls';
 import { VEHICLE_KINDS, type Fleet, type SavePaths } from './vehicles';
 
 const NSEG = 36864; // NetManager.MAX_SEGMENT_COUNT (net.ts)
@@ -36,6 +37,8 @@ export interface SimPeople {
   riders?: Riders;
   /** citizens on the move whose way can be shown (sim/follow.ts), of the `moving` ones */
   movers?: Movers;
+  /** freight and city service vehicles on the move (set by loadSim like `locals`) */
+  hauls?: { freight: Hauls; service: Hauls };
 }
 
 function links(by: Uint16Array, to: Uint16Array, flags: Uint32Array, ok: (b: number) => boolean): Links {

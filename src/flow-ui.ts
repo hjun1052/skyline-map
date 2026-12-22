@@ -1,7 +1,8 @@
 // "City flow": everyone who was on the move when the game saved, all at once, each on the way the game had planned for
-// them (sim/follow.ts flowOf). A dot per person, moved here on the CPU and drawn by a WebGL layer over a darkened map.
+// them (sim/follow.ts flowOf); likewise freight and city service vehicles (sim/hauls.ts). A dot per person or vehicle, moved here on the CPU and drawn by a WebGL layer over a darkened map.
 import type { CustomLayerInterface, Map as MLMap } from 'maplibre-gl';
-import { FLOW_KINDS, type Flow } from './sim/follow';
+import type { Flow } from './sim/follow';
+import type { HaulCount } from './sim/hauls';
 import { toLngLat } from './geo';
 import { elevationAt } from './dem';
 import { isPhone } from './sheet';
@@ -9,16 +10,34 @@ import { canRecord, recordMap } from './map-video';
 import { t, locale } from './i18n';
 
 const DOTS = 'sim-flow';
-const N = FLOW_KINDS.length, GONE = N; // GONE: arrived, not drawn
-const COLOR = ['#ffd27a', '#5fe08a', '#ff6f61', '#4db5ff', '#c08cff', '#38e0d8', '#ff8fd0'];
+const N = 7, GONE = N; // at most so many kinds at once; GONE: arrived, not drawn
 /** typical metres a second, an estimate (the panel says so), and how much faster than that the animation runs */
+// (by FLOW_KINDS)
 const PACE = [1.4, 4.6, 11, 8, 18, 8, 60], RATE = 60;
 /** the night the map is dimmed to: colour times opacity, opacity */
 const DIM = [0.021, 0.034, 0.067, 0.78];
 /** older places of each dot drawn behind it, and milliseconds between them */
 const TRAIL = 6, GAP = 70;
+export type FlowSet = 'people' | 'freight' | 'service';
+interface SetInfo { title: string; sub: string; left: string; note: string; video: string; play: string; label: string[] }
+const COLOR: Record<FlowSet, string[]> = {
+  people: ['#ffd27a', '#5fe08a', '#ff6f61', '#4db5ff', '#c08cff', '#38e0d8', '#ff8fd0'],
+  freight: ['#4db5ff', '#5fe08a', '#c9a36b', '#c08cff', '#ff8fd0', '#ffd27a', '#8b95a5'],
+  service: ['#4db5ff', '#ff6f61', '#ffffff', '#c08cff', '#5fe08a', '#ffd27a', '#8b95a5'],
+};
 // i18n-keys
-const LABEL = ['Walk', 'Cycling', 'Drive', 'Bus', 'Rail or cable car', 'Ferry or ship', 'Aircraft'];
+/** what each animation shows; colours and labels by FLOW_KINDS, FREIGHT and SERVICES */
+const SETS: Record<FlowSet, SetInfo> = {
+  people: { title: 'City flow', sub: 'Everyone on the move, all at once', left: '{n} still on the way', play: 'Play the city flow', video: 'Where people were going when the game was saved, at an estimated pace',
+    note: 'Each dot is a person, from where they were when the game was saved along the way the game had planned for them. How fast they move is an estimate, and nobody waits at stops: the save doesn\'t say how long they will. Where this map lacks the lane of a ship or plane, they go straight.',
+    label: ['Walk', 'Cycling', 'Drive', 'Bus', 'Rail or cable car', 'Ferry or ship', 'Aircraft'] },
+  freight: { title: 'Freight on the move', sub: 'What the city was moving, all at once', left: '{n} vehicles and loads still on the way', play: 'Freight on the move', video: 'Where freight was going when the game was saved, at an estimated pace',
+    note: 'Each dot is a lorry, or one load aboard a train, ship or plane, from where it was when the game was saved along the way the game had planned for it. Loads aboard are followed on to where they are unloaded and delivered. How fast they move is an estimate, and where a road on the way has been demolished they go straight.',
+    label: ['Goods', 'Farm products and fish', 'Forest products', 'Ore and metals', 'Oil products', 'Mail', 'Returning empty'] },
+  service: { title: 'City services on duty', sub: 'Service vehicles on the road, all at once', left: '{n} vehicles still on the way', play: 'City services on duty', video: 'Where service vehicles were going when the game was saved, at an estimated pace',
+    note: 'Each dot is a service vehicle, from where it was when the game was saved along the way the game had planned for it. How fast they move is an estimate, and where a road on the way has been demolished they go straight.',
+    label: ['Police vehicles', 'Fire vehicles', 'Medical vehicles', 'Hearses', 'Garbage trucks', 'Road and park upkeep', 'Other services'] },
+};
 // end i18n-keys
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
@@ -52,7 +71,7 @@ export function flowRun(f: Flow) {
             pt[i] = f.from[f.way[leg[i]]];
             continue;
           }
-          const q = pt[i] * 2, dx = f.pts[q] - x, dz = f.pts[q + 1] - z, need = Math.hypot(dx, dz) / PACE[dots[o + 3]];
+          const q = pt[i] * 2, dx = f.pts[q] - x, dz = f.pts[q + 1] - z, need = Math.hypot(dx, dz) / PACE[f.pace[w]];
           if (need > time) { x += dx * time / need; z += dz * time / need; break; }
           x = f.pts[q]; z = f.pts[q + 1]; time -= need; pt[i]++;
         }
@@ -85,7 +104,7 @@ void main() { if (u_a == 0.) { o = u_dim; return; } float d = 1. - 2. * length(g
 export function createFlow(map: MLMap, deps: {
   loaded: () => boolean;
   /** ask the worker for everyone's way */
-  ask: () => void;
+  ask: (of: FlowSet) => void;
   openPanel: (title: string, sub: string, body: string, refresh: () => void, low?: boolean) => void;
   closePanel: () => void;
   section: (rows: string) => string;
@@ -94,9 +113,9 @@ export function createFlow(map: MLMap, deps: {
   /** the city's name and the save's in-game date, for a video's caption */
   title: () => { city: string; date: string };
 }) {
-  type Shown = { run: ReturnType<typeof flowRun>; playing: boolean; /** not where the last frame had them: no trails */ jumped: boolean; lost: number; people: { shown: number; moving: number } };
+  type Shown = { of: FlowSet; run: ReturnType<typeof flowRun>; playing: boolean; /** not where the last frame had them: no trails */ jumped: boolean; lost: number; people: { shown: number; moving: number }; counts?: HaulCount[] };
   let video: ReturnType<typeof recordMap> | null = null;
-  let cur: Shown | null = null, last = 0, told = 0, people = { shown: 0, moving: 0 };
+  let cur: Shown | null = null, last = 0, told = 0, people = { shown: 0, moving: 0 }, hauls: { freight: HaulCount[]; service: HaulCount[] } | undefined, asked: FlowSet = 'people';
 
   function layer(s: Shown): CustomLayerInterface {
     let prog: WebGLProgram, bufs: { vao: WebGLVertexArrayObject; buf: WebGLBuffer }[] = [], head = 0, turned = 0, high = 0, turn = 0;
@@ -136,7 +155,7 @@ export function createFlow(map: MLMap, deps: {
         for (let r = 0; r < 4; r++) { m[r] = M[r] * k; m[4 + r] = -M[4 + r] * k; m[8 + r] = M[8 + r] * k; m[12 + r] = M[12 + r] + (M[r] + M[4 + r]) / 2; }
         gl.useProgram(prog);
         gl.uniformMatrix4fv(u.u_m, false, m);
-        gl.uniform3fv(u.u_c, COLOR.flatMap((c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255)));
+        gl.uniform3fv(u.u_c, COLOR[s.of].flatMap((c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255)));
         gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.DEPTH_TEST); gl.disable(gl.STENCIL_TEST);
         gl.uniform4fv(u.u_dim, DIM); gl.uniform1f(u.u_size, 0); gl.uniform1f(u.u_a, 0);
         gl.bindVertexArray(bufs[0].vao); gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -155,7 +174,7 @@ export function createFlow(map: MLMap, deps: {
   function counts(s: Shown) {
     const box = document.querySelector('#panel .flow');
     if (!box) return;
-    box.querySelector('.follow-now')!.textContent = t('{n} still on the way', { n: num(s.run.left.reduce((a, b) => a + b, 0)) });
+    box.querySelector('.follow-now')!.textContent = t(SETS[s.of].left, { n: num(s.run.left.reduce((a, b) => a + b, 0)) });
     box.querySelectorAll('[data-flow-n]').forEach((x, k) => { x.textContent = num(s.run.left[k]); });
   }
   function button(s: Shown) {
@@ -168,9 +187,10 @@ export function createFlow(map: MLMap, deps: {
   function record(s: Shown) {
     if (video) { video.stop(); return; }
     const { city, date } = deps.title();
+    const set = SETS[s.of];
     s.run.restart(); s.jumped = true; s.playing = true;
     try {
-      video = recordMap(map, city, { title: [city, date].filter(Boolean).join(' · '), note: `${t('Where people were going when the game was saved, at an estimated pace')} · skyline.codz.me`, legend: COLOR.map((c, k) => [c, t(LABEL[k])]) },
+      video = recordMap(map, city, { title: [city, date].filter(Boolean).join(' · '), note: `${t(set.video)} · skyline.codz.me`, legend: COLOR[s.of].map((c, k) => [c, t(set.label[k])]) },
         () => !!map.getLayer(DOTS) && !!cur?.playing, (ok, broke) => { video = null; if (cur) button(cur); deps.toast(ok ? broke ? t('The recording broke off; what there was is saved') : t('Video saved') : t('Your browser couldn\'t record the video')); });
     } catch { deps.toast(t('Your browser couldn\'t record the video')); }
   }
@@ -180,19 +200,28 @@ export function createFlow(map: MLMap, deps: {
     if (map.getLayer(DOTS)) map.removeLayer(DOTS);
   }
   function show(s: Shown) {
-    const rows = FLOW_KINDS.map((_, k) => `<div class="p-row"><span><i class="flow-dot" style="background:${COLOR[k]}"></i>${esc(t(LABEL[k]))}</span><span data-flow-n></span></div>`).join('');
+    const set = SETS[s.of];
+    // of all of a kind, shown or not
+    const more = (c?: HaulCount) => (c?.emergency ? t('{n} of {all} on an emergency', { n: num(c.emergency), all: num(c.all) }) : c ? [c.imported / c.all >= 0.005 && t('{n} from outside the city', { n: pct(c.imported / c.all) }), c.exported / c.all >= 0.005 && t('{n} to outside the city', { n: pct(c.exported / c.all) })].filter(Boolean).join(', ') : '');
+    const rows = set.label.map((l, k) => { const m = more(s.counts?.[k]); return `<div class="p-row"><span><i class="flow-dot" style="background:${COLOR[s.of][k]}"></i>${esc(t(l))}${m ? `<small class="flow-more">${esc(m)}</small>` : ''}</span><span data-flow-n></span></div>`; }).join('');
     // opening the panel calls hide()
-    deps.openPanel(t('City flow'), t('Everyone on the move, all at once'), `<div class="flow"><div class="p-actions"><button class="pill" data-flow="play"></button><button class="pill" data-flow="restart">${t('Restart')}</button>${canRecord() ? '<button class="pill" data-flow="video"></button>' : ''}</div>` + deps.section(`<p class="follow-now"></p>${rows}
-      <p>${esc(t('Each dot is a person, from where they were when the game was saved along the way the game had planned for them. How fast they move is an estimate, and nobody waits at stops: the save doesn\'t say how long they will. Where this map lacks the lane of a ship or plane, they go straight.'))} ${esc(crowd(s.people))}${s.lost ? ' ' + esc(t('The save has no place for {n} of the people shown: they start where their way does.', { n: num(s.lost) })) : ''}</p>`) + '</div>', () => (deps.loaded() ? show(s) : deps.closePanel()), true);
+    deps.openPanel(t(set.title), t(set.sub), `<div class="flow"><div class="p-actions"><button class="pill" data-flow="play"></button><button class="pill" data-flow="restart">${t('Restart')}</button>${canRecord() ? '<button class="pill" data-flow="video"></button>' : ''}</div>` + deps.section(`<p class="follow-now"></p>${rows}
+      <p>${esc(t(set.note))} ${esc(s.counts ? left(s.counts) : crowd(s.people))}${s.lost ? ' ' + esc(t('The save has no place for {n} of the people shown: they start where their way does.', { n: num(s.lost) })) : ''}</p>`) + '</div>', () => (deps.loaded() ? show(s) : deps.closePanel()), true);
     cur = s; last = performance.now();
     map.addLayer(layer(s)); counts(s); button(s);
   }
+  const pct = (v: number) => v.toLocaleString(locale(), { style: 'percent' });
+  const left = (c: HaulCount[]) => {
+    const [all, shown, waiting] = (['all', 'shown', 'waiting'] as const).map((k) => c.reduce((n, x) => n + x[k], 0));
+    return t('{shown} of {all} can be shown; the others had no planned way when the game was saved, or this map lacks part of it.', { shown: num(shown), all: num(all) }) +
+      (waiting ? ' ' + t('{n} more hadn\'t set out yet, such as lorries waiting for room to enter the city. They aren\'t counted here.', { n: num(waiting) }) : '');
+  };
   const crowd = (n: { shown: number; moving: number }) => t('{moving} people were on the move when the game was saved. The way ahead of {shown} of them can be shown; for the others, this map or the save lacks part of it.', { moving: num(n.moving), shown: num(n.shown) });
 
   document.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>('[data-flow]');
     if (!b) return;
-    if (b.dataset.flow === 'open') { (b as HTMLButtonElement).disabled = true; b.textContent = t('Working out everyone\'s way…'); deps.ask(); return; }
+    if (b.dataset.flow === 'open') { (b as HTMLButtonElement).disabled = true; b.textContent = t('Working out everyone\'s way…'); deps.ask(asked = b.dataset.of as FlowSet); return; }
     if (!cur) return;
     if (b.dataset.flow === 'restart') { cur.run.restart(); cur.jumped = true; } else if (b.dataset.flow === 'video') record(cur); else { cur.playing = !cur.playing; video?.sync(); }
     last = performance.now();
@@ -210,7 +239,7 @@ export function createFlow(map: MLMap, deps: {
     answer(f: Flow | null) {
       if (!f) return;
       const run = flowRun(f), d = run.dots;
-      show({ run, jumped: true, lost: f.lost, playing: !matchMedia('(prefers-reduced-motion: reduce)').matches, people });
+      show({ of: asked, counts: asked === 'people' ? undefined : hauls?.[asked], run, jumped: true, lost: f.lost, playing: !matchMedia('(prefers-reduced-motion: reduce)').matches, people });
       // the city, without the few far out on their way in; on a phone its busy middle, as the map can't move the whole city clear of the sheet
       const x: number[] = [], z: number[] = [];
       for (let i = 0; i < d.length; i += 4) { x.push(d[i]); z.push(d[i + 1]); }
@@ -219,8 +248,11 @@ export function createFlow(map: MLMap, deps: {
       // (once the sheet has come to rest: the view keeps clear of it)
       setTimeout(() => { if (cur?.run === run) deps.fit([toLngLat(at(x, cut), at(z, cut)), toLngLat(at(x, 1 - cut), at(z, 1 - cut))]); }, isPhone() ? 400 : 0);
     },
-    /** the card's button; it remembers how many people there are */
-    buttonHtml: (n: { shown: number; moving: number }) => { people = n; return `<button class="pill" data-flow="open">${t('Play the city flow')}</button>`; },
-    crowd,
+    /** the card's buttons; they remember how many there are */
+    buttonHtml: (n: { shown: number; moving: number } | undefined, h?: typeof hauls) => {
+      people = n ?? { shown: 0, moving: 0 }; hauls = h;
+      const has = (of: FlowSet) => of === 'people' ? !!n : !!hauls?.[of].some((c) => c.shown);
+      return (Object.keys(SETS) as FlowSet[]).filter(has).map((of) => `<button class="pill" data-flow="open" data-of="${of}">${t(SETS[of].play)}</button>`).join('');
+    },
   };
 }

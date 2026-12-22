@@ -16,6 +16,7 @@ import { loadSim, transferables, type SimData } from './sim';
 import { commuteOf, buildingCentres, type SimPeople } from './sim/people';
 import { lineRidersOf } from './sim/riders';
 import { localsOn } from './sim/locals';
+import { haulFlow } from './sim/hauls';
 import { flowOf, followMap, followOf, pickMover, type FollowMap } from './sim/follow';
 import { isSkysave, loadSkysave, makeSkysave } from './skysave';
 import { readVellummap, vellumToCity, vellumIdentities, isZip, FormatError } from './vellummap';
@@ -190,6 +191,8 @@ self.onmessage = async (e: MessageEvent) => {
         delete result.rules; delete result.prefabs; delete result.people;
         result.commute = !!current && !!lastPeople;
         if (current && lastPeople?.people.movers?.citizen.length) result.follow = { shown: lastPeople.people.movers.citizen.length, moving: lastPeople.people.moving };
+        const hauls = current && lastPeople?.people.hauls;
+        if (hauls) result.hauls = { freight: hauls.freight.counts, service: hauls.service.counts };
       }
       self.postMessage({ type: 'sim', id: msg.id, result }, { transfer: transferables(result) });
     } else if (msg.type === 'skysaveExport') {
@@ -213,11 +216,12 @@ self.onmessage = async (e: MessageEvent) => {
       if (lp && m) { lp.centres ??= buildingCentres(lp.city); lp.follow ??= followMap(lp.city); }
       self.postMessage({ type: 'follow', id: msg.id, result: lp && m ? followOf(m, pickMover(m, msg.building, msg.not), lp.follow!, lp.centres!, stopNames) : null });
     } else if (msg.type === 'flow') {
-      // the way ahead of everyone on the move, without who they are (sim/follow.ts); null as for 'commute'
-      const lp = lastPeople && lastPeople.city === lastCity ? lastPeople : null, m = lp?.people.movers;
-      if (lp && m) { lp.centres ??= buildingCentres(lp.city); lp.follow ??= followMap(lp.city); }
-      const f = lp && m ? flowOf(m, lp.follow!, lp.centres!) : null;
-      self.postMessage({ type: 'flow', id: msg.id, result: f }, { transfer: f ? [f.at, f.start, f.way, f.from, f.kind, f.pts].map((x) => x.buffer as ArrayBuffer) : [] });
+      // the way ahead of everyone on the move, without who they are (sim/follow.ts), or of freight or service vehicles
+      // (sim/hauls.ts); null as for 'commute'
+      const lp = lastPeople && lastPeople.city === lastCity ? lastPeople : null, m = lp?.people.movers, h = lp?.people.hauls?.[msg.of as 'freight' | 'service'];
+      if (lp) { lp.centres ??= buildingCentres(lp.city); lp.follow ??= followMap(lp.city); }
+      const f = lp && h ? haulFlow(h, lp.follow!, lp.centres!) : lp && m && msg.of === 'people' ? flowOf(m, lp.follow!, lp.centres!) : null;
+      self.postMessage({ type: 'flow', id: msg.id, result: f }, { transfer: f ? [f.at, f.start, f.way, f.from, f.kind, f.pace, f.pts].map((x) => x.buffer as ArrayBuffer) : [] });
     } else if (msg.type === 'simClear') {
       simToken++; lastSim = null; lastPeople = null;
       router?.clearRules(); router?.clearTraffic(); router?.clearControls();
