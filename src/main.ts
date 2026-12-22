@@ -925,9 +925,13 @@ function showSearchedRoad(name: string) {
 function choose(s: SearchEntry) {
   $('searchbox').classList.remove('open');
   searchInput.value = s.name; searchInput.blur();
-  if (s.kind === 'line') { const l = state.city!.meta.lines.find((x) => x.name === s.name); if (l) return selectLine(l.id, true); }
+  // the panel opens where these cards are; a tool in use keeps its place, and the map just goes there
+  sim.close(); discoveries.close();
+  const tool = measure.isActive() || reach.isActive() || closure.isActive();
+  if (s.kind === 'line' && !tool) { const l = state.city!.meta.lines.find((x) => x.name === s.name); if (l) return selectLine(l.id, true); }
   if (s.bbox) map.fitBounds([[s.bbox[0], s.bbox[1]], [s.bbox[2], s.bbox[3]]], { padding: { top: 100, bottom: 60, left: innerWidth > 700 ? 420 : 40, right: 60 }, maxZoom: 16.5 });
   else map.flyTo({ center: s.center, zoom: s.zoom, speed: 1.6 });
+  if (tool) return;
   if (s.kind === 'road') showSearchedRoad(s.name);
   else {
     map.once('moveend', () => {

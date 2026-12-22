@@ -44,6 +44,7 @@ svg { fill: currentColor; }
 /* ---------- top bar ---------- */
 #topbar { position: absolute; top: 12px; left: 12px; right: 12px; display: flex; align-items: center; gap: 10px; pointer-events: none; z-index: 5; }
 #topbar > * { pointer-events: auto; }
+#topbar:has(.searchbox.open) { z-index: 7; } /* results over the cards */
 .searchbox { position: relative; width: 392px; max-width: calc(100vw - 24px); height: 48px; background: var(--bg); border-radius: var(--radius); box-shadow: var(--shadow); display: flex; align-items: center; padding: 0 4px; flex: none; }
 .searchbox:focus-within { box-shadow: var(--shadow-lg); }
 .searchbox.open { border-radius: 24px 24px 0 0; }
@@ -74,7 +75,7 @@ svg { fill: currentColor; }
 .chip.on svg { color: var(--accent); }
 
 /* ---------- info panel ---------- */
-#panel { position: absolute; left: 12px; top: 72px; width: 392px; max-width: calc(100vw - 24px); max-height: calc(100vh - 160px); overflow: auto; z-index: 4; animation: slide .18s ease-out; }
+#panel { position: absolute; left: 12px; top: 72px; width: 392px; max-width: calc(100vw - 24px); max-height: calc(100vh - 188px); overflow: auto; z-index: 4; animation: slide .18s ease-out; } /* ends above the Layers button */
 @keyframes slide { from { transform: translateY(-6px); opacity: 0; } }
 #panel .close { position: absolute; right: 8px; top: 8px; z-index: 1; }
 .p-hero { height: 8px; border-radius: 16px 16px 0 0; }
