@@ -1216,6 +1216,7 @@ export const RU: Record<string, string> = {
   "Save as video": "Сохранить как видео",
   "Stop and save {time}": "Остановить и сохранить {time}",
   "Video saved": "Видео сохранено",
+  "The recording broke off; what there was is saved": "Запись прервалась; сохранено то, что успело записаться",
   "Your browser couldn't record the video": "Браузер не смог записать видео",
   "Where people were going when the game was saved, at an estimated pace": "Куда направлялись люди в момент сохранения, скорость — оценка",
   "Departure board": "Табло отправления",

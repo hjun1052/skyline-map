@@ -1216,6 +1216,7 @@ export const KO: Record<string, string> = {
   "Save as video": "영상으로 저장",
   "Stop and save {time}": "멈추고 저장 {time}",
   "Video saved": "영상을 저장했어요",
+  "The recording broke off; what there was is saved": "녹화가 중간에 끊겨서, 그때까지 찍힌 부분만 저장했어요",
   "Your browser couldn't record the video": "브라우저가 영상을 녹화하지 못했어요",
   "Where people were going when the game was saved, at an estimated pace": "게임을 저장한 순간 사람들이 가던 길, 속도는 추정",
   "Departure board": "전광판",

@@ -20,11 +20,11 @@ export interface Caption { title: string; note: string; legend: [color: string, 
 
 /** starts recording; `stop` ends it and saves the file, then `done` says whether there is one. The times when `live` says no
  *  are left out: call `sync` when that changes without the map being drawn */
-export function recordMap(map: MLMap, city: string, caption: Caption, live: () => boolean, done: (ok: boolean) => void): { stop: () => void; sync: () => void; seconds: () => number } {
+export function recordMap(map: MLMap, city: string, caption: Caption, live: () => boolean, done: (ok: boolean, /** an error ended it early */ broke: boolean) => void): { stop: () => void; sync: () => void; seconds: () => number } {
   const src = map.getCanvas(), cv = document.createElement('canvas'), c = cv.getContext('2d', { alpha: false })!, type = typeOf()!;
   [cv.width, cv.height] = videoSize(src.width, src.height);
   const parts: Blob[] = [];
-  let time = 0, last = performance.now(), over = false;
+  let time = 0, last = performance.now(), over = false, broke = false;
   const u = Math.min(cv.width, cv.height) / 100, font = (px: number, w = 400) => `${w} ${px * u}px system-ui, sans-serif`;
   function draw() {
     sync();
@@ -62,7 +62,7 @@ export function recordMap(map: MLMap, city: string, caption: Caption, live: () =
     if (on && rec.state === 'paused') { last = performance.now(); rec.resume(); } else if (!on && rec.state === 'recording') rec.pause();
   }
   // leaving the page would lose the video: the browser asks first
-  const leave = (e: Event) => e.preventDefault();
+  const leave = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = true; };
   const stream = cv.captureStream(FPS), rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: BITS });
   function end() {
     if (over) return;
@@ -75,9 +75,10 @@ export function recordMap(map: MLMap, city: string, caption: Caption, live: () =
       a.href = url; a.download = videoName(city, type.startsWith('video/mp4') ? 'mp4' : 'webm'); a.click();
       setTimeout(() => URL.revokeObjectURL(url), 60000);
     }
-    done(blob.size > 0);
+    done(blob.size > 0, broke);
   }
   rec.ondataavailable = (e) => { if (e.data.size) parts.push(e.data); };
+  rec.onerror = () => { broke = true; };
   rec.onstop = end; // (after an error too, with what there is by then)
   try { rec.start(1000); } catch (err) { for (const x of stream.getTracks()) x.stop(); throw err; }
   map.on('render', draw); document.addEventListener('visibilitychange', sync); addEventListener('beforeunload', leave);

@@ -1224,6 +1224,7 @@ export const ZH: Record<string, string> = {
   "Save as video": "保存为视频",
   "Stop and save {time}": "停止并保存 {time}",
   "Video saved": "视频已保存",
+  "The recording broke off; what there was is saved": "录制中断，已保存此前录下的部分",
   "Your browser couldn't record the video": "浏览器无法录制视频",
   "Where people were going when the game was saved, at an estimated pace": "保存游戏时人们的去向，速度为估算",
   "Departure board": "发车信息屏",
