@@ -257,7 +257,7 @@ export function createFlow(map: MLMap, deps: {
     rowsHtml: (n: { shown: number; moving: number } | undefined, h?: typeof hauls) => {
       people = n ?? { shown: 0, moving: 0 }; hauls = h;
       const has = (of: FlowSet) => of === 'people' ? !!n : !!hauls?.[of].some((c) => c.shown);
-      return (Object.keys(SETS) as FlowSet[]).filter(has).map((of) => `<button class="visit-row" data-flow="open" data-of="${of}"><svg viewBox="0 0 24 24"><path d="${ICON[of]}"/></svg><span><b>${esc(t(SETS[of].title))}</b><small>${esc(t(SETS[of].sub))}</small></span></button>`).join('');
+      return (Object.keys(SETS) as FlowSet[]).filter(has).map((of) => `<button class="visit-row act-row" data-flow="open" data-of="${of}"><svg viewBox="0 0 24 24"><path d="${ICON[of]}"/></svg><span><b>${esc(t(SETS[of].title))}</b><small>${esc(t(SETS[of].sub))}</small></span></button>`).join('');
     },
   };
 }

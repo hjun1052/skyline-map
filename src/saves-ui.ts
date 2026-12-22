@@ -133,5 +133,5 @@ export function createSaves(deps: {
   }
 
   document.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('[data-saves]')) input.click(); });
-  return { rowHtml: () => `<button class="visit-row" data-saves="pick"><svg viewBox="0 0 24 24"><path d="m16 6 2.3 2.3-4.9 4.9-4-4L2 16.6 3.4 18l6-6 4 4 6.3-6.3L22 12V6z"/></svg><span><b>${t('Compare with other saves')}</b><small>${t('How the city changed from save to save')}</small></span></button>` };
+  return { rowHtml: () => `<button class="visit-row act-row" data-saves="pick"><svg viewBox="0 0 24 24"><path d="m16 6 2.3 2.3-4.9 4.9-4-4L2 16.6 3.4 18l6-6 4 4 6.3-6.3L22 12V6z"/></svg><span><b>${t('Compare with other saves')}</b><small>${t('How the city changed from save to save')}</small></span></button>` };
 }

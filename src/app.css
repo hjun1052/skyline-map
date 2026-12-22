@@ -1141,7 +1141,12 @@ button.arr-row:hover { background: var(--hover); }
 .visit-row .dot { flex: none; width: 10px; height: 10px; margin: 0 8px; border-radius: 50%; }
 .visit-row:hover { background: var(--hover); }
 .visit-row img { width: 26px; height: 26px; flex: none; }
-.visit-row > svg { width: 24px; height: 24px; margin: 4px; flex: none; fill: var(--accent); }
+/* a row that starts something: looks like a button, not like a line in a list */
+.act-row { margin: 8px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; transition: background-color .15s, border-color .15s; }
+.act-row > svg { box-sizing: border-box; width: 36px; height: 36px; padding: 8px; flex: none; border-radius: 50%; background: var(--accent-soft); fill: var(--accent); }
+.act-row::after { content: ''; flex: none; width: 7px; height: 7px; margin: 0 4px 0 auto; border: solid var(--muted); border-width: 2px 2px 0 0; transform: rotate(45deg); }
+.act-row:hover { border-color: var(--accent); }
+.act-row:active { background: var(--accent-soft); }
 .visit-row span { min-width: 0; }
 .visit-row b { display: block; font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .visit-row small { font-size: 12px; line-height: 1.4; color: var(--muted); }
