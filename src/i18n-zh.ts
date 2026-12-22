@@ -1171,5 +1171,5 @@ export const ZH: Record<string, string> = {
   "{n} buildings had a problem icon when the game was saved.": "保存游戏时有 {n} 栋建筑显示问题图标。",
   "{n} of them can't be shown: they aren't on this map, or differ from it.": "其中 {n} 栋不在此地图上或与地图不同，无法显示。",
   "Visitors in shops, parks and sights when the game was saved. Only places that this map and the save both have are ranked.": "保存游戏时商店、公园和景点中的访客。仅排列此地图与存档中都有的地点。",
-  "Visitors now, whole place": "当前访客，整个地点",
+  "Visitors now, whole place": "当前访客数（整个场所）",
 };

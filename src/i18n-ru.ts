@@ -1163,5 +1163,5 @@ export const RU: Record<string, string> = {
   "{n} buildings had a problem icon when the game was saved.": "Зданий со значком проблемы в момент сохранения: {n}.",
   "{n} of them can't be shown: they aren't on this map, or differ from it.": "Из них не показаны, так как их нет на карте или они отличаются: {n}.",
   "Visitors in shops, parks and sights when the game was saved. Only places that this map and the save both have are ranked.": "Посетители магазинов, парков и достопримечательностей в момент сохранения. В списке только места, которые есть и на карте, и в сохранении.",
-  "Visitors now, whole place": "Посетители сейчас, всё место",
+  "Visitors now, whole place": "Посетителей сейчас (весь объект)",
 };
