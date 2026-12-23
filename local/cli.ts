@@ -19,7 +19,7 @@ const folders = findFolders(values.game);
 if (!folders) { console.error(values.game ? `No Cities: Skylines data in ${values.game}` : 'Cities: Skylines was not found in your Steam libraries. Point to it with --game <folder>.'); process.exit(1); }
 console.log(`Game:     ${folders.game}\nWorkshop: ${folders.workshop ?? 'none found'}`);
 
-const TYPES: Record<string, string> = { html: 'text/html; charset=utf-8', js: 'text/javascript', css: 'text/css', json: 'application/json', svg: 'image/svg+xml', png: 'image/png', webp: 'image/webp', woff2: 'font/woff2', wasm: 'application/wasm', ico: 'image/x-icon', txt: 'text/plain', xml: 'application/xml', webmanifest: 'application/manifest+json', mp4: 'video/mp4' };
+const TYPES: Record<string, string> = { html: 'text/html; charset=utf-8', js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', json: 'application/json', svg: 'image/svg+xml', png: 'image/png', webp: 'image/webp', woff2: 'font/woff2', wasm: 'application/wasm', ico: 'image/x-icon', txt: 'text/plain', xml: 'application/xml', webmanifest: 'application/manifest+json', mp4: 'video/mp4' };
 const local = localHandler(() => folders);
 const port = Number(values.port);
 const server = http.createServer((req, res) => local(req, res, () => {
