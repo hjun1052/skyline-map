@@ -33,10 +33,19 @@ export function next(seen: Tile[], has: (a: Tile) => boolean): Tile | null {
   return null;
 }
 
-/** tells saves apart: a building more is another city */
-export function mark(s: CityScene): string {
+/** changes from save to save and shows in no picture */
+const UNSEEN = new Set(['gameDate', 'segTraffic', 'citizenUnits', 'happiness', 'problems1', 'problems2']);
+/** tells saves apart: a building more, a tree of another kind or a turned prop is another city */
+export function mark(scene: CityScene): string {
   let h = 0x811c9dc5;
-  for (const a of [s.net.segPrefab, s.net.nodeX, s.net.nodeZ, s.buildings.prefab, s.buildings.posX, s.buildings.posZ, s.buildings.flags, s.trees.x, s.trees.z, s.props.x, s.props.z, s.height, s.water]) for (const b of new Uint8Array(a.buffer, a.byteOffset, a.byteLength)) h = Math.imul(h ^ b, 0x01000193);
+  const text = new TextEncoder(), add = (bytes: Uint8Array) => { for (let i = 0; i < bytes.length; i++) h = Math.imul(h ^ bytes[i], 0x01000193); };
+  const walk = (v: unknown): void => {
+    if (ArrayBuffer.isView(v)) add(new Uint8Array(v.buffer, v.byteOffset, v.byteLength));
+    else if (v instanceof Map) for (const e of v) walk(e);
+    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) { if (!UNSEEN.has(k)) { add(text.encode(k)); walk(x); } }
+    else add(text.encode(`${v};`));
+  };
+  walk(scene);
   return (h >>> 0).toString(36);
 }
 
