@@ -8,6 +8,7 @@ import type { SaveNet } from '../src/sim/net.ts';
 import { packMesh, packTexture, unpackMesh, unpackTexture, type Building, type Net } from '../src/street/assets.ts';
 import { City, type CityScene } from '../src/street/city.ts';
 import { levelled, rawHeight, waterLevel, type Terrain } from '../src/street/ground.ts';
+import { geometry } from '../src/street/materials.ts';
 import { Dice } from '../src/street/place.ts';
 import { at, passes, Roads, type V3 } from '../src/street/roads.ts';
 import { Glide, Streets } from '../src/street/streets.ts';
@@ -46,6 +47,13 @@ near(spot(100, 100), 26, 1e-3, 'under the lot'); near(spot(40, 0), 30 - 0.58, 0.
 assert.ok(spot(40, 12) > 20.5 && spot(40, 12) < 30, 'a slope beside the road');
 const wet = 540 * size + 540; for (const k of [wet, wet + 1, wet + size, wet + size + 1]) ground.water[k] = 5;
 near(waterLevel(ground, 8, 8), 25, 1e-3, 'water'); assert.equal(waterLevel(ground, 400, 400), -Infinity);
+
+// ---- a corner without a normal, one without a tangent and one whose tangent runs along the normal all get usable ones: anything else is a black hole
+const holes = geometry({ pos: new Float32Array([0, 0, 0, 0, 0, 1, 1, 0, 0]), normal: [0, 0, 0, 0, 0, 127, 0, 0, 0, 127, 0, 0], tangent: [127, 0, 0, 127, 0, 0, 0, 0, 0, 127, 0, 127], uv: null, index: new Uint32Array([0, 1, 2]) }, 127).attributes;
+for (let i = 0; i < 3; i++) {
+  const n = [holes.normal.getX(i), holes.normal.getY(i), holes.normal.getZ(i)], t = [holes.tangent.getX(i), holes.tangent.getY(i), holes.tangent.getZ(i)];
+  near(Math.abs(n[1]), 1, 0.01, `normal ${i}`); near(Math.hypot(...t), 1, 0.01, `tangent ${i}`); assert.ok(Math.abs(n[0] * t[0] + n[1] * t[1] + n[2] * t[2]) < 0.1); assert.ok(holes.tangent.getW(i));
+}
 
 // ---- moving along streets: 1 -(1)- 2 -(2)- 3 is one street with a bend at 2; at 3 it meets (3) north and (4) east, planted in the middle
 const node: V3[] = [[0, 0, 0], [0, 0, 0], [50, 0, 0], [100, 0, 0], [100, 0, 80], [200, 0, 0]], ends: Record<number, [number, number]> = { 1: [1, 2], 2: [3, 2], 3: [3, 4], 4: [3, 5] };

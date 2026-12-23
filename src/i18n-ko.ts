@@ -1290,6 +1290,7 @@ export const KO: Record<string, string> = {
   "Choose save file": "세이브 파일 선택",
   "Time of day": "시각",
   "Drag to look around. Click an arrow or the road to move along the street, or use the arrow keys.": "드래그해서 둘러보세요. 화살표나 도로를 클릭하면 길을 따라 이동해요. 방향키로도 돼요.",
+  "Map of where you are. Click a street to go there.": "지금 있는 곳의 지도. 도로를 클릭하면 그곳으로 가요.",
   "There is no street here": "여기에는 도로가 없어요",
   "Building the street from your game files…": "게임 파일로 거리를 만드는 중…",
   "Street view could not be opened": "스트리트 뷰를 열지 못했어요",

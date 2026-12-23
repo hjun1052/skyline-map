@@ -1357,11 +1357,21 @@ body.nav-on .dir-pin-b { pointer-events: none; }
 .sv-miss { right: 12px; top: calc(12px + var(--safe-top, 0px)); font-size: 12.5px; max-width: min(320px, calc(100vw - 24px)); }
 .sv-miss summary { padding: 8px 14px; cursor: pointer; }
 .sv-miss ul { margin: 0; padding: 0 14px 10px 28px; max-height: 40vh; overflow: auto; color: #c4c7cc; line-height: 1.5; overflow-wrap: anywhere; }
-.sv-load { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 4px; background: #202124; font-size: 14px; transition: opacity .45s; }
+.sv-load { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 4px; background: #202124; font-size: 14px; transition: opacity .45s, visibility .45s; }
 .sv-load .sim-progress { width: 220px; background: rgba(255,255,255,.16); }
-.sv-load.done { opacity: 0; pointer-events: none; }
+.sv-load.done { opacity: 0; visibility: hidden; pointer-events: none; }
 #street :focus-visible { outline: 2px solid #8ab4f8; outline-offset: 2px; }
 body.street-on #toast { bottom: 84px; }
-body.street-on > :not(#street):not(.toast):not(#toast) { visibility: hidden; }
+body.street-on > :not(#street):not(.toast):not(#toast):not(#map), body.street-on:not(.sv-mapped) > #map { visibility: hidden; }
+body.street-on [class*='maplibregl-ctrl'] { display: none; }
+/* the map in the corner: the same one, small; the frame in #street under it takes the clicks */
+.sv-map, body.street-on > #map { position: fixed; inset: auto auto 20px 12px; width: 232px; height: 156px; border-radius: 12px; }
+body.street-on > #map { z-index: 41; overflow: hidden; pointer-events: none; box-shadow: 0 0 0 2px rgba(255,255,255,.9), 0 2px 10px rgba(0,0,0,.4); }
+.sv-map { cursor: pointer; }
+.sv-me { width: 64px; height: 64px; }
+.sv-me svg { display: block; width: 100%; height: 100%; }
+.sv-me path { fill: rgba(26,115,232,.38); }
+.sv-me circle { fill: #1a73e8; stroke: #fff; stroke-width: 3; }
+@media (max-width: 900px) { .sv-map, body.street-on > #map { bottom: 76px; width: 160px; height: 116px; } .sv-tip { bottom: 206px; } }
 @media (max-width: 700px) { #streetBtn { display: none; } .sv-miss { top: calc(76px + var(--safe-top, 0px)); } }
 @media (prefers-reduced-motion: reduce) { .sv-tip, .sv-load { transition: none; } }

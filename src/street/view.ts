@@ -4,22 +4,27 @@ import { Sky } from 'three/addons/objects/Sky.js';
 import { SunLight } from 'three/addons/lights/SunLight.js';
 import { City, type CityScene } from './city';
 import { shared } from './materials';
-import { Post } from './post';
+import { Post, spread } from './post';
 import { Glide, wrap, type Exit, type Leg, type Spot } from './streets';
 
 /** the camera's height, as on the car's roof; the arrows lie in a circle in front of it, so that every one is in the picture */
 const EYE = 2.4, AHEAD = 7, ROUND = 1.9;
-const still = matchMedia('(prefers-reduced-motion: reduce)');
+/** how many pictures are added up while one stands still, and the pixels drawn while moving, per one of the page */
+const STILL = 64, DENSE = 1.5;
+const UP = new T.Vector3(0, 1, 0), still = matchMedia('(prefers-reduced-motion: reduce)');
 type Aim = { exit: Exit } | { legs: Leg[] };
 export interface Place { x: number; z: number; heading: number; pitch?: number; hour?: number }
 
 /** a white shape lying on the road, seen through whatever is in front */
 function mark(shape: T.BufferGeometry, opacity: number) {
-  const m = new T.Mesh(shape, new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity, depthTest: false, depthWrite: false, fog: false, side: T.DoubleSide }));
+  const m = new T.Mesh(shape, new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity, depthTest: false, depthWrite: false, fog: false, toneMapped: false, side: T.DoubleSide }));
   m.renderOrder = 9500; return m;
 }
 const flat = (g: T.BufferGeometry) => g.rotateX(-Math.PI / 2);
-const CHEVRON = flat(new T.ShapeGeometry(new T.Shape([[0, 0.85], [1.15, -0.3], [1.15, -0.95], [0, 0.2], [-1.15, -0.95], [-1.15, -0.3]].map(([x, y]) => new T.Vector2(x, y)))));
+const chevron = (r: number) => { const w = 1.15 + r, k = r * Math.SQRT2; return flat(new T.ShapeGeometry(new T.Shape([[0, 0.85 + k], [w, 0.85 + k - w], [w, 0.2 - k - w], [0, 0.2 - k], [-w, 0.2 - k - w], [-w, 0.85 + k - w]].map(([x, y]) => new T.Vector2(x, y))))); };
+const CHEVRON = chevron(0), RIM = chevron(0.09);
+
+const SHADE = Object.assign(mark(CHEVRON, 0.35).material, { color: new T.Color(0x000000) });
 
 export class Street {
   readonly canvas = document.createElement('canvas');
@@ -34,11 +39,12 @@ export class Street {
   mouse: [number, number] | null = null; private aim: Aim | null = null; private aimed = '';
   private glide = new Glide(); private fastest = 14; private along: number | null = null; private legs: Leg[] = []; private jump = new T.Vector3(); private ease = 0;
   private arrows = new T.Group(); private ring = mark(flat(new T.RingGeometry(0.75, 1.15, 40)), 0.75); private exits: Exit[] = [];
-  private shaded = ''; private shade = 0; private times: number[] = [];
-  constructor(private host: HTMLElement, readonly scenery: CityScene, place: Place, progress: () => void) {
-    this.renderer = new T.WebGLRenderer({ canvas: this.canvas, antialias: false, powerPreference: 'high-performance' });
+  private shaded = ''; private shade = 0; private toSun = new T.Vector3();
+  private over = new T.Scene(); private shown = ''; private scale = 1; private times: number[] = []; private slow = Infinity;
+  constructor(private host: HTMLElement, readonly scenery: CityScene, place: Place, progress: () => void, private moved: () => void = () => {}) {
+    this.renderer = new T.WebGLRenderer({ canvas: this.canvas, antialias: true, powerPreference: 'high-performance' });
     const r = this.renderer;
-    r.setPixelRatio(Math.min(1.5, devicePixelRatio)); r.shadowMap.enabled = true; r.shadowMap.autoUpdate = false; r.shadowMap.type = T.PCFShadowMap; r.toneMapping = T.AgXToneMapping;
+    r.setPixelRatio(Math.min(2, devicePixelRatio)); r.shadowMap.enabled = true; r.shadowMap.autoUpdate = false; r.shadowMap.type = T.PCFShadowMap; r.toneMapping = T.AgXToneMapping;
     host.append(this.canvas);
     this.city = new City(scenery, r, progress);
     this.env = new T.PMREMGenerator(r);
@@ -62,17 +68,22 @@ export class Street {
   async open(): Promise<boolean> {
     await this.city.open();
     if (this.frame === -1) return true; // closed while it loaded
-    const { streets } = this.city;
-    this.spot = this.city.nearest([this.pos.x, NaN, -this.pos.z], 250);
-    if (!this.spot) return false;
-    const exit = streets.toward(this.spot, this.heading, 9)!, [x, y, z] = streets.points(streets.step(this.spot, exit, 1), this.scenery.leftHand)[0];
-    this.heading = exit.heading; this.pos.set(x, y, -z);
-    this.scene.add(this.arrows, this.ring); this.point();
+    if (!this.stand(this.pos.x, -this.pos.z, 250)) return false;
+    this.over.add(this.arrows, this.ring);
     this.frame = requestAnimationFrame(this.draw);
     return true;
   }
+  /** moves to the street nearest to a place, if there is one within reach */
+  stand(px: number, pz: number, reach: number): boolean {
+    const { streets } = this.city, spot = this.city.nearest([px, NaN, pz], reach);
+    if (!spot) return false;
+    const exit = streets.toward(spot, this.heading, 9)!, [x, y, z] = streets.points(streets.step(spot, exit, 1), this.scenery.leftHand)[0];
+    this.glide.stop(); this.jump.set(0, 0, 0); this.ease = 0; this.along = null;
+    this.spot = spot; this.heading = exit.heading; this.pos.set(x, y, -z);
+    return true;
+  }
   close() { cancelAnimationFrame(this.frame); this.frame = -1; this.size.disconnect(); this.city.close(); this.envMap?.dispose(); this.env.dispose(); this.post.dispose(); this.renderer.dispose(); this.canvas.remove(); }
-  private resize() { const { clientWidth: w, clientHeight: h } = this.host; if (!w || !h) return; this.renderer.setSize(w, h, false); this.post.resize(this.canvas.width, this.canvas.height); this.camera.aspect = w / h; this.camera.fov = w < h ? 80 : 65; this.camera.updateProjectionMatrix(); }
+  private resize() { const { clientWidth: w, clientHeight: h } = this.host; if (!w || !h) return; this.renderer.setSize(w, h, false); const k = this.scale * Math.min(1, DENSE / this.renderer.getPixelRatio()); this.post.resize(Math.round(this.canvas.width * k), Math.round(this.canvas.height * k), this.canvas.width, this.canvas.height); this.shown = ''; this.camera.aspect = w / h; this.camera.fov = w < h ? 80 : 65; this.camera.updateProjectionMatrix(); }
 
   setHour(h: number) {
     this.hour = h;
@@ -81,16 +92,16 @@ export class Street {
     const u = this.sky.material.uniforms;
     u.turbidity.value = 4; u.rayleigh.value = 1.4 + (1 - day) * 1.6; u.mieCoefficient.value = 0.004; u.mieDirectionalG.value = 0.8; u.sunPosition.value.copy(dir); if (u.cloudCoverage) u.cloudCoverage.value = 0.42;
     const low = dir.y <= 0.03, warm = T.MathUtils.smoothstep(dir.y, 0, 0.45);
-    this.sun.position.copy(low ? new T.Vector3(-dir.x, 0.6, -0.5).normalize() : dir).multiplyScalar(100);
+    this.toSun.copy(low ? new T.Vector3(-dir.x, 0.6, -0.5).normalize() : dir); this.sun.position.copy(this.toSun).multiplyScalar(100);
     this.sun.color.setRGB(1, 0.62 + 0.33 * warm, 0.35 + 0.5 * warm); if (low) this.sun.color.setRGB(0.55, 0.68, 1);
     this.sun.intensity = low ? 0.45 : 0.8 + 4 * warm;
     shared.night.value = 1 - T.MathUtils.smoothstep(dir.y, -0.02, 0.22);
-    this.renderer.toneMappingExposure = 1.15 + 0.6 * (1 - day);
+    this.renderer.toneMappingExposure = 1.1 + 0.45 * (1 - warm) + 0.35 * (1 - day);
     u.showSunDisc && (u.showSunDisc.value = 0);
     const s = this.scene2();
     this.envMap?.dispose(); this.envMap = this.env.fromScene(s, 0, 0.1, 9000); this.scene.add(this.sky);
     u.showSunDisc && (u.showSunDisc.value = 1);
-    this.scene.environment = this.envMap.texture; this.scene.environmentIntensity = 0.13; this.fill.intensity = 0.3 + 1.1 * day; this.city.refresh();
+    this.scene.environment = this.envMap.texture; this.scene.environmentIntensity = 0.13 + 0.12 * day * (1 - warm); this.fill.intensity = 0.3 + 1.1 * day; this.city.refresh();
     // distant things fade into the sky just above the horizon, away from the sun
     const rt = new T.WebGLRenderTarget(16, 1, { type: T.FloatType }), eye = new T.PerspectiveCamera(2, 60, 1, 20000), px = new Float32Array(64);
     eye.lookAt(-dir.x, 0.045, -dir.z); this.renderer.setRenderTarget(rt); this.renderer.render(this.scene2(), eye); this.renderer.readRenderTargetPixels(rt, 0, 0, 16, 1, px); this.renderer.setRenderTarget(null); rt.dispose(); this.scene.add(this.sky);
@@ -101,13 +112,15 @@ export class Street {
   /** the sky alone, around the origin */
   private scene2() { const s = new T.Scene(); this.sky.position.set(0, 0, 0); s.add(this.sky); return s; }
   look(dx: number, dy: number) { this.ease = 0; this.heading += dx; this.pitch = Math.max(-1.45, Math.min(1.45, this.pitch + dy)); }
-  /** draws fewer pixels on a computer that can't keep up */
+  /** draws fewer pixels while moving on a computer that can't keep up, unless that makes no difference: then it is the screen that is slow */
   private pace(dt: number) {
-    if (this.city.loading || dt >= 0.1) { this.times.length = 0; return; }
+    if (this.city.busy || dt >= 0.1) { this.times.length = 0; return; }
     if (this.times.push(dt) < 60) return;
-    const mid = this.times.sort((a, b) => a - b)[30], now = this.renderer.getPixelRatio();
+    const mid = this.times.sort((a, b) => a - b)[30];
     this.times.length = 0;
-    if (mid > 0.024 && now > 0.6) { this.renderer.setPixelRatio(Math.max(0.6, now * 0.8)); this.resize(); }
+    if (mid < 0.024) return;
+    if (mid > this.slow * 0.92) { this.scale = 1; this.slow = 0; } else if (this.slow && this.scale > 0.5) { this.slow = mid; this.scale *= 0.8; } else return;
+    this.resize();
   }
   zoom(by: number) { this.camera.fov = Math.max(20, Math.min(85, this.camera.fov * by)); this.camera.updateProjectionMatrix(); }
   /** what a click at a point of the picture leads to: an arrow, or the street seen there */
@@ -178,7 +191,7 @@ export class Street {
       this.arrows.name = at; this.exits = this.glide.left ? [] : this.city.streets.exits(this.spot!);
       for (const a of this.arrows.children) (a as T.Mesh<T.BufferGeometry, T.Material>).material.dispose();
       this.arrows.clear();
-      for (const x of this.exits) { const a = mark(CHEVRON, 0.8); a.rotation.y = -x.heading; this.arrows.add(a); }
+      for (const x of this.exits) { const a = mark(CHEVRON, 0.8), under = new T.Mesh(RIM, SHADE); under.renderOrder = 9400; a.add(under); a.rotation.y = -x.heading; this.arrows.add(a); }
     }
     this.exits.forEach((x, i) => { const a = this.arrows.children[i] as ReturnType<typeof mark>, hot = this.aim && 'exit' in this.aim && this.aim.exit === x; a.position.set(this.pos.x + Math.sin(this.heading) * AHEAD + Math.sin(x.heading) * ROUND, this.pos.y + 0.05, this.pos.z - Math.cos(this.heading) * AHEAD - Math.cos(x.heading) * ROUND); a.scale.setScalar(hot ? 0.8 : 0.62); a.material.opacity = hot ? 1 : 0.8; });
     const key = this.mouse ? `${this.mouse} ${this.pos.x.toFixed(1)} ${this.pos.z.toFixed(1)} ${this.heading.toFixed(3)} ${this.pitch.toFixed(3)} ${this.camera.fov} ${at}` : '';
@@ -191,17 +204,25 @@ export class Street {
   }
   private draw = (now: number) => {
     if (this.frame === -1) return;
-    const dt = Math.min(0.1, (now - this.last) / 1000); this.last = now;
-    this.walk(dt); shared.time.value += dt;
-    this.camera.position.set(this.pos.x, this.pos.y + EYE, this.pos.z);
-    this.camera.rotation.set(this.pitch, -this.heading, 0, 'YXZ');
-    this.sky.position.copy(this.camera.position);
-    if (this.city.update(this.camera.position)) this.shade = 0;
-    // the sun stands still, so its shadows only change with the view: every third frame of a movement is enough
-    const at = `${this.pos.x.toFixed(2)} ${this.pos.z.toFixed(2)} ${this.heading.toFixed(3)} ${this.pitch.toFixed(3)} ${this.camera.fov.toFixed(1)} ${this.camera.aspect.toFixed(3)} ${this.hour}`;
-    if (at !== this.shaded && ++this.shade >= 3 || !this.shade) { this.renderer.shadowMap.needsUpdate = true; this.shaded = at; this.shade = 1; }
-    this.pace(dt);
-    this.post.render(this.renderer, this.scene, this.camera, shared.night.value);
     this.frame = requestAnimationFrame(this.draw);
+    const dt = Math.min(0.1, (now - this.last) / 1000), { camera, post, renderer } = this; this.last = now;
+    this.walk(dt);
+    camera.position.set(this.pos.x, this.pos.y + EYE, this.pos.z);
+    camera.rotation.set(this.pitch, -this.heading, 0, 'YXZ');
+    this.sky.position.copy(camera.position);
+    const more = this.city.update(camera.position) || this.city.busy;
+    const at = `${this.pos.x.toFixed(2)} ${this.pos.y.toFixed(2)} ${this.pos.z.toFixed(2)} ${this.heading.toFixed(4)} ${this.pitch.toFixed(4)} ${camera.fov.toFixed(1)} ${camera.aspect.toFixed(3)} ${this.hour}`, same = at === this.shaded && !more;
+    if (!same) { this.shaded = at; this.moved(); this.pace(dt); }
+    if (!same || post.count < STILL) {
+      const n = same ? post.count : 0;
+      // the sun isn't a point: seen from its whole face the shadows get soft edges
+      if (n) this.sun.position.set(1, 0, 0).applyAxisAngle(UP, n * 2.4).multiplyScalar(Math.sqrt(spread(n, 2)) * 0.9).addScaledVector(this.toSun, 100); else this.sun.position.copy(this.toSun).multiplyScalar(100);
+      // while moving, new shadows every third frame are enough
+      if (n || more || ++this.shade >= 3) { renderer.shadowMap.needsUpdate = true; this.shade = 0; }
+      post.render(renderer, this.scene, camera, shared.night.value, !same); this.shown = '';
+    }
+    // the picture is finished: only the marks on it can still change
+    const marks = `${this.arrows.name} ${this.aimed}`;
+    if (this.shown !== marks) { this.shown = marks; post.present(renderer, this.over, camera); }
   };
 }

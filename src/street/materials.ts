@@ -47,8 +47,19 @@ export function geometry(m: { pos: Float32Array; normal: ArrayLike<number> | nul
   g.setIndex(new T.BufferAttribute(index, 1));
   const k = 1 / signed, step = signed === 1 ? 3 : 4;
   if (m.normal) { const a = new Float32Array(3 * n); for (let i = 0; i < n; i++) { a[3 * i] = m.normal[step * i] * k; a[3 * i + 1] = m.normal[step * i + 1] * k; a[3 * i + 2] = -m.normal[step * i + 2] * k; } g.setAttribute('normal', new T.BufferAttribute(a, 3)); } else g.computeVertexNormals();
+  // some models have corners without a normal, or with a tangent along it: dividing by their zero length left black holes
+  const nor = g.attributes.normal as T.BufferAttribute, v = new T.Vector3(), w = new T.Vector3();
+  let faces: T.BufferAttribute | null = null;
+  for (let i = 0; i < n; i++) if (v.fromBufferAttribute(nor, i).lengthSq() < 0.01) {
+    if (!faces) { const f = new T.BufferGeometry().setAttribute('position', g.attributes.position).setIndex(g.index); f.computeVertexNormals(); faces = f.attributes.normal as T.BufferAttribute; }
+    if (v.fromBufferAttribute(faces, i).lengthSq() < 0.01) v.set(0, 1, 0);
+    nor.setXYZ(i, v.x, v.y, v.z);
+  }
   const t = new Float32Array(4 * n);
-  for (let i = 0; i < n; i++) { if (m.tangent) { t[4 * i] = m.tangent[4 * i] * k; t[4 * i + 1] = m.tangent[4 * i + 1] * k; t[4 * i + 2] = -m.tangent[4 * i + 2] * k; t[4 * i + 3] = -m.tangent[4 * i + 3] * k; } else { t[4 * i] = 1; t[4 * i + 3] = -1; } }
+  for (let i = 0; i < n; i++) { if (m.tangent) { t[4 * i] = m.tangent[4 * i] * k; t[4 * i + 1] = m.tangent[4 * i + 1] * k; t[4 * i + 2] = -m.tangent[4 * i + 2] * k; t[4 * i + 3] = -m.tangent[4 * i + 3] * k; } else { t[4 * i] = 1; t[4 * i + 3] = -1; }
+    v.fromBufferAttribute(nor, i).normalize(); w.fromArray(t, 4 * i);
+    if (w.lengthSq() < 0.01 || w.normalize().cross(v).lengthSq() < 1e-4) { w.set(Math.abs(v.x) < 0.9 ? 1 : 0, 0, Math.abs(v.x) < 0.9 ? 0 : 1).cross(v).normalize().toArray(t, 4 * i); t[4 * i + 3] ||= -1; }
+  }
   g.setAttribute('tangent', new T.BufferAttribute(t, 4));
   g.setAttribute('uv', new T.BufferAttribute(m.uv ?? new Float32Array(2 * n), 2));
   return g;
@@ -109,7 +120,7 @@ export function material(f: Family, tex: Textures, ground: Ground3, tint: number
   if (f === 'tree') { m.side = T.DoubleSide; m.alphaToCoverage = true; }
   if (f === 'object') m.alphaToCoverage = !!tex.mask;
   if (f === 'decal') { m.transparent = true; m.depthWrite = false; m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -8; }
-  if (road) Object.assign(own, { tintColor: { value: new T.Color().setRGB(tint[0], tint[1], tint[2], T.SRGBColorSpace) }, roadMap: { value: ground.road }, surfMap: { value: ground[surface] }, grassMap: { value: ground.grass }, tiles: { value: new T.Vector2(ground.tiling[surface], ground.tiling.grass) } });
+  if (road) Object.assign(own, { tintColor: { value: new T.Color().setRGB(tint[0], tint[1], tint[2], T.SRGBColorSpace) }, roadMap: { value: ground.road }, surfMap: { value: ground[surface] }, pavedMap: { value: ground.pavement }, grassMap: { value: ground.grass }, tiles: { value: new T.Vector2(ground.tiling[surface], ground.tiling.grass) } });
   if (f === 'object') own.floorHeight = { value: floor };
   const sharp = `float edge = clamp((.5 - gone) / max(fwidth(gone), 1e-3) + .5, 0., 1.); if (edge <= 0.02) discard; diffuseColor.a = edge;`;
   // a road without a mask is all its own texture
@@ -117,7 +128,11 @@ export function material(f: Family, tex: Textures, ground: Ground3, tint: number
     wire: '',
     object: `vec3 aci = ${tex.mask ? 'texture2D(maskMap, vMapUv).rgb' : 'vec3(0.)'}; vec4 own = texture2D(map, vMapUv);
       ${tex.mask ? `float gone = aci.r; ${sharp}` : ''} diffuseColor.rgb = own.rgb * mix(vTint.rgb, vec3(1.), aci.g);`,
-    decal: `vec3 aci = ${tex.mask ? 'texture2D(maskMap, vMapUv).rgb' : 'vec3(0.)'}; diffuseColor.rgb = texture2D(map, vMapUv).rgb * mix(vTint.rgb, vec3(1.), aci.g); diffuseColor.a = 1. - aci.r; if (diffuseColor.a < .01) discard;`,
+    decal: `vec3 aci = ${tex.mask ? 'texture2D(maskMap, vMapUv).rgb' : 'vec3(0.)'}; diffuseColor.rgb = texture2D(map, vMapUv).rgb * mix(vTint.rgb, vec3(1.), aci.g); ${tex.mask ? `
+      { // coarse pictures seen from close by: round off the steps between their pixels
+        vec2 e = 1. / vec2(textureSize(maskMap, 0)); float big = 1. - smoothstep(.3, 1., length(fwidth(vMapUv) / e)), s = 0.;
+        if (big > 0.) { for (float i = 0.; i < 12.; i++) { float a = i * 2.39996; s += texture2D(maskMap, vMapUv + vec2(cos(a), sin(a)) * sqrt((i + .5) / 12.) * 2.2 * e).r / 12.; } aci.r = mix(aci.r, smoothstep(.22, .78, s), big); }
+      }` : ''} diffuseColor.a = 1. - aci.r; if (diffuseColor.a < .01) discard;`,
     tree: `vec4 xyca = ${tex.mask ? 'texture2D(maskMap, vMapUv)' : 'vec4(.5, .5, 1., 0.)'}; float gone = xyca.a; ${sharp} vec3 own = texture2D(map, vMapUv).rgb; diffuseColor.rgb = mix(own, own * vTint.rgb, xyca.b);`,
     road: '', bridge: '',
   };
@@ -126,6 +141,9 @@ export function material(f: Family, tex: Textures, ground: Ground3, tint: number
     vec4 sheet = ${tex.main ? 'texture2D(map, vMapUv)' : 'vec4(.05, .05, .05, 1.)'}; float worn = .9 + .2 * texture2D(roadMap, at * .0071).g / max(.05, textureLod(roadMap, vec2(.5), 9.).g) * .5;
     vec3 own = mix(sheet.rgb, tintColor * close(roadMap, at * .0625, 3.7) * worn, apr.b) + max(vec3(0.), sheet.rgb - .035) * apr.b * 1.3; // the last part: lane markings, too faint from close by otherwise
     own = mix(close(surfMap, at * tiles.x, 6.3), own, apr.g);
+    // a kerb is a sliver of the texture drawn out over its height: stone instead
+    vec3 out3 = normalize(cross(dFdx(vSpot), dFdy(vSpot))); float kerb = 1. - smoothstep(.35, .7, abs(out3.y));
+    if (kerb > 0.) own = mix(own, texture2D(pavedMap, vec2(dot(vSpot.xz, normalize(vec2(-out3.z, out3.x) + 1e-5)), vSpot.y) * .35).rgb * 1.25, kerb * ${f === 'road' ? '1.' : '0.'});
     ${f === 'road' ? 'own = mix(own, texture2D(grassMap, at * tiles.y).rgb, apr.r);' : ''} diffuseColor.rgb = own;`;
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, own);
@@ -133,7 +151,7 @@ export function material(f: Family, tex: Textures, ground: Ground3, tint: number
       .replace('#include <worldpos_vertex>', SPOT + (road ? '' : '\nvTint = tint; vCell = position; vFace = abs(normal.x) > abs(normal.z) ? 0. : 1.;'));
     let fs = s.fragmentShader.replace('#include <common>', `#include <common>
       varying vec3 vSpot; uniform sampler2D maskMap; uniform float night;
-      ${road ? 'uniform sampler2D roadMap, surfMap, grassMap; uniform vec3 tintColor; uniform vec2 tiles;' : 'varying vec4 vTint; varying vec3 vCell; varying float vFace; uniform float floorHeight;'}
+      ${road ? 'uniform sampler2D roadMap, surfMap, grassMap, pavedMap; uniform vec3 tintColor; uniform vec2 tiles;' : 'varying vec4 vTint; varying vec3 vCell; varying float vFace; uniform float floorHeight;'}
       ${CLOSE}
       float hash(vec3 p) { p = fract(p * vec3(.1031, .11369, .13787)); p += dot(p, p.yzx + 19.19); return fract((p.x + p.y) * p.z); }`)
       .replace('#include <map_fragment>', `float shine = 0.; ${body[f]}`)
@@ -148,7 +166,7 @@ export function material(f: Family, tex: Textures, ground: Ground3, tint: number
       } else totalEmissiveRadiance += own.rgb * smoothstep(.02, .3, aci.b) * mix(.12, 2., night);`);
     if (f === 'tree') fs = fs.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
       // leaves let some of the sun through
-      reflectedLight.directDiffuse += .22 * diffuseColor.rgb * reflectedLight.indirectDiffuse / max(vec3(.02), diffuseColor.rgb);`);
+      reflectedLight.directDiffuse += .6 * diffuseColor.rgb * reflectedLight.indirectDiffuse / max(vec3(.02), diffuseColor.rgb);`);
     s.fragmentShader = fs;
     lampLit(s);
   };

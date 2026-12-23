@@ -1290,6 +1290,7 @@ export const RU: Record<string, string> = {
   "Choose save file": "Выбрать файл сохранения",
   "Time of day": "Время суток",
   "Drag to look around. Click an arrow or the road to move along the street, or use the arrow keys.": "Перетаскивайте, чтобы осмотреться. Нажмите стрелку или дорогу, чтобы двигаться по улице, или используйте клавиши со стрелками.",
+  "Map of where you are. Click a street to go there.": "Карта вашего местоположения. Нажмите на улицу, чтобы перейти туда.",
   "There is no street here": "Здесь нет улицы",
   "Building the street from your game files…": "Собираем улицу из файлов игры…",
   "Street view could not be opened": "Не удалось открыть просмотр улиц",

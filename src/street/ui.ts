@@ -1,6 +1,6 @@
 // Opening the street view from the map, and the controls around it. Needs a loaded save (where everything stands) and
 // the player's own game on this computer (what it looks like, local/); the 3D part is only fetched when it opens.
-import type { Map as GlMap, MapMouseEvent } from 'maplibre-gl';
+import { Marker, type Map as GlMap, type MapMouseEvent } from 'maplibre-gl';
 import { fromLngLat, toLngLat } from '../geo';
 import { locale, t } from '../i18n';
 import type { CityScene } from './city';
@@ -60,6 +60,7 @@ export function createStreet(map: GlMap, button: HTMLElement, deps: StreetDeps) 
       <div class="sv-head"><button class="icon-btn" data-sv="close" aria-label="${esc(t('Back to the map'))}" title="${esc(t('Back to the map'))}"><svg viewBox="0 0 24 24"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/></svg></button><div><b></b><span>${esc([deps.city(), deps.saveDate()].filter(Boolean).join(' · '))}</span></div></div>
       <label class="sv-time"><svg viewBox="0 0 24 24"><path d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM11 1h2v3h-2zm0 19h2v3h-2zM1 11h3v2H1zm19 0h3v2h-3zM4.2 5.6l1.4-1.4 2.1 2.1-1.4 1.4zm12.1 12.1 1.4-1.4 2.1 2.1-1.4 1.4zM4.2 18.4l2.1-2.1 1.4 1.4-2.1 2.1zM16.3 6.3l2.1-2.1 1.4 1.4-2.1 2.1z"/></svg><input type="range" min="0" max="23.75" step="0.25" value="${hour}" aria-label="${esc(t('Time of day'))}"><output>${esc(clock(hour))}</output></label>
       <p class="sv-tip">${esc(t('Drag to look around. Click an arrow or the road to move along the street, or use the arrow keys.'))}</p>
+      <div class="sv-map" role="img" aria-label="${esc(t('Map of where you are. Click a street to go there.'))}" title="${esc(t('Map of where you are. Click a street to go there.'))}"></div>
       <details class="sv-miss" hidden><summary></summary><ul></ul></details>
       <div class="sv-load" role="status"><b>${esc(t('Building the street from your game files…'))}</b><div class="sim-progress"><i></i></div></div>`;
     document.body.append(el); document.body.classList.add('street-on'); el.focus();
@@ -72,7 +73,7 @@ export function createStreet(map: GlMap, button: HTMLElement, deps: StreetDeps) 
       if (gone()) return;
       if (!s) { close(); explain(true); return; } // a .skysave has no buildings, props and trees to place
       const { terrainSize, ...rest } = s as CityScene & { terrainSize: number };
-      street = view = new mod.Street($('.sv-view'), { ...rest, size: terrainSize }, { x, z, heading: map.getBearing() * Math.PI / 180, hour }, () => status());
+      street = view = new mod.Street($('.sv-view'), { ...rest, size: terrainSize }, { x, z, heading: map.getBearing() * Math.PI / 180, hour }, () => status(), () => follow());
       if (!await street.open()) { close(); deps.toast(t('There is no street here')); return; }
     } catch (e) {
       console.error(e);
@@ -81,8 +82,32 @@ export function createStreet(map: GlMap, button: HTMLElement, deps: StreetDeps) 
     }
     if (gone()) return;
     // the first look waits until what is near is there, but never long
-    const t0 = performance.now();
-    const cover = setInterval(() => { if (gone() || !street.city.loading && performance.now() - t0 > 600 || performance.now() - t0 > 15000) { clearInterval(cover); load.classList.add('done'); setTimeout(() => load.remove(), 500); } }, 150);
+    let cover = 0;
+    function wait() {
+      const t0 = performance.now();
+      load.classList.remove('done'); clearInterval(cover);
+      cover = window.setInterval(() => { if (gone() || !street.city.loading && performance.now() - t0 > 600 || performance.now() - t0 > 15000) { clearInterval(cover); load.classList.add('done'); if (!gone()) document.body.classList.add('sv-mapped'); } }, 150);
+    }
+    // the map itself, made small, in a corner: north up, with a mark that turns the way one looks
+    const me = document.createElement('div');
+    me.className = 'sv-me'; me.innerHTML = '<svg viewBox="0 0 64 64"><path d="M32 32 14 4a34 34 0 0 1 36 0z"/><circle cx="32" cy="32" r="8"/></svg>';
+    const mark = new Marker({ element: me, rotationAlignment: 'map' }).setLngLat(ll).addTo(map), was = { zoom: map.getZoom(), pitch: map.getPitch() };
+    const here = () => { const p = toLngLat(street.pos.x, -street.pos.z); mark.setLngLat(p); return p; };
+    let next = 0;
+    function follow() {
+      if (gone()) return;
+      mark.setRotation(street.heading * 180 / Math.PI);
+      next ||= window.setTimeout(() => { next = 0; if (!gone()) map.jumpTo({ center: here() }); }, 100); // often enough at this size
+    }
+    map.jumpTo({ center: here(), pitch: 0, bearing: 0, zoom: 16.2 }); follow(); wait();
+    const small = $('.sv-map');
+    small.onclick = (e) => {
+      const r = small.getBoundingClientRect(), to = map.unproject([e.clientX - r.left, e.clientY - r.top]), [mx, mz] = fromLngLat(to.lng, to.lat), far = Math.hypot(mx - street.pos.x, mz + street.pos.z) > 250;
+      if (!street.stand(mx, mz, 80)) { deps.toast(t('There is no street here')); return; }
+      if (far) wait();
+      status(); el.focus({ preventScroll: true });
+    };
+    small.addEventListener('wheel', (e) => { e.preventDefault(); map.jumpTo({ center: map.getCenter(), zoom: Math.max(13, Math.min(18.5, map.getZoom() - e.deltaY * 0.004)) }); }, { passive: false });
     let missing = -1;
     function status() {
       if (gone() || !view) return;
@@ -135,15 +160,15 @@ export function createStreet(map: GlMap, button: HTMLElement, deps: StreetDeps) 
     const slider = $<HTMLInputElement>('.sv-time input');
     let due = 0;
     slider.oninput = () => { hour = +slider.value; $('.sv-time output').textContent = clock(hour); if (!due) due = requestAnimationFrame(() => { due = 0; if (!gone()) street.setHour(hour); }); };
-    closing = () => back?.isConnected && back.focus();
+    closing = () => { clearInterval(cover); mark.remove(); map.jumpTo({ pitch: was.pitch, zoom: Math.max(was.zoom, 16) }); if (back?.isConnected) back.focus(); };
   }
   let closing: (() => void) | null = null;
   function close() {
     if (!root) return;
     const v = view, el = root;
     view = root = null;
-    if (v?.city.ready) map.jumpTo({ center: toLngLat(v.pos.x, -v.pos.z), bearing: v.heading * 180 / Math.PI, zoom: Math.max(map.getZoom(), 16) });
-    v?.close(); el.remove(); document.body.classList.remove('street-on');
+    if (v?.city.ready) map.jumpTo({ center: toLngLat(v.pos.x, -v.pos.z), bearing: v.heading * 180 / Math.PI });
+    v?.close(); el.remove(); document.body.classList.remove('street-on', 'sv-mapped'); map.resize();
     closing?.(); closing = null;
   }
   document.addEventListener('click', (e) => { if (root && (e.target as HTMLElement).closest('#street [data-sv="close"]')) close(); });

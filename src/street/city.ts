@@ -109,6 +109,8 @@ export class City {
   refresh() { this.stale = true; }
   /** downloads still to come */
   get loading() { return this.queue.left; }
+  /** more is about to appear */
+  get busy() { return !!this.queue.left || this.stale || !!this.tiling.size; }
 
   // ---- the player's files
 

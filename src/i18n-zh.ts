@@ -1298,6 +1298,7 @@ export const ZH: Record<string, string> = {
   "Choose save file": "选择存档文件",
   "Time of day": "时间",
   "Drag to look around. Click an arrow or the road to move along the street, or use the arrow keys.": "拖动可环顾四周。点击箭头或道路即可沿街移动，也可使用方向键。",
+  "Map of where you are. Click a street to go there.": "所在位置的地图。点击街道即可前往。",
   "There is no street here": "这里没有街道",
   "Building the street from your game files…": "正在用您的游戏文件搭建街道…",
   "Street view could not be opened": "无法打开街景",
