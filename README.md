@@ -62,7 +62,7 @@ The dev server also lists the exports in your CSLMapView folder on the start scr
 | `npm run check:street` | Street view geometry and the local model server |
 | `npm run check:sim` | Save-file checks; needs real saves and exports on your computer, so it doesn't run in CI |
 
-### Street view with your own game
+### Street view and satellite pictures with your own game
 
 Street view puts you on a street of your city, with the buildings, roads, trees and props of the game. The models are read from the Cities: Skylines and Workshop files on your computer and never leave it, which is why this doesn't work on the public site. Skyline Map neither contains nor uploads any of them.
 
@@ -74,6 +74,8 @@ npm run local
 
 Open a `.cslmap` export, add the save it was made from (**City data**), then click the person button at the right edge and a street on the map. You move along the streets: click an arrow or the road ahead, or use the arrow keys; drag to look around. The small map in the corner shows where you are; click a street on it to go there. If the game isn't found in your Steam libraries, name its folder: `npm run local -- --game "/path/to/Cities_Skylines"`. `npm run dev` works too (set `CS_GAME_DIR` for another folder).
 
+**Satellite** in the layer button turns the map into pictures of the city from straight above, with road names, places and transit lines on top. The pictures are taken on your computer with the same models, starting with what is on screen: a street takes seconds, the whole map about a minute and a half on a recent Mac. They are kept in the browser, for each save and time of day (slider at the bottom).
+
 The city stands as it was when the game was saved. There are no vehicles or people yet, and anything whose Workshop item you don't have is listed instead of drawn.
 
 ## Project layout
@@ -82,7 +84,7 @@ The city stands as it was when the game was saved. There are no vehicles or peop
 |---|---|
 | `src/` | The app. Parsing, map building and routing run in a Web Worker (`worker.ts`, `build.ts`, `router.ts`); the page handles the map and UI (`main.ts` and the `*-ui.ts` files) |
 | `src/sim/` | Readers for game saves (`.crp`) and TM:PE data |
-| `src/street/` | Street view: roads, buildings and ground in 3D (three.js) |
+| `src/street/` | Street view and satellite pictures: roads, buildings and ground in 3D (three.js) |
 | `local/` | Reads the game's own model files on your computer and serves them to street view (`npm run local`) |
 | `tools/` | Check scripts and the blog generator |
 | `docs/` | How features work ([architecture.md](docs/architecture.md)), save-file data ([sim-data.md](docs/sim-data.md)) and research notes |

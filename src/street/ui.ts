@@ -30,12 +30,12 @@ export function createStreet(map: GlMap, button: HTMLElement, deps: StreetDeps) 
     if (on) deps.toast(t('Click where you want to stand')); else document.getElementById('toast')!.hidden = true;
   }
   /** what is missing before it can open, said once with the way to get it */
-  function explain(save: boolean) {
+  function explain(save: boolean, title = t('Street view')) {
     const d = document.createElement('dialog');
     d.className = 'card vellum-notice'; d.setAttribute('aria-labelledby', 'svTitle');
-    d.innerHTML = `<h2 id="svTitle">${esc(t('Street view'))}</h2>` + (save
-      ? `<p>${esc(t('Street view shows your city with the models of your own game. For that it needs the save (.crp) this map was exported from.'))}</p>`
-      : `<p>${esc(t('Street view shows your city with the models of your own game and Workshop items. They stay on your computer, so it only works in the copy of Skyline Map you run there.'))}</p>
+    d.innerHTML = `<h2 id="svTitle">${esc(title)}</h2>` + (save
+      ? `<p>${esc(t('Street view and satellite pictures show your city with the models of your own game. For that they need the save (.crp) this map was exported from.'))}</p>`
+      : `<p>${esc(t('Street view and satellite pictures show your city with the models of your own game and Workshop items. The models stay on your computer, so this only works in the copy of Skyline Map you run there.'))}</p>
         <p class="vn-hint"><a href="${GUIDE}" target="_blank" rel="noopener">${esc(t('How to run it on your computer'))}</a></p>`)
       + `<div class="vn-actions"><button type="button" class="pill${save ? '' : ' primary'}" data-v="x">${esc(t('Close'))}</button>${save ? `<button type="button" class="pill primary" data-v="save">${esc(t('Choose save file'))}</button>` : ''}</div>`;
     document.body.append(d);
@@ -43,13 +43,15 @@ export function createStreet(map: GlMap, button: HTMLElement, deps: StreetDeps) 
     d.onclose = () => d.remove();
     d.showModal();
   }
-  async function able(): Promise<boolean> {
-    if (deps.saveDate() === null) { explain(true); return false; }
+  async function able(title?: string): Promise<boolean> {
+    if (deps.saveDate() === null) { explain(true, title); return false; }
     // the public site has no such address, or answers it with a page
     const info = await fetch('/local/info').then((r) => r.ok ? r.json() as Promise<Info> : null).catch(() => null);
-    if (!info?.game) { explain(false); return false; }
+    if (!info?.game) { explain(false, title); return false; }
     return true;
   }
+  /** where everything stands; null when the save doesn't tell (a .skysave has no buildings, props and trees to place) */
+  const scene = () => new Promise<(CityScene & { terrainSize: number }) | null>((ok) => { answers.set(++ask, ok as (r: unknown) => void); deps.worker.postMessage({ type: 'scenery', id: ask }); }).then((s): CityScene | null => { if (!s) return null; const { terrainSize, ...rest } = s; return { ...rest, size: terrainSize }; });
 
   async function enter(ll: [number, number]) {
     if (root || !(await able()) || root) return;
@@ -69,11 +71,10 @@ export function createStreet(map: GlMap, button: HTMLElement, deps: StreetDeps) 
     el.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Escape') close(); }; // until there is something to walk through
     let street: Street;
     try {
-      const [mod, s] = await Promise.all([import('./view'), new Promise<unknown>((ok) => { answers.set(++ask, ok); deps.worker.postMessage({ type: 'scenery', id: ask }); })]);
+      const [mod, s] = await Promise.all([import('./view'), scene()]);
       if (gone()) return;
-      if (!s) { close(); explain(true); return; } // a .skysave has no buildings, props and trees to place
-      const { terrainSize, ...rest } = s as CityScene & { terrainSize: number };
-      street = view = new mod.Street($('.sv-view'), { ...rest, size: terrainSize }, { x, z, heading: map.getBearing() * Math.PI / 180, hour }, () => status(), () => follow());
+      if (!s) { close(); explain(true); return; }
+      street = view = new mod.Street($('.sv-view'), s, { x, z, heading: map.getBearing() * Math.PI / 180, hour }, () => status(), () => follow());
       if (!await street.open()) { close(); deps.toast(t('There is no street here')); return; }
     } catch (e) {
       console.error(e);
@@ -176,7 +177,7 @@ export function createStreet(map: GlMap, button: HTMLElement, deps: StreetDeps) 
   window.addEventListener('keydown', (e) => { if (picking && e.key === 'Escape') pick(false); });
 
   return {
-    enter, close,
+    enter, close, able, scene,
     isOpen: () => !!root,
     /** the map was clicked: true when that chose where to stand */
     click(e: MapMouseEvent) { if (!picking) return false; void enter([e.lngLat.lng, e.lngLat.lat]); return true; },

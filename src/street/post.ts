@@ -62,7 +62,7 @@ export class Post {
         vec2 c = floor(q) + vec2(x, y) + .5, o = c - q; if (c.x < 0. || c.y < 0. || c.x > size.x || c.y > size.y) continue;
         vec4 l = texelFetch(light, ivec2(c), 0); float k = exp(-dot(o, o) * 2.5) * max(0., 1. - abs(l.a - z) / (.06 * z + .15)); s += vec4(l.rgb, 1.) * k; }
       gl_FragColor = vec4(s.rgb / s.a, min(d, 6e4)); }`, { depth: this.full.depthTexture, near: 1, far: 1, light: null, lens: new T.Vector2(), was: new T.Vector2(), back: new T.Matrix4() });
-  private show = pass(`${DEPTH} uniform sampler2D first, sum, glow, light; uniform float count, shine; void main() {
+  private show = pass(`${DEPTH} uniform sampler2D first, sum, glow, light; uniform float count, shine, round; void main() {
       vec3 c = texture2D(first, at).rgb;
       if (count < 40.) { // of the four nearest places, those that are as far away
         vec2 size = vec2(textureSize(light, 0)), q = at * size - .5, i = floor(q), f = q - i; float d = min(away(at), 6e4); vec4 s = vec4(1., 1., 1., 1.) * 1e-4;
@@ -71,16 +71,18 @@ export class Post {
       }
       if (count > 0.) c = mix(c, texture2D(sum, at).rgb / count, smoothstep(0., 40., count));
       c = max(c + texture2D(glow, at).rgb * shine, 0.);
-      vec2 v = at - .5; c *= 1. - dot(v, v) * .3; c = mix(vec3(dot(c, vec3(.2126, .7152, .0722))), c, 1.16); c = pow(max(c, 0.) / .1, vec3(1.16)) * .1; gl_FragColor = vec4(c, 1.);
+      vec2 v = at - .5; c *= 1. - dot(v, v) * round; c = mix(vec3(dot(c, vec3(.2126, .7152, .0722))), c, 1.16); c = pow(max(c, 0.) / .1, vec3(1.16)) * .1; gl_FragColor = vec4(c, 1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
       float grain = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) + fract(sin(dot(gl_FragCoord.xy, vec2(39.346, 11.135))) * 24634.6345) - 1.;
       gl_FragColor.rgb += grain * .012; // a sensor's grain; it also hides bands in the sky
-    }`, { first: null, sum: null, glow: null, light: null, depth: null, near: 1, far: 1, count: 0, shine: 0.25 });
+    }`, { first: null, sum: null, glow: null, light: null, depth: null, near: 1, far: 1, count: 0, shine: 0.25, round: 0.3 });
   private first = new T.WebGLRenderTarget(1, 1, { type: T.HalfFloatType, depthBuffer: false });
   private plain = new T.WebGLRenderTarget(1, 1, { type: T.HalfFloatType, depthBuffer: false });
   private known = false; private view = new T.Matrix4(); private lens = new T.Vector2();
   private sum = new T.WebGLRenderTarget(1, 1, { type: T.HalfFloatType, depthBuffer: false });
+  /** how much darker the corners are, as with a lens */
+  round = 0.3;
   /** pictures added up so far, not counting the first, which is all there is while moving */
   count = 0;
   /** the light has changed: what was known about it is of no use */
@@ -119,7 +121,7 @@ export class Post {
     this.to(r, this.bright, g, { first: this.first.texture, sum: this.sum.texture, count: this.count, over: 1.4 - night * 0.7 });
     this.to(r, this.blur, k, { image: g.texture, step: new T.Vector2(1 / g.width, 0) });
     this.to(r, this.blur, g, { image: k.texture, step: new T.Vector2(0, 1 / g.height) });
-    this.to(r, this.show, null, { first: this.first.texture, sum: this.sum.texture, glow: g.texture, light: this.light[0].texture, depth: this.quick.depthTexture, near: (c as T.PerspectiveCamera).near, far: (c as T.PerspectiveCamera).far, count: this.count, shine: 0.12 + night * 0.4 });
+    this.to(r, this.show, null, { first: this.first.texture, sum: this.sum.texture, glow: g.texture, light: this.light[0].texture, depth: this.quick.depthTexture, near: (c as T.PerspectiveCamera).near, far: (c as T.PerspectiveCamera).far, count: this.count, shine: 0.12 + night * 0.4, round: this.round });
     const clear = r.autoClear; r.autoClear = false; r.render(over, c); r.autoClear = clear;
   }
   dispose() { for (const t of [this.full, this.quick]) t.depthTexture?.dispose(); for (const t of [this.full, this.quick, this.first, this.plain, this.sum, ...this.light, ...this.half, ...this.glow]) t.dispose(); for (const p of [this.shade, this.smooth, this.bright, this.blur, this.add, this.learn, this.carry, this.show]) { (p.material as T.Material).dispose(); p.dispose(); } }

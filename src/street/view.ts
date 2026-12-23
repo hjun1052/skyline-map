@@ -36,7 +36,7 @@ export class Street {
   readonly canvas = document.createElement('canvas');
   readonly renderer: T.WebGLRenderer; readonly scene = new T.Scene(); readonly camera = new T.PerspectiveCamera(65, 1, 0.2, 9000);
   readonly city: City;
-  private post = new Post(); private sky = new Sky(); private sun = new SunLight(0xffffff, 3); private fill = new T.HemisphereLight(0xdce4ee, 0x968c7c, 1); private glow = new T.LightProbe(); private env: T.PMREMGenerator; private envMap: T.WebGLRenderTarget | null = null;
+  protected post = new Post(); protected sky = new Sky(); protected sun = new SunLight(0xffffff, 3); private fill = new T.HemisphereLight(0xdce4ee, 0x968c7c, 1); private glow = new T.LightProbe(); private env: T.PMREMGenerator; private envMap: T.WebGLRenderTarget | null = null;
   heading: number; pitch: number; hour = 15;
   readonly pos = new T.Vector3(); readonly keys = new Set<string>(); private last = 0; private frame = 0; private size = new ResizeObserver(() => this.resize());
   /** where on which street one stands, or is on the way to */
@@ -132,7 +132,7 @@ export class Street {
 
   /** one of the lights of a picture. While moving: the sun, and all of the sky at once, without its shadows. Standing still, every fourth picture has the sun, from
    * somewhere on its face, and the others one place of the sky each, with its shadows: added up that is how daylight falls into a street */
-  private lamp(n: number) {
+  protected lamp(n: number) {
     const { sun, fill, toSun, sunlight } = this, m = n - 1, k = m - 1 - Math.floor(m / 4);
     fill.intensity = this.ambient; fill.color.setHex(0xdce4ee).multiplyScalar(0.22); fill.groundColor.setHex(0x968c7c).multiplyScalar(0.8);
     this.glow.intensity = n ? 0 : OPEN; shared.glint.value = n && m % 4 ? 0 : 1;

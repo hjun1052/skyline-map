@@ -243,7 +243,7 @@ export function shadowMaterial(f: Family, tex: Textures): T.Material | undefined
 }
 
 /** the ground: grass, paving, gravel and soil by the painted mask, rock where it is steep */
-export function groundMaterial(g: Ground3, mask: T.Texture): T.Material {
+export function groundMaterial(g: Ground3, mask: T.Texture, above = false): T.Material {
   const m = new T.MeshStandardMaterial({ roughness: 0.95, metalness: 0 });
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, { maskMap: { value: mask }, grassMap: { value: g.grass }, pavedMap: { value: g.pavement }, gravelMap: { value: g.gravel }, soilMap: { value: g.ruined }, wornMap: { value: worn.texture }, rockMap: { value: g.cliff }, tileA: { value: new T.Vector4(g.tiling.grass, g.tiling.pavement, g.tiling.gravel, g.tiling.ruined) }, tileB: { value: g.tiling.cliff } });
@@ -255,7 +255,7 @@ export function groundMaterial(g: Ground3, mask: T.Texture): T.Material {
       vec2 at = vec2(vSpot.x, -vSpot.z);
       vec3 fine = close(grassMap, at * tileA.x, 11.7), wide = texture2D(grassMap, at.yx * tileA.x * .137 + .3).rgb, mean = textureLod(grassMap, vec2(.5), 9.).rgb;
       vec3 own = fine * mix(vec3(1.), wide / max(mean, vec3(.02)), .55);
-      own = mix(own, texture2D(rockMap, vec2(at.x + at.y, vSpot.y) * tileB).rgb, 1. - smoothstep(.72, .84, vUp));
+      ${above ? 'own = mix(own, texture2D(rockMap, at * tileB).rgb * 1.6, .75 * (1. - smoothstep(.68, .84, vUp)));' : 'own = mix(own, texture2D(rockMap, vec2(at.x + at.y, vSpot.y) * tileB).rgb, 1. - smoothstep(.72, .84, vUp));'}
       own = mix(own, close(soilMap, at * tileA.w, 6.3), cover.b); own = mix(own, close(gravelMap, at * tileA.z, 6.3), cover.g); own = mix(own, close(pavedMap, at * tileA.y, 6.3), cover.r);
       vec4 w1 = texture2D(wornMap, at * .017), w2 = texture2D(wornMap, at.yx * .11); own *= (.82 + .36 * w1.r) * (.88 + .24 * w2.r) * (1. - .4 * w2.b * cover.r);
       own *= mix(.55 + .9 * texture2D(wornMap, at * .21).g, 1., max(cover.r, cover.g)); own = mix(own, own * vec3(1.18, 1.05, .72), smoothstep(.5, .75, w1.r) * .5 * (1. - max(cover.r, cover.g)));
@@ -263,6 +263,6 @@ export function groundMaterial(g: Ground3, mask: T.Texture): T.Material {
       .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>\nradiance *= ${GLOSS} / max(envMapIntensity, .01);`);
     lampLit(s);
   };
-  m.customProgramCacheKey = () => 'ground';
+  m.customProgramCacheKey = () => 'ground' + above;
   return m;
 }
