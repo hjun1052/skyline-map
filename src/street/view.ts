@@ -106,8 +106,10 @@ export class Street {
     this.renderer.toneMappingExposure = 1.5 + 0.05 * (1 - warm) + 0.35 * (1 - day);
     u.showSunDisc && (u.showSunDisc.value = 0);
     const s = this.scene2();
+    // until the first picture all round is taken, windows reflect grey houses across the street, not a bright haze under the horizon
+    const across = new T.Mesh(new T.SphereGeometry(5000, 24, 12, 0, 2 * Math.PI, 1.2), new T.MeshBasicMaterial({ color: new T.Color(0.2, 0.21, 0.22).multiplyScalar(0.05 + 0.95 * day), side: T.BackSide, fog: false })); s.add(across);
     this.envMap?.dispose(); this.envMap = this.env.fromScene(s, 0, 0.1, 9000, { size: 512 }); /* the size of the pictures taken all round: another one would mean new shaders */ this.scene.add(this.sky);
-    u.showSunDisc && (u.showSunDisc.value = 1);
+    s.remove(across); across.geometry.dispose(); across.material.dispose(); u.showSunDisc && (u.showSunDisc.value = 1);
     this.scene.environment = this.envMap.texture; this.scene.environmentIntensity = 0.13 + 0.12 * day * (1 - warm); this.ambient = 0.3 + 1.1 * day; this.sunlight = { color: this.sun.color.clone(), intensity: this.sun.intensity }; this.seen.setScalar(NaN); this.city.refresh();
     // distant things fade into the sky just above the horizon, away from the sun
     const rt = new T.WebGLRenderTarget(16, 1, { type: T.FloatType }), eye = new T.PerspectiveCamera(2, 60, 1, 20000), px = new Float32Array(64), sky = this.scene2();
