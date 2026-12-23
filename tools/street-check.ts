@@ -8,6 +8,7 @@ import type { SaveNet } from '../src/sim/net.ts';
 import { packMesh, packTexture, unpackMesh, unpackTexture, type Building, type Net } from '../src/street/assets.ts';
 import { City, type CityScene } from '../src/street/city.ts';
 import { levelled, rawHeight, waterLevel, type Terrain } from '../src/street/ground.ts';
+import { ShaderChunk } from 'three';
 import { geometry } from '../src/street/materials.ts';
 import { Dice } from '../src/street/place.ts';
 import { at, passes, Roads, type V3 } from '../src/street/roads.ts';
@@ -54,6 +55,9 @@ for (let i = 0; i < 3; i++) {
   const n = [holes.normal.getX(i), holes.normal.getY(i), holes.normal.getZ(i)], t = [holes.tangent.getX(i), holes.tangent.getY(i), holes.tangent.getZ(i)];
   near(Math.abs(n[1]), 1, 0.01, `normal ${i}`); near(Math.hypot(...t), 1, 0.01, `tangent ${i}`); assert.ok(Math.abs(n[0] * t[0] + n[1] * t[1] + n[2] * t[2]) < 0.1); assert.ok(holes.tangent.getW(i));
 }
+
+// ---- no material hands on a broken value: one pixel of it once turned whole streets black, through the reflections
+assert.match(ShaderChunk.opaque_fragment, /isnan\(outgoingLight\)[^]*min\(outgoingLight[^]*gl_FragColor = vec4\( outgoingLight/);
 
 // ---- moving along streets: 1 -(1)- 2 -(2)- 3 is one street with a bend at 2; at 3 it meets (3) north and (4) east, planted in the middle
 const node: V3[] = [[0, 0, 0], [0, 0, 0], [50, 0, 0], [100, 0, 0], [100, 0, 80], [200, 0, 0]], ends: Record<number, [number, number]> = { 1: [1, 2], 2: [3, 2], 3: [3, 4], 4: [3, 5] };

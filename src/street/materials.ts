@@ -79,6 +79,10 @@ export interface Ground3 { grass: T.Texture; pavement: T.Texture; gravel: T.Text
 export const LAMPS = 28;
 export const shared = { night: { value: 0 }, time: { value: 0 }, lamps: { value: Array.from({ length: LAMPS }, () => new T.Vector4()) }, lampCount: { value: 0 } };
 
+// One pixel without a value, or brighter than a picture can hold, would spread through everything that is blurred out of it: the reflections, and from
+// there the whole street turns black and stays so. No material may hand one on.
+T.ShaderChunk.opaque_fragment = `if (any(isnan(outgoingLight)) || any(isinf(outgoingLight))) outgoingLight = vec3(0.);\noutgoingLight = min(outgoingLight, vec3(64.));\n${T.ShaderChunk.opaque_fragment}`;
+
 /** wear and tear: soft blotches (r), fine grain (g), cracks (b) and long streaks (a), drawn once, repeated without a seam */
 const worn = new T.WebGLRenderTarget(1024, 1024, { generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter, wrapS: T.RepeatWrapping, wrapT: T.RepeatWrapping, anisotropy: 8, depthBuffer: false });
 export function wear(r: T.WebGLRenderer) {
@@ -163,7 +167,7 @@ export function material(f: Family, tex: Textures, ground: Ground3, tint: number
     vec3 own = mix(sheet.rgb, tintColor * close(roadMap, at * .0625, 3.7) * worn, apr.b) + max(vec3(0.), sheet.rgb - .035) * apr.b * 1.3; // the last part: lane markings, too faint from close by otherwise
     own = mix(close(surfMap, at * tiles.x, 6.3), own, apr.g);
     // a kerb is a sliver of the texture drawn out over its height: stone instead
-    vec3 out3 = normalize(cross(dFdx(vSpot), dFdy(vSpot))); float kerb = 1. - smoothstep(.35, .7, abs(out3.y));
+    vec3 out3 = cross(dFdx(vSpot), dFdy(vSpot)); out3 = dot(out3, out3) > 1e-20 ? normalize(out3) : vec3(0., 1., 0.); float kerb = 1. - smoothstep(.35, .7, abs(out3.y));
     if (kerb > 0.) own = mix(own, texture2D(pavedMap, vec2(dot(vSpot.xz, normalize(vec2(-out3.z, out3.x) + 1e-5)), vSpot.y) * .35).rgb * 1.25, kerb * ${f === 'road' ? '1.' : '0.'});
     ${f === 'road' ? 'own = mix(own, texture2D(grassMap, at * tiles.y).rgb, apr.r);' : ''} 
     { // mended squares, cracks, drips of oil: a street that has been driven on
@@ -193,7 +197,7 @@ export function material(f: Family, tex: Textures, ground: Ground3, tint: number
       .replace('#include <lights_physical_fragment>', `${f === 'object' || road ? `{
         // relief from the picture itself: what is painted darker lies a little deeper
         high += dot(diffuseColor.rgb, vec3(.33)) * ${road ? '.012' : '.03 * (1. - glass)'}; vec3 px = dFdx(vViewPosition), py = dFdy(vViewPosition), r1 = cross(py, normal), r2 = cross(normal, px); float det = dot(px, r1), near = 1. - smoothstep(12., 60., length(vViewPosition));
-        vec3 slope = sign(det) * (dFdx(high) * r1 + dFdy(high) * r2); float most = .5 * abs(det) / max(length(slope), 1e-6); normal = normalize(abs(det) * normal + slope * min(1., most) * near);
+        vec3 slope = sign(det) * (dFdx(high) * r1 + dFdy(high) * r2); float most = .5 * abs(det) / max(length(slope), 1e-6); vec3 bent = abs(det) * normal + slope * min(1., most) * near; if (dot(bent, bent) > 1e-20) normal = normalize(bent); // a face seen edge on has no slopes
       }` : ''}
       ${f === 'object' ? `if (glass > 0.) { // no two panes hang quite straight
         vec3 pane = vec3(floor(vec2(mix(vCell.z, vCell.x, step(.5, vFace)), vCell.y) / vec2(1.6, 3.1) + vTint.a * 9.), vTint.a * 50.), tilt = vec3(hash(pane), hash(pane + 7.), hash(pane + 13.)) - .5; vec2 bow = textureLod(wornMap, vec2(vCell.x + vCell.z, vCell.y) * .035, 5.5).rr - textureLod(wornMap, vec2(vCell.y, vCell.x + vCell.z) * .035 + .4, 5.5).rr;

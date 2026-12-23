@@ -24,7 +24,7 @@ export class Post {
     void main() {
       vec3 p = spot(at); if (p.z > 220.) { gl_FragColor = vec4(0., 0., 0., 1.); return; }
       vec2 e = 1. / size; vec3 l = spot(at - vec2(e.x, 0.)), r = spot(at + vec2(e.x, 0.)), b = spot(at - vec2(0., e.y)), t = spot(at + vec2(0., e.y));
-      vec3 dx = abs(r.z - p.z) < abs(p.z - l.z) ? r - p : p - l, dy = abs(t.z - p.z) < abs(p.z - b.z) ? t - p : p - b, n = normalize(cross(dy, dx));
+      vec3 dx = abs(r.z - p.z) < abs(p.z - l.z) ? r - p : p - l, dy = abs(t.z - p.z) < abs(p.z - b.z) ? t - p : p - b, n = cross(dy, dx); n = dot(n, n) > 0. ? normalize(n) : vec3(0., 0., 1.);
       float turn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))) + turned) * 6.2832, sum = 0.; vec3 near3 = vec3(0.);
       const float N = 14.; float wide = 1.1 + p.z * .012;
       for (float i = 0.; i < N; i++) {
@@ -45,7 +45,7 @@ export class Post {
   private add = pass(`uniform sampler2D image, shade; uniform vec2 aside; uniform bool exact; void main() {
       vec2 p = at + aside, size = vec2(textureSize(image, 0)); vec3 c = exact ? texelFetch(image, ivec2(clamp(p * size, vec2(0.), size - 1.)), 0).rgb : texture2D(image, p).rgb;
       if (any(isnan(c)) || any(isinf(c))) c = vec3(0.);
-      c = min(c, vec3(30.)); vec4 a = texture2D(shade, p); vec3 own = c / max(max(c.r, max(c.g, c.b)), .01); c *= mix(vec3(a.a), vec3(1.), .12 * c / (c + .4));
+      c = min(c, vec3(30.)); vec4 a = texture2D(shade, p); if (any(isnan(a)) || any(isinf(a))) a = vec4(0., 0., 0., 1.); vec3 own = c / max(max(c.r, max(c.g, c.b)), .01); c *= mix(vec3(a.a), vec3(1.), .12 * c / (c + .4));
       gl_FragColor = vec4(c + a.rgb * own * .5, 1.); }`, { image: this.full.texture, shade: null, aside: new T.Vector2(), exact: false });
   private show = pass(`uniform sampler2D first, sum, glow; uniform float count, shine; void main() {
       vec3 c = texture2D(first, at).rgb; if (count > 0.) c = mix(c, texture2D(sum, at).rgb / count, smoothstep(0., 24., count));

@@ -145,7 +145,9 @@ export class Street {
     if (this.seen.distanceTo(camera.position) < 6) return false;
     if (cube.coordinateSystem !== r.coordinateSystem) { cube.coordinateSystem = r.coordinateSystem; cube.updateCoordinateSystem(); }
     cube.position.copy(camera.position); cube.updateMatrixWorld();
-    r.shadowMap.needsUpdate = true; r.setRenderTarget(cube.renderTarget, this.face); r.render(this.scene, cube.children[this.face] as T.Camera); r.setRenderTarget(null);
+    // without the sun itself: its glint on a window comes from the light
+    const disc = this.sky.material.uniforms.showSunDisc; disc.value = 0;
+    r.shadowMap.needsUpdate = true; r.setRenderTarget(cube.renderTarget, this.face); r.render(this.scene, cube.children[this.face] as T.Camera); r.setRenderTarget(null); disc.value = 1;
     if (++this.face < 6) return true;
     this.face = 0; this.seen.copy(camera.position);
     this.envMap?.dispose(); this.envMap = this.env.fromCubemap(cube.renderTarget.texture); this.scene.environment = this.envMap.texture;
