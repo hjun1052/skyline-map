@@ -47,6 +47,9 @@ const GONE = 2 | 0x80000 | 0x8000000, COLLAPSED = 0x400000;
 const UNSEEN = /TransportLine|TransportPath|TourLine|WaterPipe|ShipPath|FlightPath|CargoPath|Tunnel|ConnectionAI/;
 const ROAD_FALLBACK: [RegExp, string][] = [[/highway/i, 'Highway'], [/large|six|eight|8l|6l/i, 'Large Road'], [/medium|avenue|four|4l/i, 'Medium Road'], [/gravel|dirt/i, 'Gravel Road'], [/road|street|lane|alley|2l|3l/i, 'Basic Road']];
 
+/** trees have a layer of their own: windows don't reflect the ones close by, which would show up in every far tower */
+export const LEAVES = 1;
+
 export class City {
   readonly group = new T.Group();
   /** models the player's files don't have, by name */
@@ -487,6 +490,7 @@ export class City {
         for (const [n, a] of Object.entries(s.geometry!.attributes)) g.setAttribute(n, a);
         g.setAttribute('tint', new T.InstancedBufferAttribute(new Float32Array(4 * cap), 4));
         m = new T.InstancedMesh(g, s.material!, cap);
+        if (s.material!.userData.leafy) m.layers.set(LEAVES);
         m.receiveShadow = true; m.castShadow = shadow && !(s.material as T.MeshStandardMaterial).transparent;
         if (s.depth) m.customDepthMaterial = s.depth;
         this.live.set(k, m); this.group.add(m);
