@@ -33,6 +33,7 @@ export class Street {
       texColor += dusk * (blue * mix(1., .16, late) + glow * (1. - late)) + late * smoothstep(.993, 1., star) * smoothstep(.22, .05, length(off)) * smoothstep(.02, .3, up) * 1.4;
       gl_FragColor = vec4( texColor, 1.0 );`);
     const cast = this.sun.shadow; this.sun.castShadow = true; cast.mapSize.set(2048, 2048); cast.camera.near = 1; cast.camera.far = 260; cast.bias = -0.0004; cast.normalBias = 0.03;
+    this.sky.renderOrder = 9000;
     this.scene.add(this.sky, this.fill, this.sun, this.city.group);
     this.heading = place.heading; this.pitch = place.pitch ?? 0;
     this.pos.set(place.x, 0, -place.z);
@@ -42,6 +43,7 @@ export class Street {
   /** stands on the nearest road, looking along it the way that is closest to where one looked */
   async open() {
     await this.city.open();
+    if (this.frame === -1) return; // closed while it loaded
     const near = this.city.street(this.pos.x, -this.pos.z, 60);
     if (near) { this.pos.x = near.x; this.pos.z = -near.z; this.heading = near.heading + (Math.cos(near.heading - this.heading) < 0 ? Math.PI : 0); }
     this.pos.y = this.city.floor(this.pos.x, -this.pos.z, 1e5); this.frame = requestAnimationFrame(this.draw);

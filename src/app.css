@@ -1341,7 +1341,7 @@ body.nav-on .dir-pin-b { pointer-events: none; }
 .sv-view:active { cursor: grabbing; }
 .sv-view canvas { display: block; width: 100%; height: 100%; }
 .sv-head, .sv-time, .sv-miss, .sv-tip { position: absolute; margin: 0; background: rgba(32,33,36,.82); border-radius: 12px; }
-.sv-head { top: calc(12px + var(--safe-top, 0px)); left: 12px; display: flex; align-items: center; gap: 6px; padding: 6px 18px 6px 6px; max-width: calc(100vw - 24px); }
+.sv-head { z-index: 1; top: calc(12px + var(--safe-top, 0px)); left: 12px; display: flex; align-items: center; gap: 6px; padding: 6px 18px 6px 6px; max-width: calc(100vw - 24px); }
 .sv-head .icon-btn { color: #fff; }
 .sv-head .icon-btn:hover { background: rgba(255,255,255,.14); }
 .sv-head > div { min-width: 0; display: flex; flex-direction: column; }

@@ -72,7 +72,7 @@ export class City {
     const { net, buildings: b, props, trees } = s;
     for (let i = 1; i < net.segCount; i++) if (net.segFlags[i] & 1 && !(net.segFlags[i] & 2)) put(this.segs, (net.nodeX[net.segStart[i]] + net.nodeX[net.segEnd[i]]) / 2, (net.nodeZ[net.segStart[i]] + net.nodeZ[net.segEnd[i]]) / 2, i);
     for (let i = 1; i < net.nodeCount; i++) if (net.nodeFlags[i] & 1 && !(net.nodeFlags[i] & 2)) put(this.nodes, net.nodeX[i], net.nodeZ[i], i);
-    for (let i = 1; i < b.count; i++) if (b.flags[i] & 1 && !(b.flags[i] & GONE)) put(this.blds, b.posX[i], b.posZ[i], i);
+    for (let i = 1; i < b.flags.length; i++) if (b.flags[i] & 1 && !(b.flags[i] & GONE)) put(this.blds, b.posX[i], b.posZ[i], i);
     for (let i = 0; i < props.id.length; i++) put(this.props, props.x[i], props.z[i], i);
     for (let i = 0; i < trees.id.length; i++) put(this.treesIn, trees.x[i], trees.z[i], i);
   }
@@ -358,7 +358,7 @@ export class City {
     const m = groundMaterial(this.ground, mask);
     m.userData.mask = mask;
     const mesh = new T.Mesh(geo, m);
-    mesh.receiveShadow = true;
+    mesh.receiveShadow = true; mesh.renderOrder = 5000;
     return { mesh, h, cover, px };
   }
   private updateWater() {
@@ -484,14 +484,16 @@ export class City {
         for (const [n, a] of Object.entries(s.geometry!.attributes)) g.setAttribute(n, a);
         g.setAttribute('tint', new T.InstancedBufferAttribute(new Float32Array(4 * cap), 4));
         m = new T.InstancedMesh(g, s.material!, cap);
-        m.frustumCulled = false; m.receiveShadow = true; m.castShadow = shadow && !(s.material as T.MeshStandardMaterial).transparent;
+        m.receiveShadow = true; m.castShadow = shadow && !(s.material as T.MeshStandardMaterial).transparent;
         if (s.depth) m.customDepthMaterial = s.depth;
-        if ((s.material as T.MeshStandardMaterial).transparent) m.renderOrder = 1;
         this.live.set(k, m); this.group.add(m);
       }
       const tint = m.geometry.attributes.tint as T.InstancedBufferAttribute;
       l.forEach((o, i) => { o.matrix.toArray(m!.instanceMatrix.array as Float32Array, 16 * i); (tint.array as Float32Array).set(o.tint, 4 * i); });
       m.visible = true; m.count = l.length; m.instanceMatrix.needsUpdate = true; tint.needsUpdate = true;
+      m.computeBoundingSphere(); // what is out of sight is skipped
+      // nearest first, so that what they hide costs nothing; the ground and the sky come after them
+      m.renderOrder = (s.material as T.MeshStandardMaterial).transparent ? 1 : Math.min(...l.map((o) => Math.hypot(o.x - ex, o.z + ez)));
     }
   }
   private drop(k: string, m: T.InstancedMesh) { this.group.remove(m); m.geometry.dispose(); m.dispose(); this.live.delete(k); }

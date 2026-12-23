@@ -6,6 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { localHandler } from '../local/handler.ts';
 import type { SaveNet } from '../src/sim/net.ts';
 import { packMesh, packTexture, unpackMesh, unpackTexture, type Building, type Net } from '../src/street/assets.ts';
+import { City, type CityScene } from '../src/street/city.ts';
 import { levelled, rawHeight, waterLevel, type Terrain } from '../src/street/ground.ts';
 import { Dice } from '../src/street/place.ts';
 import { at, passes, Roads } from '../src/street/roads.ts';
@@ -44,6 +45,12 @@ near(spot(100, 100), 26, 1e-3, 'under the lot'); near(spot(40, 0), 30 - 0.58, 0.
 assert.ok(spot(40, 12) > 20.5 && spot(40, 12) < 30, 'a slope beside the road');
 const wet = 540 * size + 540; for (const k of [wet, wet + 1, wet + size, wet + size + 1]) ground.water[k] = 5;
 near(waterLevel(ground, 8, 8), 25, 1e-3, 'water'); assert.equal(waterLevel(ground, 400, 400), -Infinity);
+
+// ---- every building is placed, whatever its id: ids have gaps, so the highest is above the number of buildings
+const ids = [1, 2, 7], n = 10, flags = new Uint32Array(n); for (const i of ids) flags[i] = 1; flags[5] = 3;
+const none = { id: new Uint32Array(0), x: new Float32Array(0), z: new Float32Array(0) };
+const city = new City({ net: { segCount: 0, nodeCount: 0 }, buildings: { count: 4, flags, posX: new Float32Array(n), posZ: new Float32Array(n) }, props: none, trees: none } as unknown as CityScene, null as never, () => {});
+assert.deepEqual([...(city as unknown as { blds: Map<number, number[]> }).blds.values()].flat(), ids, 'buildings placed');
 
 // ---- the model server: this computer only, no paths, no guesses
 const server = http.createServer((q, s) => { localHandler(() => null)(q, s, () => s.writeHead(299).end()); });

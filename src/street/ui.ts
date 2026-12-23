@@ -65,6 +65,7 @@ export function createStreet(map: GlMap, button: HTMLElement, deps: StreetDeps) 
     document.body.append(el); document.body.classList.add('street-on'); el.focus();
     const $ = <E extends HTMLElement>(q: string) => el.querySelector<E>(q)!, load = $('.sv-load');
     const gone = () => root !== el;
+    el.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Escape') close(); }; // until there is something to walk through
     let street: Street;
     try {
       const [mod, s] = await Promise.all([import('./view'), new Promise<unknown>((ok) => { answers.set(++ask, ok); deps.worker.postMessage({ type: 'scenery', id: ask }); })]);
