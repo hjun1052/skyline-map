@@ -59,7 +59,7 @@ export function createStreet(map: GlMap, button: HTMLElement, deps: StreetDeps) 
     el.innerHTML = `<div class="sv-view"></div>
       <div class="sv-head"><button class="icon-btn" data-sv="close" aria-label="${esc(t('Back to the map'))}" title="${esc(t('Back to the map'))}"><svg viewBox="0 0 24 24"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/></svg></button><div><b></b><span>${esc([deps.city(), deps.saveDate()].filter(Boolean).join(' · '))}</span></div></div>
       <label class="sv-time"><svg viewBox="0 0 24 24"><path d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM11 1h2v3h-2zm0 19h2v3h-2zM1 11h3v2H1zm19 0h3v2h-3zM4.2 5.6l1.4-1.4 2.1 2.1-1.4 1.4zm12.1 12.1 1.4-1.4 2.1 2.1-1.4 1.4zM4.2 18.4l2.1-2.1 1.4 1.4-2.1 2.1zM16.3 6.3l2.1-2.1 1.4 1.4-2.1 2.1z"/></svg><input type="range" min="0" max="23.75" step="0.25" value="${hour}" aria-label="${esc(t('Time of day'))}"><output>${esc(clock(hour))}</output></label>
-      <p class="sv-tip">${esc(t('Drag to look around, click to walk there. W A S D also walk, Shift runs.'))}</p>
+      <p class="sv-tip">${esc(t('Drag to look around. Click an arrow or the road to move along the street, or use the arrow keys.'))}</p>
       <details class="sv-miss" hidden><summary></summary><ul></ul></details>
       <div class="sv-load" role="status"><b>${esc(t('Building the street from your game files…'))}</b><div class="sim-progress"><i></i></div></div>`;
     document.body.append(el); document.body.classList.add('street-on'); el.focus();
@@ -73,7 +73,7 @@ export function createStreet(map: GlMap, button: HTMLElement, deps: StreetDeps) 
       if (!s) { close(); explain(true); return; } // a .skysave has no buildings, props and trees to place
       const { terrainSize, ...rest } = s as CityScene & { terrainSize: number };
       street = view = new mod.Street($('.sv-view'), { ...rest, size: terrainSize }, { x, z, heading: map.getBearing() * Math.PI / 180, hour }, () => status());
-      await street.open();
+      if (!await street.open()) { close(); deps.toast(t('There is no street here')); return; }
     } catch (e) {
       console.error(e);
       if (!gone()) { close(); deps.toast(t('Street view could not be opened')); }
@@ -86,7 +86,7 @@ export function createStreet(map: GlMap, button: HTMLElement, deps: StreetDeps) 
     let missing = -1;
     function status() {
       if (gone() || !view) return;
-      const near = view.city.street(view.pos.x, -view.pos.z, 40), name = near && names?.get(near.seg);
+      const name = view.spot && names?.get(view.spot.seg);
       $('.sv-head b').textContent = name || t('Street view');
       if (view.city.missing.size === missing) return;
       missing = view.city.missing.size;
@@ -97,13 +97,15 @@ export function createStreet(map: GlMap, button: HTMLElement, deps: StreetDeps) 
     const names = (street.scenery as { names?: Map<number, string> }).names;
     status();
 
-    // looking and walking
+    // looking round and moving on
     const v = $('.sv-view'), fingers = new Map<number, [number, number]>();
     let moved = 0, spread = 0;
-    v.onpointerdown = (e) => { if (e.button) return; v.setPointerCapture(e.pointerId); if (!fingers.size) moved = 0; fingers.set(e.pointerId, [e.clientX, e.clientY]); spread = 0; el.focus({ preventScroll: true }); };
+    v.onpointerdown = (e) => { if (e.button) return; v.setPointerCapture(e.pointerId); if (!fingers.size) moved = 0; fingers.set(e.pointerId, [e.clientX, e.clientY]); spread = 0; street.mouse = null; el.focus({ preventScroll: true }); };
+    const spot = (e: PointerEvent): [number, number] => { const r = v.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2]; };
+    v.onpointerleave = () => { street.mouse = null; };
     v.onpointermove = (e) => {
       const p = fingers.get(e.pointerId);
-      if (!p) return;
+      if (!p) { if (e.pointerType === 'mouse') street.mouse = spot(e); return; }
       const dx = e.clientX - p[0], dy = e.clientY - p[1], turn = street.camera.fov * Math.PI / 180 / v.clientHeight;
       fingers.set(e.pointerId, [e.clientX, e.clientY]); moved += Math.abs(dx) + Math.abs(dy);
       if (fingers.size === 1) { street.look(-dx * turn, dy * turn); return; }
@@ -113,9 +115,7 @@ export function createStreet(map: GlMap, button: HTMLElement, deps: StreetDeps) 
     };
     v.onpointerup = v.onpointercancel = (e) => {
       if (!fingers.delete(e.pointerId) || fingers.size || moved > 6 || e.type !== 'pointerup') return;
-      const r = v.getBoundingClientRect();
-      street.goTo((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2);
-      $('.sv-tip')?.classList.add('done');
+      if (street.go(...spot(e))) $('.sv-tip')?.classList.add('done');
     };
     v.addEventListener('wheel', (e) => { e.preventDefault(); street.zoom(Math.exp(e.deltaY * 0.0012)); }, { passive: false });
     el.onkeydown = (e) => {

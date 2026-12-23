@@ -5,9 +5,21 @@ import { SunLight } from 'three/addons/lights/SunLight.js';
 import { City, type CityScene } from './city';
 import { shared } from './materials';
 import { Post } from './post';
+import { Glide, wrap, type Exit, type Leg, type Spot } from './streets';
 
-const EYE = 1.7;
+/** the camera's height, as on the car's roof; the arrows lie in a circle in front of it, so that every one is in the picture */
+const EYE = 2.4, AHEAD = 7, ROUND = 1.9;
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+type Aim = { exit: Exit } | { legs: Leg[] };
 export interface Place { x: number; z: number; heading: number; pitch?: number; hour?: number }
+
+/** a white shape lying on the road, seen through whatever is in front */
+function mark(shape: T.BufferGeometry, opacity: number) {
+  const m = new T.Mesh(shape, new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity, depthTest: false, depthWrite: false, fog: false, side: T.DoubleSide }));
+  m.renderOrder = 9500; return m;
+}
+const flat = (g: T.BufferGeometry) => g.rotateX(-Math.PI / 2);
+const CHEVRON = flat(new T.ShapeGeometry(new T.Shape([[0, 0.85], [1.15, -0.3], [1.15, -0.95], [0, 0.2], [-1.15, -0.95], [-1.15, -0.3]].map(([x, y]) => new T.Vector2(x, y)))));
 
 export class Street {
   readonly canvas = document.createElement('canvas');
@@ -16,7 +28,13 @@ export class Street {
   private post = new Post(); private sky = new Sky(); private sun = new SunLight(0xffffff, 3); private fill = new T.HemisphereLight(0xdce4ee, 0x968c7c, 1); private env: T.PMREMGenerator; private envMap: T.WebGLRenderTarget | null = null;
   heading: number; pitch: number; hour = 15;
   readonly pos = new T.Vector3(); readonly keys = new Set<string>(); private last = 0; private frame = 0; private size = new ResizeObserver(() => this.resize());
-  private target: T.Vector3 | null = null; private shaded = ''; private shade = 0; private times: number[] = [];
+  /** where on which street one stands, or is on the way to */
+  spot: Spot | null = null;
+  /** the pointer over the picture (-1 to 1), null when it is elsewhere */
+  mouse: [number, number] | null = null; private aim: Aim | null = null; private aimed = '';
+  private glide = new Glide(); private fastest = 14; private along: number | null = null; private legs: Leg[] = []; private jump = new T.Vector3(); private ease = 0;
+  private arrows = new T.Group(); private ring = mark(flat(new T.RingGeometry(0.75, 1.15, 40)), 0.75); private exits: Exit[] = [];
+  private shaded = ''; private shade = 0; private times: number[] = [];
   constructor(private host: HTMLElement, readonly scenery: CityScene, place: Place, progress: () => void) {
     this.renderer = new T.WebGLRenderer({ canvas: this.canvas, antialias: false, powerPreference: 'high-performance' });
     const r = this.renderer;
@@ -40,13 +58,18 @@ export class Street {
     this.setHour(place.hour ?? 15);
     this.size.observe(host); this.resize();
   }
-  /** stands on the nearest road, looking along it the way that is closest to where one looked */
-  async open() {
+  /** stands on the nearest street, looking along it the way that is closest to where one looked; false when there is none */
+  async open(): Promise<boolean> {
     await this.city.open();
-    if (this.frame === -1) return; // closed while it loaded
-    const near = this.city.street(this.pos.x, -this.pos.z, 60);
-    if (near) { this.pos.x = near.x; this.pos.z = -near.z; this.heading = near.heading + (Math.cos(near.heading - this.heading) < 0 ? Math.PI : 0); }
-    this.pos.y = this.city.floor(this.pos.x, -this.pos.z, 1e5); this.frame = requestAnimationFrame(this.draw);
+    if (this.frame === -1) return true; // closed while it loaded
+    const { streets } = this.city;
+    this.spot = this.city.nearest([this.pos.x, NaN, -this.pos.z], 250);
+    if (!this.spot) return false;
+    const exit = streets.toward(this.spot, this.heading, 9)!, [x, y, z] = streets.points(streets.step(this.spot, exit, 1), this.scenery.leftHand)[0];
+    this.heading = exit.heading; this.pos.set(x, y, -z);
+    this.scene.add(this.arrows, this.ring); this.point();
+    this.frame = requestAnimationFrame(this.draw);
+    return true;
   }
   close() { cancelAnimationFrame(this.frame); this.frame = -1; this.size.disconnect(); this.city.close(); this.envMap?.dispose(); this.env.dispose(); this.post.dispose(); this.renderer.dispose(); this.canvas.remove(); }
   private resize() { const { clientWidth: w, clientHeight: h } = this.host; if (!w || !h) return; this.renderer.setSize(w, h, false); this.post.resize(this.canvas.width, this.canvas.height); this.camera.aspect = w / h; this.camera.fov = w < h ? 80 : 65; this.camera.updateProjectionMatrix(); }
@@ -77,7 +100,7 @@ export class Street {
 
   /** the sky alone, around the origin */
   private scene2() { const s = new T.Scene(); this.sky.position.set(0, 0, 0); s.add(this.sky); return s; }
-  look(dx: number, dy: number) { this.heading += dx; this.pitch = Math.max(-1.45, Math.min(1.45, this.pitch + dy)); }
+  look(dx: number, dy: number) { this.ease = 0; this.heading += dx; this.pitch = Math.max(-1.45, Math.min(1.45, this.pitch + dy)); }
   /** draws fewer pixels on a computer that can't keep up */
   private pace(dt: number) {
     if (this.city.loading || dt >= 0.1) { this.times.length = 0; return; }
@@ -87,21 +110,84 @@ export class Street {
     if (mid > 0.024 && now > 0.6) { this.renderer.setPixelRatio(Math.max(0.6, now * 0.8)); this.resize(); }
   }
   zoom(by: number) { this.camera.fov = Math.max(20, Math.min(85, this.camera.fov * by)); this.camera.updateProjectionMatrix(); }
-  /** walks to the ground seen at a point of the picture (-1 to 1), at most 90 m at a time */
-  goTo(x: number, y: number) {
-    const from = this.camera.position, to = new T.Vector3(x, y, 0.5).unproject(this.camera).sub(from).normalize(), p = new T.Vector3();
-    for (let d = 1; d <= 90; d += 0.5) { p.copy(from).addScaledVector(to, d); if (p.y <= this.city.floor(p.x, -p.z, p.y)) break; }
-    this.target = p.clone();
+  /** what a click at a point of the picture leads to: an arrow, or the street seen there */
+  private pick(x: number, y: number): Aim | null {
+    const { city } = this, from = this.camera.position, to = new T.Vector3(x, y, 0.5).unproject(this.camera).sub(from).normalize(), p = new T.Vector3();
+    if (to.y < 0 && !this.glide.left) {
+      p.copy(from).addScaledVector(to, EYE / -to.y);
+      let best = 1.1, hit = -1;
+      this.arrows.children.forEach((a, i) => { const d = Math.hypot(a.position.x - p.x, a.position.z - p.z); if (d < best) { best = d; hit = i; } });
+      if (hit >= 0) return { exit: this.exits[hit] };
+    }
+    for (let d = 1; d <= 130; d += Math.max(0.5, d * 0.03)) {
+      p.copy(from).addScaledVector(to, d);
+      const floor = city.floor(p.x, -p.z, p.y);
+      if (p.y > floor) continue;
+      // along the streets, and no long way round to one that is only seen from here
+      const spot = city.nearest([p.x, floor, -p.z], 25), legs = spot && city.streets.route(this.here(), spot, 25 + d * 1.6);
+      return legs?.length ? { legs } : null;
+    }
+    return null;
+  }
+  /** the place on the street one is passing */
+  private here(): Spot { return this.glide.left && this.city.streets.nearest([this.pos.x, this.pos.y, -this.pos.z], this.legs.map((l) => l.seg), 40)?.spot || this.spot!; }
+  /** follows an arrow or goes to a place that was clicked; false when there is nothing there */
+  go(x: number, y: number): boolean {
+    const a = this.pick(x, y);
+    if (!a) return false;
+    if ('exit' in a) this.set(this.city.streets.step(this.spot!, a.exit, 15), 14, this.heading); else this.set(a.legs, 14, this.heading);
+    return true;
+  }
+  /** facing: the way one is to look when setting off, null when that goes on from where one is headed */
+  private set(legs: Leg[], fastest: number, facing: number | null) {
+    if (!legs.length) return;
+    const { streets } = this.city, points = streets.points(legs, this.scenery.leftHand), last = legs[legs.length - 1];
+    if (facing !== null) {
+      const [x, y, z] = points[0], next = points.find((p) => Math.hypot(p[0] - x, p[2] - z) > 0.5) ?? points[0];
+      this.ease = wrap(Math.atan2(next[0] - x, next[2] - z) - facing);
+      this.jump.set(x, y, -z).sub(this.pos).negate(); this.along = null; this.legs = legs; this.glide.start(points);
+    } else { this.legs = [...this.legs.slice(-4), ...legs]; this.glide.extend(points); }
+    this.fastest = Math.max(fastest, this.glide.left / 2.5);
+    this.spot = { seg: last.seg, s: last.to };
   }
   private walk(dt: number) {
-    const k = this.keys, f = (k.has('w') || k.has('arrowup') ? 1 : 0) - (k.has('s') || k.has('arrowdown') ? 1 : 0), r = (k.has('d') ? 1 : 0) - (k.has('a') ? 1 : 0), turn = (k.has('arrowright') ? 1 : 0) - (k.has('arrowleft') ? 1 : 0);
+    const k = this.keys, on = (...l: string[]) => l.some((x) => k.has(x)) ? 1 : 0, f = on('w', 'arrowup') - on('s', 'arrowdown'), turn = on('d', 'arrowright') - on('a', 'arrowleft'), { streets } = this.city;
+    if (turn) this.ease = 0;
     this.heading += turn * dt * 1.6;
-    if (this.target) {
-      const dx = this.target.x - this.pos.x, dz = this.target.z - this.pos.z, d = Math.hypot(dx, dz), v = Math.min(d, Math.max(6, d * 3) * dt);
-      if (f || r || d < 0.3) this.target = null; else { this.pos.x += dx / d * v; this.pos.z += dz / d * v; }
+    if (f) {
+      const to = this.heading + (f < 0 ? Math.PI : 0), back = this.glide.left > 0 && this.along !== null && Math.abs(wrap(this.along - to)) > 2;
+      if (back) { this.spot = this.here(); this.glide.stop(); }
+      if (this.glide.left < 8) { const exit = streets.toward(this.spot!, to, 1.3); if (exit) this.set(streets.step(this.spot!, exit, 9), k.has('shift') ? 28 : 11, this.glide.left ? null : to); }
+      if (this.glide.left < 25) this.fastest = k.has('shift') ? 28 : 11;
     }
-    if (f || r) { const v = (k.has('shift') ? 26 : 7) * dt / Math.hypot(f, r), s = Math.sin(this.heading), c = Math.cos(this.heading); this.pos.x += (s * f + c * r) * v; this.pos.z += (-c * f + s * r) * v; }
-    const y = this.city.floor(this.pos.x, -this.pos.z, this.pos.y); this.pos.y += (y - this.pos.y) * Math.min(1, dt * 8);
+    const e = this.ease * Math.min(1, dt * 4); this.ease -= e; this.heading += e;
+    const m = this.glide.left ? this.glide.move(dt, still.matches ? 1e5 : this.fastest) : null;
+    if (m) {
+      // the view turns with the street
+      if (this.along !== null) { const d = wrap(m.heading - this.along); if (Math.abs(d) < 1) this.heading += d; }
+      this.along = m.heading; this.jump.multiplyScalar(still.matches ? 0 : Math.exp(-dt * 3));
+      this.pos.set(m.at[0], m.at[1], -m.at[2]).add(this.jump);
+      if (!this.glide.left) this.along = null;
+    } else if (this.jump.lengthSq() > 1e-6) { const was = this.jump.clone(); this.jump.multiplyScalar(Math.exp(-dt * 6)); this.pos.add(this.jump).sub(was); }
+    this.point();
+  }
+  /** the arrows on the ground, and the ring where a click would lead */
+  private point() {
+    const at = `${this.spot!.seg} ${this.spot!.s} ${!this.glide.left}`;
+    if (at !== this.arrows.name) {
+      this.arrows.name = at; this.exits = this.glide.left ? [] : this.city.streets.exits(this.spot!);
+      for (const a of this.arrows.children) (a as T.Mesh<T.BufferGeometry, T.Material>).material.dispose();
+      this.arrows.clear();
+      for (const x of this.exits) { const a = mark(CHEVRON, 0.8); a.rotation.y = -x.heading; this.arrows.add(a); }
+    }
+    this.exits.forEach((x, i) => { const a = this.arrows.children[i] as ReturnType<typeof mark>, hot = this.aim && 'exit' in this.aim && this.aim.exit === x; a.position.set(this.pos.x + Math.sin(this.heading) * AHEAD + Math.sin(x.heading) * ROUND, this.pos.y + 0.05, this.pos.z - Math.cos(this.heading) * AHEAD - Math.cos(x.heading) * ROUND); a.scale.setScalar(hot ? 0.8 : 0.62); a.material.opacity = hot ? 1 : 0.8; });
+    const key = this.mouse ? `${this.mouse} ${this.pos.x.toFixed(1)} ${this.pos.z.toFixed(1)} ${this.heading.toFixed(3)} ${this.pitch.toFixed(3)} ${this.camera.fov} ${at}` : '';
+    if (key !== this.aimed) {
+      this.aimed = key; this.aim = this.mouse && this.pick(...this.mouse);
+      const l = this.aim && 'legs' in this.aim ? this.aim.legs : null;
+      if ((this.ring.visible = !!l)) { const p = this.city.streets.points(l!, this.scenery.leftHand), [x, y, z] = p[p.length - 1]; this.ring.position.set(x, y + 0.05, -z); }
+      this.host.style.cursor = this.aim ? 'pointer' : '';
+    }
   }
   private draw = (now: number) => {
     if (this.frame === -1) return;

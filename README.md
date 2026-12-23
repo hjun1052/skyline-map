@@ -72,7 +72,7 @@ npm run build
 npm run local
 ```
 
-Open a `.cslmap` export, add the save it was made from (**City data**), then click the person button at the right edge and a spot on the map. If the game isn't found in your Steam libraries, name its folder: `npm run local -- --game "/path/to/Cities_Skylines"`. `npm run dev` works too (set `CS_GAME_DIR` for another folder).
+Open a `.cslmap` export, add the save it was made from (**City data**), then click the person button at the right edge and a street on the map. You move along the streets: click an arrow or the road ahead, or use the arrow keys; drag to look around. If the game isn't found in your Steam libraries, name its folder: `npm run local -- --game "/path/to/Cities_Skylines"`. `npm run dev` works too (set `CS_GAME_DIR` for another folder).
 
 The city stands as it was when the game was saved. There are no vehicles or people yet, and anything whose Workshop item you don't have is listed instead of drawn.
 

@@ -9,7 +9,8 @@ import { packMesh, packTexture, unpackMesh, unpackTexture, type Building, type N
 import { City, type CityScene } from '../src/street/city.ts';
 import { levelled, rawHeight, waterLevel, type Terrain } from '../src/street/ground.ts';
 import { Dice } from '../src/street/place.ts';
-import { at, passes, Roads } from '../src/street/roads.ts';
+import { at, passes, Roads, type V3 } from '../src/street/roads.ts';
+import { Glide, Streets } from '../src/street/streets.ts';
 
 const near = (a: number, b: number, tol: number, what: string) => assert.ok(Math.abs(a - b) <= tol, `${what}: ${a}, expected ${b}`);
 
@@ -45,6 +46,24 @@ near(spot(100, 100), 26, 1e-3, 'under the lot'); near(spot(40, 0), 30 - 0.58, 0.
 assert.ok(spot(40, 12) > 20.5 && spot(40, 12) < 30, 'a slope beside the road');
 const wet = 540 * size + 540; for (const k of [wet, wet + 1, wet + size, wet + size + 1]) ground.water[k] = 5;
 near(waterLevel(ground, 8, 8), 25, 1e-3, 'water'); assert.equal(waterLevel(ground, 400, 400), -Infinity);
+
+// ---- moving along streets: 1 -(1)- 2 -(2)- 3 is one street with a bend at 2; at 3 it meets (3) north and (4) east, planted in the middle
+const node: V3[] = [[0, 0, 0], [0, 0, 0], [50, 0, 0], [100, 0, 0], [100, 0, 80], [200, 0, 0]], ends: Record<number, [number, number]> = { 1: [1, 2], 2: [3, 2], 3: [3, 4], 4: [3, 5] };
+const web = new Streets({ line: (s) => ends[s] ? [node[ends[s][0]], node[ends[s][1]]] : null, nodes: (s) => ends[s], at: (n) => [1, 2, 3, 4, 9].filter((s) => ends[s]?.includes(n)), aside: (s) => s === 4 ? 5 : 0 });
+const E = Math.PI / 2, start = { seg: 1, s: 20 };
+assert.deepEqual(web.exits(start).map((e) => +e.heading.toFixed(3)), [+E.toFixed(3), -(+E.toFixed(3))], 'two ways along a street');
+assert.deepEqual(web.step(start, web.toward(start, E, 1)!, 40), [{ seg: 1, from: 20, to: 50 }, { seg: 2, from: 50, to: 40 }], 'on through the bend');
+assert.deepEqual(web.step(start, web.toward(start, E, 1)!, 500).at(-1), { seg: 2, from: 50, to: 0 }, 'not past a junction');
+assert.equal(web.step(start, web.toward(start, E, 1)!, 76).at(-1)!.to, 0, 'nor to just short of one');
+const cross = { seg: 2, s: 0 };
+assert.equal(web.exits(cross).length, 3); assert.equal(web.toward(cross, 0, 1)!.seg, 3); assert.equal(web.toward(cross, Math.PI, 1), null, 'no street that way');
+const way = web.route(start, { seg: 3, s: 30 }, 200)!;
+assert.deepEqual(way.map((l) => l.seg), [1, 2, 3]); assert.equal(web.route(start, { seg: 3, s: 30 }, 100), null, 'too far round');
+assert.deepEqual(web.nearest([103, 0, 2], [1, 2, 3, 4], 20)!.spot.s, 0, 'the junction itself'); assert.equal(web.nearest([50, 0, 60], [1, 2], 20), null);
+const drive = [{ seg: 4, from: 0, to: 100 }]; near(web.points(drive, false)[0][2], -5, 1e-6, 'right of the planted middle'); near(web.points(drive, true)[0][2], 5, 1e-6, 'left with left-hand traffic');
+const g = new Glide(); g.start(web.points(way, false)); let far = 0, turnMost = 0, was: { at: V3; heading: number } | null = null;
+for (let i = 0; i < 3000 && g.left; i++) { const m = g.move(1 / 60, 14)!; far = Math.max(far, Math.min(Math.abs(m.at[2]), Math.abs(m.at[0] - 100))); if (was) turnMost = Math.max(turnMost, Math.abs(m.heading - was.heading)); was = m; }
+near(was!.at[2], 30, 0.05, 'gets there'); assert.ok(far < 3, 'stays on the street'); assert.ok(turnMost < 0.2, `turns gently (${turnMost})`);
 
 // ---- every building is placed, whatever its id: ids have gaps, so the highest is above the number of buildings
 const ids = [1, 2, 7], n = 10, flags = new Uint32Array(n); for (const i of ids) flags[i] = 1; flags[5] = 3;

@@ -7,6 +7,7 @@ import { levelled, paint, rawHeight, waterLevel, type Lot, type Strip, type Terr
 import { Grass, water, waterMaterial } from './cover';
 import { decalGeometry, family, geometry, groundMaterial, lampLit, LAMPS, material, modelGeometry, shadowMaterial, shared, texture, type Family, type Ground3, type Textures } from './materials';
 import { alongRoad, Dice, modelAt, onLot, onMap, type Item } from './place';
+import { Streets, type Spot } from './streets';
 import { at as onCurve, bend, passes, Roads, type Bent, type Piece, type V3 } from './roads';
 
 export type CityScene = Scenery & Terrain;
@@ -407,19 +408,19 @@ export class City {
     return best;
   }
 
-  /** the road nearest to a spot: where its middle is, and which way it runs */
-  street(x: number, z: number, reach: number): { seg: number; x: number; z: number; heading: number } | null {
-    let best = reach, out = null;
-    const i = cellOf(x), j = cellOf(z);
-    for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) for (const seg of this.segs.get(key(a, b)) ?? []) {
-      if (!/Road|Pedestrian/.test(this.roads.info(seg)?.ai ?? '')) continue;
-      const line = this.strip(seg)!.line;
-      for (let q = 0; q + 1 < line.length; q++) {
-        const p = line[q], r = line[q + 1], ex = r[0] - p[0], ez = r[2] - p[2], u = Math.max(0, Math.min(1, ((x - p[0]) * ex + (z - p[2]) * ez) / (ex * ex + ez * ez || 1))), d = Math.hypot(x - p[0] - ex * u, z - p[2] - ez * u);
-        if (d < best && Math.hypot(ex, ez) > 0.5) { best = d; out = { seg, x: p[0] + ex * u, z: p[2] + ez * u, heading: Math.atan2(ex, ez) }; }
-      }
-    }
-    return out;
+  /** the streets one can go along: roads and paths, not tunnels */
+  readonly streets = new Streets({
+    line: (seg) => { const i = this.roads.info(seg); return i && /Road|Pedestrian/.test(i.ai) ? this.strip(seg)!.line.map(([x, y, z]): V3 => [x, y - (i.pavementWidth && i.pavementWidth < i.halfWidth ? 0.3 : 0), z]) : null; },
+    // the lane next to the middle, unless lanes run over the middle itself
+    aside: (seg) => { let best = Infinity; for (const l of this.roads.info(seg)!.lanes) if (l.type & 1) { if (Math.abs(l.pos) - l.width / 2 < 0.6) return 0; best = Math.min(best, Math.abs(l.pos)); } return best < 1e3 ? best : 0; },
+    nodes: (seg) => [this.s.net.segStart[seg], this.s.net.segEnd[seg]],
+    at: (node) => this.roads.at.get(node) ?? [],
+  });
+  /** the place on a street closest to a point (height ignored when it isn't a number) */
+  nearest(at: V3, reach: number): Spot | null {
+    const i = cellOf(at[0]), j = cellOf(at[2]), r = Math.ceil(reach / CELL) + 1, segs: number[] = [];
+    for (let a = i - r; a <= i + r; a++) for (let b = j - r; b <= j + r; b++) segs.push(...this.segs.get(key(a, b)) ?? []);
+    return this.streets.nearest(at, segs, reach)?.spot ?? null;
   }
 
   // ---- every so often
