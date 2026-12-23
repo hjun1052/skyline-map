@@ -5,6 +5,7 @@ import { HALF } from '../geo';
 import { locale, t } from '../i18n';
 import type { Above } from './above';
 import type { CityScene } from './city';
+import { modelInfo } from './models';
 
 const EARTH = 40075016.68557849, SRC = 'satellite';
 /** the widest and the closest squares that are photographed (2.4 km and 76 m); wider ones, up to WIDE, are put together from four smaller ones */
@@ -134,12 +135,12 @@ export function createSatellite(map: GlMap, deps: { able: () => Promise<boolean>
 
   let asked = 0, ready: Promise<boolean> | null = null;
   async function prepare(): Promise<boolean> {
-    const mine = turn, [s, info, mod] = await Promise.all([deps.scene(), fetch('/local/info').then((r) => r.text()), import('./above')]);
+    const mine = turn, [s, info, mod] = await Promise.all([deps.scene(), modelInfo(), import('./above')]);
     if (!s || turn !== mine) return false;
     const made = new mod.Above(s, hour);
     await made.open();
     if (turn !== mine) { made.close(); return false; }
-    above = made; const name = `satellite-${LOOK}-${px}-${mark(s)}-${info.length}`;
+    above = made; const name = `satellite-${LOOK}-${px}-${mark(s)}-${JSON.stringify(info).length}`;
     try {
       for (const old of (await caches.keys()).filter((k) => k.startsWith('satellite-') && k !== name).slice(0, -(CITIES - 1))) await caches.delete(old);
       const c = await caches.open(name), kept = (await c.keys()).map((r) => new URL(r.url).pathname.slice('/satellite/'.length));

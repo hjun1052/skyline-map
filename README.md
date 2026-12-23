@@ -54,7 +54,7 @@ The dev server also lists the exports in your CSLMapView folder on the start scr
 | `npm run dev` | Dev server with hot reload |
 | `npm run build` | Type check and production build into `dist/` |
 | `npm run preview` | Serve the production build |
-| `npm run local` | Serve the production build with the models of your own game, for street view (below) |
+| `npm run local` | Serve the production build and find the models of your own game for street view (below) |
 | `npm run check` | Geometry, transit-time, pricing and file-finder self-checks |
 | `npm run check:i18n` | Checks all supported translations and their placeholders |
 | `npm run check:data` | Runs 11 data checks (routing, transit, tolls, districts, reach…) on the sample city |
@@ -64,15 +64,15 @@ The dev server also lists the exports in your CSLMapView folder on the start scr
 
 ### Street view with your own game
 
-Street view puts you on a street of your city, with the buildings, roads, trees and props of the game. The models are read from the Cities: Skylines and Workshop files on your computer and never leave it, which is why this doesn't work on the public site. Skyline Map neither contains nor uploads any of them.
+Street view puts you on a street of your city, with the buildings, roads, trees and props of the game. The models are read from the Cities: Skylines and Workshop files on your computer, by your browser, and never leave it. Skyline Map neither contains nor uploads any of them.
 
-```bash
-npm ci
-npm run build
-npm run local
-```
+1. Open a `.cslmap` export and add the save it was made from (**City data**).
+2. Click the person button at the right edge. The first time on each visit it asks for your game: drop Steam's `steamapps` folder on the page. To find it, right-click Cities: Skylines in Steam, choose **Manage → Browse local files** and go up two folders. The game's own folder and Steam's `workshop` folder, dropped one after the other, work as well.
+3. Click a street on the map.
 
-Open a `.cslmap` export, add the save it was made from (**City data**), then click the person button at the right edge and a street on the map. You move along the streets: click an arrow or the road ahead, or use the arrow keys; drag to look around. The small map in the corner shows where you are; click a street on it to go there. If the game isn't found in your Steam libraries, name its folder: `npm run local -- --game "/path/to/Cities_Skylines"`. `npm run dev` works too (set `CS_GAME_DIR` for another folder).
+You move along the streets: click an arrow or the road ahead, or use the arrow keys; drag to look around. The small map in the corner shows where you are; click a street on it to go there.
+
+When you run Skyline Map on your computer, `npm run local` (after `npm ci` and `npm run build`) finds the game by itself, so there is no folder to drop. If it isn't in your Steam libraries, name its folder: `npm run local -- --game "/path/to/Cities_Skylines"`. `npm run dev` works too (set `CS_GAME_DIR` for another folder).
 
 **Satellite** in the layer button turns the map into satellite pictures of the city, with every vehicle where it was when the game was saved, and road names, places and transit lines on top. The pictures are taken on your computer with the same models, starting with what is on screen: a street takes seconds, the whole map about a minute and a half on a recent Mac. They are kept in the browser, for each save and time of day (slider at the bottom).
 
@@ -85,7 +85,7 @@ The city stands as it was when the game was saved. There are no vehicles or peop
 | `src/` | The app. Parsing, map building and routing run in a Web Worker (`worker.ts`, `build.ts`, `router.ts`); the page handles the map and UI (`main.ts` and the `*-ui.ts` files) |
 | `src/sim/` | Readers for game saves (`.crp`) and TM:PE data |
 | `src/street/` | Street view and satellite pictures: roads, buildings and ground in 3D (three.js) |
-| `local/` | Reads the game's own model files on your computer and serves them to street view (`npm run local`) |
+| `local/` | Reads the game's own model files, in the browser or for `npm run local` |
 | `tools/` | Check scripts and the blog generator |
 | `docs/` | How features work ([architecture.md](docs/architecture.md)), save-file data ([sim-data.md](docs/sim-data.md)) and research notes |
 | `public/` | Static files: icons, fonts, showcase screenshots and the sample city |

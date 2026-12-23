@@ -2,7 +2,8 @@
 // and drops what is left behind.
 import * as T from 'three';
 import type { Scenery } from '../sim/scenery';
-import { unpackMesh, unpackTexture, type Building, type Ground, type Kind, type Mat, type MeshData, type Model, type Net, type Prefab, type Prop, type Tree, type Vehicle } from './assets';
+import { dataOf, groundOf, prefabsOf } from './models';
+import { unpackMesh, unpackTexture, type Building, type Kind, type Mat, type MeshData, type Model, type Net, type Prefab, type Prop, type Tree, type Vehicle } from './assets';
 import { levelled, paint, rawHeight, waterLevel, type Lot, type Strip, type Terrain } from './ground';
 import { Grass, water, waterMaterial } from './cover';
 import { decalGeometry, family, geometry, groundMaterial, lampLit, LAMPS, material, modelGeometry, shadowMaterial, shared, texture, type Family, type Ground3, type Textures } from './materials';
@@ -92,7 +93,7 @@ export class City {
 
   async open(above = false) {
     if (above) { this.above = { half: 0, fine: 1 }; this.land = this.survey(); }
-    const g = await fetch('/local/ground?theme=' + encodeURIComponent(this.s.environment)).then((r) => r.json()) as Ground;
+    const g = await groundOf(this.s.environment);
     const tex = async (k: string | null, fallback: number) => k ? this.texture(k, true, 2048) : this.plain(fallback);
     const [grass, pavement, gravel, ruined, cliff, road] = await Promise.all([tex(g.tex.grass, 0x5d6f35), tex(g.tex.pavement, 0x8b8982), tex(g.tex.gravel, 0x8a8071), tex(g.tex.ruined, 0x6a5a44), tex(g.tex.cliff, 0x77706a), tex(g.tex.road, 0x55565a)]);
     this.fixed = Object.values(g.tex).filter((k) => k !== null);
@@ -150,7 +151,7 @@ export class City {
     const wait: Promise<void>[] = [], fresh: string[] = [];
     for (const k of new Set(keys)) if (!this.prefabs.has(k)) { const p = this.asking.get(k); if (p) wait.push(p); else fresh.push(k); }
     if (fresh.length) {
-      const p = fetch('/local/prefabs', { method: 'POST', body: JSON.stringify(fresh) }).then((r) => { if (!r.ok) throw new Error('prefabs ' + r.status); return r.json(); }).then((l: (Prefab | null)[]) => { fresh.forEach((k, i) => { this.prefabs.set(k, l[i]); this.asking.delete(k); }); });
+      const p = prefabsOf(fresh).then((l) => { fresh.forEach((k, i) => { this.prefabs.set(k, l[i]); this.asking.delete(k); }); });
       for (const k of fresh) this.asking.set(k, p);
       wait.push(p);
     }
@@ -166,7 +167,7 @@ export class City {
   }
   private find = (kind: Kind, name: string) => this.prefabs.get(`${kind}/${name}`);
 
-  private data(k: string, near: () => number) { return this.queue.add(async () => { const r = await fetch('/local/data/' + k); if (!r.ok) throw new Error(`${k}: ${r.status}`); return r.arrayBuffer(); }, near); }
+  private data(k: string, near: () => number) { return this.queue.add(() => dataOf(k), near); }
   private mesh(k: string, near = () => 0) { let m = this.meshes.get(k); if (!m) this.meshes.set(k, m = this.data(k, near).then(unpackMesh)); return m; }
   private texture(k: string, colour: boolean, max: number, near = () => 0) {
     let t = this.textures.get(k);
