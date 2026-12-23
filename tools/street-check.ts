@@ -48,6 +48,9 @@ const lot = { info: { flatten: true } as Building, x: 100, y: 26, z: 100, mx: 10
 const h = levelled(ground, 0, -100, 200, 100, [lot], [{ info: type, line: [[0, 30, 0], [80, 30, 0]] }]), spot = (x: number, z: number) => h[((z + 100) / 2) * 101 + x / 2];
 near(spot(100, 100), 26, 1e-3, 'under the lot'); near(spot(40, 0), 30 - 0.58, 0.02, 'under the road'); near(spot(40, -60), 20, 1e-3, 'far away');
 assert.ok(spot(40, 12) > 20.5 && spot(40, 12) < 30, 'a slope beside the road');
+// a bridge leaves the ground below it where it is, even above a road, and cuts through a hill that is higher than itself
+const bridge = { ...type, flatten: false, lower: true } as Net, over = (y: number, road: number | null) => levelled(ground, 0, -100, 200, 100, [], [{ info: bridge, line: [[0, y, 0], [80, y, 0]] }, ...road === null ? [] : [{ info: type, line: [[0, road, 0], [80, road, 0]] as V3[] }]])[50 * 101 + 20];
+near(over(30, null), 20, 1e-3, 'under a bridge'); near(over(30, 21), 21 - 0.58, 0.02, 'a road under a bridge'); near(over(15, null), 15 - 0.58, 0.02, 'a hill in the way of a bridge');
 const wet = 540 * size + 540; for (const k of [wet, wet + 1, wet + size, wet + size + 1]) ground.water[k] = 5;
 near(waterLevel(ground, 8, 8), 25, 1e-3, 'water'); assert.equal(waterLevel(ground, 400, 400), -Infinity);
 
