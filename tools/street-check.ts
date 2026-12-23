@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { localHandler } from '../local/handler.ts';
+import { momTrack, parts, readObj, track } from '../local/mom.ts';
 import type { SaveNet } from '../src/sim/net.ts';
 import { packMesh, packTexture, unpackMesh, unpackTexture, type Building, type Net } from '../src/street/assets.ts';
 import { City, type CityScene } from '../src/street/city.ts';
@@ -93,4 +94,18 @@ try {
   assert.equal((await ask('/local/info', 'evil.example'))[0], 403, 'another site\'s name'); assert.equal((await ask('/local/info', 'localhost.evil.example'))[0], 403);
   assert.equal((await ask('/local/data/..%2f..%2fetc%2fpasswd'))[0], 404); assert.equal((await ask('/index.html'))[0], 299, 'other pages pass through');
 } finally { server.close(); }
+// ---- Metro Overhaul Mod: its tracks by name, and its loose models
+assert.equal(track('Metro Track'), null); assert.equal(track('Basic Road'), null);
+assert.deepEqual(track('Metro Track Elevated NoBar'), { steel: false, station: false, place: 'Elevated', width: '10m', oneWay: false, bar: false });
+assert.deepEqual(track('Steel Metro Station Track Ground Large Dual Island'), { steel: true, station: true, place: 'Ground', width: '31m', oneWay: false, bar: false });
+assert.ok(parts(track('Metro Track Ground')!).segments.includes('Ground_Fence') && !parts(track('Metro Track Ground NoBar')!).segments.includes('Ground_Fence'));
+{
+  const own = { ai: 'MetroTrackAI', lanes: [], segments: [{ model: { mesh: 'm', mat: { shader: 'Custom/Net/TrainBridge', tex: {}, color: {}, float: {} } } }], nodes: [] } as unknown as Net, asked: string[] = [];
+  const t = momTrack('Metro Track Elevated NoBar', (n) => { asked.push(n); return own; }, (path) => /Rail_LOD|Rail\.obj|MainTex/.test(path) ? path : null)!;
+  assert.deepEqual(asked, ['Metro Track Elevated 01']); assert.equal(t.halfWidth, 5); assert.ok(t.segments.length && t.segments.every((s) => /Rail\.obj$/.test(s.model.mesh)), 'files that are not there are left out');
+  assert.equal(momTrack('Metro Track Tunnel', () => own, () => null), own, 'tunnels stay the game\'s');
+  const square = readObj('v 0 0 0\nv 2 0 0\nv 2 0 2\nv 0 0 2\nvt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nvn 0 1 0\nf 1/1/1 2/2/1 3/3/1 4/4/1\n', false);
+  assert.deepEqual([...square.index], [0, 1, 2, 0, 2, 3]); assert.equal(square.pos.length, 12); assert.deepEqual([...square.tangent.subarray(0, 3)], [1, 0, 0]); assert.equal(square.color[1], 0);
+}
+
 console.log('street checks passed');

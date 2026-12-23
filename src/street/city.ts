@@ -94,7 +94,7 @@ export class City {
     const info = [...names].map((n, i) => {
       if (!n || !used.has(i)) return null;
       const own = this.prefabs.get('net/' + n) as Net | null | undefined;
-      if (own) return UNSEEN.test(own.ai) ? null : own;
+      if (own) return UNSEEN.test(own.ai) && !/slope/i.test(n) ? null : own; // the way down into a tunnel is out in the open
       const like = ROAD_FALLBACK.find(([r]) => r.test(n))?.[1];
       this.missing.add(n);
       return !like || /tunnel|slope/i.test(n) ? null : (/elevated|bridge/i.test(n) && this.prefabs.get(`net/${like} Elevated`) || this.prefabs.get('net/' + like) || null) as Net | null;
@@ -300,7 +300,7 @@ export class City {
       if (!f || (far && f === 'wire')) return;
       let d: MeshData;
       try { d = await this.mesh(m.mesh, near); } catch { return; }
-      const t = m.mat.tex, id = [f, t._MainTex, t._APRMap, t._XYSMap, p.color, info.pavement, info.gravel].join();
+      const t = m.mat.tex, id = [m.mat.shader, t._MainTex, t._APRMap, t._XYSMap, p.color, info.pavement, info.gravel].join();
       let g = byMat.get(id);
       if (!g) byMat.set(id, g = { f, mat: m.mat, info, tint: p.color, bent: [] });
       g.bent.push(bend(p, d));
@@ -310,7 +310,7 @@ export class City {
       const nv = bent.reduce((n, b) => n + b.pos.length / 3, 0), ni = bent.reduce((n, b) => n + b.index.length, 0), all: Bent = { pos: new Float32Array(3 * nv), normal: new Float32Array(3 * nv), tangent: new Float32Array(4 * nv), uv: new Float32Array(2 * nv), index: new Uint32Array(ni) };
       let v = 0, i = 0;
       for (const b of bent) { all.pos.set(b.pos, 3 * v); all.normal.set(b.normal, 3 * v); all.tangent.set(b.tangent, 4 * v); all.uv.set(b.uv, 2 * v); for (let q = 0; q < b.index.length; q++) all.index[i + q] = b.index[q] + v; v += b.pos.length / 3; i += b.index.length; }
-      const { material: m } = await this.materialFor(mat, f, near, tint, info.pavement ? 'pavement' : info.gravel ? 'gravel' : 'grass'), mesh = new T.Mesh(geometry(all, 1), m);
+      const { material: m } = await this.materialFor(mat, f, near, tint, f === 'bridge' ? (/Train/.test(mat.shader) ? 'gravel' : 'pavement') : info.pavement ? 'pavement' : info.gravel ? 'gravel' : 'grass'), mesh = new T.Mesh(geometry(all, 1), m);
       mesh.receiveShadow = true; mesh.castShadow = f === 'bridge' && !far;
       out.add(mesh);
     }));
@@ -415,7 +415,7 @@ export class City {
 
   /** the streets one can go along: roads and paths, not tunnels */
   readonly streets = new Streets({
-    line: (seg) => { const i = this.roads.info(seg); return i && /Road|Pedestrian/.test(i.ai) ? this.strip(seg)!.line.map(([x, y, z]): V3 => [x, y - (i.pavementWidth && i.pavementWidth < i.halfWidth ? 0.3 : 0), z]) : null; },
+    line: (seg) => { const i = this.roads.info(seg); return i && /Road|Pedestrian/.test(i.ai) && !/Tunnel/.test(i.ai) ? this.strip(seg)!.line.map(([x, y, z]): V3 => [x, y - (i.pavementWidth && i.pavementWidth < i.halfWidth ? 0.3 : 0), z]) : null; },
     // the lane next to the middle, unless lanes run over the middle itself
     aside: (seg) => { let best = Infinity; for (const l of this.roads.info(seg)!.lanes) if (l.type & 1) { if (Math.abs(l.pos) - l.width / 2 < 0.6) return 0; best = Math.min(best, Math.abs(l.pos)); } return best < 1e3 ? best : 0; },
     nodes: (seg) => [this.s.net.segStart[seg], this.s.net.segEnd[seg]],

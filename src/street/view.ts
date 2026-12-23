@@ -15,7 +15,9 @@ const STILL = 64, DENSE = 1.5;
 const DOME = Array.from({ length: STILL * 3 / 4 }, (_, i) => { const y = 0.1 + 0.9 * (i + 0.5) / (STILL * 3 / 4), a = i * 2.39996, w = Math.sqrt(1 - y * y); return new T.Vector3(Math.cos(a) * w, y, Math.sin(a) * w); });
 /** how strong the sky is against the sun */
 const SKY = 0.85;
-const UP = new T.Vector3(0, 1, 0), still = matchMedia('(prefers-reduced-motion: reduce)');
+/** how much of the sky one sees from a usual spot in a street */
+const OPEN = 0.7;
+const UP = new T.Vector3(0, 1, 0), v3 = new T.Vector3(), still = matchMedia('(prefers-reduced-motion: reduce)');
 type Aim = { exit: Exit } | { legs: Leg[] };
 export interface Place { x: number; z: number; heading: number; pitch?: number; hour?: number }
 
@@ -34,7 +36,7 @@ export class Street {
   readonly canvas = document.createElement('canvas');
   readonly renderer: T.WebGLRenderer; readonly scene = new T.Scene(); readonly camera = new T.PerspectiveCamera(65, 1, 0.2, 9000);
   readonly city: City;
-  private post = new Post(); private sky = new Sky(); private sun = new SunLight(0xffffff, 3); private fill = new T.HemisphereLight(0xdce4ee, 0x968c7c, 1); private env: T.PMREMGenerator; private envMap: T.WebGLRenderTarget | null = null;
+  private post = new Post(); private sky = new Sky(); private sun = new SunLight(0xffffff, 3); private fill = new T.HemisphereLight(0xdce4ee, 0x968c7c, 1); private glow = new T.LightProbe(); private env: T.PMREMGenerator; private envMap: T.WebGLRenderTarget | null = null;
   heading: number; pitch: number; hour = 15;
   readonly pos = new T.Vector3(); readonly keys = new Set<string>(); private last = 0; private frame = 0; private size = new ResizeObserver(() => this.resize());
   /** where on which street one stands, or is on the way to */
@@ -65,7 +67,7 @@ export class Street {
       gl_FragColor = vec4( texColor, 1.0 );`);
     const cast = this.sun.shadow; this.sun.castShadow = true; cast.mapSize.set(2048, 2048); cast.camera.near = 1; cast.camera.far = 260; cast.bias = -0.0004; cast.normalBias = 0.03;
     this.sky.renderOrder = 9000;
-    this.scene.add(this.sky, this.fill, this.sun, this.city.group);
+    this.scene.add(this.sky, this.fill, this.glow, this.sun, this.city.group);
     this.heading = place.heading; this.pitch = place.pitch ?? 0;
     this.pos.set(place.x, 0, -place.z);
     this.setHour(place.hour ?? 15);
@@ -93,7 +95,7 @@ export class Street {
   private resize() { const { clientWidth: w, clientHeight: h } = this.host; if (!w || !h) return; this.renderer.setSize(w, h, false); const k = this.scale * Math.min(1, DENSE / this.renderer.getPixelRatio()); this.post.resize(Math.round(this.canvas.width * k), Math.round(this.canvas.height * k), this.canvas.width, this.canvas.height); this.shown = ''; this.camera.aspect = w / h; this.camera.fov = w < h ? 80 : 65; this.camera.updateProjectionMatrix(); }
 
   setHour(h: number) {
-    this.hour = h;
+    this.hour = h; this.post.forget();
     // a sun that rises in the east at 6 and stands 55 degrees high at noon; three's z points south
     const t = (h - 6) / 12 * Math.PI, up = Math.sin(t) * Math.sin(55 * Math.PI / 180), dir = new T.Vector3(Math.cos(t), up, Math.sin(t) * 0.57).normalize(), day = T.MathUtils.smoothstep(dir.y, -0.08, 0.25);
     const u = this.sky.material.uniforms;
@@ -120,17 +122,20 @@ export class Street {
     this.renderer.autoClear = clear; this.renderer.readRenderTargetPixels(spots, 0, 0, DOME.length, 1, cs); spots.dispose();
     // a camera's white balance takes half the blue out of the shade
     this.dome = DOME.map((_, i) => { const c = [0, 1, 2].map((k) => Math.min(6, cs[4 * i + k])), g = 0.21 * c[0] + 0.72 * c[1] + 0.07 * c[2]; return new T.Color(...c.map((v) => v * 0.45 + g * 0.55) as [number, number, number]); });
+    // the same light all at once: what falls on a surface facing any way
+    const sh = this.glow.sh.zero(), band = new Array<number>(9);
+    DOME.forEach((d, i) => { T.SphericalHarmonics3.getBasisAt(d, band); band.forEach((b, k) => sh.coefficients[k].addScaledVector(v3.setFromColor(this.dome[i]), b * SKY * 2 * Math.PI / DOME.length)); });
     eye.lookAt(-dir.x, 0.045, -dir.z); this.renderer.setRenderTarget(rt); this.renderer.render(sky, eye); this.renderer.readRenderTargetPixels(rt, 0, 0, 16, 1, px); this.renderer.setRenderTarget(null); rt.dispose(); this.scene.add(this.sky);
     const mean = [0, 1, 2].map((c) => { let n = 0; for (let i = 0; i < 16; i++) n += px[4 * i + c] / 16; return n; }), haze = new T.Color(mean[0], mean[1], mean[2]).multiplyScalar(0.9);
     this.scene.fog = new T.FogExp2(haze, 0.0004);
   }
 
-  /** one of the lights of a picture. While moving: the sun, and the sky as an even glow. Standing still, every fourth picture has the sun, from
+  /** one of the lights of a picture. While moving: the sun, and all of the sky at once, without its shadows. Standing still, every fourth picture has the sun, from
    * somewhere on its face, and the others one place of the sky each, with its shadows: added up that is how daylight falls into a street */
   private lamp(n: number) {
     const { sun, fill, toSun, sunlight } = this, m = n - 1, k = m - 1 - Math.floor(m / 4);
-    fill.intensity = this.ambient * 1.35; fill.color.setHex(0xdce4ee); fill.groundColor.setHex(0x968c7c);
-    if (n) { fill.intensity = this.ambient; fill.color.multiplyScalar(0.22); fill.groundColor.multiplyScalar(0.8); }
+    fill.intensity = this.ambient; fill.color.setHex(0xdce4ee).multiplyScalar(0.22); fill.groundColor.setHex(0x968c7c).multiplyScalar(0.8);
+    this.glow.intensity = n ? 0 : OPEN; shared.glint.value = n && m % 4 ? 0 : 1;
     if (!n || m % 4 === 0) {
       if (n) sun.position.set(1, 0, 0).applyAxisAngle(UP, m * 2.4).multiplyScalar(Math.sqrt(spread(m / 4 + 1, 2)) * 0.9).addScaledVector(toSun, 100); else sun.position.copy(toSun).multiplyScalar(100);
       sun.color.copy(sunlight.color); sun.intensity = sunlight.intensity * (n ? 4 : 1);
@@ -262,10 +267,10 @@ export class Street {
     if (!same || post.count < STILL) {
       const first = !same;
       // what windows reflect comes first: the pictures after it all have it
-      if (same && !post.count) { this.lamp(0); if (this.around()) return; }
+      if (same && !post.count) { this.lamp(0); if (this.around()) return; renderer.shadowMap.needsUpdate = true; post.render(renderer, this.scene, camera, true, true); }
       this.lamp(first ? 0 : post.count + 1);
       // while moving, new shadows every third frame are enough
-      if (!first || more || ++this.shade >= 3) { renderer.shadowMap.needsUpdate = true; this.shade = 0; }
+      if (!first || more || ++this.shade >= 3) { renderer.shadowMap.needsUpdate = true; this.shade = first ? 0 : 3; }
       post.render(renderer, this.scene, camera, first);
       if (post.count % 4 === 0) this.shown = '';
     }

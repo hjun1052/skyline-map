@@ -77,10 +77,11 @@ export function decalGeometry(m: Mat): T.BufferGeometry {
 export interface Ground3 { grass: T.Texture; pavement: T.Texture; gravel: T.Texture; ruined: T.Texture; cliff: T.Texture; road: T.Texture; tiling: { grass: number; pavement: number; gravel: number; ruined: number; cliff: number } }
 /** shared by every material: how dark it is outside, 0-1, and the seconds since the view opened */
 export const LAMPS = 28;
-export const shared = { night: { value: 0 }, time: { value: 0 }, lamps: { value: Array.from({ length: LAMPS }, () => new T.Vector4()) }, lampCount: { value: 0 } };
+export const shared = { night: { value: 0 }, /** whether the light is one with a glint: the sky's is in the reflections already */ glint: { value: 1 }, time: { value: 0 }, lamps: { value: Array.from({ length: LAMPS }, () => new T.Vector4()) }, lampCount: { value: 0 } };
 
 // One pixel without a value, or brighter than a picture can hold, would spread through everything that is blurred out of it: the reflections, and from
 // there the whole street turns black and stays so. No material may hand one on.
+T.ShaderChunk.lights_physical_pars_fragment = 'uniform float glint;\n' + T.ShaderChunk.lights_physical_pars_fragment.replace('irradiance * specularBRDF', 'glint * irradiance * specularBRDF');
 T.ShaderChunk.opaque_fragment = `if (any(isnan(outgoingLight)) || any(isinf(outgoingLight))) outgoingLight = vec3(0.);\noutgoingLight = min(outgoingLight, vec3(64.));\n${T.ShaderChunk.opaque_fragment}`;
 
 /** wear and tear: soft blotches (r), fine grain (g), cracks (b) and long streaks (a), drawn once, repeated without a seam */
@@ -100,7 +101,7 @@ export function wear(r: T.WebGLRenderer) {
 
 /** the street lamps nearby, added to a material's own lighting: three's lights would cost far more for as many */
 export function lampLit(s: { uniforms: Record<string, unknown>; fragmentShader: string }) {
-  Object.assign(s.uniforms, { lamps: shared.lamps, lampCount: shared.lampCount });
+  Object.assign(s.uniforms, { lamps: shared.lamps, lampCount: shared.lampCount, glint: shared.glint });
   s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform vec4 lamps[${LAMPS}]; uniform int lampCount;`).replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
     if (lampCount > 0) {
       vec3 place = cameraPosition - (vec4(vViewPosition, 0.) * viewMatrix).xyz, face = (vec4(normal, 0.) * viewMatrix).xyz, sum = vec3(0.);
@@ -114,6 +115,8 @@ export function lampLit(s: { uniforms: Record<string, unknown>; fragmentShader: 
     }`);
 }
 
+/** how much of what is around shows in things that aren't glass */
+const GLOSS = '.55';
 const CLOSE = `vec3 close(sampler2D m, vec2 p, float k) {
         // the game's ground textures are made for a camera high up: near the eye a finer copy adds the grain they lack
         float near = 1. - smoothstep(4., 26., distance(vSpot, cameraPosition)); vec3 c = texture2D(m, p).rgb;
@@ -207,7 +210,7 @@ export function material(f: Family, tex: Textures, ground: Ground3, tint: number
       ${f === 'tree' ? 'material.specularColor = vec3(0.); material.specularF90 = 0.;' : ''} material.specularColorBlended = material.specularColor;`)
       .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
       #ifdef USE_ENVMAP
-      radiance *= mix(1., 1. / max(envMapIntensity, .01), max(glass, shine * shine * .5));
+      radiance *= mix(${GLOSS}, 1., max(glass, shine * shine * .5)) / max(envMapIntensity, .01);
       #endif`);
     if (f === 'object' && tex.mask) fs = fs.replace('#include <emissivemap_fragment>', `
       if (aci.b > .48) {
@@ -217,7 +220,9 @@ export function material(f: Family, tex: Textures, ground: Ground3, tint: number
         totalEmissiveRadiance += (on.x + on.y) * up * mix(vec3(1., .62, .3), vec3(.85, .92, 1.), warm * warm * .8) * (.25 + own.rgb) * .9;
       } else totalEmissiveRadiance += own.rgb * smoothstep(.02, .3, aci.b) * mix(.12, 2., night);`);
     // light goes through leaves: one lit from behind glows, and none is quite dark; nor do they shine like paint
-    if (f === 'tree') fs = fs.replace('#include <lights_physical_pars_fragment>', T.ShaderChunk.lights_physical_pars_fragment.replace('float dotNL = saturate( dot( geometryNormal, directLight.direction ) );', 'float dotNL = dot( geometryNormal, directLight.direction ); dotNL = .22 + ( dotNL > 0. ? .68 : -.5 ) * dotNL;'));
+    if (f === 'tree') fs = fs.replace('#include <lights_physical_pars_fragment>', T.ShaderChunk.lights_physical_pars_fragment.replace('float dotNL = saturate( dot( geometryNormal, directLight.direction ) );', 'float dotNL = dot( geometryNormal, directLight.direction ); dotNL = .22 + ( dotNL > 0. ? .68 : -.5 ) * dotNL;'))
+      // and the sky, all at once, lights them the same on every side
+      .replace('#include <lights_fragment_begin>', T.ShaderChunk.lights_fragment_begin.replace('getLightProbeIrradiance( lightProbe, geometryNormal )', 'getLightProbeIrradiance( lightProbe, viewMatrix[ 1 ].xyz )'));
     s.fragmentShader = fs;
     lampLit(s);
   };
@@ -254,7 +259,8 @@ export function groundMaterial(g: Ground3, mask: T.Texture): T.Material {
       own = mix(own, close(soilMap, at * tileA.w, 6.3), cover.b); own = mix(own, close(gravelMap, at * tileA.z, 6.3), cover.g); own = mix(own, close(pavedMap, at * tileA.y, 6.3), cover.r);
       vec4 w1 = texture2D(wornMap, at * .017), w2 = texture2D(wornMap, at.yx * .11); own *= (.82 + .36 * w1.r) * (.88 + .24 * w2.r) * (1. - .4 * w2.b * cover.r);
       own *= mix(.55 + .9 * texture2D(wornMap, at * .21).g, 1., max(cover.r, cover.g)); own = mix(own, own * vec3(1.18, 1.05, .72), smoothstep(.5, .75, w1.r) * .5 * (1. - max(cover.r, cover.g)));
-      diffuseColor.rgb = own;`);
+      diffuseColor.rgb = own;`)
+      .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>\nradiance *= ${GLOSS} / max(envMapIntensity, .01);`);
     lampLit(s);
   };
   m.customProgramCacheKey = () => 'ground';

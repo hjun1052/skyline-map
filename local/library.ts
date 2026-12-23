@@ -4,12 +4,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { UnityGame, type Fields, type Material, type Ref } from './unity';
 import { Package, type GameObject } from './package';
+import { MOM, momTrack, readObj } from './mom';
 import { packMesh, packTexture, type Building, type FlagTest, type Ground, type Info, type Kind, type LaneItem, type Mat, type Model, type Net, type PlacedItem, type Prefab, type Prop, type Tree } from '../src/street/assets';
 
 export interface Folders { game: string; workshop: string | null; addons: string | null }
 
-/** where a mesh, material or texture lives: in the game's files or in a package */
-type Src = { game: Ref } | { pack: Package; sum: string };
+/** where a mesh, material or texture lives: in the game's files, in a package, or loose in a mod's folder */
+type Src = { game: Ref } | { pack: Package; sum: string } | Loose;
+type Loose = { file: string; flows: boolean };
 
 const CLASS: Record<Kind, string> = { building: 'BuildingInfo', prop: 'PropInfo', tree: 'TreeInfo', net: 'NetInfo' };
 const flags = (f: Fields, req: string, forb: string): FlagTest => [f[req] ?? 0, f[forb] ?? 0, f[`${req}2`] ?? 0, f[`${forb}2`] ?? 0];
@@ -48,7 +50,7 @@ export class Library {
 
   // ------------------------------------------------------------ keys and binary data
   private key(kind: 'm' | 't', s: Src): string {
-    const id = kind + ('game' in s ? `${s.game.file.name}:${s.game.id}` : `${s.pack.file}:${s.sum}`);
+    const id = kind + ('file' in s ? s.file : 'game' in s ? `${s.game.file.name}:${s.game.id}` : `${s.pack.file}:${s.sum}`);
     let k = this.keyOf.get(id);
     if (!k) { k = kind + this.keyOf.size.toString(36); this.keyOf.set(id, k); this.keys.set(k, s); }
     return k;
@@ -57,10 +59,11 @@ export class Library {
   data(key: string): Uint8Array | null {
     const s = this.keys.get(key);
     if (!s) return null;
+    if ('file' in s) return key[0] === 'm' ? packMesh(readObj(fs.readFileSync(s.file, 'latin1'), s.flows)) : packTexture({ kind: 3, w: 0, h: 0, mips: 1, data: fs.readFileSync(s.file) });
     if (key[0] === 'm') return packMesh('game' in s ? this.game.mesh(s.game) : s.pack.mesh(s.sum));
     return packTexture('game' in s ? this.game.texture(s.game) : s.pack.texture(s.sum));
   }
-  private mat(s: Src): Mat | null {
+  private mat(s: Exclude<Src, Loose>): Mat | null {
     const id = 'game' in s ? `${s.game.file.name}:${s.game.id}` : `${s.pack.file}:${s.sum}`;
     let m = this.mats.get(id);
     if (m === undefined) {
@@ -75,7 +78,7 @@ export class Library {
     return m;
   }
   private model(p: { mesh: Src | null; mat: Src | null } | null): Model | null {
-    if (!p?.mesh || !p.mat) return null;
+    if (!p?.mesh || !p.mat || 'file' in p.mat) return null;
     const mat = this.mat(p.mat);
     return mat && { mesh: this.key('m', p.mesh), mat };
   }
@@ -128,7 +131,13 @@ export class Library {
       }
       return this.build(kind, info, { mesh: m?.mesh ? { game: m.mesh } : null, mat: m?.mat ? { game: m.mat } : null }, this.gameReader, ai);
     }
-    const dot = name.indexOf('.');
+    const dot = name.indexOf('.'), mod = this.folders.get(MOM);
+    if (kind === 'net' && mod) {
+      const t = momTrack(name, (n) => this.prefab('net', n) as Net | null, (p, flows = false) => { const file = path.join(mod, p); return fs.existsSync(file) ? this.key(p.endsWith('.obj') ? 'm' : 't', { file, flows }) : null; });
+      if (t) return t;
+    }
+    // the mod also turns train stations into metro stations and the other way round: the same building on other tracks
+    if (kind === 'building' && name.includes('_XANALOGX_')) return this.prefab(kind, name.slice(0, name.indexOf('_XANALOGX_')));
     if (dot < 0) return null;
     for (const pack of this.packages(name.slice(0, dot))) {
       const e = pack.entries.find((x) => x.type === 1 && x.name === name.slice(dot + 1));

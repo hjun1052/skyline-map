@@ -86,7 +86,7 @@ export function water(t: Terrain, i: number, j: number, material: T.Material): T
 export function waterMaterial(colour: number[]): T.Material {
   const c = new T.Color().setRGB(colour[0] ?? 0.09, colour[1] ?? 0.13, colour[2] ?? 0.15), m = new T.MeshStandardMaterial({ color: c, roughness: 0.06, metalness: 0, transparent: true, envMapIntensity: 5 });
   m.onBeforeCompile = (s) => {
-    s.uniforms.time = shared.time;
+    s.uniforms.time = shared.time; s.uniforms.glint = shared.glint;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float depth; varying float vDeep; varying vec3 vSpot;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvDeep = depth; vSpot = position;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
       varying float vDeep; varying vec3 vSpot; uniform float time;
