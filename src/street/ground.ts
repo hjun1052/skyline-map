@@ -49,8 +49,9 @@ export function levelled(t: Terrain, x0: number, z0: number, size: number, n: nu
       if (d < SLOPE) out[k] += (l.y - out[k]) * (1 - smooth(d / SLOPE));
     });
   }
-  // nearest road wins at every point: its height inside, a slope back to the terrain beside it
-  const near = new Float32Array(w * w).fill(Infinity), level = new Float32Array(w * w), sunk = new Uint8Array(w * w);
+  // nearest road wins at every point: its height inside, a slope back to the terrain beside it. What only lowers the ground
+  // (`lower` without `flatten`: bridges, elevated roads) cuts through a hill in its way and leaves what lies below it alone
+  const near = new Float32Array(w * w).fill(Infinity), level = new Float32Array(w * w), sunk = new Uint8Array(w * w), cut = new Float32Array(w * w).fill(Infinity), most = cut.slice();
   for (const { info, line } of strips) {
     if (!info.flatten && !info.lower) continue;
     const hw = info.halfWidth, r = hw + SLOPE, covered = info.segments.length > 0;
@@ -58,16 +59,19 @@ export function levelled(t: Terrain, x0: number, z0: number, size: number, n: nu
       const a = line[i], b = line[i + 1], ex = b[0] - a[0], ez = b[2] - a[2], len = ex * ex + ez * ez || 1e-6;
       each(Math.min(a[0], b[0]) - r, Math.min(a[2], b[2]) - r, Math.max(a[0], b[0]) + r, Math.max(a[2], b[2]) + r, (k, x, z) => {
         const u = Math.max(0, Math.min(1, ((x - a[0]) * ex + (z - a[2]) * ez) / len)), d = Math.hypot(x - a[0] - ex * u, z - a[2] - ez * u) - hw;
-        if (d >= SLOPE || d >= near[k]) return;
+        if (d >= SLOPE) return;
+        if (!info.flatten) { const y = a[1] + (b[1] - a[1]) * u - 0.03 - (covered ? UNDER * smooth(-d / 1.5) : 0); if (d <= 0) most[k] = Math.min(most[k], y); else if (out[k] > y) cut[k] = Math.min(cut[k], y + (out[k] - y) * smooth(d / SLOPE)); return; }
+        if (d >= near[k]) return;
         near[k] = d; level[k] = a[1] + (b[1] - a[1]) * u; sunk[k] = covered ? 1 : 0;
       });
     }
   }
   for (let k = 0; k < out.length; k++) {
     const d = near[k];
-    if (d === Infinity) continue;
-    if (d > 0) out[k] += (level[k] - 0.03 - out[k]) * (1 - smooth(d / SLOPE));
-    else out[k] = level[k] - (sunk[k] ? 0.03 + UNDER * smooth(-d / 1.5) : 0);
+    if (d > 0) out[k] = Math.min(out[k], cut[k]);
+    if (d > 0 && d < Infinity) out[k] += (level[k] - 0.03 - out[k]) * (1 - smooth(d / SLOPE));
+    else if (d <= 0) out[k] = level[k] - (sunk[k] ? 0.03 + UNDER * smooth(-d / 1.5) : 0);
+    out[k] = Math.min(out[k], most[k]);
   }
   return out;
 }
@@ -100,7 +104,7 @@ export function paint(g: CanvasRenderingContext2D | OffscreenCanvasRenderingCont
   g.setTransform(k, 0, 0, k, -x0 * k, -z0 * k);
   g.lineJoin = g.lineCap = 'round';
   for (const { info, line } of strips) {
-    if (!info.pavement && !info.gravel) continue;
+    if (info.lower || !info.pavement && !info.gravel) continue; // a bridge has its own
     g.strokeStyle = info.pavement ? '#f00' : '#0f0';
     g.lineWidth = info.halfWidth * 2 + (info.segments.length ? 0.6 : 0);
     g.beginPath();
