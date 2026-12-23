@@ -275,6 +275,8 @@ export interface SaveData {
   /** in-game date and time (SimulationMetaData.m_currentDateTime), ISO without zone */
   gameDate: string | null;
   cityName: string | null;
+  /** the map theme's base environment (SimulationMetaData.m_environment): Sunny, North, Tropical, Europe, Winter */
+  environment: string;
   /** the city drives on the left (SimulationMetaData.m_invertTraffic == True; the game treats Undefined as right-hand) */
   leftHandTraffic: boolean;
   /** byte offset of each manager's begin tag, in stream order */
@@ -292,7 +294,9 @@ export function openSaveData(bytes: Uint8Array): SaveData {
   if (s.obj() !== 'SimulationMetaData') throw new SaveError('not-save', 'missing simulation metadata');
   if (!SUPPORTED_FORMATS.includes(version)) throw new SaveError('unsupported-version', `save format ${version}`);
   // SimulationMetaData.Serialize
-  s.ustr(); s.ustr(); s.ustr(); s.ustr(); s.bool(); s.bool(); s.i64();
+  s.ustr(); // city id
+  const environment = s.ustr() ?? '';
+  s.ustr(); s.ustr(); s.bool(); s.bool(); s.i64();
   s.ustr(); // map name
   const nOverride = s.i32();
   if (nOverride < 0 || nOverride > 100000) throw new SaveError('corrupt', 'bad metadata');
@@ -326,7 +330,7 @@ export function openSaveData(bytes: Uint8Array): SaveData {
     if (at < 0) continue; // a manager this save doesn't have
     sections.set(m, at); from = at + 1;
   }
-  return { bytes, version, gameDate, cityName: null, leftHandTraffic: invertTraffic === 2, sections, modData };
+  return { bytes, version, gameDate, cityName: null, environment, leftHandTraffic: invertTraffic === 2, sections, modData };
 }
 
 /**

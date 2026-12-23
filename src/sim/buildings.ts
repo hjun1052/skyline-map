@@ -12,6 +12,8 @@ export interface SaveBuildings {
   count: number;
   /** Building.m_flags (Created = 1, CustomName = 8, Untouchable = 0x10, Completed = 0x10000, Active = 0x20000, Abandoned = 0x40000, Collapsed = 0x400000, ...) */
   flags: Uint32Array;
+  /** Building.m_flags2 */
+  flags2: Uint32Array;
   /** index into prefabNames (PrefabCollection<BuildingInfo> simulation index) */
   prefab: Uint16Array;
   /** BuildingInfo names by simulation index; null for indices no building uses */
@@ -41,7 +43,8 @@ export function readBuildings(sd: SaveData): SaveBuildings {
 
   const flags = new Uint32Array(N);
   s.eaU32(N - 1, flags.subarray(1));
-  s.eaU32(N - 1); // m_flags2
+  const flags2 = new Uint32Array(N);
+  s.eaU32(N - 1, flags2.subarray(1));
   const ids: number[] = [];
   for (let i = 1; i < N; i++) if (flags[i]) ids.push(i);
   const n = ids.length;
@@ -98,7 +101,7 @@ export function readBuildings(sd: SaveData): SaveBuildings {
   }
   endSection(s, end, 'BuildingManager');
 
-  return { count: n, flags, prefab, prefabNames, posX, posY, posZ, angle, width, length, citizenUnits, level, happiness, problems1, problems2 };
+  return { count: n, flags, flags2, prefab, prefabNames, posX, posY, posZ, angle, width, length, citizenUnits, level, happiness, problems1, problems2 };
 }
 
 const f = Math.fround;

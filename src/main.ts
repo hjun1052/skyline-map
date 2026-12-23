@@ -21,6 +21,7 @@ import { createSim, type TrafficMode, type TrafficStyle } from './sim-ui';
 import { createSchematic } from './schematic-view';
 import { createContextStore, createContextEditor, moneyField, parseMoney, describeRule } from './context-ui';
 import { bottomSheet, isPhone } from './sheet';
+import { createStreet } from './street/ui';
 import { mouseScrollRows } from './hscroll';
 import { mountFindFile } from './findfile';
 import { listRecent, rememberMap, rememberSave, forget, recentId, type Recent, type MapFormat } from './recent';
@@ -168,6 +169,7 @@ worker.onmessage = (e) => {
   else if (m.type === 'reach') reach.onResult(m);
   else if (m.type === 'closure' || m.type === 'closureReach') closure.onMessage(m);
   else if (m.type === 'sim' || m.type === 'simProgress' || m.type === 'skysave' || m.type === 'commute' || m.type === 'riders' || m.type === 'follow' || m.type === 'flow' || m.type === 'brief') sim.onMessage(m);
+  else if (m.type === 'scenery') street.onMessage(m);
   else if (m.type === 'contours') { (map.getSource('contours') as GeoJSONSource).setData(m.fc); state.contoursLoaded = true; }
 };
 function requestContours() { state.contoursLoaded = true; worker.postMessage({ type: 'contours', interval: 10, major: 50 }); }
@@ -679,6 +681,7 @@ $('panelBody').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.
 map.on('click', (e) => {
   if (!state.city || nav.isActive()) return;
   hideCtx();
+  if (street.click(e)) return;
   if (measure.isActive()) { measure.click(e); return; }
   if (reach.isActive()) { reach.click([e.lngLat.lng, e.lngLat.lat]); return; }
   if (discoveries.isActive()) return;
@@ -813,6 +816,10 @@ const sim = createSim(map, {
   selectLine: (id) => selectLine(id, true),
   onOpen: () => { closeDrawer(); closePanel(); hideCtx(); if (dir.isOpen()) dir.close(); if (reach.isActive()) reach.close(); if (measure.isActive()) measure.close(); if (timelapse.isActive()) timelapse.close(); discoveries.close(); closure.close(); },
 });
+const street = createStreet(map, $('streetBtn'), {
+  worker, toast, city: () => state.city?.meta.name ?? null, saveDate: () => sim.saveDate(), openSave: () => sim.pick(),
+  onOpen: () => { sim.close(); closeDrawer(); closePanel(); hideCtx(); if (dir.isOpen()) dir.close(); if (reach.isActive()) reach.close(); if (measure.isActive()) measure.close(); if (timelapse.isActive()) timelapse.close(); discoveries.close(); closure.close(); },
+});
 $('simMenu').onclick = () => sim.open();
 $('openSave').onclick = () => sim.pick();
 $('simChip').onclick = () => sim.toggle();
@@ -859,10 +866,10 @@ map.on('contextmenu', (e) => {
   ctxPlace = { label: placeLabelAt(e.point), ll: [e.lngLat.lng, e.lngLat.lat], ...roadAt(e.point) };
   const [x, z] = fromLngLat(e.lngLat.lng, e.lngLat.lat);
   ctx.innerHTML = `<div class="ctx-title">${esc(ctxPlace.label === t('Dropped pin') ? `x ${Math.round(x)}, z ${Math.round(z)}` : ctxPlace.label)}</div>
-    ${canRoute() ? `<button data-c="from">${t('Directions from here')}</button>${dir.canAddStop() ? `<button data-c="stop">${t('Add stop here')}</button>` : ''}<button data-c="to">${t('Directions to here')}</button>` : ''}<button data-c="measure">${t('Measure distance')}</button>${canRoute() ? `<button data-c="reach">${t('How far can I get from here?')}</button>` : ''}`;
+    ${canRoute() ? `<button data-c="from">${t('Directions from here')}</button>${dir.canAddStop() ? `<button data-c="stop">${t('Add stop here')}</button>` : ''}<button data-c="to">${t('Directions to here')}</button>` : ''}<button data-c="measure">${t('Measure distance')}</button>${canRoute() ? `<button data-c="reach">${t('How far can I get from here?')}</button>` : ''}${sim.saveDate() !== null && !isPhone() ? `<button data-c="street">${t('Street view here')}</button>` : ''}`;
   const r = map.getContainer().getBoundingClientRect();
   ctx.style.left = Math.min(e.point.x + r.left, innerWidth - 230) + 'px';
-  ctx.style.top = Math.min(e.point.y + r.top, innerHeight - 170) + 'px';
+  ctx.style.top = Math.min(e.point.y + r.top, innerHeight - 210) + 'px';
   ctx.hidden = false;
 });
 ctx.addEventListener('click', (e) => {
@@ -871,6 +878,7 @@ ctx.addEventListener('click', (e) => {
   hideCtx();
   if (c === 'measure') return measure.open(ctxPlace.ll);
   if (c === 'reach') return reach.open(ctxPlace.ll);
+  if (c === 'street') return void street.enter(ctxPlace.ll);
   if (c === 'stop') { dir.addStop(ctxPlace); return; }
   c === 'from' ? dir.setFrom(ctxPlace) : dir.setTo(ctxPlace);
 });

@@ -20,6 +20,7 @@ import { readGrids } from './grids';
 import { readTmpe, TMPE_UNLIMITED_KMH, type TmpeData } from './tmpe';
 import { buildRules, type SimRules } from './rules';
 import { md5 } from './md5';
+import { sceneryOf, type Scenery } from './scenery';
 import { validate, M, type Validation } from './validate';
 import type { SavePrefabs } from '../lane-infer';
 import { laneInfo } from '../build';
@@ -114,6 +115,10 @@ export interface SimData {
   /** citizens and vehicles added up per building, road and line (sim/people.ts); kept in the worker, which answers the page
    *  one building at a time, 'commute' (stripped before the result goes to the page, and not in a .skysave) */
   people?: SimPeople;
+  /** where everything stands, for the street view (scenery.ts); kept in the worker like `people` until the page asks ('scenery') */
+  scenery?: Scenery;
+  /** set by the worker: it holds this save's `scenery` */
+  street?: boolean;
   /** set by the worker: it holds this save's `people` and answers 'commute' (false for a .skysave, which has none) */
   commute?: boolean;
   /** set by the worker with `commute`: citizens on the move, and how many of them it can show ('follow') */
@@ -219,7 +224,7 @@ export async function loadSim(buf: ArrayBuffer, city: CityData, step: (s: string
     const cityStats = tryRead('city', () => readCityStats(sd, v.verdict === 'match' ? undefined : city.parks));
     const g = tryRead('grids', () => readGrids(sd));
     const grids = g ? { landValue: g.landValue, noise: g.noise, crime: g.crime, pollution: g.groundPollution } : null;
-    return { ok: true, save, v, traffic, buildings, tmpe, lines, lineVehicles, areas, city: cityStats, grids, unavailable, rules, rulesSummary: rules?.summary ?? null, trafficDir, controls, savedLanes, roadFacts, routing, prefabs, people, ms: Math.round(performance.now() - t0) };
+    return { ok: true, save, v, traffic, buildings, tmpe, lines, lineVehicles, areas, city: cityStats, grids, unavailable, rules, rulesSummary: rules?.summary ?? null, trafficDir, controls, savedLanes, roadFacts, routing, prefabs, people, scenery: tryRead('street view', () => sceneryOf(sd, net, bld)) ?? undefined, ms: Math.round(performance.now() - t0) };
   } catch (err) {
     if (err instanceof SaveError) return { ok: false, code: err.code, detail: err.message, save };
     if (err instanceof RangeError) return { ok: false, code: 'truncated', detail: err.message, save };

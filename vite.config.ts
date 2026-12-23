@@ -2,6 +2,8 @@ import { defineConfig, type Plugin } from 'vite';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { findFolders } from './local/folders';
+import { localHandler } from './local/handler';
 
 // Folder CSLMapView writes exports to. Override with CSLMAP_DIR=/path npm run dev
 // GitHub stars of the repo, fetched by the deploy workflow (GH_STARS); 0 when unknown (local builds)
@@ -41,6 +43,12 @@ function localMaps(): Plugin {
   };
 }
 
+/** The street view's models, read from the game installed on this computer (dev + preview only; `npm run local` serves the same routes). */
+function localModels(): Plugin {
+  const handler = localHandler(() => findFolders(process.env.CS_GAME_DIR));
+  return { name: 'local-models', configureServer: (s) => { s.middlewares.use(handler); }, configurePreviewServer: (s) => { s.middlewares.use(handler); } };
+}
+
 /**
  * Showcase screenshots: `<img data-shot="d-street" data-sizes="...">` becomes a responsive WebP image
  * (src, srcset, sizes, width, height, lazy loading) from public/showcase/manifest.json, at build and dev time,
@@ -69,7 +77,7 @@ function showcaseShots(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [localMaps(), showcaseShots()],
+  plugins: [localMaps(), localModels(), showcaseShots()],
   define: { __GH_STARS__: JSON.stringify(GH_STARS) },
   worker: { format: 'es' },
   build: {

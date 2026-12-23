@@ -1,0 +1,110 @@
+// The ground under the street: the save's terrain, levelled under buildings and roads as the game does while it runs
+// (TerrainModify; the save itself only has the 16 m height grid), and what covers it: grass, paving, gravel or bare soil.
+// Game coordinates, metres.
+import type { Building, Net } from './assets';
+import type { V3 } from './roads';
+
+export interface Terrain { height: Float32Array; water: Float32Array; size: number }
+const HALF = 8640, CELL = 16;
+
+const cubic = (a: number, b: number, c: number, d: number, t: number) => b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
+/** the save's terrain, smoothed between its grid points */
+export function rawHeight({ height, size }: Terrain, x: number, z: number): number {
+  const g = (v: number) => Math.max(0, Math.min(size - 1.001, (v + HALF) / CELL)), gx = g(x), gz = g(z), i = Math.floor(gx), j = Math.floor(gz);
+  const v = (a: number, b: number) => height[Math.max(0, Math.min(size - 1, b)) * size + Math.max(0, Math.min(size - 1, a))];
+  const row = (b: number) => cubic(v(i - 1, b), v(i, b), v(i + 1, b), v(i + 2, b), gx - i);
+  return cubic(row(j - 1), row(j), row(j + 1), row(j + 2), gz - j);
+}
+
+/** the height of the water's surface at a spot; -Infinity where it is dry */
+export function waterLevel({ height, water, size }: Terrain, x: number, z: number): number {
+  const g = (v: number) => Math.max(0, Math.min(size - 1.001, (v + HALF) / CELL)), i = Math.floor(g(x)), j = Math.floor(g(z)), u = g(x) - i, v = g(z) - j;
+  let sum = 0, part = 0;
+  for (const [k, w] of [[j * size + i, (1 - u) * (1 - v)], [j * size + i + 1, u * (1 - v)], [(j + 1) * size + i, (1 - u) * v], [(j + 1) * size + i + 1, u * v]]) if (water[k] > 0.08) { sum += (height[k] + water[k]) * w; part += w; }
+  return part ? sum / part : -Infinity;
+}
+
+/** a building's lot: centre, height, angle, cells */
+export interface Lot { info: Building; x: number; y: number; z: number; mx: number; mz: number; angle: number; width: number; length: number }
+/** a road, track or path on the ground, as points along its middle */
+export interface Strip { info: Net; line: V3[] }
+
+const smooth = (t: number) => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
+/** how far below a road's own mesh the ground is kept, and how wide the slope beside it is */
+const UNDER = 0.55, SLOPE = 7;
+
+/** heights on an (n+1) x (n+1) grid over a square of `size` metres whose corner is (x0, z0) */
+export function levelled(t: Terrain, x0: number, z0: number, size: number, n: number, lots: Lot[], strips: Strip[]): Float32Array {
+  const step = size / n, w = n + 1, out = new Float32Array(w * w);
+  for (let j = 0; j < w; j++) for (let i = 0; i < w; i++) out[j * w + i] = rawHeight(t, x0 + i * step, z0 + j * step);
+  const each = (ax: number, az: number, bx: number, bz: number, f: (k: number, x: number, z: number) => void) => {
+    const i0 = Math.max(0, Math.ceil((ax - x0) / step)), i1 = Math.min(n, Math.floor((bx - x0) / step)), j0 = Math.max(0, Math.ceil((az - z0) / step)), j1 = Math.min(n, Math.floor((bz - z0) / step));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) f(j * w + i, x0 + i * step, z0 + j * step);
+  };
+  for (const l of lots) {
+    if (!l.info.flatten) continue;
+    const c = Math.cos(l.angle), s = Math.sin(l.angle), hw = l.width * 4, hl = l.length * 4, r = Math.hypot(hw, hl) + SLOPE;
+    each(l.x - r, l.z - r, l.x + r, l.z + r, (k, x, z) => {
+      const dx = x - l.x, dz = z - l.z, u = Math.max(Math.abs(dx * c + dz * s) - hw, 0), v = Math.max(Math.abs(dz * c - dx * s) - hl, 0), d = Math.hypot(u, v);
+      if (d < SLOPE) out[k] += (l.y - out[k]) * (1 - smooth(d / SLOPE));
+    });
+  }
+  // nearest road wins at every point: its height inside, a slope back to the terrain beside it
+  const near = new Float32Array(w * w).fill(Infinity), level = new Float32Array(w * w), sunk = new Uint8Array(w * w);
+  for (const { info, line } of strips) {
+    if (!info.flatten && !info.lower) continue;
+    const hw = info.halfWidth, r = hw + SLOPE, covered = info.segments.length > 0;
+    for (let i = 0; i + 1 < line.length; i++) {
+      const a = line[i], b = line[i + 1], ex = b[0] - a[0], ez = b[2] - a[2], len = ex * ex + ez * ez || 1e-6;
+      each(Math.min(a[0], b[0]) - r, Math.min(a[2], b[2]) - r, Math.max(a[0], b[0]) + r, Math.max(a[2], b[2]) + r, (k, x, z) => {
+        const u = Math.max(0, Math.min(1, ((x - a[0]) * ex + (z - a[2]) * ez) / len)), d = Math.hypot(x - a[0] - ex * u, z - a[2] - ez * u) - hw;
+        if (d >= SLOPE || d >= near[k]) return;
+        near[k] = d; level[k] = a[1] + (b[1] - a[1]) * u; sunk[k] = covered ? 1 : 0;
+      });
+    }
+  }
+  for (let k = 0; k < out.length; k++) {
+    const d = near[k];
+    if (d === Infinity) continue;
+    if (d > 0) out[k] += (level[k] - 0.03 - out[k]) * (1 - smooth(d / SLOPE));
+    else out[k] = level[k] - (sunk[k] ? 0.03 + UNDER * smooth(-d / 1.5) : 0);
+  }
+  return out;
+}
+
+/** paints what covers the ground: red = paving, green = gravel, blue = bare soil, white = nothing (a building's own floor) */
+export function paint(g: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, px: number, x0: number, z0: number, size: number, lots: Lot[], strips: Strip[]) {
+  const k = px / size, cover = (bits: number) => bits & 1 ? '#fff' : bits & 6 ? '#f00' : bits & 0x10 ? '#0f0' : bits & 0x28 ? '#00f' : '';
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.fillStyle = '#000'; g.fillRect(0, 0, px, px);
+  for (const { info, x, z, mx, mz, angle, width, length } of lots) {
+    const c = Math.cos(angle) * k, s = Math.sin(angle) * k, W = width * 4, L = length * 4, front = info.roadside ? 4 : 0;
+    // from here: x across the lot, z towards the road
+    g.setTransform(c, s, -s, c, (x - x0) * k, (z - z0) * k);
+    if (info.fullPavement || info.fullGravel) { g.fillStyle = info.fullPavement ? '#f00' : '#0f0'; g.fillRect(-W, -L, 2 * W, 2 * L + front); }
+    if (info.clip) { g.fillStyle = '#fff'; g.fillRect(-W + 0.25, -L + 0.25, 2 * W - 0.5, 2 * L - 0.5); }
+    else if (info.surfaces.length) {
+      const rows = Math.floor(info.surfaces.length / width), skip = info.expandFront ? rows - length : 0, off = (length - info.length) * (info.expandFront ? -4 : 4);
+      for (let l = 0; l < length; l++) for (let m = 0; m < width; m++) {
+        const f = cover(info.surfaces[(l + skip) * width + m] ?? 0);
+        // row 0 is at the front
+        if (f) { g.fillStyle = f; g.fillRect(m * 8 - W - 0.05, L - off - (l + 1) * 8 - 0.05, 8.1, 8.1 + (l === 0 ? front : 0)); }
+      }
+    }
+    if (info.paved.length) {
+      g.setTransform(c, s, -s, c, (mx - x0) * k, (mz - z0) * k);
+      g.fillStyle = '#f00';
+      for (let i = 0; i + 3 < info.paved.length; i += 4) { g.beginPath(); for (let j = 0; j < 4; j++) { const [u, v] = info.paved[i + j]; g.lineTo(u, info.roadside && v > L - 0.1 ? L + 4 : v); } g.fill(); }
+    }
+  }
+  g.setTransform(k, 0, 0, k, -x0 * k, -z0 * k);
+  g.lineJoin = g.lineCap = 'round';
+  for (const { info, line } of strips) {
+    if (!info.pavement && !info.gravel) continue;
+    g.strokeStyle = info.pavement ? '#f00' : '#0f0';
+    g.lineWidth = info.halfWidth * 2 + (info.segments.length ? 0.6 : 0);
+    g.beginPath();
+    for (const p of line) g.lineTo(p[0], p[2]);
+    g.stroke();
+  }
+}

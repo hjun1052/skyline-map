@@ -49,6 +49,8 @@ jobs:
         run: npm run check:traffic-style
       - name: Chip rows scroll with a mouse
         run: npm run check:hscroll
+      - name: Street view geometry and local model server
+        run: npm run check:street
       - name: Routes follow TM:PE lane connections
         run: npm run check:lane-route
       - name: Relay worker type check

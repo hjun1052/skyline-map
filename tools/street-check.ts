@@ -1,0 +1,58 @@
+// Street view without the game: road shapes, levelled ground, water, the dice, the mesh and texture blocks, and what the
+// local model server refuses. Run: npm run check:street
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { localHandler } from '../local/handler.ts';
+import type { SaveNet } from '../src/sim/net.ts';
+import { packMesh, packTexture, unpackMesh, unpackTexture, type Building, type Net } from '../src/street/assets.ts';
+import { levelled, rawHeight, waterLevel, type Terrain } from '../src/street/ground.ts';
+import { Dice } from '../src/street/place.ts';
+import { at, passes, Roads } from '../src/street/roads.ts';
+
+const near = (a: number, b: number, tol: number, what: string) => assert.ok(Math.abs(a - b) <= tol, `${what}: ${a}, expected ${b}`);
+
+// ---- blocks survive the trip
+const mesh = { pos: Float32Array.of(0, 0, 0, 4, 0, 0, 0, 5, 0), normal: Float32Array.of(0, 0, 1, 0, 0, 1, 0, 0, 1), tangent: null, uv: Float32Array.of(0, 0, 1, 0, 0, 1), color: null, index: Uint32Array.of(0, 1, 2) };
+const buffer = (u: Uint8Array) => u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength) as ArrayBuffer;
+const back = unpackMesh(buffer(packMesh(mesh)));
+assert.deepEqual([...back.pos], [...mesh.pos]); assert.deepEqual([...back.index], [0, 1, 2]); assert.deepEqual([...back.uv!], [...mesh.uv]); assert.equal(back.normal![2], 127); assert.equal(back.tangent, null);
+assert.throws(() => packMesh({ ...mesh, index: Uint32Array.of(0, 1, 3) }), /outside/);
+const tex = unpackTexture(buffer(packTexture({ kind: 1, w: 4, h: 4, mips: 1, data: Uint8Array.of(1, 2, 3, 4, 5, 6, 7, 8) })));
+assert.deepEqual([tex.kind, tex.w, tex.h, [...tex.data]], [1, 4, 4, [1, 2, 3, 4, 5, 6, 7, 8]]);
+
+// ---- the game's dice: same id, same street
+const a = new Dice(4711), b = new Dice(4711), rolls = Array.from({ length: 2000 }, () => a.roll(100));
+assert.deepEqual(rolls, Array.from({ length: 2000 }, () => b.roll(100)));
+assert.ok(rolls.every((r) => Number.isInteger(r) && r >= 0 && r < 100)); near(rolls.reduce((x, y) => x + y) / 2000, 49.5, 3, 'mean roll');
+
+// ---- flags: every required bit, none of the forbidden ones
+assert.ok(passes([4, 2, 0, 0], 5, 0)); assert.ok(!passes([4, 2, 0, 0], 6, 0)); assert.ok(!passes([4, 0, 0, 0], 1, 0)); assert.ok(!passes([0, 0, 1, 0], 0, 0));
+
+// ---- a straight 80 m road going east, 16 m wide
+const type = { halfWidth: 8, pavementWidth: 3, minCornerOffset: 0, flatten: true, lower: false, segments: [{}], nodes: [], lanes: [], turnCos: -1, clipEnds: true } as unknown as Net;
+const net = { nodeCount: 3, segCount: 2, nodeFlags: Uint32Array.of(0, 1, 1), nodeX: Float32Array.of(0, 0, 80), nodeY: Float32Array.of(0, 30, 30), nodeZ: new Float32Array(3), nodeBuilding: new Uint16Array(3), nodeLift: new Uint8Array(3), segFlags: Uint32Array.of(0, 1), segStart: Uint16Array.of(0, 1), segEnd: Uint16Array.of(0, 2), segPrefab: new Uint16Array(2), segStartDir: Float32Array.of(0, 0, 0, 1, 0, 0), segEndDir: Float32Array.of(0, 0, 0, -1, 0, 0) } as unknown as SaveNet;
+const roads = new Roads(net, () => type, () => 0), [left, right] = roads.edges(1);
+for (const t of [0.1, 0.5, 0.9]) { const l = at(left, t), r = at(right, t); near(Math.hypot(l[0] - r[0], l[2] - r[2]), 16, 0.01, `width at ${t}`); near((l[2] + r[2]) / 2, 0, 0.01, 'middle'); near(l[1], 30, 0.01, 'height'); }
+
+// ---- ground: level under a lot and a road, untouched far away, wet where the save has water
+const size = 1081, ground: Terrain = { size, height: new Float32Array(size * size).fill(20), water: new Float32Array(size * size) };
+near(rawHeight(ground, 13, -400), 20, 1e-3, 'flat terrain');
+const lot = { info: { flatten: true } as Building, x: 100, y: 26, z: 100, mx: 100, mz: 100, angle: 0.4, width: 4, length: 4 };
+const h = levelled(ground, 0, -100, 200, 100, [lot], [{ info: type, line: [[0, 30, 0], [80, 30, 0]] }]), spot = (x: number, z: number) => h[((z + 100) / 2) * 101 + x / 2];
+near(spot(100, 100), 26, 1e-3, 'under the lot'); near(spot(40, 0), 30 - 0.58, 0.02, 'under the road'); near(spot(40, -60), 20, 1e-3, 'far away');
+assert.ok(spot(40, 12) > 20.5 && spot(40, 12) < 30, 'a slope beside the road');
+const wet = 540 * size + 540; for (const k of [wet, wet + 1, wet + size, wet + size + 1]) ground.water[k] = 5;
+near(waterLevel(ground, 8, 8), 25, 1e-3, 'water'); assert.equal(waterLevel(ground, 400, 400), -Infinity);
+
+// ---- the model server: this computer only, no paths, no guesses
+const server = http.createServer((q, s) => { localHandler(() => null)(q, s, () => s.writeHead(299).end()); });
+await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+const port = (server.address() as AddressInfo).port;
+const ask = (path: string, host = `localhost:${port}`) => new Promise<[number, string]>((ok, no) => http.get({ port, host: '127.0.0.1', path, headers: { host } }, (r) => { let s = ''; r.on('data', (d) => { s += d; }).on('end', () => ok([r.statusCode!, s])); }).on('error', no));
+try {
+  assert.deepEqual(await ask('/local/info'), [200, '{"game":false}']);
+  assert.equal((await ask('/local/info', 'evil.example'))[0], 403, 'another site\'s name'); assert.equal((await ask('/local/info', 'localhost.evil.example'))[0], 403);
+  assert.equal((await ask('/local/data/..%2f..%2fetc%2fpasswd'))[0], 404); assert.equal((await ask('/index.html'))[0], 299, 'other pages pass through');
+} finally { server.close(); }
+console.log('street checks passed');

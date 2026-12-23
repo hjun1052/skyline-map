@@ -20,6 +20,7 @@ import { haulFlow } from './sim/hauls';
 import { flowOf, followMap, followOf, pickMover, type FollowMap } from './sim/follow';
 import { isSkysave, loadSkysave, makeSkysave } from './skysave';
 import { briefOf } from './sim/brief';
+import type { Scenery } from './sim/scenery';
 import { SaveError } from './sim/reader';
 import { readVellummap, vellumToCity, vellumIdentities, isZip, FormatError } from './vellummap';
 import { isCmm, cmmIdentities, readCmm } from './cmm';
@@ -45,6 +46,8 @@ let stopNames = new Map<number, string>();
 let lastSim: { sim: SimData; city: CityData } | null = null;
 /** the loaded save's citizens and vehicles added up (sim/people.ts); the page asks for one building at a time ('commute') */
 let lastPeople: { people: SimPeople; city: CityData; centres?: Map<number, [number, number]>; hops?: Map<string, number>; follow?: FollowMap } | null = null;
+/** where the loaded save's buildings, roads, props and trees stand, for the street view ('scenery') */
+let lastScenery: { scenery: Scenery; city: CityData } | null = null;
 let history: HistoryKeys | null = null;
 /** bumped by every sim load and clear: an older load that finishes late must not apply its rules */
 let simToken = 0;
@@ -80,7 +83,7 @@ self.onmessage = async (e: MessageEvent) => {
       const p = (s: string) => progress(s, 8 + (steps.indexOf(s) + 1) * 8.5);
       const city = await readCity(msg.buffer, p);
       lastHeight = { h: city.height, size: city.terrainSize };
-      lastCity = city; history = null; vellumCtx = null; lastSim = null; lastPeople = null;
+      lastCity = city; history = null; vellumCtx = null; lastSim = null; lastPeople = null; lastScenery = null;
       // a .cmm states each one-way direction exactly; other formats infer them (oneway.ts)
       const oneway = city.extras?.oneway ?? inferOneWay(city);
       const tolls = detectTolls(city);
@@ -168,7 +171,7 @@ self.onmessage = async (e: MessageEvent) => {
       // parsing can await (gzip): remember what this load was for, so a stale one never applies its rules
       const token = ++simToken, forRouter = router, forCity = lastCity;
       const vc = vellumCtx;
-      lastSim = null; lastPeople = null;
+      lastSim = null; lastPeople = null; lastScenery = null;
       const step = (step: string) => self.postMessage({ type: 'simProgress', id: msg.id, step });
       const vellum = vc ? (saved: Parameters<typeof vc.routingCopy>[2]) => vc.routingCopy(forCity, vc.cat, saved) : undefined;
       // a .skysave (what the app reads from a save, already matched to this export) or the game's own .crp
@@ -187,10 +190,11 @@ self.onmessage = async (e: MessageEvent) => {
         // densities of matched segments, for traffic-aware routing (used only once the page switches it on)
         if (current && result.traffic) router!.applyTraffic(result.traffic.ids, result.traffic.pct, result.trafficDir ?? undefined);
         // kept whole (the typed arrays below go to the page) so a .skysave can be made of it
-        if (current) { const { routing: _r, context: _c, people, ...keep } = result; lastSim = { sim: structuredClone(keep) as SimData, city: forCity }; if (people) lastPeople = { people, city: forCity }; }
+        if (current) { const { routing: _r, context: _c, people, scenery, ...keep } = result; lastSim = { sim: structuredClone(keep) as SimData, city: forCity }; if (people) lastPeople = { people, city: forCity }; if (scenery) lastScenery = { scenery, city: forCity }; }
         // after the save's track and speed rules, which change how long a line takes
         if (current && result.lineVehicles) result.arrivals = router!.arrivals(result.lineVehicles);
-        delete result.rules; delete result.prefabs; delete result.people;
+        delete result.rules; delete result.prefabs; delete result.people; delete result.scenery;
+        result.street = !!current && !!lastScenery;
         result.commute = !!current && !!lastPeople;
         if (current && lastPeople?.people.movers?.citizen.length) result.follow = { shown: lastPeople.people.movers.citizen.length, moving: lastPeople.people.moving };
         const hauls = current && lastPeople?.people.hauls;
@@ -228,8 +232,12 @@ self.onmessage = async (e: MessageEvent) => {
       if (lp) { lp.centres ??= buildingCentres(lp.city); lp.follow ??= followMap(lp.city); }
       const f = lp && h ? haulFlow(h, lp.follow!, lp.centres!) : lp && m && msg.of === 'people' ? flowOf(m, lp.follow!, lp.centres!) : null;
       self.postMessage({ type: 'flow', id: msg.id, result: f }, { transfer: f ? [f.at, f.start, f.way, f.from, f.kind, f.pace, f.pts].map((x) => x.buffer as ArrayBuffer) : [] });
+    } else if (msg.type === 'scenery') {
+      // the street view's scene with the map's ground (null as for 'commute'); a copy, so it can be opened again
+      const ls = lastScenery && lastScenery.city === lastCity ? lastScenery : null;
+      self.postMessage({ type: 'scenery', id: msg.id, result: ls && { ...ls.scenery, names: new Map(ls.city.segs.flatMap((s) => s.customName ? [[s.id, s.customName] as const] : [])), height: ls.city.height, water: ls.city.water, terrainSize: ls.city.terrainSize } });
     } else if (msg.type === 'simClear') {
-      simToken++; lastSim = null; lastPeople = null;
+      simToken++; lastSim = null; lastPeople = null; lastScenery = null;
       router?.clearRules(); router?.clearTraffic(); router?.clearControls();
       // .vellummap: back to the estimated lanes
       if (vellumCtx?.savedRouter) { routeOn(vellumCtx.est, vellumCtx.stopNames, vellumCtx.closable); vellumCtx.savedRouter = false; }
