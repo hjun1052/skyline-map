@@ -194,7 +194,6 @@ self.onmessage = async (e: MessageEvent) => {
         // after the save's track and speed rules, which change how long a line takes
         if (current && result.lineVehicles) result.arrivals = router!.arrivals(result.lineVehicles);
         delete result.rules; delete result.prefabs; delete result.people; delete result.scenery;
-        result.street = !!current && !!lastScenery;
         result.commute = !!current && !!lastPeople;
         if (current && lastPeople?.people.movers?.citizen.length) result.follow = { shown: lastPeople.people.movers.citizen.length, moving: lastPeople.people.moving };
         const hauls = current && lastPeople?.people.hauls;

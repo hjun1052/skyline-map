@@ -271,6 +271,6 @@ export async function loadSkysave(b: Uint8Array, city: CityData, step: (s: strin
 
 /** the .skysave of a loaded save (`sim`: loadSim's result, as the worker kept it) */
 export async function makeSkysave(sim: SimData, city: CityData, context?: unknown): Promise<Uint8Array> {
-  const { ok: _ok, ms: _ms, routing: _r, context: _c, people: _p, arrivals: _a, ...rest } = sim;
+  const { ok: _ok, ms: _ms, routing: _r, context: _c, people: _p, scenery: _s, arrivals: _a, ...rest } = sim;
   return encodeSkysave({ app: 'skyline-atlas', v: SKYSAVE_VERSION, created: new Date().toISOString(), map: { name: city.name, fingerprint: await mapFingerprint(city) }, sim: rest, ...(context ? { context } : {}) });
 }

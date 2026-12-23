@@ -69,7 +69,7 @@ export function createStreet(map: GlMap, button: HTMLElement, deps: StreetDeps) 
     try {
       const [mod, s] = await Promise.all([import('./view'), new Promise<unknown>((ok) => { answers.set(++ask, ok); deps.worker.postMessage({ type: 'scenery', id: ask }); })]);
       if (gone()) return;
-      if (!s) throw new Error('no scenery');
+      if (!s) { close(); explain(true); return; } // a .skysave has no buildings, props and trees to place
       const { terrainSize, ...rest } = s as CityScene & { terrainSize: number };
       street = view = new mod.Street($('.sv-view'), { ...rest, size: terrainSize }, { x, z, heading: map.getBearing() * Math.PI / 180, hour }, () => status());
       await street.open();

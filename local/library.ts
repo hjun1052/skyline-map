@@ -33,7 +33,7 @@ export class Library {
     if (at.addons) for (const p of this.open(at.addons)) this.packs.set(p.name, [...(this.packs.get(p.name) ?? []), p]);
   }
 
-  info(): Info { return { game: true, prefabs: [...this.game.prefabs.values()].reduce((n, m) => n + m.size, 0), packages: this.folders.size + this.packs.size, themes: this.game.properties.get('TerrainProperties')?.length ?? 0 }; }
+  info(): Info { return { game: true, prefabs: [...this.game.prefabs.values()].reduce((n, m) => n + m.size, 0), packages: this.folders.size, themes: this.game.properties.get('TerrainProperties')?.length ?? 0 }; }
 
   private open(dir: string): Package[] {
     const out: Package[] = [];

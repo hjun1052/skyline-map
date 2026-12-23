@@ -117,8 +117,6 @@ export interface SimData {
   people?: SimPeople;
   /** where everything stands, for the street view (scenery.ts); kept in the worker like `people` until the page asks ('scenery') */
   scenery?: Scenery;
-  /** set by the worker: it holds this save's `scenery` */
-  street?: boolean;
   /** set by the worker: it holds this save's `people` and answers 'commute' (false for a .skysave, which has none) */
   commute?: boolean;
   /** set by the worker with `commute`: citizens on the move, and how many of them it can show ('follow') */
