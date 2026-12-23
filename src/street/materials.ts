@@ -8,7 +8,7 @@ export type Family = 'object' | 'tree' | 'road' | 'bridge' | 'decal' | 'wire';
 /** how to draw a game shader; null = not part of the visible city (editor markers, pipes, tunnels) */
 export function family(m: Mat): Family | null {
   const s = m.shader;
-  if (/Marker|Particles|^Hidden|Building\/Water|Metro$|Net\/Water|Overlay/.test(s)) return null;
+  if (/Marker|Particles|^Hidden|Building\/Water|Metro$|Net\/Water|Overlay|Vehicle\/Billboard/.test(s)) return null; // the last: the glow of a lamp
   if (/Trees\//.test(s)) return 'tree';
   if (/Decal/.test(s)) return 'decal';
   if (/Net\/Electricity/.test(s)) return 'wire';
@@ -134,7 +134,7 @@ const SPOT = `#include <worldpos_vertex>
 
 export interface Textures { main?: T.Texture; mask?: T.Texture; normal?: T.Texture }
 
-/** `surface`: what the road's open parts show: the pavement, gravel or grass around it */
+/** `floor`: how high a storey is, 0 for things without lit windows; `surface`: what the road's open parts show: the pavement, gravel or grass around it */
 export function material(f: Family, tex: Textures, ground: Ground3, tint: number[], surface: 'pavement' | 'gravel' | 'grass', floor: number, above = false): T.Material {
   if (f === 'wire') return new T.MeshStandardMaterial({ color: 0x101010, roughness: 0.6, side: T.DoubleSide });
   const m = new T.MeshStandardMaterial({ map: tex.main ?? null, normalMap: tex.normal ?? null, roughness: 1, metalness: 0 });
@@ -216,7 +216,7 @@ export function material(f: Family, tex: Textures, ground: Ground3, tint: number
       radiance *= mix(${GLOSS}, 1., max(glass, shine * shine * .5)) / max(envMapIntensity, .01);
       #endif`);
     if (f === 'object' && tex.mask) fs = fs.replace('#include <emissivemap_fragment>', `
-      if (aci.b > .48) {
+      if (floorHeight <= 0.) {} else if (aci.b > .48) {
         // each window has a shade of its own in the mask; which shades are lit differs from building to building
         vec2 at = sin(vTint.a * vec2(311., 173.)) * .125 + vec2(.615, .885), on = smoothstep(0., 1., (aci.b - at) * vec2(-5., 5.));
         float warm = hash(vec3(floor(vTint.a * 997.), floor(vCell.y / floorHeight), floor(aci.b * 40.))), up = smoothstep(vTint.a * .6, vTint.a * .6 + .15, night);

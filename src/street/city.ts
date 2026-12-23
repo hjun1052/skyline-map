@@ -184,7 +184,7 @@ export class City {
     const t = mat.tex, road = f === 'road' || f === 'bridge', k = [f, t._MainTex, t._ACIMap ?? t._APRMap ?? t._XYCAMap, t._XYSMap, road ? tint.slice(0, 3) + surface : mat.color._FloorParams?.[1]].join();
     let m = this.materials.get(k);
     if (!m) {
-      const made = (f === 'wire' ? Promise.resolve({} as Textures) : this.textured(mat, near)).then((x): Look => ({ material: material(f, x, this.ground, tint, surface, mat.color._FloorParams?.[1] || 3.1, !!this.above), depth: shadowMaterial(f, x) })), own: { made: Promise<Look>; got?: Look; keys: string[] } = m = { made, keys: Object.values(t) };
+      const made = (f === 'wire' ? Promise.resolve({} as Textures) : this.textured(mat, near)).then((x): Look => ({ material: material(f, x, this.ground, tint, surface, /Vehicle/.test(mat.shader) ? 0 : mat.color._FloorParams?.[1] || 3.1, !!this.above), depth: shadowMaterial(f, x) })), own: { made: Promise<Look>; got?: Look; keys: string[] } = m = { made, keys: Object.values(t) };
       void made.then((x) => { own.got = x; }, () => {});
       this.materials.set(k, m);
     }
