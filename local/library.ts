@@ -5,7 +5,7 @@ import path from 'node:path';
 import { UnityGame, type Fields, type Material, type Ref } from './unity';
 import { Package, type GameObject } from './package';
 import { MOM, momTrack, readObj } from './mom';
-import { packMesh, packTexture, type Building, type FlagTest, type Ground, type Info, type Kind, type LaneItem, type Mat, type Model, type Net, type PlacedItem, type Prefab, type Prop, type Tree } from '../src/street/assets';
+import { packMesh, packTexture, type Building, type FlagTest, type Ground, type Info, type Kind, type LaneItem, type Mat, type Model, type Net, type PlacedItem, type Prefab, type Prop, type Tree, type Vehicle } from '../src/street/assets';
 
 export interface Folders { game: string; workshop: string | null; addons: string | null }
 
@@ -13,7 +13,7 @@ export interface Folders { game: string; workshop: string | null; addons: string
 type Src = { game: Ref } | { pack: Package; sum: string } | Loose;
 type Loose = { file: string; flows: boolean };
 
-const CLASS: Record<Kind, string> = { building: 'BuildingInfo', prop: 'PropInfo', tree: 'TreeInfo', net: 'NetInfo' };
+const CLASS: Record<Kind, string> = { building: 'BuildingInfo', prop: 'PropInfo', tree: 'TreeInfo', net: 'NetInfo', vehicle: 'VehicleInfo' };
 const flags = (f: Fields, req: string, forb: string): FlagTest => [f[req] ?? 0, f[forb] ?? 0, f[`${req}2`] ?? 0, f[`${forb}2`] ?? 0];
 
 /** reads prefab parts from one source; `ref` is whatever that source uses to point at things */
@@ -156,6 +156,12 @@ export class Library {
     const vars = (key: string) => ((f.m_variations ?? []) as Fields[]).map((v) => ({ name: r.prefab(v[key]) ?? '', prob: v.m_probability })).filter((v) => v.name);
     if (kind === 'prop') return { kind, main: this.model(own), lod, varied: !!f.m_useColorVariations, scale: [f.m_minScale, f.m_maxScale], lights: (f.m_effects ?? []).filter((e: Fields) => typeof e.m_effect === 'string' ? /light|lamp/i.test(e.m_effect) : e.m_effect && this.game.className(e.m_effect) === 'LightEffect').map((e: Fields) => e.m_position), variations: vars('m_prop') } satisfies Prop;
     if (kind === 'tree') return { kind, main: this.model(own), lod: null, scale: [f.m_minScale, f.m_maxScale], roadScale: [f.m_minRoadScale, f.m_maxRoadScale], brightness: [f.m_minBrightness, f.m_maxBrightness], variations: vars('m_tree') } satisfies Tree;
+    if (kind === 'vehicle') {
+      const parts: Vehicle['parts'] = [];
+      // what always shows; the rest are blinking lights, open doors and loads
+      for (const s of (f.m_subMeshes ?? []) as Fields[]) if (!s.m_vehicleFlagsRequired) { const p = r.part(s.m_subInfo), model = p && this.model(p); if (model) parts.push({ model, lod: this.model(r.lod(p.info.m_lodObject ?? null)) }); }
+      return { kind, main: this.model(own), lod, parts, varied: !!f.m_useColorVariations } satisfies Vehicle;
+    }
     if (kind === 'building') {
       const over = r.src(f.m_overrideMainMesh ?? null);
       const parts: Building['parts'] = [];

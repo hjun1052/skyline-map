@@ -5,7 +5,7 @@ import type { CityScene } from './city';
 import { shared } from './materials';
 import { Street } from './view';
 
-/** From this far up, metres, nothing leans: a tower cut by the edge of one picture goes on in the next. */
+/** From this far up, metres, every picture sees things from the same side: a tower cut by the edge of one goes on in the next. */
 const HIGH = 60000;
 /** pictures added up for one, and the pixels taken beyond its edges, so that a light's glow reaches across them */
 const TAKES = 32, RIM = 16;
@@ -15,11 +15,13 @@ export class Above extends Street {
   private night = 0; private cut = document.createElement('canvas');
   constructor(scenery: CityScene, hour: number) {
     super(document.createElement('div'), scenery, { x: 0, z: 0, heading: 0, hour }, () => {});
-    this.renderer.setPixelRatio(1); this.post.round = 0; this.sky.visible = false; this.scene.fog = null;
+    this.renderer.setPixelRatio(1); this.post.round = 0; this.post.punch = 0.93; this.sky.visible = false; this.scene.fog = null; this.renderer.toneMapping = T.ACESFilmicToneMapping;
     this.night = shared.night.value;
   }
   override async open(): Promise<boolean> { await this.city.open(true); return true; }
-  override setHour(h: number) { this.sky.visible = true; super.setHour(h); this.sky.visible = false; this.scene.fog = null; this.night = shared.night.value; this.renderer.toneMappingExposure *= 1 + 1.6 * this.night; /* a longer look at the dark */ }
+  override setHour(h: number) { this.sky.visible = true; super.setHour(h); this.sky.visible = false; this.scene.fog = null; this.night = shared.night.value; this.renderer.toneMappingExposure *= 1 + 1.6 * this.night; /* a longer look at the dark */
+    // through all that air the sun is what counts: deep shadows, only a little blue
+    const day = 1 - this.night; for (const c of this.dome) c.lerp(new T.Color(1, 1, 1).multiplyScalar(0.21 * c.r + 0.72 * c.g + 0.07 * c.b), 0.6 * day).multiplyScalar(1 - 0.25 * day); this.sunlight.color.lerp(new T.Color(1, 0.89, 0.74), day); this.renderer.toneMappingExposure *= 1 - 0.18 * day; }
 
   /** The square whose south-west corner is x0, z0, `size` metres wide, as an image of px by px pixels. `rest` is awaited
    * between the steps: the map goes first. Null when `rest` says that nobody wants it any more. */

@@ -39,7 +39,9 @@ export interface Net {
   pavement: boolean; gravel: boolean; flatten: boolean; lower: boolean; clip: boolean; follow: boolean; flatJunctions: boolean; clipEnds: boolean; twistEnds: boolean; straightEnds: boolean; bendNodes: boolean; bendSegments: boolean; middleNodes: boolean; crossLanes: boolean; turnCos: number;
   group: number; sameGroupOnly: boolean; tags: string[]; ai: string; service: string; lanes: Lane[]; segments: NetSegment[]; nodes: NetNode[];
 }
-export type Prefab = Building | Prop | Tree | Net;
+/** colours: the four it is painted in, or one */
+export interface Vehicle { kind: 'vehicle'; main: Model | null; lod: Model | null; parts: { model: Model; lod: Model | null }[]; varied: boolean }
+export type Prefab = Building | Prop | Tree | Net | Vehicle;
 export type Kind = Prefab['kind'];
 export interface Ground { tex: Record<'grass' | 'ruined' | 'pavement' | 'gravel' | 'cliff' | 'sand' | 'road', Key | null>; tiling: Record<'grass' | 'ruined' | 'pavement' | 'gravel' | 'cliff' | 'sand', number>; water: number[] }
 export interface Info { game: boolean; prefabs: number; packages: number; themes: number }

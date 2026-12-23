@@ -2,7 +2,7 @@
 // and drops what is left behind.
 import * as T from 'three';
 import type { Scenery } from '../sim/scenery';
-import { unpackMesh, unpackTexture, type Building, type Ground, type Kind, type Mat, type MeshData, type Model, type Net, type Prefab, type Prop, type Tree } from './assets';
+import { unpackMesh, unpackTexture, type Building, type Ground, type Kind, type Mat, type MeshData, type Model, type Net, type Prefab, type Prop, type Tree, type Vehicle } from './assets';
 import { levelled, paint, rawHeight, waterLevel, type Lot, type Strip, type Terrain } from './ground';
 import { Grass, water, waterMaterial } from './cover';
 import { decalGeometry, family, geometry, groundMaterial, lampLit, LAMPS, material, modelGeometry, shadowMaterial, shared, texture, type Family, type Ground3, type Textures } from './materials';
@@ -16,6 +16,9 @@ const CELL = 128, HALF = 8640;
 const FAR = { road: 1100, building: 1500, item: 300, tree: 1500 };
 /** the same from straight above, from the edge of the picture: what can still throw a shadow into it */
 const BESIDE: typeof FAR = { road: 40, building: 260, item: 20, tree: 60 };
+/** A satellite never looks quite straight down: everything leans away from where it is, by this much of its height above the ground (east, and three's z). The
+ * ground itself stays, so that the map's lines still fit. North, so that one sees the sides in the sun. */
+const LEAN = [0.05, -0.2] as const;
 const key = (i: number, j: number) => i * 4096 + j;
 const cellOf = (v: number) => Math.floor((v + HALF) / CELL);
 
@@ -41,7 +44,7 @@ interface Look { material: T.Material; depth?: T.Material }
 interface Shape { geometry: T.BufferGeometry | null; material: T.Material | null; depth?: T.Material; radius: number; state: 0 | 1 | 2 | 3; used: number }
 /** one thing standing somewhere: matrix, colour, and the models it is drawn with near and far */
 interface Stand { x: number; y: number; z: number; near: Model | null; far: Model | null; matrix: T.Matrix4; tint: [number, number, number, number]; kind: Kind; scale: number; lights?: V3[] }
-interface Cell { i: number; j: number; lots: Lot[]; strips: Strip[]; bridges: Strip[]; stands: Stand[]; items: Stand[]; trees: Stand[]; roads: T.Group | null; roadsFar: T.Group | null; height: Float32Array | null; did: { b?: boolean; i?: boolean; t?: boolean; r?: boolean; f?: boolean } }
+interface Cell { i: number; j: number; lots: Lot[]; strips: Strip[]; bridges: Strip[]; stands: Stand[]; items: Stand[]; trees: Stand[]; roads: T.Group | null; roadsFar: T.Group | null; height: Float32Array | null; did: { b?: boolean; v?: boolean; i?: boolean; t?: boolean; r?: boolean; f?: boolean } }
 
 const linear = (c: number[] | undefined): [number, number, number] => { const v = new T.Color().setRGB(c?.[0] ?? 1, c?.[1] ?? 1, c?.[2] ?? 1, T.SRGBColorSpace); return [v.r, v.g, v.b]; };
 const GONE = 2 | 0x80000 | 0x8000000, COLLAPSED = 0x400000;
@@ -63,7 +66,7 @@ export class City {
   private textures = new Map<string, Promise<T.Texture>>();
   private shapes = new Map<string, Shape>();
   private cells = new Map<number, Cell>();
-  private segs = new Map<number, number[]>(); private nodes = new Map<number, number[]>(); private blds = new Map<number, number[]>(); private props = new Map<number, number[]>(); private treesIn = new Map<number, number[]>();
+  private segs = new Map<number, number[]>(); private nodes = new Map<number, number[]>(); private blds = new Map<number, number[]>(); private props = new Map<number, number[]>(); private treesIn = new Map<number, number[]>(); private carsIn = new Map<number, number[]>();
   private queue = new Queue(10);
   private live = new Map<string, T.InstancedMesh>();
   private tiles = new Map<string, { mesh: T.Mesh; size: number; h: Float32Array; cover: Uint8Array; px: number }>();
@@ -71,22 +74,24 @@ export class City {
   private roads!: Roads; private lanes = new Map<number, number[]>();
   /** taking pictures from straight above: half the width of the square, and the metres one pixel shows; null in the street */
   above: { half: number; fine: number } | null = null; private going = 0; private pools: T.InstancedMesh | null = null;
+  private land: T.Texture | null = null; private wide = { value: 1 };
   private fixed: string[] = []; private swept = new T.Vector3(1e9, 0, 0); private filled = 0;
   private ground!: Ground3; ready = false; private stop = false;
   private seen = new T.Vector3(1e9, 0, 0); private stale = true; private eye = new T.Vector3();
 
   constructor(private readonly s: CityScene, private readonly renderer: T.WebGLRenderer, private readonly progress: () => void) {
     const put = (m: Map<number, number[]>, x: number, z: number, id: number) => { const k = key(cellOf(x), cellOf(z)), l = m.get(k); if (l) l.push(id); else m.set(k, [id]); };
-    const { net, buildings: b, props, trees } = s;
+    const { net, buildings: b, props, trees, cars } = s;
     for (let i = 1; i < net.segCount; i++) if (net.segFlags[i] & 1 && !(net.segFlags[i] & 2)) put(this.segs, (net.nodeX[net.segStart[i]] + net.nodeX[net.segEnd[i]]) / 2, (net.nodeZ[net.segStart[i]] + net.nodeZ[net.segEnd[i]]) / 2, i);
     for (let i = 1; i < net.nodeCount; i++) if (net.nodeFlags[i] & 1 && !(net.nodeFlags[i] & 2)) put(this.nodes, net.nodeX[i], net.nodeZ[i], i);
     for (let i = 1; i < b.flags.length; i++) if (b.flags[i] & 1 && !(b.flags[i] & GONE)) put(this.blds, b.posX[i], b.posZ[i], i);
     for (let i = 0; i < props.id.length; i++) put(this.props, props.x[i], props.z[i], i);
     for (let i = 0; i < trees.id.length; i++) put(this.treesIn, trees.x[i], trees.z[i], i);
+    if (cars) for (let i = 0; i < cars.prefab.length; i++) put(this.carsIn, cars.x[i], cars.z[i], i);
   }
 
   async open(above = false) {
-    if (above) this.above = { half: 0, fine: 1 };
+    if (above) { this.above = { half: 0, fine: 1 }; this.land = this.survey(); }
     const g = await fetch('/local/ground?theme=' + encodeURIComponent(this.s.environment)).then((r) => r.json()) as Ground;
     const tex = async (k: string | null, fallback: number) => k ? this.texture(k, true, 2048) : this.plain(fallback);
     const [grass, pavement, gravel, ruined, cliff, road] = await Promise.all([tex(g.tex.grass, 0x5d6f35), tex(g.tex.pavement, 0x8b8982), tex(g.tex.gravel, 0x8a8071), tex(g.tex.ruined, 0x6a5a44), tex(g.tex.cliff, 0x77706a), tex(g.tex.road, 0x55565a)]);
@@ -107,8 +112,23 @@ export class City {
     this.roads = new Roads(this.s.net, (seg) => info[this.s.net.segPrefab[seg]], (id) => this.s.buildings.angle[id]);
     this.ready = true;
   }
+  /** how much of the map is under trees and under water, square by square of 16 m */
+  private survey() {
+    const n = 1080, { trees, water, size } = this.s, wood = new Float32Array(n * n), out = new Uint8Array(2 * n * n);
+    for (let i = 0; i < trees.id.length; i++) {
+      const u = (trees.x[i] + HALF) / 16 - 0.5, v = (trees.z[i] + HALF) / 16 - 0.5, a = Math.floor(u), b = Math.floor(v);
+      for (const [p, q] of [[0, 0], [1, 0], [0, 1], [1, 1]]) if (a + p >= 0 && b + q >= 0 && a + p < n && b + q < n) wood[(b + q) * n + a + p] += (p ? u - a : 1 - u + a) * (q ? v - b : 1 - v + b) * 0.3;
+    }
+    for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) {
+      let w = 0, t = 0;
+      for (let q = -1; q <= 1; q++) for (let p = -1; p <= 1; p++) { const k = (p ? 1 : 2) * (q ? 1 : 2) / 16; if (water[(j + q) * size + i + p] > 0.08) w += k; t += wood[(j + q) * n + i + p] * k; }
+      out[2 * (j * n + i)] = Math.min(255, t * 255); out[2 * (j * n + i) + 1] = w * 255;
+    }
+    const t = new T.DataTexture(out, n, n, T.RGFormat); t.magFilter = T.LinearFilter; t.minFilter = T.LinearFilter; t.needsUpdate = true;
+    return t;
+  }
   close() {
-    this.stop = true; this.queue.clear();
+    this.stop = true; this.queue.clear(); this.land?.dispose();
     for (const t of this.textures.values()) void t.then((x) => x.dispose(), () => {});
     this.group.traverse((o) => { const m = o as T.Mesh; m.geometry?.dispose(); });
     for (const s of this.shapes.values()) { s.geometry?.dispose(); s.material?.dispose(); s.depth?.dispose(); }
@@ -164,7 +184,7 @@ export class City {
     const t = mat.tex, road = f === 'road' || f === 'bridge', k = [f, t._MainTex, t._ACIMap ?? t._APRMap ?? t._XYCAMap, t._XYSMap, road ? tint.slice(0, 3) + surface : mat.color._FloorParams?.[1]].join();
     let m = this.materials.get(k);
     if (!m) {
-      const made = (f === 'wire' ? Promise.resolve({} as Textures) : this.textured(mat, near)).then((x): Look => ({ material: material(f, x, this.ground, tint, surface, mat.color._FloorParams?.[1] || 3.1), depth: shadowMaterial(f, x) })), own: { made: Promise<Look>; got?: Look; keys: string[] } = m = { made, keys: Object.values(t) };
+      const made = (f === 'wire' ? Promise.resolve({} as Textures) : this.textured(mat, near)).then((x): Look => ({ material: material(f, x, this.ground, tint, surface, mat.color._FloorParams?.[1] || 3.1, !!this.above), depth: shadowMaterial(f, x) })), own: { made: Promise<Look>; got?: Look; keys: string[] } = m = { made, keys: Object.values(t) };
       void made.then((x) => { own.got = x; }, () => {});
       this.materials.set(k, m);
     }
@@ -233,8 +253,10 @@ export class City {
     return { lots: l.flatMap((c) => c.lots), strips: l.flatMap((c) => c.strips), bridges: l.flatMap((c) => c.bridges) };
   }
 
-  private place(it: { x: number; y: number; z: number; angle: number; scale: number }, main: Model | null, lod: Model | null, kind: Kind, tint: [number, number, number], seed: number): Stand {
-    const m = new T.Matrix4().makeRotationY(it.angle).scale(new T.Vector3(it.scale, it.scale, it.scale)).setPosition(it.x, it.y, -it.z);
+  private foot(x: number, z: number) { return Math.max(rawHeight(this.s, x, z), waterLevel(this.s, x, z)); }
+  private place(it: { x: number; y: number; z: number; angle: number; scale: number }, main: Model | null, lod: Model | null, kind: Kind, tint: [number, number, number], seed: number, turn?: T.Quaternion): Stand {
+    const m = (turn ? new T.Matrix4().makeRotationFromQuaternion(turn) : new T.Matrix4().makeRotationY(it.angle)).scale(new T.Vector3(it.scale, it.scale, it.scale)).setPosition(it.x, it.y, -it.z);
+    if (this.above) { const [a, b] = LEAN, h = this.foot(it.x, it.z); m.premultiply(new T.Matrix4().set(1, a, 0, -a * h, 0, 1, 0, 0, 0, b, 1, -b * h, 0, 0, 0, 1)); }
     return { x: it.x, y: it.y, z: it.z, near: main, far: lod, matrix: m, tint: [...tint, ((seed * 0.61803) % 1)], kind, scale: it.scale };
   }
   private stand(it: Item, seed: number): Stand | null {
@@ -291,12 +313,32 @@ export class City {
     }
     put(own.map((i) => { const n = props.names[props.prefab[i]]; return n ? onMap(this.find, 'prop', n, props.id[i], props.x[i], props.z[i], props.angle![i], ground) : null; }), 0);
   }
+  /** what was on the roads, on the rails and in the car parks when the game was saved */
+  private async cars(c: Cell) {
+    const l = this.carsIn.get(key(c.i, c.j)), { cars, lineColours } = this.s;
+    if (!l || !cars) return;
+    await this.need(l.flatMap((i) => cars.names[cars.prefab[i]] ? ['vehicle/' + cars.names[cars.prefab[i]]] : []));
+    for (const i of l) {
+      const name = cars.names[cars.prefab[i]] ?? '', p = this.find('vehicle', name) as Vehicle | null;
+      if (!p) { if (name) this.missing.add(name); continue; }
+      const own = lineColours.get(cars.line[i]), roll = p.varied ? new Dice(cars.seed[i]).roll(4) : -1, [x, y, z, w] = cars.turn.subarray(4 * i, 4 * i + 4), at = { x: cars.x[i], y: cars.y[i], z: cars.z[i], angle: 0, scale: 1 };
+      for (const { model, lod } of [{ model: p.main, lod: p.lod }, ...p.parts]) if (model) {
+        const c4 = (p.main ?? model).mat.color, tint = own ? new T.Color(own).toArray() as [number, number, number] : linear(roll >= 0 ? c4['_ColorV' + roll] ?? c4._Color : c4._Color);
+        const s = this.place(at, model, lod, 'vehicle', tint, i, new T.Quaternion(-x, -y, z, w)); c.items.push(s);
+      }
+    }
+  }
   private async trees(c: Cell) {
     const k = key(c.i, c.j), { trees } = this.s, own = this.treesIn.get(k) ?? [], name = (i: number) => trees.names[trees.prefab[i]];
     if (!own.length) return;
     await Promise.all([this.needItems(own.flatMap((i) => name(i) ? ['tree/' + name(i)] : [])), this.level(c)]);
     const ground = this.sampler(c);
     for (const i of own) { const n = name(i), it = n && onMap(this.find, 'tree', n, trees.id[i], trees.x[i], trees.z[i], 0, ground), s = it && this.stand(it, i); if (s) c.trees.push(s); }
+  }
+  private leaning(b: Bent) {
+    const { pos } = b, [e, n] = LEAN;
+    for (let i = 0; i < pos.length; i += 3) { const up = Math.max(0, pos[i + 1] - this.foot(pos[i], pos[i + 2])); pos[i] += e * up; pos[i + 2] -= n * up; }
+    return b;
   }
   /** the cell's roads as a few meshes, one for each material */
   private async roadMeshes(c: Cell, far: boolean): Promise<T.Group> {
@@ -319,7 +361,7 @@ export class City {
       const nv = bent.reduce((n, b) => n + b.pos.length / 3, 0), ni = bent.reduce((n, b) => n + b.index.length, 0), all: Bent = { pos: new Float32Array(3 * nv), normal: new Float32Array(3 * nv), tangent: new Float32Array(4 * nv), uv: new Float32Array(2 * nv), index: new Uint32Array(ni) };
       let v = 0, i = 0;
       for (const b of bent) { all.pos.set(b.pos, 3 * v); all.normal.set(b.normal, 3 * v); all.tangent.set(b.tangent, 4 * v); all.uv.set(b.uv, 2 * v); for (let q = 0; q < b.index.length; q++) all.index[i + q] = b.index[q] + v; v += b.pos.length / 3; i += b.index.length; }
-      const { material: m } = await this.materialFor(mat, f, near, tint, f === 'bridge' ? (/Train/.test(mat.shader) ? 'gravel' : 'pavement') : info.pavement ? 'pavement' : info.gravel ? 'gravel' : 'grass'), mesh = new T.Mesh(geometry(all, 1), m);
+      const { material: m } = await this.materialFor(mat, f, near, tint, f === 'bridge' ? (/Train/.test(mat.shader) ? 'gravel' : 'pavement') : info.pavement ? 'pavement' : info.gravel ? 'gravel' : 'grass'), mesh = new T.Mesh(geometry(this.above && f === 'bridge' ? this.leaning(all) : all, 1), m);
       mesh.receiveShadow = true; mesh.castShadow = f === 'bridge' && !far;
       out.add(mesh);
     }));
@@ -369,7 +411,7 @@ export class City {
     mask.magFilter = T.LinearFilter; mask.minFilter = T.LinearMipmapLinearFilter; mask.generateMipmaps = true; mask.needsUpdate = true;
     const geo = new T.BufferGeometry();
     geo.setAttribute('position', new T.BufferAttribute(pos, 3)); geo.setAttribute('normal', new T.BufferAttribute(nor, 3)); geo.setAttribute('uv', new T.BufferAttribute(uv, 2)); geo.setIndex(idx);
-    const m = groundMaterial(this.ground, mask, !!this.above);
+    const m = groundMaterial(this.ground, mask, this.land);
     m.userData.mask = mask;
     const mesh = new T.Mesh(geo, m);
     mesh.receiveShadow = true; mesh.renderOrder = 5000;
@@ -443,6 +485,7 @@ export class City {
   update(eye: T.Vector3): boolean {
     if (!this.ready || this.stop) return false;
     this.eye.copy(eye);
+    if (this.above) this.wide.value = 1 + 0.4 * T.MathUtils.smoothstep(this.above.fine, 0.5, 2);
     this.updateGrass();
     const moved = this.seen.distanceTo(eye) > 10;
     // arrivals are put in a few at a time, not each in a frame of its own
@@ -456,6 +499,7 @@ export class City {
       go('b', () => this.buildings(c));
       if (d < reach.tree) go('t', () => this.trees(c));
       if (d < reach.item) go('i', () => this.items(c));
+      if (this.above && d < 120) go('v', () => this.cars(c)); // ponytail: not in the street view yet, where they would stand in one's way; the reach is for ships, trains and planes
       if (fine && d < Math.min(320, reach.road)) go('r', async () => { const g = await this.roadMeshes(c, false); if (!this.stop) { c.roads = g; this.group.add(g); } });
       else if (d < reach.road) go('f', async () => { const g = await this.roadMeshes(c, true); if (!this.stop) { c.roadsFar = g; this.group.add(g); } });
       if (c.roads) c.roads.visible = fine && d < 400 || !c.roadsFar;
@@ -599,7 +643,10 @@ export class City {
   private crown(map: T.Texture, w: number, h: number, radius: number): Shape {
     const m = new T.MeshStandardMaterial({ map, roughness: 1, side: T.DoubleSide, alphaToCoverage: true });
     m.onBeforeCompile = (x) => {
-      x.fragmentShader = x.fragmentShader.replace('#include <map_fragment>', 'vec4 own = texture2D(map, vMapUv); if (own.a < .3) discard; diffuseColor.rgb = own.rgb / own.a; diffuseColor.a = smoothstep(.3, .6, own.a);')
+      x.uniforms.wide = this.wide; // a crown smaller than a pixel would drown in the grass around it
+      x.vertexShader = x.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 tint; varying float vOwn; uniform float wide;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvOwn = tint.a; transformed.xz *= wide;');
+      x.fragmentShader = x.fragmentShader.replace('#include <map_fragment>', 'vec4 own = texture2D(map, vMapUv); if (own.a < .3) discard; diffuseColor.rgb = own.rgb / own.a; diffuseColor.a = smoothstep(.3, .6, own.a); diffuseColor.rgb *= mix(vec3(1., 1.15, .9), vec3(1.9, 1.7, 1.15), vOwn) * mix(1.35, .85, fract(vOwn * 7.3));')
+        .replace('#include <common>', '#include <common>\nvarying float vOwn;')
         // round like a crown, not flat like a sheet
         .replace('#include <normal_fragment_begin>', 'vec2 out2 = vMapUv * 2. - 1.; vec3 normal = normalize((viewMatrix * vec4(out2.x, .75, -out2.y, 0.)).xyz); vec3 nonPerturbedNormal = normal;');
       lampLit(x);

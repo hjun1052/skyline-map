@@ -45,7 +45,7 @@ export class Street {
   mouse: [number, number] | null = null; private aim: Aim | null = null; private aimed = '';
   private glide = new Glide(); private fastest = 14; private along: number | null = null; private legs: Leg[] = []; private jump = new T.Vector3(); private ease = 0;
   private arrows = new T.Group(); private ring = mark(flat(new T.RingGeometry(0.75, 1.15, 40)), 0.75); private exits: Exit[] = [];
-  private shaded = ''; private shade = 0; private toSun = new T.Vector3(); private sunlight = { color: new T.Color(), intensity: 0 }; private dome: T.Color[] = []; private ambient = 1;
+  private shaded = ''; private shade = 0; private toSun = new T.Vector3(); protected sunlight = { color: new T.Color(), intensity: 0 }; protected dome: T.Color[] = []; private ambient = 1;
   private cube = new T.CubeCamera(0.5, 3000, new T.WebGLCubeRenderTarget(512, { type: T.HalfFloatType })); private seen = new T.Vector3(NaN); private face = 0;
   private over = new T.Scene(); private shown = ''; private scale = 1; private times: number[] = []; private slow = Infinity;
   constructor(private host: HTMLElement, readonly scenery: CityScene, place: Place, progress: () => void, private moved: () => void = () => {}) {

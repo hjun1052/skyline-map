@@ -4,7 +4,7 @@
 import { SaveError, section, endSection, type SaveData } from './reader';
 
 const NV = 16384, NPARKED = 32768, NPATH = 262144;
-const SPAWNED = 0x4, WAITING_PATH = 0x100;
+const SPAWNED = 0x4, WAITING_PATH = 0x100, UNDERGROUND = 0x10000000;
 
 export interface SaveVehicles {
   /** SimulationManager.m_currentFrameIndex */
@@ -16,6 +16,8 @@ export interface SaveVehicles {
   block: Uint8Array; // m_blockCounter: simulation steps in a row it couldn't move (resets when it moves)
   onLine: Uint8Array; // 1: runs on a transit line
   length: Uint8Array; // metres, a guess from the vehicle type (the save has no sizes)
+  /** everything on wheels, rails, water or in the air that can be seen: driving, waiting or parked */
+  cars: Cars;
   /** every vehicle that leads (not a trailer, not cargo carried on another vehicle), spawned or not */
   fleet: Fleet;
   /** lorries, their loads aboard trains and ships, and city service vehicles, for sim/hauls.ts */
@@ -55,6 +57,9 @@ export interface SavePaths {
   posSeg: Uint16Array; posLane: Uint8Array;
 }
 
+/** turn: a quaternion each (x, y, z, w, the game's left-handed axes); seed: picks one of the model's colours; line: whose colour it has (0 = none) */
+export interface Cars { names: (string | null)[]; prefab: Uint16Array; x: Float32Array; y: Float32Array; z: Float32Array; turn: Float32Array; seed: Uint32Array; line: Uint16Array }
+
 /** a rough length by vehicle type: buses and coaches, lorries and service trucks, else a car */
 const lengthOf = (info: string) => (/bus|coach|tram/i.test(info) ? 12 : /truck|lorry|cargo|garbage|fire|semi|tanker|hearse|post/i.test(info) ? 9 : 5);
 
@@ -81,10 +86,12 @@ export function readVehicles(sd: SaveData): SaveVehicles {
   const tmp = { path: new Uint32Array(n), pi: new Uint8Array(n), vx: new Float32Array(n), vz: new Float32Array(n), px: new Float32Array(n), pz: new Float32Array(n), block: new Uint8Array(n), len: new Uint8Array(n) };
   const trailers = new Set<number>();
   const fk = new Uint8Array(n), fsrc = new Uint16Array(n), fdst = new Uint16Array(n), fline = new Uint16Array(n), ftype = new Uint8Array(n), fsize = new Uint16Array(n), ftrail = new Uint16Array(n), fparent = new Uint16Array(n), funit = new Uint32Array(n);
+  const seen: number[][] = []; // prefab, x, y, z, turn (4), seed, line
   for (let k = 0; k < n; k++) {
     tmp.vx[k] = s.f32(); s.f32(); tmp.vz[k] = s.f32(); // velocity
-    tmp.px[k] = s.f32(); s.f32(); tmp.pz[k] = s.f32(); // position
-    s.skip(4 * 4 + 4 + 16 * 4); // rotation, angle velocity, target positions 0-3
+    tmp.px[k] = s.f32(); const py = s.f32(); tmp.pz[k] = s.f32(); // position
+    const turn = [s.f32(), s.f32(), s.f32(), s.f32()];
+    s.skip(4 + 16 * 4); // angle velocity, target positions 0-3
     fsrc[k] = s.u16(); fdst[k] = s.u16(); fline[k] = s.u16(); fsize[k] = s.u16(); ftype[k] = s.u8(); s.u8(); // wait counter
     tmp.block[k] = s.u8();
     funit[k] = s.u24();
@@ -94,13 +101,15 @@ export function readVehicles(sd: SaveData): SaveVehicles {
     ftrail[k] = trailing; fparent[k] = cargoParent;
     fk[k] = vehicleKind(names[infoIdx[k]] ?? '');
     const f = flags[live[k]];
+    if (!cargoParent && f & SPAWNED && !(f & UNDERGROUND)) seen.push([infoIdx[k], tmp.px[k], py, tmp.pz[k], ...turn, fsize[k], fline[k]]);
     if (cargoParent || !(f & SPAWNED) || (f & WAITING_PATH) || !tmp.path[k]) continue;
     const info = names[infoIdx[k]] ?? '';
     if (/bicycle|bike|aircraft|airplane|helicopter|ship|ferry|train|metro|monorail|cable|blimp|balloon|rocket/i.test(info)) continue;
     tmp.len[k] = lengthOf(info);
     keep.push(k);
   }
-  for (let k = NPARKED - 1; k > 0; k--) if (parked[k - 1]) { s.skip(12 + 16 + 3); } // parked vehicles: position, rotation, owner
+  // parked vehicles, the last first: position, rotation, owner (the prefabs are in slot order)
+  for (let k = NPARKED - 1, i = n + nParked - 1; k > 0; k--) if (parked[k - 1]) seen.push([infoIdx[i--], s.f32(), s.f32(), s.f32(), s.f32(), s.f32(), s.f32(), s.f32(), s.u24() & 0xffff, 0]);
   s.u32(); s.u32(); s.u8(); s.u32(); s.u32(); // traffic flow totals, vehicle counts
   endSection(s, end, 'VehicleManager');
   const ids = keep.filter((k) => !trailers.has(live[k] + 1));
@@ -125,9 +134,12 @@ export function readVehicles(sd: SaveData): SaveVehicles {
   const work: WorkVehicles = { n: jobs.length, type: Uint8Array.from(jobs, (k) => ftype[k]), flags: Uint32Array.from(jobs, (k, i) => (flags[live[k]] & ~SPAWNED) | (flags[live[by[i]]] & (WAITING_PATH | SPAWNED))), size: Uint16Array.from(jobs, (k) => fsize[k]),
     target: Uint16Array.from(jobs, (k) => fdst[k]), x: Float32Array.from(by, (k) => tmp.px[k]), z: Float32Array.from(by, (k) => tmp.pz[k]), path: Uint32Array.from(by, (k) => tmp.path[k]), pathIndex: Uint8Array.from(by, (k) => tmp.pi[k]),
     own: Uint32Array.from(jobs, (k, i) => (by[i] === k ? 0 : tmp.path[k])), ownIndex: Uint8Array.from(jobs, (k) => tmp.pi[k]) };
+  // the game now and then flings the back of a bus out of the world: that one is nowhere to be seen
+  const there = seen.filter((c) => Math.max(...c.slice(1, 4).map(Math.abs)) < 20000);
+  const cars: Cars = { names, prefab: Uint16Array.from(there, (c) => c[0]), x: Float32Array.from(there, (c) => c[1]), y: Float32Array.from(there, (c) => c[2]), z: Float32Array.from(there, (c) => c[3]), turn: Float32Array.from(there.flatMap((c) => c.slice(4, 8))), seed: Uint32Array.from(there, (c) => c[8]), line: Uint16Array.from(there, (c) => c[9]) };
   const pick = <T extends Uint8Array | Uint32Array | Float32Array>(a: T, ctor: new (n: number) => T) => { const o = new ctor(ids.length); ids.forEach((k, i) => (o[i] = a[k])); return o; };
   return { frame, n: ids.length, path: pick(tmp.path, Uint32Array), pathIndex: pick(tmp.pi, Uint8Array), velX: pick(tmp.vx, Float32Array), velZ: pick(tmp.vz, Float32Array),
-    posX: pick(tmp.px, Float32Array), posZ: pick(tmp.pz, Float32Array), block: pick(tmp.block, Uint8Array), onLine: Uint8Array.from(ids, (k) => (fline[k] ? 1 : 0)), length: pick(tmp.len, Uint8Array), fleet, work };
+    posX: pick(tmp.px, Float32Array), posZ: pick(tmp.pz, Float32Array), block: pick(tmp.block, Uint8Array), onLine: Uint8Array.from(ids, (k) => (fline[k] ? 1 : 0)), length: pick(tmp.len, Uint8Array), cars, fleet, work };
 }
 
 export function readPaths(sd: SaveData): SavePaths {

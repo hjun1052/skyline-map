@@ -10,7 +10,7 @@ const EARTH = 40075016.68557849, SRC = 'satellite';
 /** the widest and the closest squares that are photographed (2.4 km and 76 m); wider ones, up to WIDE, are put together from four smaller ones */
 export const WIDE = 10, PHOTO = 14, CLOSE = 19;
 /** counts up when the pictures come out differently, so that old ones are not kept */
-const LOOK = 2;
+const LOOK = 3;
 /** pictures of this many cities (or states of one) are kept */
 const CITIES = 3;
 export interface Tile { z: number; x: number; y: number }
@@ -53,7 +53,7 @@ const clock = (h: number) => new Date(2000, 0, 1, h).toLocaleTimeString(locale()
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export function createSatellite(map: GlMap, deps: { able: () => Promise<boolean>; scene: () => Promise<CityScene | null>; /** the street view is open: the graphics card is its own */ busy: () => boolean; toast: (s: string) => void }) {
-  let above: Above | null = null, on = false, working = false, hour = 13, turn = 0, cache: Cache | null = null;
+  let above: Above | null = null, on = false, working = false, hour = 10, turn = 0, cache: Cache | null = null;
   const px = devicePixelRatio > 1 ? 1024 : 512, own = new Map<string, Blob>();
   let have = new Set<string>();
   const key = (a: Tile) => `${hour}/${id(a)}`, has = (a: Tile) => have.has(key(a));
