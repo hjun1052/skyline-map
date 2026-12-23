@@ -177,7 +177,7 @@ export function createStreet(map: GlMap, button: HTMLElement, deps: StreetDeps) 
   window.addEventListener('keydown', (e) => { if (picking && e.key === 'Escape') pick(false); });
 
   return {
-    enter, close, able, scene,
+    enter, close, able, scene, explain,
     isOpen: () => !!root,
     /** the map was clicked: true when that chose where to stand */
     click(e: MapMouseEvent) { if (!picking) return false; void enter([e.lngLat.lng, e.lngLat.lat]); return true; },

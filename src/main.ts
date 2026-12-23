@@ -823,7 +823,7 @@ const street = createStreet(map, $('streetBtn'), {
   worker, toast, city: () => state.city?.meta.name ?? null, saveDate: () => sim.saveDate(), openSave: () => sim.pick(),
   onOpen: () => { sim.close(); closeDrawer(); closePanel(); hideCtx(); if (dir.isOpen()) dir.close(); if (reach.isActive()) reach.close(); if (measure.isActive()) measure.close(); if (timelapse.isActive()) timelapse.close(); discoveries.close(); closure.close(); },
 });
-const satellite = createSatellite(map, { able: () => street.able(t('Satellite')), scene: street.scene, busy: street.isOpen, toast });
+const satellite = createSatellite(map, { able: () => street.able(t('Satellite')), scene: async () => { const s = await street.scene(); if (!s) street.explain(true, t('Satellite')); return s; }, busy: street.isOpen, toast });
 const baseLayers = new Set((currentStyle.layers as LayerSpecification[]).map((l) => l.id).filter((id) => id !== 'contours')), lifted = new Map<string, string | undefined>();
 /** what lies over the map's areas (traffic, contours, travel times) goes over the satellite pictures too */
 function lift() { if (state.mode === 'satellite' || lifted.size) liftOverlays(map, baseLayers, state.mode === 'satellite', lifted); }

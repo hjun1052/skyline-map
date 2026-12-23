@@ -62,7 +62,7 @@ The dev server also lists the exports in your CSLMapView folder on the start scr
 | `npm run check:street` | Street view geometry and the local model server |
 | `npm run check:sim` | Save-file checks; needs real saves and exports on your computer, so it doesn't run in CI |
 
-### Street view and satellite pictures with your own game
+### Street view with your own game
 
 Street view puts you on a street of your city, with the buildings, roads, trees and props of the game. The models are read from the Cities: Skylines and Workshop files on your computer and never leave it, which is why this doesn't work on the public site. Skyline Map neither contains nor uploads any of them.
 

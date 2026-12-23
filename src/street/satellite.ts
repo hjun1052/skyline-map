@@ -44,7 +44,7 @@ const clock = (h: number) => new Date(2000, 0, 1, h).toLocaleTimeString(locale()
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export function createSatellite(map: GlMap, deps: { able: () => Promise<boolean>; scene: () => Promise<CityScene | null>; /** the street view is open: the graphics card is its own */ busy: () => boolean; toast: (s: string) => void }) {
-  let above: Above | null = null, on = false, working = false, hour = 13, turn = 0, cache: Cache | null = null, name = '';
+  let above: Above | null = null, on = false, working = false, hour = 13, turn = 0, cache: Cache | null = null;
   const px = devicePixelRatio > 1 ? 1024 : 512, own = new Map<string, Blob>();
   let have = new Set<string>();
   const key = (a: Tile) => `${hour}/${id(a)}`, has = (a: Tile) => have.has(key(a));
@@ -123,32 +123,41 @@ export function createSatellite(map: GlMap, deps: { able: () => Promise<boolean>
   }
   map.on('moveend', () => { if (on) { say(); void work(); } });
 
-  function off() { on = false; bar.hidden = true; document.body.classList.remove('sat-on'); }
+  let asked = 0, ready: Promise<boolean> | null = null;
+  async function prepare(): Promise<boolean> {
+    const mine = turn, [s, info, mod] = await Promise.all([deps.scene(), fetch('/local/info').then((r) => r.text()), import('./above')]);
+    if (!s || turn !== mine) return false;
+    const made = new mod.Above(s, hour);
+    await made.open();
+    if (turn !== mine) { made.close(); return false; }
+    above = made; const name = `satellite-${LOOK}-${px}-${mark(s)}-${info.length}`;
+    try {
+      for (const old of (await caches.keys()).filter((k) => k.startsWith('satellite-') && k !== name).slice(0, -(CITIES - 1))) await caches.delete(old);
+      const c = await caches.open(name), kept = (await c.keys()).map((r) => new URL(r.url).pathname.slice('/satellite/'.length));
+      if (turn === mine) { cache = c; have = new Set(kept); }
+    } catch { /* storage blocked: kept until the page closes */ }
+    if (turn === mine) reload();
+    return turn === mine;
+  }
+  function off() { asked++; on = false; bar.hidden = true; document.body.classList.remove('sat-on'); }
   return {
     get hour() { return hour; },
-    /** gets everything ready; false when it can't be shown here (the reason was said) */
+    /** gets everything ready; false when it can't be shown here (the reason was said), or something else was chosen in the meantime */
     async enter(): Promise<boolean> {
-      if (!await deps.able()) return false;
-      if (!above) {
-        const mine = turn, [s, info, mod] = await Promise.all([deps.scene(), fetch('/local/info').then((r) => r.text()), import('./above')]);
-        if (!s || turn !== mine) return false;
-        const made = new mod.Above(s, hour);
-        await made.open();
-        if (turn !== mine) { made.close(); return false; }
-        above = made; name = `satellite-${LOOK}-${px}-${mark(s)}-${info.length}`;
-        try {
-          for (const old of (await caches.keys()).filter((k) => k.startsWith('satellite-') && k !== name).slice(0, -(CITIES - 1))) await caches.delete(old);
-          cache = await caches.open(name); have = new Set((await cache.keys()).map((r) => new URL(r.url).pathname.slice('/satellite/'.length)));
-        } catch { cache = null; } // storage blocked: kept until the page closes
-        reload();
-      }
+      const mine = ++asked;
+      if (!await deps.able() || mine !== asked) return false;
+      const got = ready ??= prepare();
+      let ok = false;
+      try { ok = await got; } catch (e) { console.error(e); deps.toast(t('The satellite pictures could not be taken')); }
+      if (!ok && ready === got) ready = null;
+      if (!ok || mine !== asked) return false;
       on = true; slider.value = String(hour); slider.setAttribute('aria-label', t('Time of day')); out.textContent = clock(hour); bar.hidden = false; document.body.classList.add('sat-on');
       say(); void work();
       return true;
     },
     off,
     /** another city or save: nothing of this one is of use */
-    reset() { off(); turn++; above?.close(); above = null; cache = null; have = new Set(); own.clear(); },
+    reset() { off(); turn++; ready = null; above?.close(); above = null; cache = null; have = new Set(); own.clear(); },
   };
 }
 
