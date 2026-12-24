@@ -3,11 +3,13 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { inBlocks } from '../local/disk.ts';
 import { localHandler } from '../local/handler.ts';
 import { momTrack, parts, readObj, track } from '../local/mom.ts';
 import type { SaveNet } from '../src/sim/net.ts';
 import { packMesh, packTexture, unpackMesh, unpackTexture, type Building, type Net } from '../src/street/assets.ts';
 import { City, type CityScene } from '../src/street/city.ts';
+import { diskOf, findIn, pickFrom } from '../src/street/folder.ts';
 import { levelled, rawHeight, waterLevel, type Terrain } from '../src/street/ground.ts';
 import { ShaderChunk } from 'three';
 import { geometry } from '../src/street/materials.ts';
@@ -111,6 +113,39 @@ try {
   assert.equal((await ask('/local/info', 'evil.example'))[0], 403, 'another site\'s name'); assert.equal((await ask('/local/info', 'localhost.evil.example'))[0], 403);
   assert.equal((await ask('/local/data/..%2f..%2fetc%2fpasswd'))[0], 404); assert.equal((await ask('/index.html'))[0], 299, 'other pages pass through');
 } finally { server.close(); }
+// ---- the folder dropped on the page: the game, its Workshop items and own assets are found, other games are not looked at
+{
+  type Dir = { [name: string]: Dir | string };
+  const opened: string[] = [], entry = (name: string, at: string, v: Dir | string): FileSystemEntry => {
+    const fullPath = `${at}/${name}`;
+    if (typeof v === 'string') return { name, fullPath, isDirectory: false, isFile: true, file: (ok: (f: File) => void) => { opened.push(fullPath); ok(new File([v], name)); } } as unknown as FileSystemEntry;
+    const find = (path: string, dir: boolean, ok: (e: FileSystemEntry) => void, no: () => void) => { let e: Dir | string | undefined = v; for (const p of path.split('/')) e = typeof e === 'object' ? e[p] : undefined; if (e === undefined || (typeof e === 'object') !== dir) no(); else ok(entry(path.split('/').at(-1)!, [fullPath, ...path.split('/').slice(0, -1)].join('/'), e)); };
+    return { name, fullPath, isDirectory: true, isFile: false, getDirectory: (p: string, _: object, ok: never, no: never) => find(p, true, ok, no), getFile: (p: string, _: object, ok: never, no: never) => find(p, false, ok, no),
+      createReader: () => { let left = Object.entries(v); return { readEntries: (ok: (l: FileSystemEntry[]) => void) => { ok(left.slice(0, 2).map(([n, x]) => entry(n, fullPath, x))); left = left.slice(2); } }; } } as unknown as FileSystemEntry;
+  };
+  const data: Dir = { 'resources.assets': 'r', level0: 'l', 'a.resS': 's', Managed: { 'x.dll': 'x' } }, items: Dir = { 1: { 'a.crp': 'a', 'preview.png': 'p' }, 816260433: { models: { 'Rail.obj': 'o' } } };
+  const game = ['game/a.resS', 'game/level0', 'game/resources.assets'], all = [...game, 'workshop/1/a.crp', 'workshop/816260433/models/Rail.obj'];
+  const steam: Dir = { common: { Other: { Other_Data: { 'resources.assets': 'no' } }, Cities_Skylines: { Cities_Data: data } }, workshop: { content: { 255710: items, 4000: { 7: { 'b.crp': 'no' } } } } };
+  const look = async (name: string, d: Dir) => [...(await findIn([entry(name, '', d)])).keys()].sort();
+  assert.deepEqual(await look('steamapps', steam), all); assert.ok(!opened.some((p) => /Other|4000/.test(p)), 'nothing else is opened');
+  assert.deepEqual(await look('Steam', { steamapps: steam }), all); assert.deepEqual(await look('workshop', steam.workshop as Dir), all.slice(3)); assert.deepEqual(await look('255710', items), all.slice(3));
+  assert.deepEqual(await look('Cities_Skylines', { 'Cities.app': { Contents: { Resources: { Data: data } } } }), game); assert.deepEqual(await look('Cities.app', { Contents: { Resources: { Data: data } } }), game);
+  assert.deepEqual(await look('Cities_Data', data), game); assert.deepEqual(await look('Data', data), game); assert.deepEqual(await look('Other_Data', data), [], 'another game');
+  assert.deepEqual(await look('Cities_Skylines', { Addons: { Assets: { 'mine.crp': 'm' } } }), ['addons/mine.crp']);
+  // chosen instead of dropped: a list of every file
+  const flat: File[] = [], walk = (at: string, d: Dir) => { for (const [n, v] of Object.entries(d)) if (typeof v === 'string') flat.push(Object.defineProperty(new File([v], n), 'webkitRelativePath', { value: `${at}/${n}` })); else walk(`${at}/${n}`, v); };
+  walk('steamapps', steam); const found = pickFrom(flat); assert.deepEqual([...found.keys()].sort(), all);
+  // and read in pieces, across the blocks they are kept in
+  const long = Uint8Array.from({ length: 200000 }, (_, i) => i * 7), disk = diskOf(found, () => new ArrayBuffer(0));
+  assert.deepEqual(disk.list('workshop'), ['1', '816260433']); assert.deepEqual(disk.list('workshop/816260433'), ['models']); assert.equal(disk.open('game/none'), null); assert.deepEqual(disk.list('nowhere'), []);
+  const parts = inBlocks('t', long.length, (p, n) => long.slice(p, p + n));
+  for (const [p, n] of [[0, 4], [65530, 12], [65536, 65536], [131000, 70 * 100], [100, 150000], [199999, 1], [5, 0]]) assert.deepEqual(parts.read(p, n), long.subarray(p, p + n), `${n} bytes at ${p}`);
+  assert.throws(() => parts.read(199999, 2)); assert.throws(() => parts.read(-1, 2));
+}
+// ---- satellite pictures are taken again when other assets are there, even as many of them
+const has = (...assets: string[]) => mark({ game: true, prefabs: 9, packages: assets.length, themes: 1, assets });
+assert.equal(new Set([has(), has('1'), has('2'), has('1', '2')]).size, 4); assert.equal(has('1', '2'), has('1', '2'));
+
 // ---- Metro Overhaul Mod: its tracks by name, and its loose models
 assert.equal(track('Metro Track'), null); assert.equal(track('Basic Road'), null);
 assert.deepEqual(track('Metro Track Elevated NoBar'), { steel: false, station: false, place: 'Elevated', width: '10m', oneWay: false, bar: false });

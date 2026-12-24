@@ -1,7 +1,6 @@
 // One catalogue over the installed game and the subscribed Workshop assets: looks a prefab up by the name a save uses
 // and describes it the same way whichever of the two it came from.
-import fs from 'node:fs';
-import path from 'node:path';
+import { latin, type Disk } from './disk';
 import { UnityGame, type Fields, type Material, type Ref } from './unity';
 import { Package, type GameObject } from './package';
 import { MOM, momTrack, readObj } from './mom';
@@ -27,19 +26,22 @@ export class Library {
   private readonly keyOf = new Map<string, string>();
   private readonly mats = new Map<string, Mat | null>();
   private readonly cache = new Map<string, Prefab | null>();
+  private readonly assets: string[];
 
-  constructor(private readonly at: Folders) {
-    this.game = new UnityGame(at.game);
-    if (at.workshop) for (const d of fs.readdirSync(at.workshop, { withFileTypes: true })) if (d.isDirectory() && /^\d+$/.test(d.name)) this.folders.set(d.name, path.join(at.workshop, d.name));
+  /** plain: keys say themselves where the data is, so that several libraries over the same files understand each other's. Only for a page reading its own files: a server must not be told where to look */
+  constructor(private readonly disk: Disk, at: Folders, private readonly plain = false) {
+    this.game = new UnityGame(disk, at.game);
+    if (at.workshop) for (const d of disk.list(at.workshop)) if (/^\d+$/.test(d)) this.folders.set(d, `${at.workshop}/${d}`);
     // assets saved in the game's own asset editor
     if (at.addons) for (const p of this.open(at.addons)) this.packs.set(p.name, [...(this.packs.get(p.name) ?? []), p]);
+    this.assets = [...this.folders.keys(), ...this.packs.keys()].sort();
   }
 
-  info(): Info { return { game: true, prefabs: [...this.game.prefabs.values()].reduce((n, m) => n + m.size, 0), packages: this.folders.size, themes: this.game.properties.get('TerrainProperties')?.length ?? 0 }; }
+  info(): Info { return { game: true, prefabs: [...this.game.prefabs.values()].reduce((n, m) => n + m.size, 0), packages: this.folders.size, themes: this.game.properties.get('TerrainProperties')?.length ?? 0, assets: this.assets }; }
 
   private open(dir: string): Package[] {
     const out: Package[] = [];
-    try { for (const f of fs.readdirSync(dir)) if (/\.crp$/i.test(f)) { try { out.push(new Package(path.join(dir, f))); } catch { /* damaged, or not an asset */ } } } catch { /* folder went away */ }
+    for (const f of this.disk.list(dir)) if (/\.crp$/i.test(f)) { try { out.push(new Package(this.disk, `${dir}/${f}`)); } catch { /* damaged, or not an asset */ } }
     return out;
   }
   private packages(id: string): Package[] {
@@ -50,16 +52,24 @@ export class Library {
 
   // ------------------------------------------------------------ keys and binary data
   private key(kind: 'm' | 't', s: Src): string {
+    if (this.plain) return kind + ('file' in s ? ['l', s.file, s.flows ? 1 : 0] : 'game' in s ? ['g', s.game.file.name, s.game.id] : ['p', s.pack.file, s.sum]).join('|');
     const id = kind + ('file' in s ? s.file : 'game' in s ? `${s.game.file.name}:${s.game.id}` : `${s.pack.file}:${s.sum}`);
     let k = this.keyOf.get(id);
     if (!k) { k = kind + this.keyOf.size.toString(36); this.keyOf.set(id, k); this.keys.set(k, s); }
     return k;
   }
+  private source(key: string): Src | undefined {
+    if (!this.plain) return this.keys.get(key);
+    const [how, file, id] = key.slice(1).split('|');
+    if (how === 'l') return { file, flows: id === '1' };
+    if (how === 'g') { const f = this.game.file(file); return f ? { game: { file: f, id: +id } } : undefined; }
+    for (const pack of [...this.packages(file.split('/').at(-2)!), ...[...this.packs.values()].flat()]) if (pack.file === file) return { pack, sum: id };
+  }
   /** the bytes behind a key this library handed out; null for any other name */
   data(key: string): Uint8Array | null {
-    const s = this.keys.get(key);
+    const s = this.source(key);
     if (!s) return null;
-    if ('file' in s) return key[0] === 'm' ? packMesh(readObj(fs.readFileSync(s.file, 'latin1'), s.flows)) : packTexture({ kind: 3, w: 0, h: 0, mips: 1, data: fs.readFileSync(s.file) });
+    if ('file' in s) { const f = this.disk.open(s.file)!, data = f.read(0, f.size); return key[0] === 'm' ? packMesh(readObj(latin(data), s.flows)) : packTexture({ kind: 3, w: 0, h: 0, mips: 1, data }); }
     if (key[0] === 'm') return packMesh('game' in s ? this.game.mesh(s.game) : s.pack.mesh(s.sum));
     return packTexture('game' in s ? this.game.texture(s.game) : s.pack.texture(s.sum));
   }
@@ -110,6 +120,8 @@ export class Library {
   private infoOf(o: GameObject): Fields { return o.components.find((c) => /Info(Base|Sub)?$/.test(c.type) && c.fields)?.fields ?? {}; }
 
   // ------------------------------------------------------------ prefabs
+  /** each asked for as kind/name; null for what isn't there */
+  prefabs(ask: unknown[]): (Prefab | null)[] { return ask.map((q) => { if (typeof q !== 'string') return null; const i = q.indexOf('/'), kind = q.slice(0, i); return Object.hasOwn(CLASS, kind) ? this.prefab(kind as Kind, q.slice(i + 1)) : null; }); }
   prefab(kind: Kind, name: string): Prefab | null {
     const id = `${kind}/${name}`;
     let p = this.cache.get(id);
@@ -133,7 +145,7 @@ export class Library {
     }
     const dot = name.indexOf('.'), mod = this.folders.get(MOM);
     if (kind === 'net' && mod) {
-      const t = momTrack(name, (n) => this.prefab('net', n) as Net | null, (p, flows = false) => { const file = path.join(mod, p); return fs.existsSync(file) ? this.key(p.endsWith('.obj') ? 'm' : 't', { file, flows }) : null; });
+      const t = momTrack(name, (n) => this.prefab('net', n) as Net | null, (p, flows = false) => { const file = `${mod}/${p}`; return this.disk.open(file) ? this.key(p.endsWith('.obj') ? 'm' : 't', { file, flows }) : null; });
       if (t) return t;
     }
     // the mod also turns train stations into metro stations and the other way round: the same building on other tracks
