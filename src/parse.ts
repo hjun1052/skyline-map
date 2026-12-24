@@ -249,7 +249,7 @@ export function parseCity(xml: string, progress: (msg: string) => void = () => {
       else if (c === 58) { first = cur; cur = 0; sawColon = true; }
       else if (c === 44) {
         if (idx < height.length) {
-          if (sawColon) { height[idx] = first / 64; water[idx] = cur / 64; }
+          if (sawColon) { height[idx] = first / 64; water[idx] = cur < 0x8000 ? cur / 64 : 0; } // ground above the water beside it, as at a dam: a depth below zero, written as 1,010 m and more
           else { height[idx] = cur / 64; }
         }
         idx++; cur = 0; sawColon = false;

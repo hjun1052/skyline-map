@@ -12,7 +12,7 @@ const EARTH = 40075016.68557849, SRC = 'satellite';
 /** the widest and the closest squares that are photographed (2.4 km and 76 m); wider ones, up to WIDE, are put together from four smaller ones */
 export const WIDE = 10, PHOTO = 14, CLOSE = 19;
 /** counts up when the pictures come out differently, so that old ones are not kept */
-const LOOK = 4;
+const LOOK = 5;
 /** pictures of this many cities (or states of one) are kept */
 const CITIES = 3;
 export interface Tile { z: number; x: number; y: number }

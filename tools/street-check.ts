@@ -7,6 +7,7 @@ import { inBlocks } from '../local/disk.ts';
 import { smaller } from '../local/unity.ts';
 import { localHandler } from '../local/handler.ts';
 import { momTrack, parts, readObj, track } from '../local/mom.ts';
+import { parseCity } from '../src/parse.ts';
 import type { SaveNet } from '../src/sim/net.ts';
 import { packMesh, packTexture, unpackMesh, unpackTexture, type Building, type Net } from '../src/street/assets.ts';
 import { City, type CityScene } from '../src/street/city.ts';
@@ -103,6 +104,22 @@ const ids = [1, 2, 7], n = 10, flags = new Uint32Array(n); for (const i of ids) 
 const none = { id: new Uint32Array(0), x: new Float32Array(0), z: new Float32Array(0) };
 const city = new City({ net: { segCount: 0, nodeCount: 0 }, buildings: { count: 4, flags, posX: new Float32Array(n), posZ: new Float32Array(n) }, props: none, trees: none } as unknown as CityScene, null as never, () => {});
 assert.deepEqual([...(city as unknown as { blds: Map<number, number[]> }).blds.values()].flat(), ids, 'buildings placed');
+
+// ---- from above things lean away from the middle: a bridge by its height, but not where it meets a road on the ground; a long one is looked for from further off
+{
+  const kinds = [type, { ...type, flatten: false }], at = [0, 100, 500, 600], m = at.length, span = (f: (i: number) => number) => Uint16Array.from([0, 1, 2, 3], (i) => i && f(i));
+  // ground road 100 m, bridge 400 m, bridge 100 m, all 60 m above the land
+  const line = { ...net, nodeCount: m + 1, segCount: 4, nodeFlags: new Uint32Array(m + 1).fill(1), nodeX: Float32Array.of(0, ...at), nodeY: new Float32Array(m + 1).fill(80), nodeZ: new Float32Array(m + 1), nodeBuilding: new Uint16Array(m + 1), nodeLift: new Uint8Array(m + 1),
+    segFlags: Uint32Array.of(0, 1, 1, 1), segFlags2: new Uint32Array(4), segStart: span((i) => i), segEnd: span((i) => i + 1), segStartDir: Float32Array.from({ length: 12 }, (_, i) => +(i % 3 === 0)), segEndDir: Float32Array.from({ length: 12 }, (_, i) => -(i % 3 === 0)) } as SaveNet;
+  const c = new City({ net: line, buildings: { count: 0, flags: new Uint32Array(0) }, props: none, trees: none, height: ground.height, water: new Float32Array(size * size), size } as unknown as CityScene, null as never, () => {}) as unknown as { roads: Roads; above: object; spans(): void; up(n: number): number; under(s: number): (x: number, z: number) => number; footOf(x: number, y: number, z: number): (x: number, z: number) => number; wideRoads: Map<number, number>; segs: Map<number, number[]> };
+  c.roads = new Roads(line, (s) => kinds[+(s > 1)], () => 0); c.above = { half: 100, fine: 0.3 }; c.spans();
+  assert.deepEqual([1, 2, 3, 4].map((i) => c.up(i)), [0, 0, 60, 60]);
+  near(c.under(2)(100, 0), 80, 1e-3, 'level with the road it meets'); near(c.under(2)(500, 0), 20, 1e-3, 'the land under its other end'); near(c.under(3)(500, 0), 20, 1e-3, 'the next one goes on from there');
+  near(c.footOf(300, 80, 0)(300, 0), 50, 0.5, 'a car on the bridge leans with it'); near(c.footOf(300, 20, 0)(300, 0), 20, 1e-3, 'one below it stays'); near(c.footOf(300, 80, 60)(300, 60), 20, 1e-3, 'and what is beside it');
+  const cell = [...c.segs].find(([, l]) => l.includes(2))![0]; assert.ok(c.wideRoads.get(cell)! >= 200, 'half its length away it still shows');
+}
+// ---- a depth below zero, as the map file has it where ground was raised beside water, is dry land
+assert.deepEqual([...parseCity('<CSLExportXML><City>x</City><Terrains><Ter>640:0,640:320,8000:64896,8000:65535</Ter></Terrains></CSLExportXML>', () => {}).water], [0, 5, 0, 0]);
 
 // ---- the model server: this computer only, no paths, no guesses
 const server = http.createServer((q, s) => { localHandler(() => null)(q, s, () => s.writeHead(299).end()); });

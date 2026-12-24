@@ -20,8 +20,13 @@ const BESIDE: typeof FAR = { road: 40, building: 260, item: 20, tree: 60 };
 /** A satellite never looks quite straight down: everything leans away from where it is, by this much of its height above the ground (east, and three's z). The
  * ground itself stays, so that the map's lines still fit. North, so that one sees the sides in the sun. */
 const LEAN = [0.05, -0.2] as const;
+/** the height from which what stands at a spot leans */
+type Foot = (x: number, z: number) => number;
 const key = (i: number, j: number) => i * 4096 + j;
 const cellOf = (v: number) => Math.floor((v + HALF) / CELL);
+
+/** how far a spot is from the line between two points, and how high the line is there */
+const beside = (p: V3, r: V3, x: number, z: number) => { const ex = r[0] - p[0], ez = r[2] - p[2], u = Math.max(0, Math.min(1, ((x - p[0]) * ex + (z - p[2]) * ez) / (ex * ex + ez * ez || 1))); return { d: Math.hypot(x - p[0] - ex * u, z - p[2] - ez * u), h: p[1] + (r[1] - p[1]) * u }; };
 
 /** runs at most `n` tasks at once, the nearest first */
 class Queue {
@@ -111,7 +116,24 @@ export class City {
       return !like || /tunnel|slope/i.test(n) ? null : (/elevated|bridge/i.test(n) && this.prefabs.get(`net/${like} Elevated`) || this.prefabs.get('net/' + like) || null) as Net | null;
     });
     this.roads = new Roads(this.s.net, (seg) => info[this.s.net.segPrefab[seg]], (id) => this.s.buildings.angle[id]);
+    if (above) this.spans();
     this.ready = true;
+  }
+  /** how far from a picture the roads of a cell can still be seen in it, where that is further than usual: a road belongs to the cell its middle is in, but a bridge
+   * can be 400 m long and throws its shadow far; and the roads off the ground that pass over a cell */
+  private wideRoads = new Map<number, number>(); private widest = 0; private over = new Map<number, number[]>();
+  private spans() {
+    const { net } = this.s, reach = (k: number, r: number) => { if (r > (this.wideRoads.get(k) ?? BESIDE.road)) this.wideRoads.set(k, r); this.widest = Math.max(this.widest, r); };
+    for (const [k, l] of this.segs) for (const s of l) {
+      const i = this.roads.info(s); if (!i) continue;
+      const a = net.segStart[s], b = net.segEnd[s], [x, y, z] = this.roads.pos(a), [u, v, w] = this.roads.pos(b), len = Math.hypot(u - x, w - z), high = Math.max(this.up(a), this.up(b));
+      reach(k, len / 2 + i.halfWidth + 1.5 * high);
+      for (const n of [a, b]) reach(key(cellOf(net.nodeX[n]), cellOf(net.nodeZ[n])), i.halfWidth + 1.5 * high);
+      if (i.flatten) continue;
+      const cells = new Set<number>(), n = Math.ceil(len / 32) + 1;
+      for (let q = 0; q <= n; q++) for (const p of [-1, 1]) for (const o of [-1, 1]) cells.add(key(cellOf(x + (u - x) * q / n + 32 * p), cellOf(z + (w - z) * q / n + 32 * o)));
+      for (const c of cells) { const have = this.over.get(c); if (have) have.push(s); else this.over.set(c, [s]); }
+    }
   }
   /** how much of the map is under trees and under water, square by square of 16 m */
   private survey() {
@@ -129,7 +151,7 @@ export class City {
     return t;
   }
   close() {
-    this.stop = true; this.queue.clear(); this.land?.dispose();
+    this.stop = true; this.queue.clear(); this.land?.dispose(); this.shade.dispose();
     for (const t of this.textures.values()) void t.then((x) => x.dispose(), () => {});
     this.group.traverse((o) => { const m = o as T.Mesh; m.geometry?.dispose(); });
     for (const s of this.shapes.values()) { s.geometry?.dispose(); s.material?.dispose(); s.depth?.dispose(); }
@@ -259,33 +281,54 @@ export class City {
     return { lots: l.flatMap((c) => c.lots), strips: l.flatMap((c) => c.strips), bridges: l.flatMap((c) => c.bridges) };
   }
 
-  private foot(x: number, z: number) { return Math.max(rawHeight(this.s, x, z), waterLevel(this.s, x, z)); }
-  private place(it: { x: number; y: number; z: number; angle: number; scale: number }, main: Model | null, lod: Model | null, kind: Kind, tint: [number, number, number], seed: number, turn?: T.Quaternion): Stand {
+  /** the ground as it is drawn, or the water on it */
+  private foot: Foot = (x, z) => { const c = this.cells.get(key(cellOf(x), cellOf(z))); return Math.max(c?.height ? this.sampler(c)(x, z) : rawHeight(this.s, x, z), waterLevel(this.s, x, z)); };
+  /** how high above the ground the roads of a node are; not at all when one of them lies on it, so that a bridge meets it there */
+  private up(n: number): number {
+    const [x, y, z] = this.roads.pos(n);
+    return this.roads.at.get(n)!.some((s) => this.roads.info(s)?.flatten) ? 0 : Math.max(0, y - Math.max(rawHeight(this.s, x, z), waterLevel(this.s, x, z)));
+  }
+  private underNode(n: number) { return this.s.net.nodeY[n] + this.s.net.nodeLift[n] / 64 - this.up(n); }
+  /** where a road off the ground leans from: what is under its two ends, and evenly from one to the other in between */
+  private under(seg: number): Foot {
+    const { net } = this.s, [l, r] = this.roads.edges(seg), [ax, az, bx, bz] = [0, 3].flatMap((i) => [(l[i][0] + r[i][0]) / 2, (l[i][2] + r[i][2]) / 2]), ex = bx - ax, ez = bz - az, a = this.underNode(net.segStart[seg]), b = this.underNode(net.segEnd[seg]);
+    return (x, z) => a + (b - a) * T.MathUtils.smoothstep(((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1), 0, 1);
+  }
+  private footOfLot(id: number, info: Building): Foot { const b = this.s.buildings, y = !this.above || info.flatten ? b.posY[id] : this.foot(b.posX[id], b.posZ[id]); return () => y; }
+  /** the same for something that may be on such a road */
+  private footOf(x: number, y: number, z: number): Foot {
+    if (this.above) for (const s of this.over.get(key(cellOf(x), cellOf(z))) ?? []) {
+      const { info, line } = this.strip(s)!;
+      for (let q = 0; q + 1 < line.length; q++) { const { d, h } = beside(line[q], line[q + 1], x, z); if (d < info.halfWidth && Math.abs(h - y) < 2) return this.under(s); }
+    }
+    return this.foot;
+  }
+  private place(it: { x: number; y: number; z: number; angle: number; scale: number }, foot: Foot, main: Model | null, lod: Model | null, kind: Kind, tint: [number, number, number], seed: number, turn?: T.Quaternion): Stand {
     const m = (turn ? new T.Matrix4().makeRotationFromQuaternion(turn) : new T.Matrix4().makeRotationY(it.angle)).scale(new T.Vector3(it.scale, it.scale, it.scale)).setPosition(it.x, it.y, -it.z);
-    if (this.above) { const [a, b] = LEAN, h = this.foot(it.x, it.z); m.premultiply(new T.Matrix4().set(1, a, 0, -a * h, 0, 1, 0, 0, 0, b, 1, -b * h, 0, 0, 0, 1)); }
+    if (this.above) { const [a, b] = LEAN, h = foot(it.x, it.z); m.premultiply(new T.Matrix4().set(1, a, 0, -a * h, 0, 1, 0, 0, 0, b, 1, -b * h, 0, 0, 0, 1)); }
     return { x: it.x, y: it.y, z: it.z, near: main, far: lod, matrix: m, tint: [...tint, ((seed * 0.61803) % 1)], kind, scale: it.scale };
   }
-  private stand(it: Item, seed: number): Stand | null {
+  private stand(it: Item, seed: number, foot: Foot): Stand | null {
     const p = this.find(it.kind, it.name) as Prop | Tree | null;
     if (!p?.main) return null;
     const c = p.main.mat.color;
-    if (p.kind === 'tree') return this.place(it, p.main, null, 'tree', linear(c._Color).map((v) => v * it.shade) as [number, number, number], seed);
-    const s = this.place(it, p.main, p.lod, 'prop', linear(it.shade >= 0 ? c['_ColorV' + it.shade] ?? c._Color : c._Color), seed), cos = Math.cos(it.angle), sin = Math.sin(it.angle);
-    if (p.lights.length) s.lights = p.lights.map(([a, b, d]) => [it.x + (cos * a - sin * d) * it.scale, it.y + b * it.scale, it.z + (sin * a + cos * d) * it.scale]);
+    if (p.kind === 'tree') return this.place(it, foot, p.main, null, 'tree', linear(c._Color).map((v) => v * it.shade) as [number, number, number], seed);
+    const s = this.place(it, foot, p.main, p.lod, 'prop', linear(it.shade >= 0 ? c['_ColorV' + it.shade] ?? c._Color : c._Color), seed);
+    if (p.lights.length) s.lights = p.lights.map(([a, b, d]) => { const v = new T.Vector3(a, b, -d).applyMatrix4(s.matrix); return [v.x, v.y, -v.z]; });
     return s;
   }
 
   private async buildings(c: Cell) {
     const b = this.s.buildings, k = key(c.i, c.j);
-    await this.base(c.i, c.j);
+    await (this.above ? this.level(c) : this.base(c.i, c.j));
     for (const id of this.blds.get(k) ?? []) {
       const info = this.find('building', b.prefabNames[b.prefab[id]] ?? '') as Building | null;
       if (!info || b.flags[id] & COLLAPSED) continue;
       const [x, z] = modelAt(info, b.posX[id], b.posZ[id], b.angle[id], b.length[id]), roll = info.varied ? new Dice(id).roll(4) : -1;
-      const colour = (m: Mat) => linear(roll >= 0 ? m.color['_ColorV' + roll] : m.color._Color), here = { x, y: b.posY[id], z, angle: b.angle[id], scale: 1 };
-      if (info.main) c.stands.push(this.place(here, info.main, info.lod, 'building', colour(info.main.mat), id));
+      const colour = (m: Mat) => linear(roll >= 0 ? m.color['_ColorV' + roll] : m.color._Color), here = { x, y: b.posY[id], z, angle: b.angle[id], scale: 1 }, foot = this.footOfLot(id, info); // all its parts lean as one
+      if (info.main) c.stands.push(this.place(here, foot, info.main, info.lod, 'building', colour(info.main.mat), id));
       const cos = Math.cos(b.angle[id]), sin = Math.sin(b.angle[id]);
-      for (const p of info.parts) if (passes(p.flags, b.flags[id], b.flags2[id])) c.stands.push(this.place({ x: x + cos * p.pos[0] - sin * p.pos[2], y: here.y + p.pos[1], z: z + sin * p.pos[0] + cos * p.pos[2], angle: here.angle + p.angle * Math.PI / 180, scale: 1 }, p.model, p.lod, 'building', colour(info.main?.mat ?? p.model.mat), id));
+      for (const p of info.parts) if (passes(p.flags, b.flags[id], b.flags2[id])) c.stands.push(this.place({ x: x + cos * p.pos[0] - sin * p.pos[2], y: here.y + p.pos[1], z: z + sin * p.pos[0] + cos * p.pos[2], angle: here.angle + p.angle * Math.PI / 180, scale: 1 }, foot, p.model, p.lod, 'building', colour(info.main?.mat ?? p.model.mat), id));
     }
   }
   /** the levelled ground of a cell, for what stands on it */
@@ -309,13 +352,13 @@ export class City {
     const blds = (this.blds.get(k) ?? []).map((id) => [id, this.find('building', b.prefabNames[b.prefab[id]] ?? '') as Building | null] as const), segs = (this.segs.get(k) ?? []).filter((s) => this.roads.info(s)), own = this.props.get(k) ?? [];
     const name = (i: { prop?: string; tree?: string }) => i.prop ? ['prop/' + i.prop] : i.tree ? ['tree/' + i.tree] : [];
     await this.needItems([...blds.flatMap(([, p]) => p?.items.flatMap(name) ?? []), ...segs.flatMap((s) => [...this.roads.info(s)!.lanes.flatMap((l) => l.items.flatMap(name)), ...(net.segTree.has(s) ? ['tree/' + net.segTree.get(s)] : [])]), ...own.flatMap((i) => props.names[props.prefab[i]] ? ['prop/' + props.names[props.prefab[i]]] : [])]);
-    const ground = this.sampler(c), put = (l: (Item | null)[], seed: number) => { for (const it of l) if (it) { const s = this.stand(it, seed + c.items.length); if (s) (s.kind === 'tree' ? c.trees : c.items).push(s); } };
-    for (const [id, p] of blds) if (p && !(b.flags[id] & COLLAPSED)) { const [x, z] = modelAt(p, b.posX[id], b.posZ[id], b.angle[id], b.length[id]); put(onLot(this.find, p, id, b.length[id], x, b.posY[id], z, b.angle[id], ground), id); }
+    const ground = this.sampler(c), put = (l: (Item | null)[], seed: number, foot = this.foot) => { for (const it of l) if (it) { const s = this.stand(it, seed + c.items.length, foot); if (s) (s.kind === 'tree' ? c.trees : c.items).push(s); } };
+    for (const [id, p] of blds) if (p && !(b.flags[id] & COLLAPSED)) { const [x, z] = modelAt(p, b.posX[id], b.posZ[id], b.angle[id], b.length[id]); put(onLot(this.find, p, id, b.length[id], x, b.posY[id], z, b.angle[id], ground), id, p.flatten ? this.footOfLot(id, p) : this.foot); }
     for (const s of segs) {
       const lanes: number[] = [];
       for (let l = net.segFirstLane[s]; l && lanes.length < 64; l = net.laneNext[l]) lanes.push(l);
       const i = this.roads.info(s)!;
-      put(alongRoad(this.find, this.roads, s, lanes, this.s.leftHand, i.follow && !i.segments.length ? ground : null), s);
+      put(alongRoad(this.find, this.roads, s, lanes, this.s.leftHand, i.follow && !i.segments.length ? ground : null), s, this.above ? this.under(s) : this.foot);
     }
     put(own.map((i) => { const n = props.names[props.prefab[i]]; return n ? onMap(this.find, 'prop', n, props.id[i], props.x[i], props.z[i], props.angle![i], ground) : null; }), 0);
   }
@@ -323,14 +366,14 @@ export class City {
   private async cars(c: Cell) {
     const l = this.carsIn.get(key(c.i, c.j)), { cars, lineColours } = this.s;
     if (!l || !cars) return;
-    await this.need(l.flatMap((i) => cars.names[cars.prefab[i]] ? ['vehicle/' + cars.names[cars.prefab[i]]] : []));
+    await Promise.all([this.need(l.flatMap((i) => cars.names[cars.prefab[i]] ? ['vehicle/' + cars.names[cars.prefab[i]]] : [])), this.level(c)]);
     for (const i of l) {
       const name = cars.names[cars.prefab[i]] ?? '', p = this.find('vehicle', name) as Vehicle | null;
       if (!p) { if (name) this.missing.add(name); continue; }
-      const own = lineColours.get(cars.line[i]), roll = p.varied ? new Dice(cars.seed[i]).roll(4) : -1, [x, y, z, w] = cars.turn.subarray(4 * i, 4 * i + 4), at = { x: cars.x[i], y: cars.y[i], z: cars.z[i], angle: 0, scale: 1 };
+      const own = lineColours.get(cars.line[i]), roll = p.varied ? new Dice(cars.seed[i]).roll(4) : -1, [x, y, z, w] = cars.turn.subarray(4 * i, 4 * i + 4), at = { x: cars.x[i], y: cars.y[i], z: cars.z[i], angle: 0, scale: 1 }, foot = this.footOf(at.x, at.y, at.z);
       for (const { model, lod } of [{ model: p.main, lod: p.lod }, ...p.parts]) if (model) {
         const c4 = (p.main ?? model).mat.color, tint = own ? new T.Color(own).toArray() as [number, number, number] : linear(roll >= 0 ? c4['_ColorV' + roll] ?? c4._Color : c4._Color);
-        const s = this.place(at, model, lod, 'vehicle', tint, i, new T.Quaternion(-x, -y, z, w)); c.items.push(s);
+        const s = this.place(at, foot, model, lod, 'vehicle', tint, i, new T.Quaternion(-x, -y, z, w)); c.items.push(s);
       }
     }
   }
@@ -339,20 +382,20 @@ export class City {
     if (!own.length) return;
     await Promise.all([this.needItems(own.flatMap((i) => name(i) ? ['tree/' + name(i)] : [])), this.level(c)]);
     const ground = this.sampler(c);
-    for (const i of own) { const n = name(i), it = n && onMap(this.find, 'tree', n, trees.id[i], trees.x[i], trees.z[i], 0, ground), s = it && this.stand(it, i); if (s) c.trees.push(s); }
+    for (const i of own) { const n = name(i), it = n && onMap(this.find, 'tree', n, trees.id[i], trees.x[i], trees.z[i], 0, ground), s = it && this.stand(it, i, this.foot); if (s) c.trees.push(s); }
   }
-  private leaning(b: Bent) {
+  private leaning(b: Bent, foot: Foot) {
     const { pos } = b, [e, n] = LEAN;
-    for (let i = 0; i < pos.length; i += 3) { const up = Math.max(0, pos[i + 1] - this.foot(pos[i], pos[i + 2])); pos[i] += e * up; pos[i + 2] -= n * up; }
+    for (let i = 0; i < pos.length; i += 3) { const up = Math.max(0, pos[i + 1] - foot(pos[i], pos[i + 2])); pos[i] += e * up; pos[i + 2] -= n * up; }
     return b;
   }
   /** the cell's roads as a few meshes, one for each material */
   private async roadMeshes(c: Cell, far: boolean): Promise<T.Group> {
-    const k = key(c.i, c.j), pieces: [Piece, Net][] = [];
-    for (const s of this.segs.get(k) ?? []) { const i = this.roads.info(s); if (i) for (const p of this.roads.segment(s)) pieces.push([p, i]); }
-    for (const n of this.nodes.get(k) ?? []) { const s = this.roads.at.get(n)?.find((x) => this.roads.info(x)); if (s) for (const p of this.roads.junction(n)) pieces.push([p, this.roads.info(s)!]); }
+    const k = key(c.i, c.j), pieces: [Piece, Net, Foot?][] = [], high = (s: number) => !!this.above && this.roads.info(s)?.flatten === false;
+    for (const s of this.segs.get(k) ?? []) { const i = this.roads.info(s), foot = high(s) ? this.under(s) : undefined; if (i) for (const p of this.roads.segment(s)) pieces.push([p, i, foot]); }
+    for (const n of this.nodes.get(k) ?? []) { const l = this.roads.at.get(n), s = l?.find((x) => this.roads.info(x)); if (!s) continue; const at = this.underNode(n), foot = l!.some(high) ? () => at : undefined; for (const p of this.roads.junction(n)) pieces.push([p, this.roads.info(s)!, foot]); }
     const byMat = new Map<string, { f: Family; mat: Mat; info: Net; tint: number[]; bent: Bent[] }>(), near = () => Math.hypot(this.eye.x - (c.i + 0.5) * CELL + HALF, -this.eye.z - (c.j + 0.5) * CELL + HALF);
-    await Promise.all(pieces.map(async ([p, info]) => {
+    await Promise.all(pieces.map(async ([p, info, foot]) => {
       const m = far && p.lod ? p.lod : p.model, f = family(m.mat);
       if (!f || (far && f === 'wire')) return;
       let d: MeshData;
@@ -360,14 +403,14 @@ export class City {
       const t = m.mat.tex, id = [m.mat.shader, t._MainTex, t._APRMap, t._XYSMap, p.color, info.pavement, info.gravel].join();
       let g = byMat.get(id);
       if (!g) byMat.set(id, g = { f, mat: m.mat, info, tint: p.color, bent: [] });
-      g.bent.push(bend(p, d));
+      const bent = bend(p, d); g.bent.push(foot ? this.leaning(bent, foot) : bent);
     }));
     const out = new T.Group();
     await Promise.all([...byMat.values()].map(async ({ f, mat, info, tint, bent }) => {
       const nv = bent.reduce((n, b) => n + b.pos.length / 3, 0), ni = bent.reduce((n, b) => n + b.index.length, 0), all: Bent = { pos: new Float32Array(3 * nv), normal: new Float32Array(3 * nv), tangent: new Float32Array(4 * nv), uv: new Float32Array(2 * nv), index: new Uint32Array(ni) };
       let v = 0, i = 0;
       for (const b of bent) { all.pos.set(b.pos, 3 * v); all.normal.set(b.normal, 3 * v); all.tangent.set(b.tangent, 4 * v); all.uv.set(b.uv, 2 * v); for (let q = 0; q < b.index.length; q++) all.index[i + q] = b.index[q] + v; v += b.pos.length / 3; i += b.index.length; }
-      const { material: m } = await this.materialFor(mat, f, near, tint, f === 'bridge' ? (/Train/.test(mat.shader) ? 'gravel' : 'pavement') : info.pavement ? 'pavement' : info.gravel ? 'gravel' : 'grass'), mesh = new T.Mesh(geometry(this.above && f === 'bridge' ? this.leaning(all) : all, 1), m);
+      const { material: m } = await this.materialFor(mat, f, near, tint, f === 'bridge' ? (/Train/.test(mat.shader) ? 'gravel' : 'pavement') : info.pavement ? 'pavement' : info.gravel ? 'gravel' : 'grass'), mesh = new T.Mesh(geometry(all, 1), m);
       mesh.receiveShadow = true; mesh.castShadow = f === 'bridge' && !far;
       out.add(mesh);
     }));
@@ -403,6 +446,7 @@ export class City {
     for (const [id, t] of this.tiles) if (want.has(id)) t.mesh.visible = true;
     if (!missing) for (const [id, t] of this.tiles) if (!want.has(id)) { this.group.remove(t.mesh); t.mesh.geometry.dispose(); const m = t.mesh.material as T.Material; (m.userData.mask as T.Texture).dispose(); m.dispose(); this.tiles.delete(id); }
   }
+  private shade = new T.MeshDepthMaterial(); // not three's own, which holds on to the pictures of whatever it drew before
   private async tile(x0: number, z0: number, size: number) {
     const n = 68, { lots, strips } = size <= 1100 ? await this.around(x0, z0, size) : { lots: [], strips: [] }, step = size / n, w = n + 1;
     const h = levelled(this.s, x0, z0, size, n, lots, strips), v = w * w, skirt = 4 * w, pos = new Float32Array(3 * (v + skirt)), uv = new Float32Array(2 * (v + skirt)), nor = new Float32Array(3 * (v + skirt)), idx: number[] = [];
@@ -425,6 +469,7 @@ export class City {
     m.userData.mask = mask;
     const mesh = new T.Mesh(geo, m);
     mesh.receiveShadow = true; mesh.renderOrder = 5000;
+    if (this.above) { mesh.castShadow = true; mesh.customDepthMaterial = this.shade; } // or the sun shines through under what stands on a bank
     return { mesh, h, cover, px };
   }
   private updateWater() {
@@ -461,13 +506,11 @@ export class City {
   /** how high one stands at a spot, coming from height y: on the road or bridge there, else on the ground */
   floor(x: number, z: number, y: number): number {
     const i = cellOf(x), j = cellOf(z);
-    let best = this.cells.get(key(i, j))?.height ? this.sampler(this.cells.get(key(i, j))!)(x, z) : rawHeight(this.s, x, z);
-    best = Math.max(best, waterLevel(this.s, x, z)); // as from a boat
+    let best = this.foot(x, z); // on water as from a boat
     for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) {
       const f = this.footing.get(key(a, b));
       if (f) for (const { info, line } of [...f.strips, ...f.bridges]) for (let q = 0; q + 1 < line.length; q++) {
-        const p = line[q], r = line[q + 1], ex = r[0] - p[0], ez = r[2] - p[2], u = Math.max(0, Math.min(1, ((x - p[0]) * ex + (z - p[2]) * ez) / (ex * ex + ez * ez || 1)));
-        const d = Math.hypot(x - p[0] - ex * u, z - p[2] - ez * u), h = p[1] + (r[1] - p[1]) * u - (info.pavementWidth && d < info.halfWidth - info.pavementWidth ? 0.3 : 0);
+        const { d, h: top } = beside(line[q], line[q + 1], x, z), h = top - (info.pavementWidth && d < info.halfWidth - info.pavementWidth ? 0.3 : 0);
         if (d < info.halfWidth && h > best && h < y + 1.2) best = h;
       }
     }
@@ -493,19 +536,19 @@ export class City {
 
   /** starts loading the cells in reach; true when there are more than it starts at a time */
   private start(show = true): boolean {
-    const ci = cellOf(this.eye.x), cj = cellOf(-this.eye.z), R = Math.ceil(((this.above ? BESIDE : FAR).building + (this.above?.half ?? 0)) / CELL), todo: [number, () => void][] = [], reach = this.above ? BESIDE : FAR, fine = !this.above || this.above.fine < 0.7;
+    const ci = cellOf(this.eye.x), cj = cellOf(-this.eye.z), R = Math.ceil((this.above ? Math.max(BESIDE.building, this.widest) + this.above.half : FAR.building) / CELL), todo: [number, () => void][] = [], reach = this.above ? BESIDE : FAR, fine = !this.above || this.above.fine < 0.7;
     for (let i = ci - R; i <= ci + R; i++) for (let j = cj - R; j <= cj + R; j++) {
-      const x = i * CELL - HALF, z = j * CELL - HALF, d = this.off(x, z, CELL);
-      if (d > reach.building) continue;
+      const x = i * CELL - HALF, z = j * CELL - HALF, d = this.off(x, z, CELL), road = this.above && this.wideRoads.get(key(i, j)) || reach.road;
+      if (d > Math.max(reach.building, road)) continue;
       const c = this.cell(i, j), did = c.did, go = (k: keyof Cell['did'], f: () => Promise<unknown>) => { if (!did[k]) todo.push([d, () => { did[k] = true; this.going++; void f().then(() => { this.stale = true; }, () => { did[k] = false; }).finally(() => { this.going--; }); }]); };
-      go('b', () => this.buildings(c));
+      if (d <= reach.building) go('b', () => this.buildings(c));
       if (d < reach.tree) go('t', () => this.trees(c));
       if (d < reach.item) go('i', () => this.items(c));
       if (this.above && d < 120) go('v', () => this.cars(c)); // ponytail: not in the street view yet, where they would stand in one's way; the reach is for ships, trains and planes
-      if (fine && d < Math.min(320, reach.road)) go('r', async () => { const g = await this.roadMeshes(c, false); if (!this.stop) { c.roads = g; this.group.add(g); } });
-      else if (d < reach.road) go('f', async () => { const g = await this.roadMeshes(c, true); if (!this.stop) { c.roadsFar = g; this.group.add(g); } });
+      if (fine && d < (this.above ? road : 320)) go('r', async () => { const g = await this.roadMeshes(c, false); if (!this.stop) { c.roads = g; this.group.add(g); } });
+      else if (d < road) go('f', async () => { const g = await this.roadMeshes(c, true); if (!this.stop) { c.roadsFar = g; this.group.add(g); } });
       if (!show) continue;
-      if (c.roads) c.roads.visible = fine && d < 400 || !c.roadsFar;
+      if (c.roads) c.roads.visible = fine && (d < 400 || !!this.above) || !c.roadsFar;
       if (c.roadsFar) c.roadsFar.visible = !(c.roads?.visible);
     }
     todo.sort((a, b) => a[0] - b[0]);
