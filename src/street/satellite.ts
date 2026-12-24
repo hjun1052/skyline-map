@@ -1,0 +1,178 @@
+// The satellite map: the city from straight above, photographed on this computer with the player's own models (above.ts)
+// square by square, what is on screen first. Every picture is kept in the browser, for each save and time of day.
+import { addProtocol, type Map as GlMap, type RasterTileSource } from 'maplibre-gl';
+import { HALF } from '../geo';
+import { locale, t } from '../i18n';
+import type { Above } from './above';
+import type { CityScene } from './city';
+
+const EARTH = 40075016.68557849, SRC = 'satellite';
+/** the widest and the closest squares that are photographed (2.4 km and 76 m); wider ones, up to WIDE, are put together from four smaller ones */
+export const WIDE = 10, PHOTO = 14, CLOSE = 19;
+/** counts up when the pictures come out differently, so that old ones are not kept */
+const LOOK = 3;
+/** pictures of this many cities (or states of one) are kept */
+const CITIES = 3;
+export interface Tile { z: number; x: number; y: number }
+const id = ({ z, x, y }: Tile) => `${z}/${x}/${y}`;
+const up = ({ z, x, y }: Tile, n = 1): Tile => ({ z: z - n, x: x >> n, y: y >> n });
+const kids = ({ z, x, y }: Tile): Tile[] => [0, 1, 2, 3].map((i) => ({ z: z + 1, x: 2 * x + (i & 1), y: 2 * y + (i >> 1) }));
+/** a tile's south-west corner and width, metres on the map */
+export const square = ({ z, x, y }: Tile): [number, number, number] => { const size = EARTH / 2 ** z; return [x * size - EARTH / 2, EARTH / 2 - (y + 1) * size, size]; };
+const onMap = (a: Tile) => { const [x, z, size] = square(a); return x < HALF && z < HALF && x + size > -HALF && z + size > -HALF; };
+export const within = (a: Tile, b: Tile) => a.z >= b.z && id(up(a, a.z - b.z)) === id(b);
+
+/** What to do next so that every tile in `seen` (nearest first) has its picture: one to photograph or to put together. Null when there is nothing left */
+export function next(seen: Tile[], has: (a: Tile) => boolean): Tile | null {
+  const missing = (a: Tile): Tile | null => {
+    if (has(a) || !onMap(a)) return null;
+    if (a.z < PHOTO) for (const k of kids(a)) { const m = missing(k); if (m) return m; }
+    return a;
+  };
+  for (const a of seen) { const m = missing(a); if (m) return m; }
+  return null;
+}
+
+/** changes from save to save and shows in no picture */
+const UNSEEN = new Set(['gameDate', 'segTraffic', 'citizenUnits', 'happiness', 'problems1', 'problems2']);
+/** tells saves apart: a building more, a tree of another kind or a turned prop is another city */
+export function mark(scene: CityScene): string {
+  let h = 0x811c9dc5;
+  const text = new TextEncoder(), add = (bytes: Uint8Array) => { for (let i = 0; i < bytes.length; i++) h = Math.imul(h ^ bytes[i], 0x01000193); };
+  const walk = (v: unknown): void => {
+    if (ArrayBuffer.isView(v)) add(new Uint8Array(v.buffer, v.byteOffset, v.byteLength));
+    else if (v instanceof Map) for (const e of v) walk(e);
+    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) { if (!UNSEEN.has(k)) { add(text.encode(k)); walk(x); } }
+    else add(text.encode(`${v};`));
+  };
+  walk(scene);
+  return (h >>> 0).toString(36);
+}
+
+const clock = (h: number) => new Date(2000, 0, 1, h).toLocaleTimeString(locale(), { hour: 'numeric' });
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export function createSatellite(map: GlMap, deps: { able: () => Promise<boolean>; scene: () => Promise<CityScene | null>; /** the street view is open: the graphics card is its own */ busy: () => boolean; toast: (s: string) => void }) {
+  let above: Above | null = null, on = false, working = false, hour = 10, turn = 0, cache: Cache | null = null;
+  const px = devicePixelRatio > 1 ? 1024 : 512, own = new Map<string, Blob>();
+  let have = new Set<string>();
+  const key = (a: Tile) => `${hour}/${id(a)}`, has = (a: Tile) => have.has(key(a));
+  const bar = document.createElement('div');
+  bar.id = 'satBar'; bar.hidden = true;
+  bar.innerHTML = '<label><svg viewBox="0 0 24 24"><path d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM11 1h2v3h-2zm0 19h2v3h-2zM1 11h3v2H1zm19 0h3v2h-3zM4.2 5.6l1.4-1.4 2.1 2.1-1.4 1.4zm12.1 12.1 1.4-1.4 2.1 2.1-1.4 1.4zM4.2 18.4l2.1-2.1 1.4 1.4-2.1 2.1zM16.3 6.3l2.1-2.1 1.4 1.4-2.1 2.1z"/></svg><input type="range" min="0" max="23" step="1"><output></output></label><span role="status"></span>';
+  document.body.append(bar);
+  const slider = bar.querySelector('input')!, out = bar.querySelector('output')!, note = bar.querySelector('span')!;
+  slider.oninput = () => { out.textContent = clock(+slider.value); };
+  slider.onchange = () => { hour = +slider.value; above?.setHour(hour); reload(); void work(); };
+
+  async function load(k: string): Promise<ImageBitmap | null> {
+    const b = own.get(k) ?? await cache?.match('/satellite/' + k).then((r) => r?.blob()).catch(() => undefined);
+    if (!b) { have.delete(k); return null; }
+    return createImageBitmap(b);
+  }
+  async function keep(a: Tile, h: number, b: Blob) {
+    const k = `${h}/${id(a)}`;
+    try { if (!cache) throw 0; await cache.put('/satellite/' + k, new Response(b)); } catch { own.set(k, b); } // no room, or no storage: until the page closes
+    have.add(k);
+  }
+  /** draws what there is of a tile: its own picture, or those of its parts */
+  async function paint(g: OffscreenCanvasRenderingContext2D, a: Tile, h: number, x: number, y: number, w: number, deeper: number): Promise<void> {
+    if (have.has(`${h}/${id(a)}`)) { const b = await load(`${h}/${id(a)}`); if (b) { g.clearRect(x, y, w, w); g.drawImage(b, x, y, w, w); b.close(); return; } }
+    if (deeper && a.z < CLOSE) await Promise.all(kids(a).map((k, i) => paint(g, k, h, x + (i & 1) * w / 2, y + (i >> 1) * w / 2, w / 2, deeper - 1)));
+  }
+  const sheet = (w: number) => { const g = new OffscreenCanvas(w, w).getContext('2d')!; g.imageSmoothingQuality = 'high'; return g; };
+
+  // Every tile is answered at once with the best there is, so that the map never counts as still loading; the ones that
+  // have their picture taken later are asked for again.
+  addProtocol('cslsat', async ({ url }) => {
+    const [h, z, x, y] = url.slice('cslsat://'.length).split('/').map(Number), a = { z, x, y }, k = `${h}/${id(a)}`;
+    let whole = have.has(k) ? await load(k) : null;
+    if (whole) return { data: whole };
+    const g = sheet(512);
+    for (let n = 1; a.z - n >= WIDE; n++) if (have.has(`${h}/${id(up(a, n))}`)) { const b = await load(`${h}/${id(up(a, n))}`); if (!b) continue; const s = b.width / 2 ** n; g.drawImage(b, (x & (2 ** n - 1)) * s, (y & (2 ** n - 1)) * s, s, s, 0, 0, 512, 512); b.close(); break; }
+    await paint(g, a, h, 0, 0, 512, Math.max(2, PHOTO - z));
+    whole = have.has(k) ? await load(k) : null; // taken in the meantime
+    return { data: whole ?? g.canvas.transferToImageBitmap() };
+  });
+  const reload = () => { (map.getSource(SRC) as RasterTileSource | undefined)?.setTiles([`cslsat://${hour}/{z}/{x}/{y}`]); };
+
+  function seen(): Tile[] {
+    const c = map.getCenter(), cx = c.lng / 360 + 0.5, cy = 0.5 - Math.log(Math.tan(Math.PI / 4 + c.lat * Math.PI / 360)) / (2 * Math.PI);
+    const far = ({ z, x, y }: Tile) => Math.hypot((x + 0.5) / 2 ** z - cx, (y + 0.5) / 2 ** z - cy);
+    return map.coveringTiles({ tileSize: 512, minzoom: WIDE, maxzoom: CLOSE, roundZoom: true }).map((q) => q.canonical as Tile).filter(onMap).sort((a, b) => far(a) - far(b));
+  }
+  const count = () => { let n = 0; const seek = (a: Tile) => { if (has(a) || !onMap(a)) return; if (a.z < PHOTO) kids(a).forEach(seek); else n++; }; seen().forEach(seek); return n; };
+  function say() { const n = on ? count() : 0; note.textContent = n ? t('Taking pictures, {n} to go', { n }) : ''; note.hidden = !n; }
+
+  /** takes pictures until everything on screen has one */
+  async function work() {
+    if (working || !above) return;
+    working = true;
+    let failed = 0;
+    try {
+      for (let a: Tile | null; on && above && (a = next(seen(), has));) {
+        say();
+        const shot = a, mine = turn, h = hour, still = () => on && turn === mine && hour === h;
+        const rest = async () => {
+          await new Promise(requestAnimationFrame);
+          while (still() && (map.isMoving() || deps.busy())) await sleep(80);
+          return still() && seen().some((v) => within(shot, v) || within(v, shot));
+        };
+        try {
+          let b: Blob | null = null;
+          if (a.z < PHOTO) { const g = sheet(px); await Promise.all(kids(a).map((k, i) => paint(g, k, h, (i & 1) * px / 2, (i >> 1) * px / 2, px / 2, 0))); if (next([a], has) !== a) continue; /* one of them is gone from the storage */ b = await g.canvas.convertToBlob({ type: 'image/webp', quality: 0.9 }); }
+          else if (await rest()) b = await above.photo(...square(a), px, rest);
+          if (!b || turn !== mine) continue;
+          await keep(a, h, b);
+          if (still()) { const near = seen().filter((v) => within(shot, v) || within(v, shot)); if (near.length && map.getSource(SRC)) map.refreshTiles(SRC, near); }
+          failed = 0;
+        } catch (e) { console.error(e); if (++failed > 2) { deps.toast(t('The satellite pictures could not be taken')); break; } await sleep(500); }
+      }
+    } finally { working = false; say(); }
+  }
+  map.on('moveend', () => { if (on) { say(); void work(); } });
+
+  let asked = 0, ready: Promise<boolean> | null = null;
+  async function prepare(): Promise<boolean> {
+    const mine = turn, [s, info, mod] = await Promise.all([deps.scene(), fetch('/local/info').then((r) => r.text()), import('./above')]);
+    if (!s || turn !== mine) return false;
+    const made = new mod.Above(s, hour);
+    await made.open();
+    if (turn !== mine) { made.close(); return false; }
+    above = made; const name = `satellite-${LOOK}-${px}-${mark(s)}-${info.length}`;
+    try {
+      for (const old of (await caches.keys()).filter((k) => k.startsWith('satellite-') && k !== name).slice(0, -(CITIES - 1))) await caches.delete(old);
+      const c = await caches.open(name), kept = (await c.keys()).map((r) => new URL(r.url).pathname.slice('/satellite/'.length));
+      if (turn === mine) { cache = c; have = new Set(kept); }
+    } catch { /* storage blocked: kept until the page closes */ }
+    if (turn === mine) reload();
+    return turn === mine;
+  }
+  function off() { asked++; on = false; bar.hidden = true; document.body.classList.remove('sat-on'); }
+  return {
+    get hour() { return hour; },
+    /** gets everything ready; false when it can't be shown here (the reason was said), or something else was chosen in the meantime */
+    async enter(): Promise<boolean> {
+      const mine = ++asked;
+      if (!await deps.able() || mine !== asked) return false;
+      const got = ready ??= prepare();
+      let ok = false;
+      try { ok = await got; } catch (e) { console.error(e); deps.toast(t('The satellite pictures could not be taken')); }
+      if (!ok && ready === got) ready = null;
+      if (!ok || mine !== asked) return false;
+      on = true; slider.value = String(hour); slider.setAttribute('aria-label', t('Time of day')); out.textContent = clock(hour); bar.hidden = false; document.body.classList.add('sat-on');
+      say(); void work();
+      return true;
+    },
+    off,
+    /** another city or save: nothing of this one is of use */
+    reset() { off(); turn++; ready = null; above?.close(); above = null; cache = null; have = new Set(); own.clear(); },
+  };
+}
+
+/** The map draws its own layers under the pictures, for places that have none yet; what other parts of the app add there (traffic, areas) has to come on top. Back where it was once the pictures are gone */
+export function liftOverlays(map: GlMap, base: Set<string>, shown: boolean, was: Map<string, string | undefined>) {
+  const order = map.getLayersOrder(), at = order.indexOf(SRC), over = order[at + 1];
+  if (shown) order.slice(0, at).forEach((l, i) => { if (!base.has(l)) { was.set(l, order.slice(i + 1).find((x) => base.has(x))); map.moveLayer(l, over); } });
+  else { for (const [l, before] of was) if (map.getLayer(l)) map.moveLayer(l, before && map.getLayer(before) ? before : undefined); was.clear(); }
+}

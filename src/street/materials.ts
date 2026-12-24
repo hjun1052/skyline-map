@@ -8,7 +8,7 @@ export type Family = 'object' | 'tree' | 'road' | 'bridge' | 'decal' | 'wire';
 /** how to draw a game shader; null = not part of the visible city (editor markers, pipes, tunnels) */
 export function family(m: Mat): Family | null {
   const s = m.shader;
-  if (/Marker|Particles|^Hidden|Building\/Water|Metro$|Net\/Water|Overlay/.test(s)) return null;
+  if (/Marker|Particles|^Hidden|Building\/Water|Metro$|Net\/Water|Overlay|Vehicle\/Billboard/.test(s)) return null; // the last: the glow of a lamp
   if (/Trees\//.test(s)) return 'tree';
   if (/Decal/.test(s)) return 'decal';
   if (/Net\/Electricity/.test(s)) return 'wire';
@@ -134,8 +134,8 @@ const SPOT = `#include <worldpos_vertex>
 
 export interface Textures { main?: T.Texture; mask?: T.Texture; normal?: T.Texture }
 
-/** `surface`: what the road's open parts show: the pavement, gravel or grass around it */
-export function material(f: Family, tex: Textures, ground: Ground3, tint: number[], surface: 'pavement' | 'gravel' | 'grass', floor: number): T.Material {
+/** `floor`: how high a storey is, 0 for things without lit windows; `surface`: what the road's open parts show: the pavement, gravel or grass around it */
+export function material(f: Family, tex: Textures, ground: Ground3, tint: number[], surface: 'pavement' | 'gravel' | 'grass', floor: number, above = false): T.Material {
   if (f === 'wire') return new T.MeshStandardMaterial({ color: 0x101010, roughness: 0.6, side: T.DoubleSide });
   const m = new T.MeshStandardMaterial({ map: tex.main ?? null, normalMap: tex.normal ?? null, roughness: 1, metalness: 0 });
   const own: Record<string, { value: unknown }> = { maskMap: { value: tex.mask ?? null }, night: shared.night, wornMap: { value: worn.texture } };
@@ -160,7 +160,7 @@ export function material(f: Family, tex: Textures, ground: Ground3, tint: number
         vec2 e = 1. / vec2(textureSize(maskMap, 0)); float big = 1. - smoothstep(.3, 1., length(fwidth(vMapUv) / e)), s = 0.;
         if (big > 0.) { for (float i = 0.; i < 12.; i++) { float a = i * 2.39996; s += texture2D(maskMap, vMapUv + vec2(cos(a), sin(a)) * sqrt((i + .5) / 12.) * 2.2 * e).r / 12.; } aci.r = mix(aci.r, smoothstep(.22, .78, s), big); }
       }` : ''} diffuseColor.a = 1. - aci.r; if (diffuseColor.a < .01) discard;`,
-    tree: `vec4 xyca = ${tex.mask ? 'texture2D(maskMap, vMapUv)' : 'vec4(.5, .5, 1., 0.)'}; float gone = xyca.a; ${sharp} vec3 own = texture2D(map, vMapUv).rgb; diffuseColor.rgb = mix(own, own * vTint.rgb, xyca.b);`,
+    tree: `vec4 xyca = ${tex.mask ? 'texture2D(maskMap, vMapUv)' : 'vec4(.5, .5, 1., 0.)'}; float gone = xyca.a; ${sharp} vec3 own = texture2D(map, vMapUv).rgb${above ? ' * mix(vec3(1.3, 1.4, 1.1), vec3(2.1, 1.9, 1.3), vTint.a)' : ''}; diffuseColor.rgb = mix(own, own * vTint.rgb, xyca.b);`,
     road: '', bridge: '',
   };
   body.road = body.bridge = `vec3 apr = ${tex.mask ? 'texture2D(maskMap, vMapUv).rgb' : 'vec3(0., 1., 0.)'}; vec2 at = vec2(vSpot.x, -vSpot.z);
@@ -192,6 +192,9 @@ export function material(f: Family, tex: Textures, ground: Ground3, tint: number
         vec4 a = texture2D(wornMap, p * .045), b = texture2D(wornMap, p * vec2(.09, .05)); float fine = texture2D(wornMap, p * .55).g;
         float dirt = smoothstep(.48, .75, b.a) * .5 * side + (1. - smoothstep(.1, .5 + 1.6 * a.r, vCell.y)) * .45 * side + smoothstep(.45, .8, a.r) * .35;
         c *= mix(vec3(1.), vec3(.6, .56, .5), min(1., dirt) * wall * .75) * (1. + (fine - .5) * .22 * wall) * (1.04 - .1 * a.g);
+        ${above ? `c /= 1. + 1.1 * max(0., dot(c, vec3(.3, .6, .1)) - .2); { // roofs are the dirtiest thing in a city, and no white one stays white
+          float roof = smoothstep(.5, .8, vTop) * wall; vec4 s = texture2D(wornMap, p.yx * .021 + .3); float l = dot(c, vec3(.3, .6, .1));
+          c = mix(c, mix(c, vec3(l) * vec3(1.03, 1., .94), .25) * (.55 + .75 * s.r) * (1. - .25 * smoothstep(.5, .8, s.a)), roof); }` : ''}
         }` : ''}
       ${CLOSE}
       float hash(vec3 p) { p = fract(p * vec3(.1031, .11369, .13787)); p += dot(p, p.yzx + 19.19); return fract((p.x + p.y) * p.z); }`)
@@ -206,14 +209,14 @@ export function material(f: Family, tex: Textures, ground: Ground3, tint: number
         vec3 pane = vec3(floor(vec2(mix(vCell.z, vCell.x, step(.5, vFace)), vCell.y) / vec2(1.6, 3.1) + vTint.a * 9.), vTint.a * 50.), tilt = vec3(hash(pane), hash(pane + 7.), hash(pane + 13.)) - .5; vec2 bow = textureLod(wornMap, vec2(vCell.x + vCell.z, vCell.y) * .035, 5.5).rr - textureLod(wornMap, vec2(vCell.y, vCell.x + vCell.z) * .035 + .4, 5.5).rr;
         normal = normalize(mix(normal, nonPerturbedNormal, glass) + (viewMatrix * vec4(tilt * .03 + bow.xyx * .06, 0.)).xyz * glass); }` : ''}
       roughnessFactor = mix(mix(.95, .16, shine), mix(.04, .16, smoothstep(20., 200., length(vViewPosition))), glass);\n${SHINE}
-      material.specularColor = mix(material.specularColor, vec3(.13), glass); material.specularF90 = mix(material.specularF90, 1., glass);
+      material.specularColor = mix(material.specularColor, vec3(.13), glass); material.specularF90 = mix(material.specularF90, ${above ? '.12' : '1.'}, glass);
       ${f === 'tree' ? 'material.specularColor = vec3(0.); material.specularF90 = 0.;' : ''} material.specularColorBlended = material.specularColor;`)
       .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
       #ifdef USE_ENVMAP
       radiance *= mix(${GLOSS}, 1., max(glass, shine * shine * .5)) / max(envMapIntensity, .01);
       #endif`);
     if (f === 'object' && tex.mask) fs = fs.replace('#include <emissivemap_fragment>', `
-      if (aci.b > .48) {
+      if (floorHeight <= 0.) {} else if (aci.b > .48) {
         // each window has a shade of its own in the mask; which shades are lit differs from building to building
         vec2 at = sin(vTint.a * vec2(311., 173.)) * .125 + vec2(.615, .885), on = smoothstep(0., 1., (aci.b - at) * vec2(-5., 5.));
         float warm = hash(vec3(floor(vTint.a * 997.), floor(vCell.y / floorHeight), floor(aci.b * 40.))), up = smoothstep(vTint.a * .6, vTint.a * .6 + .15, night);
@@ -226,7 +229,7 @@ export function material(f: Family, tex: Textures, ground: Ground3, tint: number
     s.fragmentShader = fs;
     lampLit(s);
   };
-  m.customProgramCacheKey = () => [f, !!tex.mask, !!tex.normal, !!tex.main].join();
+  m.customProgramCacheKey = () => [f, !!tex.mask, !!tex.normal, !!tex.main, above].join();
   return m;
 }
 
@@ -242,27 +245,42 @@ export function shadowMaterial(f: Family, tex: Textures): T.Material | undefined
   return m;
 }
 
+/** Open land from high up is no lawn: fields and meadows from lush to parched, soil showing through, darker under trees, mud along the water.
+ * `land`: how much of a spot is under trees (r) and under water (g), the whole map */
+const FIELDS = `{
+        vec2 r1 = mat2(.8, .6, -.6, .8) * at, r2 = mat2(.28, .96, -.96, .28) * at, r3 = mat2(-.6, .8, -.8, -.6) * at;
+        float big = texture2D(wornMap, r1 * .00043).r, mid = texture2D(wornMap, r2 * .0019).r, small = texture2D(wornMap, r3 * .0087).r, tiny = texture2D(wornMap, r1 * .047).r, grain = texture2D(wornMap, r2 * .19).g;
+        vec4 land = texture2D(landMap, at / 17280. + .5); float under = land.r, wet = land.g;
+        float dry = big * .42 + mid * .33 + small * .25 + (tiny - .5) * .16 + (1. - vUp) * .5 - wet * .25;
+        vec3 c = mix(vec3(.032, .044, .011), vec3(.06, .066, .02), smoothstep(.36, .5, dry)); c = mix(c, vec3(.112, .096, .044), smoothstep(.5, .62, dry)); c = mix(c, vec3(.17, .135, .085), smoothstep(.62, .74, dry + (small - .5) * .3));
+        const vec3 L = vec3(.3, .6, .1); c = mix(c, mean * dot(c, L) / max(dot(mean, L), .01), .3); // the map's own grass still tells one theme from another
+        c *= mix(1., dot(fine, L) / max(dot(mean, L), .01), .3) * (.72 + .56 * tiny) * (.8 + .4 * grain) * (.6 + .8 * texture2D(wornMap, r3 * .083).r) * (.7 + .6 * texture2D(wornMap, r1 * .031 + .4).r);
+        c = mix(c, vec3(.03, .034, .017) * (.6 + .8 * tiny), smoothstep(.05, .75, under) * .8);
+        c = mix(c, vec3(.12, .1, .056) * (.7 + .6 * tiny), smoothstep(.2, .5, wet + (small - .5) * .4) * .7) * (1. - .5 * smoothstep(.5, .9, wet));
+        own = mix(c, vec3(.19, .16, .1) * (.5 + texture2D(rockMap, at * tileB).g * 2.2) * (.7 + .6 * tiny), .8 * (1. - smoothstep(.7, .88, vUp + (tiny - .5) * .1)));
+      }`;
 /** the ground: grass, paving, gravel and soil by the painted mask, rock where it is steep */
-export function groundMaterial(g: Ground3, mask: T.Texture): T.Material {
+export function groundMaterial(g: Ground3, mask: T.Texture, land: T.Texture | null = null): T.Material {
+  const above = !!land;
   const m = new T.MeshStandardMaterial({ roughness: 0.95, metalness: 0 });
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { maskMap: { value: mask }, grassMap: { value: g.grass }, pavedMap: { value: g.pavement }, gravelMap: { value: g.gravel }, soilMap: { value: g.ruined }, wornMap: { value: worn.texture }, rockMap: { value: g.cliff }, tileA: { value: new T.Vector4(g.tiling.grass, g.tiling.pavement, g.tiling.gravel, g.tiling.ruined) }, tileB: { value: g.tiling.cliff } });
+    Object.assign(s.uniforms, { maskMap: { value: mask }, grassMap: { value: g.grass }, pavedMap: { value: g.pavement }, gravelMap: { value: g.gravel }, soilMap: { value: g.ruined }, wornMap: { value: worn.texture }, rockMap: { value: g.cliff }, landMap: { value: land }, tileA: { value: new T.Vector4(g.tiling.grass, g.tiling.pavement, g.tiling.gravel, g.tiling.ruined) }, tileB: { value: g.tiling.cliff } });
     s.vertexShader = s.vertexShader.replace('#include <common>', VERT + '\nvarying vec2 vMask; varying float vUp;').replace('#include <worldpos_vertex>', SPOT + '\nvMask = uv; vUp = normal.y;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec3 vSpot; varying vec2 vMask; varying float vUp; uniform sampler2D maskMap, grassMap, pavedMap, gravelMap, soilMap, rockMap, wornMap; uniform vec4 tileA; uniform float tileB;
+      varying vec3 vSpot; varying vec2 vMask; varying float vUp; uniform sampler2D maskMap, grassMap, pavedMap, gravelMap, soilMap, rockMap, wornMap, landMap; uniform vec4 tileA; uniform float tileB;
       ${CLOSE}`)
       .replace('#include <map_fragment>', `vec3 cover = texture2D(maskMap, vMask).rgb; if (min(cover.r, min(cover.g, cover.b)) > .6) discard;
       vec2 at = vec2(vSpot.x, -vSpot.z);
       vec3 fine = close(grassMap, at * tileA.x, 11.7), wide = texture2D(grassMap, at.yx * tileA.x * .137 + .3).rgb, mean = textureLod(grassMap, vec2(.5), 9.).rgb;
       vec3 own = fine * mix(vec3(1.), wide / max(mean, vec3(.02)), .55);
-      own = mix(own, texture2D(rockMap, vec2(at.x + at.y, vSpot.y) * tileB).rgb, 1. - smoothstep(.72, .84, vUp));
+      ${above ? FIELDS : 'own = mix(own, texture2D(rockMap, vec2(at.x + at.y, vSpot.y) * tileB).rgb, 1. - smoothstep(.72, .84, vUp));'}
       own = mix(own, close(soilMap, at * tileA.w, 6.3), cover.b); own = mix(own, close(gravelMap, at * tileA.z, 6.3), cover.g); own = mix(own, close(pavedMap, at * tileA.y, 6.3), cover.r);
       vec4 w1 = texture2D(wornMap, at * .017), w2 = texture2D(wornMap, at.yx * .11); own *= (.82 + .36 * w1.r) * (.88 + .24 * w2.r) * (1. - .4 * w2.b * cover.r);
-      own *= mix(.55 + .9 * texture2D(wornMap, at * .21).g, 1., max(cover.r, cover.g)); own = mix(own, own * vec3(1.18, 1.05, .72), smoothstep(.5, .75, w1.r) * .5 * (1. - max(cover.r, cover.g)));
+      ${above ? 'own = mix(own, own * vec3(1.06, 1., .9), max(cover.r, cover.g));' : 'own *= mix(.55 + .9 * texture2D(wornMap, at * .21).g, 1., max(cover.r, cover.g)); own = mix(own, own * vec3(1.18, 1.05, .72), smoothstep(.5, .75, w1.r) * .5 * (1. - max(cover.r, cover.g)));'}
       diffuseColor.rgb = own;`)
       .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>\nradiance *= ${GLOSS} / max(envMapIntensity, .01);`);
     lampLit(s);
   };
-  m.customProgramCacheKey = () => 'ground';
+  m.customProgramCacheKey = () => 'ground' + above;
   return m;
 }

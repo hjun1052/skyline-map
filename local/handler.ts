@@ -4,7 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Library, type Folders } from './library';
 import type { Kind } from '../src/street/assets';
 
-const KINDS = new Set<string>(['building', 'prop', 'tree', 'net']);
+const KINDS = new Set<string>(['building', 'prop', 'tree', 'net', 'vehicle']);
 /** only this computer's own names: another site pointing its domain here (DNS rebinding) is refused */
 const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 const MAX_BODY = 4 << 20;

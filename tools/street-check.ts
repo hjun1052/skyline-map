@@ -13,6 +13,7 @@ import { ShaderChunk } from 'three';
 import { geometry } from '../src/street/materials.ts';
 import { Dice } from '../src/street/place.ts';
 import { at, passes, Roads, type V3 } from '../src/street/roads.ts';
+import { mark, next, square, within, WIDE, PHOTO, type Tile } from '../src/street/satellite.ts';
 import { Glide, Streets } from '../src/street/streets.ts';
 
 const near = (a: number, b: number, tol: number, what: string) => assert.ok(Math.abs(a - b) <= tol, `${what}: ${a}, expected ${b}`);
@@ -52,6 +53,19 @@ const bridge = { ...type, flatten: false, lower: true } as Net, over = (y: numbe
 near(over(30, null), 20, 1e-3, 'under a bridge'); near(over(30, 21), 21 - 0.58, 0.02, 'a road under a bridge'); near(over(15, null), 15 - 0.58, 0.02, 'a hill in the way of a bridge');
 const wet = 540 * size + 540; for (const k of [wet, wet + 1, wet + size, wet + size + 1]) ground.water[k] = 5;
 near(waterLevel(ground, 8, 8), 25, 1e-3, 'water'); assert.equal(waterLevel(ground, 400, 400), -Infinity);
+
+// ---- satellite pictures: squares meet, wide ones are put together from four, and nothing is left out or done twice
+{
+  const middle = { z: 14, x: 8192, y: 8191 }, [sx, sz, wide] = square(middle), east = square({ ...middle, x: 8193 }), north = square({ ...middle, y: 8190 });
+  near(sx, 0, 1e-6, 'west edge'); near(sz, 0, 1e-6, 'south edge'); near(wide, 2445.98, 0.01, 'width'); near(east[0], sx + wide, 1e-6, 'neighbour to the east'); near(north[1], sz + wide, 1e-6, 'neighbour to the north');
+  assert.ok(within({ z: 16, x: 8192 * 4 + 3, y: 8191 * 4 }, middle)); assert.ok(!within(middle, { z: 16, x: 8192 * 4, y: 8191 * 4 })); assert.ok(!within({ z: 16, x: 8193 * 4, y: 8191 * 4 }, middle));
+  const taken = new Set<string>(), name = (t: Tile) => `${t.z}/${t.x}/${t.y}`, seen = [{ z: 12, x: 2048, y: 2047 }, { z: 17, x: 65536, y: 65535 }, { z: WIDE, x: 0, y: 0 }], order: Tile[] = [];
+  for (let t: Tile | null; (t = next(seen, (q) => taken.has(name(q)))) && order.length < 99;) { if (t.z < PHOTO) for (let k = 0; k < 4; k++) assert.ok(taken.has(name({ z: t.z + 1, x: 2 * t.x + (k & 1), y: 2 * t.y + (k >> 1) }))); taken.add(name(t)); order.push(t); }
+  // kept pictures are only for the very same city: what stands there, of which kind and how it is turned
+  const city = (kind = 0, angle = 0, name = 'Oak', tree = 'Elm', date = '2041') => mark({ gameDate: date, size: 2, height: Float32Array.of(1, 2), net: { segTraffic: Uint8Array.of(date.length), segTree: new Map([[3, tree]]) }, buildings: { angle: Float32Array.of(angle) }, trees: { x: Float32Array.of(5), prefab: Uint16Array.of(kind), names: [name, null] } } as unknown as CityScene);
+  assert.equal(city(), city(0, 0, 'Oak', 'Elm', '20411')); assert.equal(new Set([city(), city(1), city(0, 1), city(0, 0, 'Fir'), city(0, 0, 'Oak', 'Ash')]).size, 5);
+  assert.equal(order.length, 16 + 4 + 1 + 1); assert.equal(taken.size, order.length); // the last one is off the map
+}
 
 // ---- a corner without a normal, one without a tangent and one whose tangent runs along the normal all get usable ones: anything else is a black hole
 const holes = geometry({ pos: new Float32Array([0, 0, 0, 0, 0, 1, 1, 0, 0]), normal: [0, 0, 0, 0, 0, 127, 0, 0, 0, 127, 0, 0], tangent: [127, 0, 0, 127, 0, 0, 0, 0, 0, 127, 0, 127], uv: null, index: new Uint32Array([0, 1, 2]) }, 127).attributes;

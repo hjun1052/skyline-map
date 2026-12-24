@@ -22,6 +22,7 @@ import { createSchematic } from './schematic-view';
 import { createContextStore, createContextEditor, moneyField, parseMoney, describeRule } from './context-ui';
 import { bottomSheet, isPhone } from './sheet';
 import { createStreet } from './street/ui';
+import { createSatellite, liftOverlays } from './street/satellite';
 import { mouseScrollRows } from './hscroll';
 import { mountFindFile } from './findfile';
 import { listRecent, rememberMap, rememberSave, forget, recentId, type Recent, type MapFormat } from './recent';
@@ -59,7 +60,7 @@ if (__GH_STARS__ >= 50) {
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 // ------------------------------------------------------------------ state
-type Mode = 'map' | 'terrain' | 'night';
+type Mode = 'map' | 'terrain' | 'satellite' | 'night';
 const saved = (() => { try { return JSON.parse(localStorage.getItem('atlas:opts') ?? '{}'); } catch { return {}; } })();
 const state = {
   mode: (saved.mode ?? 'map') as Mode,
@@ -77,8 +78,8 @@ const TRAFFIC_MODE = 'atlas:trafficMode';
 const TRAFFIC_STYLE = 'atlas:trafficStyle';
 let trafficStyle: TrafficStyle = (() => { try { return localStorage.getItem(TRAFFIC_STYLE) === 'simple' ? 'simple' : 'gradient'; } catch { return 'gradient'; } })();
 let trafficMode: TrafficMode = (() => { try { return localStorage.getItem(TRAFFIC_MODE) === 'directional' ? 'directional' : 'combined'; } catch { return 'combined'; } })();
-const persist = () => { try { localStorage.setItem('atlas:opts', JSON.stringify({ mode: state.mode, opts: state.opts })); } catch { /* private mode */ } };
-const styleOpts = (): StyleOptions => ({ ...state.opts, ...(hasLanes() ? {} : { bikeFromSave: true }), theme: state.mode === 'night' ? 'dark' : 'light', terrain: state.mode === 'terrain', contours: state.opts.contours || state.mode === 'terrain' });
+const persist = () => { try { localStorage.setItem('atlas:opts', JSON.stringify({ mode: state.mode === 'satellite' ? 'map' : state.mode, opts: state.opts })); } catch { /* private mode */ } };
+const styleOpts = (): StyleOptions => ({ ...state.opts, ...(hasLanes() ? {} : { bikeFromSave: true }), theme: state.mode === 'night' ? 'dark' : 'light', satellite: state.mode === 'satellite', terrain: state.mode === 'terrain', contours: state.opts.contours || state.mode === 'terrain' });
 
 // ------------------------------------------------------------------ map
 const initialHash = location.hash; // a shared link's position wins over fit-to-city
@@ -150,6 +151,7 @@ function applyStyle() {
   timelapse.refresh();
   closure.refresh();
   sim.refresh();
+  lift();
   document.documentElement.dataset.theme = state.mode === 'night' ? 'dark' : 'light';
   if ((state.opts.contours || state.mode === 'terrain') && state.city && !state.contoursLoaded) requestContours();
   syncUi();
@@ -238,6 +240,7 @@ function showCity(city: BuiltCity) {
   if (nav.isActive()) nav.stop();
   if (reach.isActive()) reach.close();
   timelapse.reset();
+  satellite.reset(); leaveSatellite(); // it needs the save of this one
   discoveries.set(city.discoveries ?? null);
   closure.reset();
   sim.reset();
@@ -772,7 +775,7 @@ $('reachBtn').onclick = needRouting(() => { closeDrawer(); const c = map.getCent
 
 const timelapse = createTimelapse(map, {
   worker, city: () => state.city, currentFile: () => state.currentFile, toast,
-  onOpen: () => { closeDrawer(); closePanel(); sim.close(); if (reach.isActive()) reach.close(); if (measure.isActive()) measure.close(); discoveries.close(); closure.close(); },
+  onOpen: () => { leaveSatellite(); closeDrawer(); closePanel(); sim.close(); if (reach.isActive()) reach.close(); if (measure.isActive()) measure.close(); discoveries.close(); closure.close(); },
 });
 $('timelapseBtn').onclick = () => timelapse.open();
 
@@ -796,7 +799,7 @@ const sim = createSim(map, {
   worker, toast, city: () => state.city,
   onRules: () => dir.rulesChanged(),
   // a save was loaded, replaced or cleared: panels, the cycling chip and layer follow it
-  onData: () => { syncUi(); if (state.city) renderDrawer(state.city); if (!$('panel').hidden) panelRefresh?.(); },
+  onData: () => { satellite.reset(); leaveSatellite(); syncUi(); if (state.city) renderDrawer(state.city); if (!$('panel').hidden) panelRefresh?.(); },
   onLoaded: (f) => { if (state.recentId) void rememberSave(state.recentId, f.name, f); }, // the entry of the map it was loaded on
   context: async () => (state.city ? loadContext(state.city.meta.name) : null),
   onTrafficStyle: (s) => setTrafficStyle(s),
@@ -820,6 +823,16 @@ const street = createStreet(map, $('streetBtn'), {
   worker, toast, city: () => state.city?.meta.name ?? null, saveDate: () => sim.saveDate(), openSave: () => sim.pick(),
   onOpen: () => { sim.close(); closeDrawer(); closePanel(); hideCtx(); if (dir.isOpen()) dir.close(); if (reach.isActive()) reach.close(); if (measure.isActive()) measure.close(); if (timelapse.isActive()) timelapse.close(); discoveries.close(); closure.close(); },
 });
+const satellite = createSatellite(map, { able: () => street.able(t('Satellite')), scene: async () => { const s = await street.scene(); if (!s) street.explain(true, t('Satellite')); return s; }, busy: street.isOpen, toast });
+const baseLayers = new Set((currentStyle.layers as LayerSpecification[]).map((l) => l.id).filter((id) => id !== 'contours')), lifted = new Map<string, string | undefined>();
+/** what lies over the map's areas (traffic, contours, travel times) goes over the satellite pictures too */
+function lift() { if (state.mode === 'satellite' || lifted.size) liftOverlays(map, baseLayers, state.mode === 'satellite', lifted); }
+map.on('styledata', lift);
+async function setMode(m: Mode) {
+  if (m === 'satellite') { if (state.mode === m || !await satellite.enter()) return; } else satellite.off();
+  state.mode = m; applyStyle();
+}
+function leaveSatellite() { if (state.mode === 'satellite') void setMode('map'); }
 $('simMenu').onclick = () => sim.open();
 $('openSave').onclick = () => sim.pick();
 $('simChip').onclick = () => sim.toggle();
@@ -1021,7 +1034,7 @@ $('chips').addEventListener('click', (e) => {
 });
 $('layerBtn').onclick = (e) => { e.stopPropagation(); syncUi(); $('layerPop').hidden = !$('layerPop').hidden; };
 document.addEventListener('click', (e) => { if (!$('layerSwitch').contains(e.target as Node)) $('layerPop').hidden = true; });
-document.querySelectorAll<HTMLElement>('.layer-opt').forEach((b) => (b.onclick = () => { state.mode = b.dataset.mode as Mode; applyStyle(); }));
+document.querySelectorAll<HTMLElement>('.layer-opt').forEach((b) => (b.onclick = () => void setMode(b.dataset.mode as Mode)));
 $('optLabels').onchange = (e) => { state.opts.labels = (e.target as HTMLInputElement).checked; applyStyle(); };
 $('opt3dTerrain').onchange = (e) => { state.terrain3d = (e.target as HTMLInputElement).checked; set3dTerrain(); };
 $('optNeutral').onchange = (e) => { state.opts.neutralRoads = (e.target as HTMLInputElement).checked; applyStyle(); };
@@ -1068,7 +1081,7 @@ map.on('pitchend', syncUi);
 // Google-style: footprints stay flat top-down, extrude once the camera tilts
 let extruded: boolean | null = null;
 function updateExtrusion() {
-  const want = state.opts.buildings3d && (map.getPitch() > 8 || state.terrain3d);
+  const want = state.opts.buildings3d && state.mode !== 'satellite' && (map.getPitch() > 8 || state.terrain3d);
   if (want === extruded || !map.getLayer('building-3d')) return;
   extruded = want;
   map.setLayoutProperty('building-3d', 'visibility', want ? 'visible' : 'none');
