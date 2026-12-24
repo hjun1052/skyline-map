@@ -382,7 +382,8 @@ async function renderRecent() {
     if (r) void openRecent(r);
   };
 }
-$('steamBtn').hidden = detectOS() === null;
+// on a computer the folder comes first: it has the maps and the models. Phones and tablets have no game
+if (detectOS()) { $('steamBtn').hidden = false; $('dropzone').classList.replace('primary', 'ghost'); }
 $('steamBtn').onclick = () => void street.askFolder();
 $('sampleBtn').onclick = () => { const u = new URL(location.href); u.searchParams.set('sample', ''); history.replaceState(null, '', u); void openSample(); };
 // Send to Phone: a page opened from the desktop's QR code receives the city and opens it like a recent one

@@ -199,10 +199,10 @@ h1.brand { margin: 0; }
 .start-btn svg { width: 20px; height: 20px; flex: none; }
 .start-btn.primary { background: var(--s-accent); color: #fff; box-shadow: 0 1px 2px rgba(26,115,232,.3), 0 4px 14px rgba(26,115,232,.28); }
 .start-btn.primary:hover { background: var(--s-accent-ink); transform: translateY(-1px); }
-.start-btn.primary:focus-within { outline: 2px solid var(--s-accent); outline-offset: 3px; }
+label.start-btn:focus-within { outline: 2px solid var(--s-accent); outline-offset: 3px; }
 /* the file input stays in the tab order (Tab, then Enter or Space opens the picker); the label is the visible button */
 .start-file { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; pointer-events: none; }
-.start-btn.primary { position: relative; }
+label.start-btn { position: relative; }
 .start-btn.ghost { background: rgba(255,255,255,.7); color: var(--s-ink); border: 1px solid var(--s-line); }
 .start-btn.ghost:hover { background: #fff; }
 .start-btn.small { height: 40px; padding: 0 18px; font-size: 14px; }
