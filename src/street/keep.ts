@@ -28,8 +28,8 @@ const whole = (p: Place) => p.blob.slice(p.at, p.end);
 // both run in the readers (models.worker.ts): on the page they would hold it up
 export const zip = (b: ArrayBuffer) => new Response(new Blob([b]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
 /** a mesh, or a texture without the levels larger than `max` */
-export async function unzip(b: Blob, max?: number): Promise<ArrayBuffer> {
-  const all = await new Response(b.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+export async function unzip(b: Blob | ArrayBuffer, max?: number): Promise<ArrayBuffer> {
+  const all = await new Response(new Response(b).body!.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
   if (!max) return all;
   const [kind, w, h, mips] = new Uint32Array(all, 0, 4), cut = cutTexture(kind, w, h, mips, max);
   if (!cut.skip) return all;
@@ -77,12 +77,25 @@ function db(): Promise<IDBDatabase> {
 /** done once it is written for good: a full disk only shows at the end of a transaction */
 async function change(what: (s: IDBObjectStore) => void): Promise<void> {
   const d = await db(), tx = d.transaction(STORE, 'readwrite');
-  try { await new Promise<void>((ok, no) => { tx.oncomplete = () => ok(); tx.onerror = tx.onabort = () => no(tx.error ?? new Error('not written')); what(tx.objectStore(STORE)); }); } finally { d.close(); places = null; }
+  try { await new Promise<void>((ok, no) => { tx.oncomplete = () => ok(); tx.onerror = tx.onabort = () => no(tx.error ?? new Error('not written')); what(tx.objectStore(STORE)); }); } finally { d.close(); places = null; shelves.clear(); }
 }
 let places: Promise<Map<string, Place>> | null = null;
 /** empty when nothing is kept, or storage is blocked */
 const all = () => places ??= (async () => { const d = await db(); try { return placesIn(await done(d.transaction(STORE).objectStore(STORE).getAll()) as Pack[]); } finally { d.close(); } })().catch(() => new Map());
-const json = async <X>(name: string): Promise<X | null> => { const p = (await all()).get(name); return p ? JSON.parse(await whole(p).text()) as X : null; };
+// Asking for a piece takes the browser ten times as long as unpacking a small one, and most are small: a pack is read as a whole
+// the first time, and its small pieces stay in memory.
+// ponytail: up to 120 MB with a city full of Workshop items; let go of the packs used longest ago if that is ever too much
+const SMALL = 32 << 10, shelves = new Map<Blob, Promise<Map<number, ArrayBuffer>>>();
+async function piece(p: Place): Promise<Blob | ArrayBuffer> {
+  if (p.end - p.at >= SMALL) return whole(p);
+  let shelf = shelves.get(p.blob);
+  if (!shelf) {
+    shelf = Promise.all([p.blob.arrayBuffer(), all()]).then(([b, at]) => new Map([...at.values()].filter((q) => q.blob === p.blob && q.end - q.at < SMALL).map((q) => [q.at, b.slice(q.at, q.end)])));
+    shelves.set(p.blob, shelf); shelf.catch(() => shelves.delete(p.blob));
+  }
+  return (await shelf).get(p.at) ?? whole(p);
+}
+const json = async <X>(name: string): Promise<X | null> => { const p = (await all()).get(name); return p ? await new Response(await piece(p)).json() as X : null; };
 
 let cleared = 0;
 export const forgetGame = () => { cleared++; return change((s) => s.clear()); };
@@ -100,10 +113,10 @@ export const keptInfo = () => json<Info>('info');
 export const keptGround = async (theme: string) => (await json<Ground>(`ground/${theme}`))!;
 export const keptPrefabs = (names: string[]) => Promise.all(names.map((n) => json<Prefab>(n)));
 /** a mesh or a texture, to `unzip` */
-export async function keptData(key: string): Promise<Blob> {
+export async function keptData(key: string): Promise<Blob | ArrayBuffer> {
   const at = await all(), p = at.get(key) ?? at.get(`${key}@${SHARP}`) ?? at.get(`${key}@${OTHERS}`);
   if (!p) throw new Error('not kept');
-  return whole(p);
+  return piece(p);
 }
 
 export interface Source { info: Info; /** tells one version of the game's files from another */ stamp: string; ground(theme: string): Promise<Ground>; prefabs(names: string[]): Promise<(Prefab | null)[]>; /** through `zip` */ data(key: string, max?: number): Promise<ArrayBuffer> }

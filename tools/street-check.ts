@@ -48,6 +48,10 @@ for (const t of [0.1, 0.5, 0.9]) { const l = at(left, t), r = at(right, t); near
 // ---- ground: level under a lot and a road, untouched far away, wet where the save has water
 const size = 1081, ground: Terrain = { size, height: new Float32Array(size * size).fill(20), water: new Float32Array(size * size) };
 near(rawHeight(ground, 13, -400), 20, 1e-3, 'flat terrain');
+{ // a whole grid gives the very numbers single spots do, over the edge of the map too
+  const rough: Terrain = { size: 1081, height: Float32Array.from({ length: 1081 * 1081 }, (_, i) => (i * 7919) % 613 / 7), water: new Float32Array(1081 * 1081) };
+  for (const [x, z, size, n] of [[-128, 256, 128, 64], [1003, -77, 540, 68], [-8700, 8500, 300, 20]]) levelled(rough, x, z, size, n, [], []).forEach((h, k) => assert.equal(h, Math.fround(rawHeight(rough, x + k % (n + 1) * size / n, z + Math.floor(k / (n + 1)) * size / n))));
+}
 const lot = { info: { flatten: true } as Building, x: 100, y: 26, z: 100, mx: 100, mz: 100, angle: 0.4, width: 4, length: 4 };
 const h = levelled(ground, 0, -100, 200, 100, [lot], [{ info: type, line: [[0, 30, 0], [80, 30, 0]] }]), spot = (x: number, z: number) => h[((z + 100) / 2) * 101 + x / 2];
 near(spot(100, 100), 26, 1e-3, 'under the lot'); near(spot(40, 0), 30 - 0.58, 0.02, 'under the road'); near(spot(40, -60), 20, 1e-3, 'far away');
@@ -141,7 +145,7 @@ const ask = (path: string, host = `localhost:${port}`) => new Promise<[number, s
 try {
   assert.deepEqual(await ask('/local/info'), [200, '{"game":false}']);
   assert.equal((await ask('/local/info', 'evil.example'))[0], 403, 'another site\'s name'); assert.equal((await ask('/local/info', 'localhost.evil.example'))[0], 403);
-  assert.equal((await ask('/local/data/..%2f..%2fetc%2fpasswd'))[0], 404); assert.equal((await ask('/index.html'))[0], 299, 'other pages pass through');
+  assert.equal((await ask('/local/data/..%2f..%2fetc%2fpasswd'))[0], 404); assert.equal((await ask('/index.html'))[0], 299, 'other pages pass through'); assert.equal((await ask('/local/mom.ts'))[0], 299, 'the source of the page itself, while developing');
 } finally { server.close(); }
 // ---- a map finds its save: the same city, saved within moments of the export
 {

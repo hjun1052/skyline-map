@@ -51,7 +51,7 @@ interface Look { material: T.Material; depth?: T.Material }
 interface Shape { geometry: T.BufferGeometry | null; material: T.Material | null; depth?: T.Material; radius: number; state: 0 | 1 | 2 | 3; used: number }
 /** one thing standing somewhere: matrix, colour, and the models it is drawn with near and far */
 interface Stand { x: number; y: number; z: number; near: Model | null; far: Model | null; matrix: T.Matrix4; tint: [number, number, number, number]; kind: Kind; scale: number; lights?: V3[] }
-interface Cell { i: number; j: number; lots: Lot[]; strips: Strip[]; bridges: Strip[]; stands: Stand[]; items: Stand[]; trees: Stand[]; roads: T.Group | null; roadsFar: T.Group | null; height: Float32Array | null; did: { b?: boolean; v?: boolean; i?: boolean; t?: boolean; r?: boolean; f?: boolean } }
+interface Cell { i: number; j: number; lots: Lot[]; strips: Strip[]; bridges: Strip[]; stands: Stand[]; items: Stand[]; trees: Stand[]; roads: T.Group | null; roadsFar: T.Group | null; height: Float32Array | null; level: Promise<void> | null; did: { b?: boolean; v?: boolean; i?: boolean; t?: boolean; r?: boolean; f?: boolean } }
 
 const linear = (c: number[] | undefined): [number, number, number] => { const v = new T.Color().setRGB(c?.[0] ?? 1, c?.[1] ?? 1, c?.[2] ?? 1, T.SRGBColorSpace); return [v.r, v.g, v.b]; };
 const GONE = 2 | 0x80000 | 0x8000000, COLLAPSED = 0x400000;
@@ -81,7 +81,7 @@ export class City {
   /** taking pictures from straight above: half the width of the square, and the metres one pixel shows; null in the street */
   above: { half: number; fine: number } | null = null; private going = 0; private pools: T.InstancedMesh | null = null;
   private land: T.Texture | null = null; private wide = { value: 1 };
-  private fixed: string[] = []; private swept = new T.Vector3(1e9, 0, 0); private filled = 0;
+  private fixed: string[] = []; private swept = new T.Vector3(1e9, 0, 0); private filled = 0; private pause = 120;
   private ground!: Ground3; ready = false; private stop = false;
   private seen = new T.Vector3(1e9, 0, 0); private stale = true; private eye = new T.Vector3();
 
@@ -97,7 +97,7 @@ export class City {
   }
 
   async open(above = false) {
-    if (above) { this.above = { half: 0, fine: 1 }; this.land = this.survey(); }
+    if (above) { this.queue = new Queue(48); /* nobody walks here: what comes in may keep the page busy */ this.above = { half: 0, fine: 1 }; this.land = this.survey(); }
     const g = await groundOf(this.s.environment);
     const tex = async (k: string | null, fallback: number) => k ? this.texture(k, true, 2048) : this.plain(fallback);
     const [grass, pavement, gravel, ruined, cliff, road] = await Promise.all([tex(g.tex.grass, 0x5d6f35), tex(g.tex.pavement, 0x8b8982), tex(g.tex.gravel, 0x8a8071), tex(g.tex.ruined, 0x6a5a44), tex(g.tex.cliff, 0x77706a), tex(g.tex.road, 0x55565a)]);
@@ -167,8 +167,11 @@ export class City {
   get busy() { return !!this.queue.left || this.stale || !!this.tiling.size; }
   /** all of the ground is there */
   get grounded() { return !this.bare; }
+  private get coming() { if (this.queue.left || this.tiling.size || this.going) return true; for (const s of this.shapes.values()) if (s.state === 1) return true; return false; }
+  /** from above: things are here that aren't put in their places yet */
+  private heap = false;
   /** nothing at all is still to come */
-  get settled() { if (this.busy || this.going) return false; for (const s of this.shapes.values()) if (s.state === 1) return false; return true; }
+  get settled() { return !this.stale && !this.heap && !this.coming; }
   /** how far a square (or a point) is from the viewer, or from the edge of the picture */
   private off(x: number, z: number, size = 0): number { const h = this.above?.half ?? 0, { x: ex, z: ez } = this.eye; return Math.hypot(Math.max(x - ex - h, ex - h - x - size, 0), Math.max(z + ez - h, -ez - h - z - size, 0)); }
 
@@ -194,7 +197,9 @@ export class City {
   }
   private find = (kind: Kind, name: string) => this.prefabs.get(`${kind}/${name}`);
 
-  private data(k: string, near: () => number, max?: number) { return this.queue.add(() => dataOf(k, max), near); }
+  /** bytes read since the last time everything unused was let go */
+  private weight = 0;
+  private data(k: string, near: () => number, max?: number) { return this.queue.add(() => dataOf(k, max), near).then((b) => { this.weight += b.byteLength; return b; }); }
   private mesh(k: string, near = () => 0) { let m = this.meshes.get(k); if (!m) this.meshes.set(k, m = this.data(k, near).then(unpackMesh)); return m; }
   private texture(k: string, colour: boolean, max: number, near = () => 0) {
     const id = `${k}@${max}`; let t = this.textures.get(id);
@@ -244,7 +249,7 @@ export class City {
   private cell(i: number, j: number): Cell {
     const k = key(i, j);
     let c = this.cells.get(k);
-    if (!c) this.cells.set(k, c = { i, j, lots: [], strips: [], bridges: [], stands: [], items: [], trees: [], roads: null, roadsFar: null, height: null, did: {} });
+    if (!c) this.cells.set(k, c = { i, j, lots: [], strips: [], bridges: [], stands: [], items: [], trees: [], roads: null, roadsFar: null, height: null, level: null, did: {} });
     return c;
   }
   private strip(seg: number): Strip | null {
@@ -337,10 +342,10 @@ export class City {
     }
   }
   /** the levelled ground of a cell, for what stands on it */
-  private async level(c: Cell) {
-    if (c.height) return c.height;
-    const x = c.i * CELL - HALF, z = c.j * CELL - HALF, a = await this.around(x, z, CELL);
-    return c.height = levelled(this.s, x, z, CELL, 64, a.lots, a.strips);
+  private level(c: Cell): Promise<void> { // several ask at the same moment
+    const x = c.i * CELL - HALF, z = c.j * CELL - HALF, made = c.level ??= this.around(x, z, CELL).then((a) => { c.height = levelled(this.s, x, z, CELL, 64, a.lots, a.strips); });
+    made.catch(() => { c.level = null; });
+    return made;
   }
   private sampler(c: Cell) {
     const x0 = c.i * CELL - HALF, z0 = c.j * CELL - HALF, h = c.height!;
@@ -567,20 +572,23 @@ export class City {
     const now = this.eye.clone();
     this.eye.copy(eye); this.start(false); this.startTiles(this.wantTiles()); this.each(() => {}); this.eye.copy(now);
   }
-  /** true when what is drawn changed */
-  update(eye: T.Vector3): boolean {
+  /** True when what is drawn changed. For a picture from above, things are only put in their places once all of them are here, or `now` */
+  update(eye: T.Vector3, now = false): boolean {
     if (!this.ready || this.stop) return false;
     this.eye.copy(eye);
     if (this.above) this.wide.value = 1 + 0.4 * T.MathUtils.smoothstep(this.above.fine, 0.5, 2);
     this.updateGrass();
     const moved = this.seen.distanceTo(eye) > 10;
     // arrivals are put in a few at a time, not each in a frame of its own
-    if (!moved && (!this.stale || performance.now() - this.filled < (this.above ? 30 : 120))) return false;
-    this.filled = performance.now(); this.stale = false; this.seen.copy(eye);
+    if (!moved && !now && !(this.heap && !this.coming) && (!this.stale || performance.now() - this.filled < this.pause)) return false;
+    const t0 = this.filled = performance.now(); this.stale = false; this.seen.copy(eye);
     if (this.start()) this.stale = true;
     this.updateTiles(); this.updateWater();
-    this.fill(); this.light();
-    if (this.swept.x > 1e8) this.swept.copy(eye); else if (this.swept.distanceTo(eye) > 400 && !this.loading) { this.swept.copy(eye); this.sweep(); }
+    if (this.above && !now) this.each(() => {});
+    this.heap = !!this.above && !now && this.coming;
+    if (!this.heap) { this.fill(); this.light(); }
+    if (this.above) { this.filled = performance.now(); this.pause = Math.max(30, this.filled - t0); }
+    if (this.swept.x > 1e8) this.swept.copy(eye); else if (this.swept.distanceTo(eye) > 400 && !this.loading && !this.heap) { this.swept.copy(eye); this.sweep(); }
     this.progress();
     return true;
   }
@@ -640,6 +648,9 @@ export class City {
       this.cells.delete(k);
     }
     for (const [k, m] of this.live) if (!m.visible) this.drop(k, m);
+    // the next picture is often of a place much like this one, or of what was just loaded for it
+    if (this.above && this.weight < 3e8) return;
+    this.weight = 0;
     const used = new Set<T.Material>();
     this.group.traverse((o) => { const m = o as T.Mesh; if (m.material) used.add(m.material as T.Material); });
     for (const [k, s] of this.shapes) if (s.state === 2 && !used.has(s.material!) && !this.live.has(k) && !this.live.has(k + '*')) { s.geometry!.dispose(); this.shapes.delete(k); }

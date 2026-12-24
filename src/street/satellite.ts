@@ -73,6 +73,8 @@ export function createSatellite(map: GlMap, deps: { able: () => Promise<boolean>
   let have = new Set<string>(), packing = new Set<string>(), packed: Promise<unknown> = Promise.resolve();
   /** pictures shown before they are stored: half-finished ones, and those still being packed */
   const drafts = new Map<string, OffscreenCanvas>();
+  /** tiles the map was given something else for than their own picture, and may still remember that way */
+  const poor = new Set<string>();
   const key = (a: Tile) => `${hour}/${id(a)}`, has = (a: Tile) => have.has(key(a));
   const bar = document.createElement('div');
   bar.id = 'satBar'; bar.hidden = true;
@@ -84,8 +86,9 @@ export function createSatellite(map: GlMap, deps: { able: () => Promise<boolean>
 
   async function load(k: string): Promise<ImageBitmap | null> {
     const b = own.get(k) ?? await cache?.match('/satellite/' + k).then((r) => r?.blob()).catch(() => undefined);
-    if (!b) { have.delete(k); return null; }
-    return createImageBitmap(b);
+    const p = b && await createImageBitmap(b).catch(() => null);
+    if (!p) { have.delete(k); own.delete(k); void work(); } // gone from the storage: taken again
+    return p ?? null;
   }
   async function keep(a: Tile, h: number, b: Blob) {
     const k = `${h}/${id(a)}`;
@@ -105,14 +108,27 @@ export function createSatellite(map: GlMap, deps: { able: () => Promise<boolean>
   addProtocol('cslsat', async ({ url }) => {
     const [h, z, x, y] = url.slice('cslsat://'.length).split('/').map(Number), a = { z, x, y }, k = `${h}/${id(a)}`;
     let whole = have.has(k) ? await load(k) : null;
-    if (whole) return { data: whole };
+    if (whole) { poor.delete(k); return { data: whole }; }
     const g = sheet(px);
     for (let n = 1; a.z - n >= WIDE; n++) if (have.has(`${h}/${id(up(a, n))}`)) { const b = await load(`${h}/${id(up(a, n))}`); if (!b) continue; const s = b.width / 2 ** n; g.drawImage(b, (x & (2 ** n - 1)) * s, (y & (2 ** n - 1)) * s, s, s, 0, 0, px, px); b.close(); break; }
     await paint(g, a, h, 0, 0, px, Math.max(2, PHOTO - z));
     whole = have.has(k) ? await load(k) : null; // taken in the meantime
+    if (whole) poor.delete(k); else poor.add(k);
     return { data: whole ?? g.canvas.transferToImageBitmap() };
   });
-  const reload = () => { (map.getSource(SRC) as RasterTileSource | undefined)?.setTiles([`cslsat://${hour}/{z}/{x}/{y}`]); };
+  // The map keeps the tiles that go out of sight, and only those in sight can be asked for again: what comes back may have got its picture since.
+  let mending = 0;
+  function mend() {
+    if (mending || !on || !poor.size) return;
+    mending = window.setTimeout(() => {
+      mending = 0;
+      const l = on && map.getSource(SRC) ? seen().filter((a) => poor.has(key(a)) && has(a)) : [];
+      if (l.length) map.refreshTiles(SRC, l);
+    }, 200);
+  }
+  map.on('move', mend);
+  map.on('sourcedata', (e) => { if (e.sourceId === SRC && e.tile) mend(); });
+  const reload = () => { poor.clear(); (map.getSource(SRC) as RasterTileSource | undefined)?.setTiles([`cslsat://${hour}/{z}/{x}/{y}`]); };
 
   function seen(): Tile[] {
     const c = map.getCenter(), cx = c.lng / 360 + 0.5, cy = 0.5 - Math.log(Math.tan(Math.PI / 4 + c.lat * Math.PI / 360)) / (2 * Math.PI);
@@ -209,7 +225,7 @@ export function createSatellite(map: GlMap, deps: { able: () => Promise<boolean>
     },
     off,
     /** another city or save: nothing of this one is of use */
-    reset() { off(); turn++; ready = null; above?.close(); above = null; cache = null; have = new Set(); own.clear(); drafts.clear(); },
+    reset() { off(); turn++; ready = null; above?.close(); above = null; cache = null; have = new Set(); own.clear(); drafts.clear(); poor.clear(); },
   };
 }
 
