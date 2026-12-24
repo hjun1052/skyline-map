@@ -13,7 +13,8 @@ export function localHandler(find: () => Folders | null) {
   const library = () => { if (lib === undefined) { const f = find(); lib = f ? new Library(nodeDisk, f) : null; } return lib; };
   return (req: IncomingMessage, res: ServerResponse, next: () => void) => {
     const url = new URL(req.url ?? '/', 'http://x');
-    if (!url.pathname.startsWith('/local/')) return next();
+    // the page uses some of the files beside this one, and the development server has them under the same address
+    if (!url.pathname.startsWith('/local/') || /^\/local\/[\w-]+\.ts$/.test(url.pathname)) return next();
     const end = (status: number, body: string | Uint8Array, type = 'text/plain') => {
       res.writeHead(status, { 'Content-Type': type, 'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'no-store', 'Cross-Origin-Resource-Policy': 'same-origin', 'X-Content-Type-Options': 'nosniff' });
       res.end(body);

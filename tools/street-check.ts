@@ -141,7 +141,7 @@ const ask = (path: string, host = `localhost:${port}`) => new Promise<[number, s
 try {
   assert.deepEqual(await ask('/local/info'), [200, '{"game":false}']);
   assert.equal((await ask('/local/info', 'evil.example'))[0], 403, 'another site\'s name'); assert.equal((await ask('/local/info', 'localhost.evil.example'))[0], 403);
-  assert.equal((await ask('/local/data/..%2f..%2fetc%2fpasswd'))[0], 404); assert.equal((await ask('/index.html'))[0], 299, 'other pages pass through');
+  assert.equal((await ask('/local/data/..%2f..%2fetc%2fpasswd'))[0], 404); assert.equal((await ask('/index.html'))[0], 299, 'other pages pass through'); assert.equal((await ask('/local/mom.ts'))[0], 299, 'the source of the page itself, while developing');
 } finally { server.close(); }
 // ---- a map finds its save: the same city, saved within moments of the export
 {
