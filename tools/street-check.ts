@@ -1,0 +1,114 @@
+// Street view without the game: road shapes, levelled ground, water, the dice, the mesh and texture blocks, and what the
+// local model server refuses. Run: npm run check:street
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { localHandler } from '../local/handler.ts';
+import { momTrack, parts, readObj, track } from '../local/mom.ts';
+import type { SaveNet } from '../src/sim/net.ts';
+import { packMesh, packTexture, unpackMesh, unpackTexture, type Building, type Net } from '../src/street/assets.ts';
+import { City, type CityScene } from '../src/street/city.ts';
+import { levelled, rawHeight, waterLevel, type Terrain } from '../src/street/ground.ts';
+import { ShaderChunk } from 'three';
+import { geometry } from '../src/street/materials.ts';
+import { Dice } from '../src/street/place.ts';
+import { at, passes, Roads, type V3 } from '../src/street/roads.ts';
+import { Glide, Streets } from '../src/street/streets.ts';
+
+const near = (a: number, b: number, tol: number, what: string) => assert.ok(Math.abs(a - b) <= tol, `${what}: ${a}, expected ${b}`);
+
+// ---- blocks survive the trip
+const mesh = { pos: Float32Array.of(0, 0, 0, 4, 0, 0, 0, 5, 0), normal: Float32Array.of(0, 0, 1, 0, 0, 1, 0, 0, 1), tangent: null, uv: Float32Array.of(0, 0, 1, 0, 0, 1), color: null, index: Uint32Array.of(0, 1, 2) };
+const buffer = (u: Uint8Array) => u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength) as ArrayBuffer;
+const back = unpackMesh(buffer(packMesh(mesh)));
+assert.deepEqual([...back.pos], [...mesh.pos]); assert.deepEqual([...back.index], [0, 1, 2]); assert.deepEqual([...back.uv!], [...mesh.uv]); assert.equal(back.normal![2], 127); assert.equal(back.tangent, null);
+assert.throws(() => packMesh({ ...mesh, index: Uint32Array.of(0, 1, 3) }), /outside/);
+const tex = unpackTexture(buffer(packTexture({ kind: 1, w: 4, h: 4, mips: 1, data: Uint8Array.of(1, 2, 3, 4, 5, 6, 7, 8) })));
+assert.deepEqual([tex.kind, tex.w, tex.h, [...tex.data]], [1, 4, 4, [1, 2, 3, 4, 5, 6, 7, 8]]);
+
+// ---- the game's dice: same id, same street
+const a = new Dice(4711), b = new Dice(4711), rolls = Array.from({ length: 2000 }, () => a.roll(100));
+assert.deepEqual(rolls, Array.from({ length: 2000 }, () => b.roll(100)));
+assert.ok(rolls.every((r) => Number.isInteger(r) && r >= 0 && r < 100)); near(rolls.reduce((x, y) => x + y) / 2000, 49.5, 3, 'mean roll');
+
+// ---- flags: every required bit, none of the forbidden ones
+assert.ok(passes([4, 2, 0, 0], 5, 0)); assert.ok(!passes([4, 2, 0, 0], 6, 0)); assert.ok(!passes([4, 0, 0, 0], 1, 0)); assert.ok(!passes([0, 0, 1, 0], 0, 0));
+
+// ---- a straight 80 m road going east, 16 m wide
+const type = { halfWidth: 8, pavementWidth: 3, minCornerOffset: 0, flatten: true, lower: false, segments: [{}], nodes: [], lanes: [], turnCos: -1, clipEnds: true } as unknown as Net;
+const net = { nodeCount: 3, segCount: 2, nodeFlags: Uint32Array.of(0, 1, 1), nodeX: Float32Array.of(0, 0, 80), nodeY: Float32Array.of(0, 30, 30), nodeZ: new Float32Array(3), nodeBuilding: new Uint16Array(3), nodeLift: new Uint8Array(3), segFlags: Uint32Array.of(0, 1), segStart: Uint16Array.of(0, 1), segEnd: Uint16Array.of(0, 2), segPrefab: new Uint16Array(2), segStartDir: Float32Array.of(0, 0, 0, 1, 0, 0), segEndDir: Float32Array.of(0, 0, 0, -1, 0, 0) } as unknown as SaveNet;
+const roads = new Roads(net, () => type, () => 0), [left, right] = roads.edges(1);
+for (const t of [0.1, 0.5, 0.9]) { const l = at(left, t), r = at(right, t); near(Math.hypot(l[0] - r[0], l[2] - r[2]), 16, 0.01, `width at ${t}`); near((l[2] + r[2]) / 2, 0, 0.01, 'middle'); near(l[1], 30, 0.01, 'height'); }
+
+// ---- ground: level under a lot and a road, untouched far away, wet where the save has water
+const size = 1081, ground: Terrain = { size, height: new Float32Array(size * size).fill(20), water: new Float32Array(size * size) };
+near(rawHeight(ground, 13, -400), 20, 1e-3, 'flat terrain');
+const lot = { info: { flatten: true } as Building, x: 100, y: 26, z: 100, mx: 100, mz: 100, angle: 0.4, width: 4, length: 4 };
+const h = levelled(ground, 0, -100, 200, 100, [lot], [{ info: type, line: [[0, 30, 0], [80, 30, 0]] }]), spot = (x: number, z: number) => h[((z + 100) / 2) * 101 + x / 2];
+near(spot(100, 100), 26, 1e-3, 'under the lot'); near(spot(40, 0), 30 - 0.58, 0.02, 'under the road'); near(spot(40, -60), 20, 1e-3, 'far away');
+assert.ok(spot(40, 12) > 20.5 && spot(40, 12) < 30, 'a slope beside the road');
+// a bridge leaves the ground below it where it is, even above a road, and cuts through a hill that is higher than itself
+const bridge = { ...type, flatten: false, lower: true } as Net, over = (y: number, road: number | null) => levelled(ground, 0, -100, 200, 100, [], [{ info: bridge, line: [[0, y, 0], [80, y, 0]] }, ...road === null ? [] : [{ info: type, line: [[0, road, 0], [80, road, 0]] as V3[] }]])[50 * 101 + 20];
+near(over(30, null), 20, 1e-3, 'under a bridge'); near(over(30, 21), 21 - 0.58, 0.02, 'a road under a bridge'); near(over(15, null), 15 - 0.58, 0.02, 'a hill in the way of a bridge');
+const wet = 540 * size + 540; for (const k of [wet, wet + 1, wet + size, wet + size + 1]) ground.water[k] = 5;
+near(waterLevel(ground, 8, 8), 25, 1e-3, 'water'); assert.equal(waterLevel(ground, 400, 400), -Infinity);
+
+// ---- a corner without a normal, one without a tangent and one whose tangent runs along the normal all get usable ones: anything else is a black hole
+const holes = geometry({ pos: new Float32Array([0, 0, 0, 0, 0, 1, 1, 0, 0]), normal: [0, 0, 0, 0, 0, 127, 0, 0, 0, 127, 0, 0], tangent: [127, 0, 0, 127, 0, 0, 0, 0, 0, 127, 0, 127], uv: null, index: new Uint32Array([0, 1, 2]) }, 127).attributes;
+for (let i = 0; i < 3; i++) {
+  const n = [holes.normal.getX(i), holes.normal.getY(i), holes.normal.getZ(i)], t = [holes.tangent.getX(i), holes.tangent.getY(i), holes.tangent.getZ(i)];
+  near(Math.abs(n[1]), 1, 0.01, `normal ${i}`); near(Math.hypot(...t), 1, 0.01, `tangent ${i}`); assert.ok(Math.abs(n[0] * t[0] + n[1] * t[1] + n[2] * t[2]) < 0.1); assert.ok(holes.tangent.getW(i));
+}
+
+// ---- no material hands on a broken value: one pixel of it once turned whole streets black, through the reflections
+assert.match(ShaderChunk.opaque_fragment, /isnan\(outgoingLight\)[^]*min\(outgoingLight[^]*gl_FragColor = vec4\( outgoingLight/);
+
+// ---- moving along streets: 1 -(1)- 2 -(2)- 3 is one street with a bend at 2; at 3 it meets (3) north and (4) east, planted in the middle
+const node: V3[] = [[0, 0, 0], [0, 0, 0], [50, 0, 0], [100, 0, 0], [100, 0, 80], [200, 0, 0]], ends: Record<number, [number, number]> = { 1: [1, 2], 2: [3, 2], 3: [3, 4], 4: [3, 5] };
+const web = new Streets({ line: (s) => ends[s] ? [node[ends[s][0]], node[ends[s][1]]] : null, nodes: (s) => ends[s], at: (n) => [1, 2, 3, 4, 9].filter((s) => ends[s]?.includes(n)), aside: (s) => s === 4 ? 5 : 0 });
+const E = Math.PI / 2, start = { seg: 1, s: 20 };
+assert.deepEqual(web.exits(start).map((e) => +e.heading.toFixed(3)), [+E.toFixed(3), -(+E.toFixed(3))], 'two ways along a street');
+assert.deepEqual(web.step(start, web.toward(start, E, 1)!, 40), [{ seg: 1, from: 20, to: 50 }, { seg: 2, from: 50, to: 40 }], 'on through the bend');
+assert.deepEqual(web.step(start, web.toward(start, E, 1)!, 500).at(-1), { seg: 2, from: 50, to: 0 }, 'not past a junction');
+assert.equal(web.step(start, web.toward(start, E, 1)!, 76).at(-1)!.to, 0, 'nor to just short of one');
+const cross = { seg: 2, s: 0 };
+assert.equal(web.exits(cross).length, 3); assert.equal(web.toward(cross, 0, 1)!.seg, 3); assert.equal(web.toward(cross, Math.PI, 1), null, 'no street that way');
+const way = web.route(start, { seg: 3, s: 30 }, 200)!;
+assert.deepEqual(way.map((l) => l.seg), [1, 2, 3]); assert.equal(web.route(start, { seg: 3, s: 30 }, 100), null, 'too far round');
+assert.deepEqual(web.nearest([103, 0, 2], [1, 2, 3, 4], 20)!.spot.s, 0, 'the junction itself'); assert.equal(web.nearest([50, 0, 60], [1, 2], 20), null);
+const drive = [{ seg: 4, from: 0, to: 100 }]; near(web.points(drive, false)[0][2], -5, 1e-6, 'right of the planted middle'); near(web.points(drive, true)[0][2], 5, 1e-6, 'left with left-hand traffic');
+const g = new Glide(); g.start(web.points(way, false)); let far = 0, turnMost = 0, was: { at: V3; heading: number } | null = null;
+for (let i = 0; i < 3000 && g.left; i++) { const m = g.move(1 / 60, 14)!; far = Math.max(far, Math.min(Math.abs(m.at[2]), Math.abs(m.at[0] - 100))); if (was) turnMost = Math.max(turnMost, Math.abs(m.heading - was.heading)); was = m; }
+near(was!.at[2], 30, 0.05, 'gets there'); assert.ok(far < 3, 'stays on the street'); assert.ok(turnMost < 0.2, `turns gently (${turnMost})`);
+
+// ---- every building is placed, whatever its id: ids have gaps, so the highest is above the number of buildings
+const ids = [1, 2, 7], n = 10, flags = new Uint32Array(n); for (const i of ids) flags[i] = 1; flags[5] = 3;
+const none = { id: new Uint32Array(0), x: new Float32Array(0), z: new Float32Array(0) };
+const city = new City({ net: { segCount: 0, nodeCount: 0 }, buildings: { count: 4, flags, posX: new Float32Array(n), posZ: new Float32Array(n) }, props: none, trees: none } as unknown as CityScene, null as never, () => {});
+assert.deepEqual([...(city as unknown as { blds: Map<number, number[]> }).blds.values()].flat(), ids, 'buildings placed');
+
+// ---- the model server: this computer only, no paths, no guesses
+const server = http.createServer((q, s) => { localHandler(() => null)(q, s, () => s.writeHead(299).end()); });
+await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+const port = (server.address() as AddressInfo).port;
+const ask = (path: string, host = `localhost:${port}`) => new Promise<[number, string]>((ok, no) => http.get({ port, host: '127.0.0.1', path, headers: { host } }, (r) => { let s = ''; r.on('data', (d) => { s += d; }).on('end', () => ok([r.statusCode!, s])); }).on('error', no));
+try {
+  assert.deepEqual(await ask('/local/info'), [200, '{"game":false}']);
+  assert.equal((await ask('/local/info', 'evil.example'))[0], 403, 'another site\'s name'); assert.equal((await ask('/local/info', 'localhost.evil.example'))[0], 403);
+  assert.equal((await ask('/local/data/..%2f..%2fetc%2fpasswd'))[0], 404); assert.equal((await ask('/index.html'))[0], 299, 'other pages pass through');
+} finally { server.close(); }
+// ---- Metro Overhaul Mod: its tracks by name, and its loose models
+assert.equal(track('Metro Track'), null); assert.equal(track('Basic Road'), null);
+assert.deepEqual(track('Metro Track Elevated NoBar'), { steel: false, station: false, place: 'Elevated', width: '10m', oneWay: false, bar: false });
+assert.deepEqual(track('Steel Metro Station Track Ground Large Dual Island'), { steel: true, station: true, place: 'Ground', width: '31m', oneWay: false, bar: false });
+assert.ok(parts(track('Metro Track Ground')!).segments.includes('Ground_Fence') && !parts(track('Metro Track Ground NoBar')!).segments.includes('Ground_Fence'));
+{
+  const own = { ai: 'MetroTrackAI', lanes: [], segments: [{ model: { mesh: 'm', mat: { shader: 'Custom/Net/TrainBridge', tex: {}, color: {}, float: {} } } }], nodes: [] } as unknown as Net, asked: string[] = [];
+  const t = momTrack('Metro Track Elevated NoBar', (n) => { asked.push(n); return own; }, (path) => /Rail_LOD|Rail\.obj|MainTex/.test(path) ? path : null)!;
+  assert.deepEqual(asked, ['Metro Track Elevated 01']); assert.equal(t.halfWidth, 5); assert.ok(t.segments.length && t.segments.every((s) => /Rail\.obj$/.test(s.model.mesh)), 'files that are not there are left out');
+  assert.equal(momTrack('Metro Track Tunnel', () => own, () => null), own, 'tunnels stay the game\'s');
+  const square = readObj('v 0 0 0\nv 2 0 0\nv 2 0 2\nv 0 0 2\nvt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nvn 0 1 0\nf 1/1/1 2/2/1 3/3/1 4/4/1\n', false);
+  assert.deepEqual([...square.index], [0, 1, 2, 0, 2, 3]); assert.equal(square.pos.length, 12); assert.deepEqual([...square.tangent.subarray(0, 3)], [1, 0, 0]); assert.equal(square.color[1], 0);
+}
+
+console.log('street checks passed');

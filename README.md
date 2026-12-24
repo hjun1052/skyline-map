@@ -54,11 +54,27 @@ The dev server also lists the exports in your CSLMapView folder on the start scr
 | `npm run dev` | Dev server with hot reload |
 | `npm run build` | Type check and production build into `dist/` |
 | `npm run preview` | Serve the production build |
+| `npm run local` | Serve the production build with the models of your own game, for street view (below) |
 | `npm run check` | Geometry, transit-time, pricing and file-finder self-checks |
 | `npm run check:i18n` | Checks all supported translations and their placeholders |
 | `npm run check:data` | Runs 11 data checks (routing, transit, tolls, districts, reach…) on the sample city |
 | `npm run check:<name> [files…]` | Runs one data check on your own exports (see [docs/architecture.md](docs/architecture.md)) |
+| `npm run check:street` | Street view geometry and the local model server |
 | `npm run check:sim` | Save-file checks; needs real saves and exports on your computer, so it doesn't run in CI |
+
+### Street view with your own game
+
+Street view puts you on a street of your city, with the buildings, roads, trees and props of the game. The models are read from the Cities: Skylines and Workshop files on your computer and never leave it, which is why this doesn't work on the public site. Skyline Map neither contains nor uploads any of them.
+
+```bash
+npm ci
+npm run build
+npm run local
+```
+
+Open a `.cslmap` export, add the save it was made from (**City data**), then click the person button at the right edge and a street on the map. You move along the streets: click an arrow or the road ahead, or use the arrow keys; drag to look around. The small map in the corner shows where you are; click a street on it to go there. If the game isn't found in your Steam libraries, name its folder: `npm run local -- --game "/path/to/Cities_Skylines"`. `npm run dev` works too (set `CS_GAME_DIR` for another folder).
+
+The city stands as it was when the game was saved. There are no vehicles or people yet, and anything whose Workshop item you don't have is listed instead of drawn.
 
 ## Project layout
 
@@ -66,6 +82,8 @@ The dev server also lists the exports in your CSLMapView folder on the start scr
 |---|---|
 | `src/` | The app. Parsing, map building and routing run in a Web Worker (`worker.ts`, `build.ts`, `router.ts`); the page handles the map and UI (`main.ts` and the `*-ui.ts` files) |
 | `src/sim/` | Readers for game saves (`.crp`) and TM:PE data |
+| `src/street/` | Street view: roads, buildings and ground in 3D (three.js) |
+| `local/` | Reads the game's own model files on your computer and serves them to street view (`npm run local`) |
 | `tools/` | Check scripts and the blog generator |
 | `docs/` | How features work ([architecture.md](docs/architecture.md)), save-file data ([sim-data.md](docs/sim-data.md)) and research notes |
 | `public/` | Static files: icons, fonts, showcase screenshots and the sample city |

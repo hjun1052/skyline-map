@@ -961,6 +961,8 @@ export function createSim(map: MLMap, deps: {
     /** open the ranked place whose pin is at a screen point */
     openPin: (p: { x: number; y: number }) => { const x = pinAt(p); if (x) { close(); deps.openPlace(x, 'lots'); } return !!x; },
     isOpen: () => st.open,
+    /** the loaded save's in-game date as text ('' when it has none), null without a save */
+    saveDate: () => (st.data ? st.data.save.gameDate ? t('In game {date}', { date: fmtDate(st.data.save.gameDate) }) : '' : null),
     /** the language changed */
     relang: () => render(),
     /** the worker's router follows this save's traffic rules */

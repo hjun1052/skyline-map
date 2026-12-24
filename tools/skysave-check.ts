@@ -176,7 +176,7 @@ async function real() {
   const later = file.slice(); later[7]++;
   ok(await whole(later).then(() => '', (e) => e.code) === 'skysave-newer', 'a .skysave of a later version says so in the comparison');
   for (const k of Object.keys(s)) {
-    if (['ms', 'routing', 'ok', 'people'].includes(k)) continue; // people: kept in the worker only, never in a .skysave
+    if (['ms', 'routing', 'ok', 'people', 'scenery'].includes(k)) continue; // people, scenery: kept in the worker only, never in a .skysave
     ok(same(back[k] ?? null, s[k] ?? null), `real save: "${k}" is identical from the .skysave`);
   }
   ok(back.ok && same(back.context, context), 'real save: fares and tolls come along');
