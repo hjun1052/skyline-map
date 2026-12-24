@@ -1,15 +1,17 @@
-// Finds the game, its Workshop items and the player's own assets in the folder that was dropped or chosen: Steam's, its
+// Finds the game, its Workshop items, the player's own assets and the maps exported from the game in the folder that was dropped or chosen: Steam's, its
 // steamapps, the game's own, or one further in. Only the known places are looked into, never other games.
 import { inBlocks, type Disk } from '../../local/disk';
 import { MOM } from '../../local/mom';
 
-/** the files the models are read from, named game/…, workshop/<item>/… and addons/… */
+/** the files the models are read from, named game/…, workshop/<item>/… and addons/…, and exported maps, named maps/… */
 export type Found = Map<string, File>;
 
 const BETWEEN = ['', 'common/', 'steamapps/', 'steamapps/common/', 'Steam/steamapps/', 'Steam/steamapps/common/'];
 const GAME = BETWEEN.flatMap((b) => [b, `${b}Cities_Skylines/`]).flatMap((b) => ['', 'Contents/Resources/Data', 'Cities.app/Contents/Resources/Data', 'Cities_Data'].map((d) => b + d));
 const ITEMS = ['', 'content/', 'workshop/content/', 'steamapps/workshop/content/', 'Steam/steamapps/workshop/content/'].map((b) => `${b}255710`);
 const OWN = ['', 'Cities_Skylines/', 'Colossal Order/Cities_Skylines/'].map((b) => `${b}Addons/Assets`);
+/** CSLMapView and CSLModernMap write beside the game */
+const MAPS = ['CSLMapView', 'CSLModernMap'], EXPORT = /\.(cslmap|cmm)(\.gz)?$/i;
 const CRP = /\.crp$/i;
 
 const isDir = (e: FileSystemEntry): e is FileSystemDirectoryEntry => e.isDirectory;
@@ -38,6 +40,7 @@ export async function findIn(dropped: FileSystemEntry[]): Promise<Found> {
     if (items) await Promise.all((await inside(items)).filter(isDir).map((d) => take(out, d, `workshop/${d.name}`, d.name === MOM ? () => true : (n) => CRP.test(n), d.name === MOM)));
     const own = await first(OWN, (p) => folder(root, p));
     if (own) await take(out, own, 'addons', (n) => CRP.test(n));
+    for (const m of MAPS) { const d = root.name === m ? root : await first(BETWEEN.flatMap((b) => [`${b}${m}`, `${b}Cities_Skylines/${m}`]), (p) => folder(root, p)); if (d) await take(out, d, 'maps', (n) => EXPORT.test(n)); }
   }
   return out;
 }
@@ -50,6 +53,7 @@ export function pickFrom(files: Iterable<File>): Found {
     if (game) out.set(`game/${game[1] ?? game[2]}`, f);
     else if (item) { if (item[2] === MOM || (CRP.test(item[3]) && item[1] === `${item[2]}/${item[3]}`)) out.set(`workshop/${item[1]}`, f); }
     else if (own && CRP.test(own[1])) out.set(`addons/${own[1]}`, f);
+    else if (EXPORT.test(f.name) && MAPS.includes(path.split('/').at(-2)!)) out.set(`maps/${f.name}`, f);
   }
   return out;
 }

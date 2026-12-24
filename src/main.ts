@@ -25,6 +25,7 @@ import { createStreet } from './street/ui';
 import { createSatellite, liftOverlays } from './street/satellite';
 import { mouseScrollRows } from './hscroll';
 import { mountFindFile } from './findfile';
+import { detectOS } from './findfile-os';
 import { listRecent, rememberMap, rememberSave, forget, recentId, type Recent, type MapFormat } from './recent';
 import { loadContext, saveContext, sanitizeContext, type CityContext } from './context';
 import { showDistrictGlow, clearDistrictGlow } from './district-glow';
@@ -298,37 +299,48 @@ function cityTexts(city: BuiltCity) {
 }
 
 // ------------------------------------------------------------------ welcome screen
+/** the exports found on this computer, newest first, by city */
+function showMaps(dir: string, maps: { file: string; size: number; mtime: number }[], open: (file: string) => void) {
+  const box = $('localMaps');
+  const groups = new Map<string, typeof maps>();
+  for (const m of maps) {
+    const city = m.file.normalize('NFC').replace(/\.(cslmap(\.gz)?|vellummap|cmm(\.gz)?)$/i, '').replace(/-\d{8}-\d{6}$/, '');
+    groups.set(city, [...(groups.get(city) ?? []), m]);
+  }
+  const fmt = (ms: number) => new Date(ms).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' });
+  const palette = ['#1a73e8', '#188038', '#e37400', '#a142f4', '#d93025', '#12a4af', '#5f6368'];
+  box.innerHTML = `<h3>${t('Exports on this computer')}</h3>${dir ? `<div class="dir">${esc(dir)}</div>` : ''}` + [...groups].map(([city, list], gi) => `
+    <div class="city-group">
+      <div class="city-row" role="button" tabindex="0" data-file="${esc(list[0].file)}">
+        <span class="avatar" style="background:${palette[gi % palette.length]}">${esc([...city][0] ?? '?')}</span>
+        <span class="grow"><div class="cname">${esc(city)}</div><div class="cmeta">${t('Latest {date}', { date: fmt(list[0].mtime) })} · ${fmtFixed(list[0].size / 1e6, 1)} MB${list.length > 1 ? ` · ${tn(list.length, '{n} save', '{n} saves')}` : ''}</div></span>
+        ${list.length > 1 ? `<button class="more" data-toggle>${t('History')}</button>` : ''}
+      </div>
+      <div class="versions" hidden>${list.map((m) => `<button class="version" data-file="${esc(m.file)}"><span>${esc(m.file)}</span><span>${fmt(m.mtime)}</span></button>`).join('')}</div>
+    </div>`).join('');
+  box.onclick = (e) => {
+    const t = e.target as HTMLElement;
+    if (t.closest('[data-toggle]')) { const v = t.closest('.city-group')!.querySelector('.versions') as HTMLElement; v.hidden = !v.hidden; return; }
+    const f = (t.closest('[data-file]') as HTMLElement | null)?.dataset.file;
+    if (f) open(f);
+  };
+  box.onkeydown = (e) => { if (e.key === 'Enter') (e.target as HTMLElement).click(); };
+}
+let steamMaps: File[] = [];
+/** the maps of the folder that was dropped or chosen on the start screen */
+function showSteamMaps() {
+  if (!steamMaps.length) return;
+  steamMaps.sort((a, b) => b.lastModified - a.lastModified);
+  showMaps('', steamMaps.map((f) => ({ file: f.name, size: f.size, mtime: f.lastModified })), (name) => { const f = steamMaps.find((x) => x.name === name); if (f) void openFile(f); });
+}
 let autoOpened = false;
 async function loadLocalList() {
-  const box = $('localMaps');
   try {
     const r = await fetch('/api/maps');
     if (!r.ok) return;
     const { dir, maps } = (await r.json()) as { dir: string; maps: { file: string; size: number; mtime: number }[] };
     if (!maps.length) return;
-    const groups = new Map<string, typeof maps>();
-    for (const m of maps) {
-      const city = m.file.normalize('NFC').replace(/\.(cslmap(\.gz)?|vellummap|cmm(\.gz)?)$/i, '').replace(/-\d{8}-\d{6}$/, '');
-      groups.set(city, [...(groups.get(city) ?? []), m]);
-    }
-    const fmt = (ms: number) => new Date(ms).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' });
-    const palette = ['#1a73e8', '#188038', '#e37400', '#a142f4', '#d93025', '#12a4af', '#5f6368'];
-    box.innerHTML = `<h3>${t('Exports on this computer')}</h3><div class="dir">${esc(dir)}</div>` + [...groups].map(([city, list], gi) => `
-      <div class="city-group">
-        <div class="city-row" role="button" tabindex="0" data-file="${esc(list[0].file)}">
-          <span class="avatar" style="background:${palette[gi % palette.length]}">${esc([...city][0] ?? '?')}</span>
-          <span class="grow"><div class="cname">${esc(city)}</div><div class="cmeta">${t('Latest {date}', { date: fmt(list[0].mtime) })} · ${fmtFixed(list[0].size / 1e6, 1)} MB${list.length > 1 ? ` · ${tn(list.length, '{n} save', '{n} saves')}` : ''}</div></span>
-          ${list.length > 1 ? `<button class="more" data-toggle>${t('History')}</button>` : ''}
-        </div>
-        <div class="versions" hidden>${list.map((m) => `<button class="version" data-file="${esc(m.file)}"><span>${esc(m.file)}</span><span>${fmt(m.mtime)}</span></button>`).join('')}</div>
-      </div>`).join('');
-    box.onclick = (e) => {
-      const t = e.target as HTMLElement;
-      if (t.closest('[data-toggle]')) { const v = t.closest('.city-group')!.querySelector('.versions') as HTMLElement; v.hidden = !v.hidden; return; }
-      const f = (t.closest('[data-file]') as HTMLElement | null)?.dataset.file;
-      if (f) openLocal(f);
-    };
-    box.onkeydown = (e) => { if (e.key === 'Enter') (e.target as HTMLElement).click(); };
+    showMaps(dir, maps, openLocal);
     const want = new URL(location.href).searchParams.get('map');
     if (want && !autoOpened && maps.some((m) => m.file === want)) { autoOpened = true; openLocal(want); }
   } catch { /* static hosting: no local listing */ }
@@ -370,6 +382,9 @@ async function renderRecent() {
     if (r) void openRecent(r);
   };
 }
+// on a computer the folder comes first: it has the maps and the models. Phones and tablets have no game
+if (detectOS()) { $('steamBtn').hidden = false; $('dropzone').classList.replace('primary', 'ghost'); }
+$('steamBtn').onclick = () => void street.askFolder();
 $('sampleBtn').onclick = () => { const u = new URL(location.href); u.searchParams.set('sample', ''); history.replaceState(null, '', u); void openSample(); };
 // Send to Phone: a page opened from the desktop's QR code receives the city and opens it like a recent one
 const receiveDeps = {
@@ -822,6 +837,7 @@ const sim = createSim(map, {
 });
 const street = createStreet(map, $('streetBtn'), {
   worker, toast, city: () => state.city?.meta.name ?? null, saveDate: () => sim.saveDate(), openSave: () => sim.pick(), onModels: () => { satellite.reset(); leaveSatellite(); },
+  atStart: () => !$('welcome').hidden, onMaps: (maps) => { steamMaps = maps; showSteamMaps(); $('localMaps').scrollIntoView({ block: 'center', behavior: 'smooth' }); $('localMaps').querySelector<HTMLElement>('.city-row')?.focus({ preventScroll: true }); },
   onOpen: () => { sim.close(); closeDrawer(); closePanel(); hideCtx(); if (dir.isOpen()) dir.close(); if (reach.isActive()) reach.close(); if (measure.isActive()) measure.close(); if (timelapse.isActive()) timelapse.close(); discoveries.close(); closure.close(); },
 });
 const satellite = createSatellite(map, { able: () => street.able(t('Satellite')), scene: async () => { const s = await street.scene(); if (!s) street.explain(t('Satellite')); return s; }, busy: street.isOpen, toast });
@@ -1139,7 +1155,7 @@ onLang(() => {
   if (state.city) { renderDrawer(state.city); cityTexts(state.city); }
   if (!$('panel').hidden) { if (panelRefresh) panelRefresh(); else closePanel(); }
   dir.relang(); nav.relang(); sim.relang(); measure.refresh(); pricingEd.refresh(); schem.relang(); discoveries.refresh(); closure.refresh();
-  if (!$('welcome').hidden) { loadLocalList(); void renderRecent(); }
+  if (!$('welcome').hidden) { if (steamMaps.length) showSteamMaps(); else loadLocalList(); void renderRecent(); }
 });
 renderLangSwitches();
 
