@@ -132,6 +132,7 @@ export class Street {
 
   /** one of the lights of a picture. While moving: the sun, and all of the sky at once, without its shadows. Standing still, every fourth picture has the sun, from
    * somewhere on its face, and the others one place of the sky each, with its shadows: added up that is how daylight falls into a street */
+  protected takes = STILL;
   protected lamp(n: number) {
     const { sun, fill, toSun, sunlight } = this, m = n - 1, k = m - 1 - Math.floor(m / 4);
     fill.intensity = this.ambient; fill.color.setHex(0xdce4ee).multiplyScalar(0.22); fill.groundColor.setHex(0x968c7c).multiplyScalar(0.8);
@@ -140,7 +141,7 @@ export class Street {
       if (n) sun.position.set(1, 0, 0).applyAxisAngle(UP, m * 2.4).multiplyScalar(Math.sqrt(spread(m / 4 + 1, 2)) * 0.9).addScaledVector(toSun, 100); else sun.position.copy(toSun).multiplyScalar(100);
       sun.color.copy(sunlight.color); sun.intensity = sunlight.intensity * (n ? 4 : 1);
     } else {
-      const i = k * 29 % DOME.length;
+      const i = this.takes === STILL ? k * 29 % DOME.length : Math.floor((k + 0.5) * DOME.length * 4 / 3 / this.takes); // few of them: spread evenly over all heights
       sun.position.copy(DOME[i]).multiplyScalar(100); sun.color.copy(this.dome[i]); sun.intensity = 2 * Math.PI * 4 / 3 * SKY;
     }
   }

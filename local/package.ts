@@ -1,7 +1,7 @@
 // Reads Workshop asset packages (.crp) the player is subscribed to: prefab objects with their fields by name, meshes,
 // materials and textures. The save readers in src/sim use the same container; this one reads what assets put in it.
 import { latin, text, view, type Bytes, type Disk } from './disk';
-import { type Fields, type Material, type Mesh, type Texture } from './unity';
+import { smaller, type Fields, type Material, type Mesh, type Texture } from './unity';
 
 export interface Entry { name: string; checksum: string; type: number; offset: number; size: number }
 export interface Component { type: string; mesh?: string; mats?: string[]; fields?: Fields }
@@ -158,9 +158,9 @@ export class Package {
     }
   }
 
-  private read(e: Entry | undefined): { r: Net; type: string } {
+  private read(e: Entry | undefined, max = Infinity): { r: Net; type: string } {
     if (!e) throw new Error('missing entry');
-    const r = new Net(this.bytes.read(e.offset, e.size), this.version), type = r.type();
+    const r = new Net(this.bytes.read(e.offset, Math.min(e.size, max)), this.version), type = r.type();
     if (!type) throw new Error('empty entry');
     return { r, type };
   }
@@ -223,11 +223,17 @@ export class Package {
     return m;
   }
 
-  texture(checksum: string): Texture {
-    const { r } = this.read(this.by.get(checksum));
-    r.str(); r.bool();
-    if (this.version >= 6) r.i32();
-    const d = r.bytes(r.count());
+  /** without the levels larger than `max`, which aren't even read; a small texture comes whole */
+  texture(checksum: string, max = Infinity): Texture {
+    const e = this.by.get(checksum), open = (n?: number) => { const { r } = this.read(e, n); r.str(); r.bool(); if (this.version >= 6) r.i32(); return r; };
+    if (e && e.size > 1 << 17 && max < Infinity) {
+      const r = open(4096), n = r.i32(), at = r.p + 128, d = r.bytes(128), v = view(d), four = latin(d, 84, 88), kind = four === 'DXT1' ? 1 : four === 'DXT5' ? 2 : 0;
+      if (d.length === 128 && latin(d, 0, 4) === 'DDS ' && kind && at - 128 + n <= e.size) {
+        const { skip, ...rest } = smaller(kind, v.getUint32(16, true), v.getUint32(12, true), Math.max(1, v.getUint32(28, true)), max);
+        if (skip < n - 128) return { kind, ...rest, data: this.bytes.read(e.offset + at + skip, n - 128 - skip) };
+      }
+    }
+    const r = open(), d = r.bytes(r.count());
     if (latin(d, 0, 4) !== 'DDS ') return { kind: 3, w: 0, h: 0, mips: 1, data: d };
     const v = view(d), h = v.getUint32(12, true), w = v.getUint32(16, true), mips = Math.max(1, v.getUint32(28, true)), four = latin(d, 84, 88);
     const kind = four === 'DXT1' ? 1 : four === 'DXT5' ? 2 : null;

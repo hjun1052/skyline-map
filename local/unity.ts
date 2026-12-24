@@ -19,6 +19,13 @@ export class Cur {
   bytes(n: number) { if (n < 0 || this.p + n > this.b.length) throw new Error('past the end'); const v = this.b.subarray(this.p, this.p + n); this.p += n; return v; }
 }
 
+/** The levels of a block-compressed texture (kind 1 or 2) that are at most `max` pixels wide and high, or its last: how many bytes come before them, and their size */
+export function smaller(kind: number, w: number, h: number, mips: number, max: number) {
+  let skip = 0;
+  for (; mips > 1 && Math.max(w, h) > max; mips--) { skip += Math.max(1, (w + 3) >> 2) * Math.max(1, (h + 3) >> 2) * (kind === 1 ? 8 : 16); w = Math.max(1, w >> 1); h = Math.max(1, h >> 1); }
+  return { skip, w, h, mips };
+}
+
 /** a reference to an object: the file that holds it and its id there */
 export interface Ref { file: UnityFile; id: number }
 
@@ -328,21 +335,23 @@ export class UnityGame {
     return n;
   }
 
-  texture(r: Ref): Texture {
+  /** without the levels larger than `max`, which aren't even read when they are in a file of their own */
+  texture(r: Ref, max = Infinity): Texture {
     if (r.file.classOf(r.id) !== C.Texture2D) throw new Error('not a 2D texture');
     const c = r.file.read(r.id);
     c.str();
-    const w = c.i32(), h = c.i32(); c.p += 4;
-    const format = c.i32(), mips = c.i32();
+    let w = c.i32(), h = c.i32(); c.p += 4;
+    const format = c.i32(); let mips = c.i32(), skip = 0;
+    const kind = format === 10 ? 1 : format === 12 ? 2 : 0;
+    if (kind) ({ skip, w, h, mips } = smaller(kind, w, h, mips, max));
     c.p += 4 + 8 + 16 + 8;
     let data: Uint8Array = c.bytes(c.count());
     if (!data.length) {
       const offset = c.u32(), size = c.u32(), file = this.disk.open(`${this.dir}/${base(c.str())}`);
       if (!file || size > 1 << 28) throw new Error('texture missing or too large');
-      data = file.read(offset, size);
-    }
-    if (format === 10) return { kind: 1, w, h, mips, data };
-    if (format === 12) return { kind: 2, w, h, mips, data };
+      data = file.read(offset + Math.min(skip, size), Math.max(0, size - skip));
+    } else data = data.subarray(skip);
+    if (kind) return { kind, w, h, mips, data };
     // alpha8, rgb24, rgba32, argb32: the first level as RGBA
     const order = ({ 1: [-1, -1, -1, 0], 3: [0, 1, 2, -1], 4: [0, 1, 2, 3], 5: [1, 2, 3, 0] } as Record<number, number[]>)[format];
     if (!order) throw new Error(`texture format ${format}`);

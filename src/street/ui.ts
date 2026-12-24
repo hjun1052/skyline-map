@@ -119,6 +119,7 @@ export function createStreet(map: GlMap, button: HTMLElement, deps: StreetDeps) 
       if (gone()) return;
       if (!s) { close(); explain(); return; }
       street = view = new mod.Street($('.sv-view'), s, { x, z, heading: map.getBearing() * Math.PI / 180, hour }, () => status(), () => follow());
+      street.canvas.addEventListener('webglcontextlost', () => { if (!gone()) { close(); deps.toast(t('Street view could not be opened')); } }); // the models are only there
       if (!await street.open()) { close(); deps.toast(t('There is no street here')); return; }
     } catch (e) {
       console.error(e);

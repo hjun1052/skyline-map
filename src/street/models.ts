@@ -4,8 +4,8 @@ import type { Ground, Info, Prefab } from './assets';
 import type { Found } from './folder';
 import type { Ask } from './models.worker';
 
-/** two read at once: nearly twice as fast as one, and more gain nothing */
-const POOL = 2;
+/** reading is most of the wait: several do it at once */
+const POOL = Math.max(1, Math.min(4, Math.floor(navigator.hardwareConcurrency / 2)));
 let pool: { worker: Worker; busy: number }[] = [], known: Info | null = null, asked = 0;
 const waiting = new Map<number, { ok: (v: never) => void; no: (e: Error) => void }>();
 const files: Found = new Map();
@@ -46,4 +46,5 @@ async function split(names: string[]) {
   return out;
 }
 export const prefabsOf = async (names: string[]) => (pool.length ? await split(names) : await (await got(await fetch('/local/prefabs', { method: 'POST', body: JSON.stringify(names) }))).json()) as (Prefab | null)[];
-export const dataOf = async (key: string) => (pool.length ? await ask('data', key) : await (await got(await fetch('/local/data/' + key))).arrayBuffer()) as ArrayBuffer;
+/** a mesh, or a texture without the levels larger than `max` pixels */
+export const dataOf = async (key: string, max?: number) => (pool.length ? await ask('data', { key, max }) : await (await got(await fetch(`/local/data/${key}${max ? `?max=${max}` : ''}`))).arrayBuffer()) as ArrayBuffer;

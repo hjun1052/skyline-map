@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { inBlocks } from '../local/disk.ts';
+import { smaller } from '../local/unity.ts';
 import { localHandler } from '../local/handler.ts';
 import { momTrack, parts, readObj, track } from '../local/mom.ts';
 import type { SaveNet } from '../src/sim/net.ts';
@@ -15,7 +16,7 @@ import { ShaderChunk } from 'three';
 import { geometry } from '../src/street/materials.ts';
 import { Dice } from '../src/street/place.ts';
 import { at, passes, Roads, type V3 } from '../src/street/roads.ts';
-import { mark, next, square, within, WIDE, PHOTO, type Tile } from '../src/street/satellite.ts';
+import { around, mark, next, square, within, WIDE, PHOTO, type Tile } from '../src/street/satellite.ts';
 import { Glide, Streets } from '../src/street/streets.ts';
 
 const near = (a: number, b: number, tol: number, what: string) => assert.ok(Math.abs(a - b) <= tol, `${what}: ${a}, expected ${b}`);
@@ -141,6 +142,17 @@ try {
   const parts = inBlocks('t', long.length, (p, n) => long.slice(p, p + n));
   for (const [p, n] of [[0, 4], [65530, 12], [65536, 65536], [131000, 70 * 100], [100, 150000], [199999, 1], [5, 0]]) assert.deepEqual(parts.read(p, n), long.subarray(p, p + n), `${n} bytes at ${p}`);
   assert.throws(() => parts.read(199999, 2)); assert.throws(() => parts.read(-1, 2));
+}
+// ---- only the sizes of a texture that will show are read
+assert.deepEqual(smaller(1, 1024, 512, 11, 512), { skip: 1024 * 512 / 2, w: 512, h: 256, mips: 10 }); assert.deepEqual(smaller(2, 8, 8, 4, 2), { skip: 64 + 16, w: 2, h: 2, mips: 2 });
+assert.deepEqual(smaller(1, 256, 256, 9, 512), { skip: 0, w: 256, h: 256, mips: 9 }); assert.equal(smaller(1, 2048, 2048, 1, 512).skip, 0, 'there is nothing smaller');
+// ---- what is around the screen: a ring, the middle from closer up, all of it from further away
+{
+  const screen = [[5, 5], [6, 5], [5, 6], [6, 6]].map(([x, y]) => ({ z: 16, x: 32000 + x, y: 32000 + y })), l = around(screen), of = (z: number) => l.filter((a) => a.z === z);
+  assert.equal(of(16).length, 12); assert.equal(of(17).length, 8); assert.ok(of(17).every((a) => within(a, screen[0]) || within(a, screen[1]))); assert.equal(of(15).length, 4); assert.equal(l.length, 24);
+  assert.deepEqual(l.map((a) => a.z), [...l.map((a) => a.z)].sort((a, b) => [16, 17, 15].indexOf(a) - [16, 17, 15].indexOf(b)), 'the ring first');
+  assert.equal(new Set(l.map((a) => `${a.z}/${a.x}/${a.y}`)).size, 24); assert.deepEqual(around([{ z: 13, x: 4000, y: 4000 }]), []); assert.deepEqual(around([]), []);
+  assert.ok(around([{ z: 19, x: 262144, y: 262144 }]).every((a) => a.z <= 19));
 }
 // ---- satellite pictures are taken again when other assets are there, even as many of them
 const has = (...assets: string[]) => mark({ game: true, prefabs: 9, packages: assets.length, themes: 1, assets });

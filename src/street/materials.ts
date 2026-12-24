@@ -34,6 +34,7 @@ export function texture(d: TextureData, colour: boolean, max: number): Promise<T
   const { data, width, height } = mips[0];
   const t = d.kind === 0 ? new T.DataTexture(data as Uint8Array<ArrayBuffer>, width, height, T.RGBAFormat) : new T.CompressedTexture(mips as T.CompressedTextureMipmap[], width, height, d.kind === 1 ? T.RGB_S3TC_DXT1_Format : T.RGBA_S3TC_DXT5_Format);
   if (d.kind === 0) t.generateMipmaps = true;
+  t.onUpdate = () => { for (const m of mips) m.data = null!; (t.image as { data?: unknown }).data = null; }; // the graphics card has it now: no second copy
   t.magFilter = T.LinearFilter;
   t.minFilter = whole || d.kind === 0 ? T.LinearMipmapLinearFilter : T.LinearFilter;
   return done(t);

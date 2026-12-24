@@ -96,7 +96,7 @@ export class City {
     const g = await groundOf(this.s.environment);
     const tex = async (k: string | null, fallback: number) => k ? this.texture(k, true, 2048) : this.plain(fallback);
     const [grass, pavement, gravel, ruined, cliff, road] = await Promise.all([tex(g.tex.grass, 0x5d6f35), tex(g.tex.pavement, 0x8b8982), tex(g.tex.gravel, 0x8a8071), tex(g.tex.ruined, 0x6a5a44), tex(g.tex.cliff, 0x77706a), tex(g.tex.road, 0x55565a)]);
-    this.fixed = Object.values(g.tex).filter((k) => k !== null);
+    this.fixed = Object.values(g.tex).filter((k) => k !== null).map((k) => k + '@2048');
     this.ground = { grass, pavement, gravel, ruined, cliff, road, tiling: g.tiling };
     this.grass = new Grass(this.ground); this.waterLook = waterMaterial(g.water, above); this.group.add(this.grass.mesh);
     const names = this.s.net.prefabNames, used = new Set<number>();
@@ -140,6 +140,8 @@ export class City {
   get loading() { return this.queue.left; }
   /** more is about to appear */
   get busy() { return !!this.queue.left || this.stale || !!this.tiling.size; }
+  /** all of the ground is there */
+  get grounded() { return !this.bare; }
   /** nothing at all is still to come */
   get settled() { if (this.busy || this.going) return false; for (const s of this.shapes.values()) if (s.state === 1) return false; return true; }
   /** how far a square (or a point) is from the viewer, or from the edge of the picture */
@@ -167,39 +169,42 @@ export class City {
   }
   private find = (kind: Kind, name: string) => this.prefabs.get(`${kind}/${name}`);
 
-  private data(k: string, near: () => number) { return this.queue.add(() => dataOf(k), near); }
+  private data(k: string, near: () => number, max?: number) { return this.queue.add(() => dataOf(k, max), near); }
   private mesh(k: string, near = () => 0) { let m = this.meshes.get(k); if (!m) this.meshes.set(k, m = this.data(k, near).then(unpackMesh)); return m; }
   private texture(k: string, colour: boolean, max: number, near = () => 0) {
-    let t = this.textures.get(k);
-    if (!t) this.textures.set(k, t = this.data(k, near).then((b) => texture(unpackTexture(b), colour, max)));
+    const id = `${k}@${max}`; let t = this.textures.get(id);
+    if (!t) this.textures.set(id, t = this.data(k, near, max).then((b) => texture(unpackTexture(b), colour, max)));
     return t;
   }
   private plain(c: number) { const t = new T.DataTexture(new Uint8Array([c >> 16, (c >> 8) & 255, c & 255, 255]), 1, 1); t.colorSpace = T.SRGBColorSpace; t.wrapS = t.wrapT = T.RepeatWrapping; t.needsUpdate = true; return t; }
-  private async textured(mat: Mat, near: () => number, max = 1024): Promise<Textures> {
+  private async textured(mat: Mat, near: () => number, max: number): Promise<Textures> {
     const t = mat.tex, get = (k: string | undefined, colour: boolean, m: number) => k ? this.texture(k, colour, m, near).catch(() => undefined) : undefined;
     const [main, mask, normal] = await Promise.all([get(t._MainTex, true, max * 2), get(/TrafficLight/.test(mat.shader) ? undefined : t._ACIMap ?? t._APRMap ?? t._XYCAMap, false, max) /* a traffic light's mask is a plain grey, not a cut-out */, get(t._XYSMap, false, max)]);
     return { main, mask, normal };
   }
   private materials = new Map<string, { made: Promise<Look>; got?: Look; keys: string[] }>();
-  private materialFor(mat: Mat, f: Family, near: () => number, tint: number[] = [1, 1, 1], surface: 'pavement' | 'gravel' | 'grass' = 'grass') {
-    const t = mat.tex, road = f === 'road' || f === 'bridge', k = [f, t._MainTex, t._ACIMap ?? t._APRMap ?? t._XYCAMap, t._XYSMap, road ? tint.slice(0, 3) + surface : mat.color._FloorParams?.[1]].join();
+  private materialFor(mat: Mat, f: Family, near: () => number, tint: number[] = [1, 1, 1], surface: 'pavement' | 'gravel' | 'grass' = 'grass', max = this.above ? 512 : 1024) {
+    const t = mat.tex, road = f === 'road' || f === 'bridge', k = [f, t._MainTex, t._ACIMap ?? t._APRMap ?? t._XYCAMap, t._XYSMap, road ? tint.slice(0, 3) + surface : mat.color._FloorParams?.[1], max].join();
     let m = this.materials.get(k);
     if (!m) {
-      const made = (f === 'wire' ? Promise.resolve({} as Textures) : this.textured(mat, near)).then((x): Look => ({ material: material(f, x, this.ground, tint, surface, /Vehicle/.test(mat.shader) ? 0 : mat.color._FloorParams?.[1] || 3.1, !!this.above), depth: shadowMaterial(f, x) })), own: { made: Promise<Look>; got?: Look; keys: string[] } = m = { made, keys: Object.values(t) };
+      const made = (f === 'wire' ? Promise.resolve({} as Textures) : this.textured(mat, near, max)).then((x): Look => ({ material: material(f, x, this.ground, tint, surface, /Vehicle/.test(mat.shader) ? 0 : mat.color._FloorParams?.[1] || 3.1, !!this.above), depth: shadowMaterial(f, x) })), own: { made: Promise<Look>; got?: Look; keys: string[] } = m = { made, keys: Object.values(t).flatMap((x) => [`${x}@${max}`, `${x}@${2 * max}`]) };
       void made.then((x) => { own.got = x; }, () => {});
       this.materials.set(k, m);
     }
     return m.made;
   }
 
-  private shapeKey(m: Model) { const t = m.mat.tex; return [m.mesh, m.mat.shader, t._MainTex, t._ACIMap, t._XYCAMap, t._XYSMap, m.mat.color._DecalSize].join(); }
+  /** the largest textures of the models that stand around; as wide as a picture from above can get, nobody would see more */
+  private get detail() { return !this.above ? 1024 : this.above.fine < 0.5 ? 512 : 256; }
+  private shapeKeys = new WeakMap<Model, string>(); private keyed = 0;
+  private shapeKey(m: Model) { if (this.keyed !== this.detail) { if (this.keyed) this.swept.set(1e7, 0, 0); /* those of the other size can go */ this.keyed = this.detail; this.shapeKeys = new WeakMap(); } let k = this.shapeKeys.get(m); if (!k) { const t = m.mat.tex; this.shapeKeys.set(m, k = [m.mesh, m.mat.shader, t._MainTex, t._ACIMap, t._XYCAMap, t._XYSMap, m.mat.color._DecalSize, this.keyed].join()); } return k; }
   private shape(m: Model, d: number): Shape {
     const k = this.shapeKey(m);
     let s = this.shapes.get(k);
     if (!s) {
       const f = family(m.mat), made: Shape = s = { geometry: null, material: null, radius: 0, state: f ? 1 : 3, used: d };
       this.shapes.set(k, s);
-      if (f) void Promise.all([f === 'decal' ? decalGeometry(m.mat) : this.mesh(m.mesh, () => made.used).then(modelGeometry), this.materialFor(m.mat, f, () => made.used)]).then(([g, x]) => {
+      if (f) void Promise.all([f === 'decal' ? decalGeometry(m.mat) : this.mesh(m.mesh, () => made.used).then(modelGeometry), this.materialFor(m.mat, f, () => made.used, undefined, undefined, this.detail)]).then(([g, x]) => {
         g.computeBoundingSphere();
         Object.assign(made, { geometry: g, material: x.material, depth: x.depth, radius: g.boundingSphere!.radius + g.boundingSphere!.center.length(), state: 2 });
         this.stale = true;
@@ -379,9 +384,9 @@ export class City {
     for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) split(i * S - HALF, j * S - HALF, S);
     return want;
   }
-  private tiling = new Map<string, Promise<void>>();
-  private updateTiles() {
-    const want = this.wantTiles();
+  private bare = 1; private tiling = new Map<string, Promise<void>>();
+  /** how many are not there yet */
+  private startTiles(want: Set<string>): number {
     let missing = 0;
     for (const id of want) {
       if (this.tiles.has(id)) continue;
@@ -390,6 +395,10 @@ export class City {
       const [x, z, size] = id.split(',').map(Number);
       this.tiling.set(id, this.tile(x, z, size).then(({ mesh, ...rest }) => { this.tiling.delete(id); if (this.stop) return; mesh.visible = false; this.tiles.set(id, { mesh, size, ...rest }); this.grassStale = true; this.group.add(mesh); this.stale = true; }));
     }
+    return missing;
+  }
+  private updateTiles() {
+    const want = this.wantTiles(), missing = this.bare = this.startTiles(want);
     // a coarse tile stays until everything that replaces it is there
     for (const [id, t] of this.tiles) if (want.has(id)) t.mesh.visible = true;
     if (!missing) for (const [id, t] of this.tiles) if (!want.has(id)) { this.group.remove(t.mesh); t.mesh.geometry.dispose(); const m = t.mesh.material as T.Material; (m.userData.mask as T.Texture).dispose(); m.dispose(); this.tiles.delete(id); }
@@ -482,17 +491,9 @@ export class City {
 
   // ---- every so often
 
-  /** true when what is drawn changed */
-  update(eye: T.Vector3): boolean {
-    if (!this.ready || this.stop) return false;
-    this.eye.copy(eye);
-    if (this.above) this.wide.value = 1 + 0.4 * T.MathUtils.smoothstep(this.above.fine, 0.5, 2);
-    this.updateGrass();
-    const moved = this.seen.distanceTo(eye) > 10;
-    // arrivals are put in a few at a time, not each in a frame of its own
-    if (!moved && (!this.stale || performance.now() - this.filled < 120)) return false;
-    this.filled = performance.now(); this.stale = false; this.seen.copy(eye);
-    const ci = cellOf(eye.x), cj = cellOf(-eye.z), R = Math.ceil(((this.above ? BESIDE : FAR).building + (this.above?.half ?? 0)) / CELL), todo: [number, () => void][] = [], reach = this.above ? BESIDE : FAR, fine = !this.above || this.above.fine < 0.7;
+  /** starts loading the cells in reach; true when there are more than it starts at a time */
+  private start(show = true): boolean {
+    const ci = cellOf(this.eye.x), cj = cellOf(-this.eye.z), R = Math.ceil(((this.above ? BESIDE : FAR).building + (this.above?.half ?? 0)) / CELL), todo: [number, () => void][] = [], reach = this.above ? BESIDE : FAR, fine = !this.above || this.above.fine < 0.7;
     for (let i = ci - R; i <= ci + R; i++) for (let j = cj - R; j <= cj + R; j++) {
       const x = i * CELL - HALF, z = j * CELL - HALF, d = this.off(x, z, CELL);
       if (d > reach.building) continue;
@@ -503,13 +504,32 @@ export class City {
       if (this.above && d < 120) go('v', () => this.cars(c)); // ponytail: not in the street view yet, where they would stand in one's way; the reach is for ships, trains and planes
       if (fine && d < Math.min(320, reach.road)) go('r', async () => { const g = await this.roadMeshes(c, false); if (!this.stop) { c.roads = g; this.group.add(g); } });
       else if (d < reach.road) go('f', async () => { const g = await this.roadMeshes(c, true); if (!this.stop) { c.roadsFar = g; this.group.add(g); } });
+      if (!show) continue;
       if (c.roads) c.roads.visible = fine && d < 400 || !c.roadsFar;
       if (c.roadsFar) c.roadsFar.visible = !(c.roads?.visible);
     }
     todo.sort((a, b) => a[0] - b[0]);
     const some = this.above ? 400 : 24; // few enough at a time to walk on smoothly; a picture only waits for them
     for (const [, f] of todo.slice(0, some)) f();
-    if (todo.length > some) this.stale = true;
+    return todo.length > some;
+  }
+  /** Loads what the next picture from above will need, while this one is taken. Nothing changes in what is drawn. */
+  ahead(eye: T.Vector3) {
+    if (!this.ready || this.stop) return;
+    const now = this.eye.clone();
+    this.eye.copy(eye); this.start(false); this.startTiles(this.wantTiles()); this.each(() => {}); this.eye.copy(now);
+  }
+  /** true when what is drawn changed */
+  update(eye: T.Vector3): boolean {
+    if (!this.ready || this.stop) return false;
+    this.eye.copy(eye);
+    if (this.above) this.wide.value = 1 + 0.4 * T.MathUtils.smoothstep(this.above.fine, 0.5, 2);
+    this.updateGrass();
+    const moved = this.seen.distanceTo(eye) > 10;
+    // arrivals are put in a few at a time, not each in a frame of its own
+    if (!moved && (!this.stale || performance.now() - this.filled < (this.above ? 30 : 120))) return false;
+    this.filled = performance.now(); this.stale = false; this.seen.copy(eye);
+    if (this.start()) this.stale = true;
     this.updateTiles(); this.updateWater();
     this.fill(); this.light();
     if (this.swept.x > 1e8) this.swept.copy(eye); else if (this.swept.distanceTo(eye) > 400 && !this.loading) { this.swept.copy(eye); this.sweep(); }
@@ -517,10 +537,9 @@ export class City {
     return true;
   }
 
-  /** picks a model for everything in reach and fills the instance buffers */
-  private fill() {
-    const want = new Map<string, { s: Shape; m: Model; l: Stand[]; shadow: boolean }>(), { x: ex, z: ez, y: ey } = this.eye;
-    const draw = (m: Model, s: Shape, o: Stand, shadow: boolean) => { const k = this.shapeKey(m) + (shadow ? '*' : ''), w = want.get(k); if (w) w.l.push(o); else want.set(k, { s, m, l: [o], shadow }); };
+  /** picks a model for everything in reach, and asks for those that aren't there yet */
+  private each(draw: (m: Model, s: Shape, o: Stand, shadow: boolean) => void) {
+    const { x: ex, z: ez, y: ey } = this.eye;
     const { above } = this, reach = above ? BESIDE : FAR, shades = (d: number) => !!above || d < 190;
     const pick = (o: Stand, small: number) => {
       const d = above ? this.off(o.x, o.z) : Math.hypot(o.x - ex, o.y - ey, o.z + ez), first = o.far ?? o.near!, a = this.shapeOf(first);
@@ -536,6 +555,11 @@ export class City {
       if (d < reach.item + 100) for (const o of c.items) pick(o, 60);
       if (d < reach.tree) for (const o of c.trees) this.pickTree(o, draw);
     }
+  }
+  /** fills the instance buffers */
+  private fill() {
+    const want = new Map<string, { s: Shape; m: Model; l: Stand[]; shadow: boolean }>(), { x: ex, z: ez } = this.eye;
+    this.each((m, s, o, shadow) => { const k = this.shapeKey(m) + (shadow ? '*' : ''), w = want.get(k); if (w) w.l.push(o); else want.set(k, { s, m, l: [o], shadow }); });
     for (const [k, m] of this.live) if (!want.has(k)) m.visible = false;
     for (const [k, { s, l, shadow }] of want) {
       let m = this.live.get(k);
