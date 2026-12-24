@@ -3,16 +3,20 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { inBlocks } from '../local/disk.ts';
+import { smaller } from '../local/unity.ts';
 import { localHandler } from '../local/handler.ts';
 import { momTrack, parts, readObj, track } from '../local/mom.ts';
 import type { SaveNet } from '../src/sim/net.ts';
 import { packMesh, packTexture, unpackMesh, unpackTexture, type Building, type Net } from '../src/street/assets.ts';
 import { City, type CityScene } from '../src/street/city.ts';
+import { diskOf, findIn, pickFrom } from '../src/street/folder.ts';
 import { levelled, rawHeight, waterLevel, type Terrain } from '../src/street/ground.ts';
 import { ShaderChunk } from 'three';
 import { geometry } from '../src/street/materials.ts';
 import { Dice } from '../src/street/place.ts';
 import { at, passes, Roads, type V3 } from '../src/street/roads.ts';
+import { around, mark, next, square, within, WIDE, PHOTO, type Tile } from '../src/street/satellite.ts';
 import { Glide, Streets } from '../src/street/streets.ts';
 
 const near = (a: number, b: number, tol: number, what: string) => assert.ok(Math.abs(a - b) <= tol, `${what}: ${a}, expected ${b}`);
@@ -52,6 +56,19 @@ const bridge = { ...type, flatten: false, lower: true } as Net, over = (y: numbe
 near(over(30, null), 20, 1e-3, 'under a bridge'); near(over(30, 21), 21 - 0.58, 0.02, 'a road under a bridge'); near(over(15, null), 15 - 0.58, 0.02, 'a hill in the way of a bridge');
 const wet = 540 * size + 540; for (const k of [wet, wet + 1, wet + size, wet + size + 1]) ground.water[k] = 5;
 near(waterLevel(ground, 8, 8), 25, 1e-3, 'water'); assert.equal(waterLevel(ground, 400, 400), -Infinity);
+
+// ---- satellite pictures: squares meet, wide ones are put together from four, and nothing is left out or done twice
+{
+  const middle = { z: 14, x: 8192, y: 8191 }, [sx, sz, wide] = square(middle), east = square({ ...middle, x: 8193 }), north = square({ ...middle, y: 8190 });
+  near(sx, 0, 1e-6, 'west edge'); near(sz, 0, 1e-6, 'south edge'); near(wide, 2445.98, 0.01, 'width'); near(east[0], sx + wide, 1e-6, 'neighbour to the east'); near(north[1], sz + wide, 1e-6, 'neighbour to the north');
+  assert.ok(within({ z: 16, x: 8192 * 4 + 3, y: 8191 * 4 }, middle)); assert.ok(!within(middle, { z: 16, x: 8192 * 4, y: 8191 * 4 })); assert.ok(!within({ z: 16, x: 8193 * 4, y: 8191 * 4 }, middle));
+  const taken = new Set<string>(), name = (t: Tile) => `${t.z}/${t.x}/${t.y}`, seen = [{ z: 12, x: 2048, y: 2047 }, { z: 17, x: 65536, y: 65535 }, { z: WIDE, x: 0, y: 0 }], order: Tile[] = [];
+  for (let t: Tile | null; (t = next(seen, (q) => taken.has(name(q)))) && order.length < 99;) { if (t.z < PHOTO) for (let k = 0; k < 4; k++) assert.ok(taken.has(name({ z: t.z + 1, x: 2 * t.x + (k & 1), y: 2 * t.y + (k >> 1) }))); taken.add(name(t)); order.push(t); }
+  // kept pictures are only for the very same city: what stands there, of which kind and how it is turned
+  const city = (kind = 0, angle = 0, name = 'Oak', tree = 'Elm', date = '2041') => mark({ gameDate: date, size: 2, height: Float32Array.of(1, 2), net: { segTraffic: Uint8Array.of(date.length), segTree: new Map([[3, tree]]) }, buildings: { angle: Float32Array.of(angle) }, trees: { x: Float32Array.of(5), prefab: Uint16Array.of(kind), names: [name, null] } } as unknown as CityScene);
+  assert.equal(city(), city(0, 0, 'Oak', 'Elm', '20411')); assert.equal(new Set([city(), city(1), city(0, 1), city(0, 0, 'Fir'), city(0, 0, 'Oak', 'Ash')]).size, 5);
+  assert.equal(order.length, 16 + 4 + 1 + 1); assert.equal(taken.size, order.length); // the last one is off the map
+}
 
 // ---- a corner without a normal, one without a tangent and one whose tangent runs along the normal all get usable ones: anything else is a black hole
 const holes = geometry({ pos: new Float32Array([0, 0, 0, 0, 0, 1, 1, 0, 0]), normal: [0, 0, 0, 0, 0, 127, 0, 0, 0, 127, 0, 0], tangent: [127, 0, 0, 127, 0, 0, 0, 0, 0, 127, 0, 127], uv: null, index: new Uint32Array([0, 1, 2]) }, 127).attributes;
@@ -97,6 +114,52 @@ try {
   assert.equal((await ask('/local/info', 'evil.example'))[0], 403, 'another site\'s name'); assert.equal((await ask('/local/info', 'localhost.evil.example'))[0], 403);
   assert.equal((await ask('/local/data/..%2f..%2fetc%2fpasswd'))[0], 404); assert.equal((await ask('/index.html'))[0], 299, 'other pages pass through');
 } finally { server.close(); }
+// ---- the folder dropped on the page: the game, its Workshop items and own assets are found, other games are not looked at
+{
+  type Dir = { [name: string]: Dir | string };
+  const opened: string[] = [], entry = (name: string, at: string, v: Dir | string): FileSystemEntry => {
+    const fullPath = `${at}/${name}`;
+    if (typeof v === 'string') return { name, fullPath, isDirectory: false, isFile: true, file: (ok: (f: File) => void) => { opened.push(fullPath); ok(new File([v], name)); } } as unknown as FileSystemEntry;
+    const find = (path: string, dir: boolean, ok: (e: FileSystemEntry) => void, no: () => void) => { let e: Dir | string | undefined = v; for (const p of path.split('/')) e = typeof e === 'object' ? e[p] : undefined; if (e === undefined || (typeof e === 'object') !== dir) no(); else ok(entry(path.split('/').at(-1)!, [fullPath, ...path.split('/').slice(0, -1)].join('/'), e)); };
+    return { name, fullPath, isDirectory: true, isFile: false, getDirectory: (p: string, _: object, ok: never, no: never) => find(p, true, ok, no), getFile: (p: string, _: object, ok: never, no: never) => find(p, false, ok, no),
+      createReader: () => { let left = Object.entries(v); return { readEntries: (ok: (l: FileSystemEntry[]) => void) => { ok(left.slice(0, 2).map(([n, x]) => entry(n, fullPath, x))); left = left.slice(2); } }; } } as unknown as FileSystemEntry;
+  };
+  const data: Dir = { 'resources.assets': 'r', level0: 'l', 'a.resS': 's', Managed: { 'x.dll': 'x' } }, items: Dir = { 1: { 'a.crp': 'a', 'preview.png': 'p' }, 816260433: { models: { 'Rail.obj': 'o' } } };
+  const exports: Dir = { 'One-20260101-120000.cslmap': 'm', 'One.cslmap.gz': 'z', 'CSLMapView.exe': 'x', Styles: { 'a.cslmap': 'no' } }, maps = ['maps/One-20260101-120000.cslmap', 'maps/One.cslmap.gz', 'maps/Two.cmm.gz'];
+  const game = ['game/a.resS', 'game/level0', 'game/resources.assets'], all = [...game, ...maps, 'workshop/1/a.crp', 'workshop/816260433/models/Rail.obj'];
+  const steam: Dir = { common: { Other: { Other_Data: { 'resources.assets': 'no' } }, Cities_Skylines: { Cities_Data: data, CSLMapView: exports, CSLModernMap: { 'Two.cmm.gz': 'n' } } }, workshop: { content: { 255710: items, 4000: { 7: { 'b.crp': 'no' } } } } };
+  const look = async (name: string, d: Dir) => [...(await findIn([entry(name, '', d)])).keys()].sort();
+  assert.deepEqual(await look('steamapps', steam), all); assert.ok(!opened.some((p) => /Other|4000/.test(p)), 'nothing else is opened');
+  assert.deepEqual(await look('Steam', { steamapps: steam }), all); assert.deepEqual(await look('workshop', steam.workshop as Dir), all.slice(6)); assert.deepEqual(await look('255710', items), all.slice(6));
+  assert.deepEqual(await look('Cities_Skylines', { 'Cities.app': { Contents: { Resources: { Data: data } } } }), game); assert.deepEqual(await look('Cities.app', { Contents: { Resources: { Data: data } } }), game);
+  assert.deepEqual(await look('Cities_Data', data), game); assert.deepEqual(await look('Data', data), game); assert.deepEqual(await look('Other_Data', data), [], 'another game');
+  assert.deepEqual(await look('Cities_Skylines', { Addons: { Assets: { 'mine.crp': 'm' } } }), ['addons/mine.crp']);
+  assert.deepEqual(await look('CSLMapView', exports), maps.slice(0, 2)); assert.deepEqual(await look('Cities_Skylines', { CSLMapView: exports }), maps.slice(0, 2));
+  // chosen instead of dropped: a list of every file
+  const flat: File[] = [], walk = (at: string, d: Dir) => { for (const [n, v] of Object.entries(d)) if (typeof v === 'string') flat.push(Object.defineProperty(new File([v], n), 'webkitRelativePath', { value: `${at}/${n}` })); else walk(`${at}/${n}`, v); };
+  walk('steamapps', steam); const found = pickFrom(flat); assert.deepEqual([...found.keys()].sort(), all);
+  // and read in pieces, across the blocks they are kept in
+  const long = Uint8Array.from({ length: 200000 }, (_, i) => i * 7), disk = diskOf(found, () => new ArrayBuffer(0));
+  assert.deepEqual(disk.list('workshop'), ['1', '816260433']); assert.deepEqual(disk.list('workshop/816260433'), ['models']); assert.equal(disk.open('game/none'), null); assert.deepEqual(disk.list('nowhere'), []);
+  const parts = inBlocks('t', long.length, (p, n) => long.slice(p, p + n));
+  for (const [p, n] of [[0, 4], [65530, 12], [65536, 65536], [131000, 70 * 100], [100, 150000], [199999, 1], [5, 0]]) assert.deepEqual(parts.read(p, n), long.subarray(p, p + n), `${n} bytes at ${p}`);
+  assert.throws(() => parts.read(199999, 2)); assert.throws(() => parts.read(-1, 2));
+}
+// ---- only the sizes of a texture that will show are read
+assert.deepEqual(smaller(1, 1024, 512, 11, 512), { skip: 1024 * 512 / 2, w: 512, h: 256, mips: 10 }); assert.deepEqual(smaller(2, 8, 8, 4, 2), { skip: 64 + 16, w: 2, h: 2, mips: 2 });
+assert.deepEqual(smaller(1, 256, 256, 9, 512), { skip: 0, w: 256, h: 256, mips: 9 }); assert.equal(smaller(1, 2048, 2048, 1, 512).skip, 0, 'there is nothing smaller');
+// ---- what is around the screen: a ring, the middle from closer up, all of it from further away
+{
+  const screen = [[5, 5], [6, 5], [5, 6], [6, 6]].map(([x, y]) => ({ z: 16, x: 32000 + x, y: 32000 + y })), l = around(screen), of = (z: number) => l.filter((a) => a.z === z);
+  assert.equal(of(16).length, 12); assert.equal(of(17).length, 8); assert.ok(of(17).every((a) => within(a, screen[0]) || within(a, screen[1]))); assert.equal(of(15).length, 4); assert.equal(l.length, 24);
+  assert.deepEqual(l.map((a) => a.z), [...l.map((a) => a.z)].sort((a, b) => [16, 17, 15].indexOf(a) - [16, 17, 15].indexOf(b)), 'the ring first');
+  assert.equal(new Set(l.map((a) => `${a.z}/${a.x}/${a.y}`)).size, 24); assert.deepEqual(around([{ z: 13, x: 4000, y: 4000 }]), []); assert.deepEqual(around([]), []);
+  assert.ok(around([{ z: 19, x: 262144, y: 262144 }]).every((a) => a.z <= 19));
+}
+// ---- satellite pictures are taken again when other assets are there, even as many of them
+const has = (...assets: string[]) => mark({ game: true, prefabs: 9, packages: assets.length, themes: 1, assets });
+assert.equal(new Set([has(), has('1'), has('2'), has('1', '2')]).size, 4); assert.equal(has('1', '2'), has('1', '2'));
+
 // ---- Metro Overhaul Mod: its tracks by name, and its loose models
 assert.equal(track('Metro Track'), null); assert.equal(track('Basic Road'), null);
 assert.deepEqual(track('Metro Track Elevated NoBar'), { steel: false, station: false, place: 'Elevated', width: '10m', oneWay: false, bar: false });

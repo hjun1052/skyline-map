@@ -2,7 +2,20 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { inBlocks, type Disk } from './disk';
 import type { Folders } from './library';
+
+export const nodeDisk: Disk = {
+  list(dir) { try { return fs.readdirSync(dir); } catch { return []; } },
+  open(file) {
+    const st = fs.statSync(file, { throwIfNoEntry: false });
+    return st?.isFile() ? inBlocks(file, st.size, (at, n) => {
+      const fd = fs.openSync(file, 'r'), b = new Uint8Array(n);
+      try { for (let got = 0; got < n;) { const k = fs.readSync(fd, b, got, n - got, at + got); if (!k) throw new Error('file ends early'); got += k; } } finally { fs.closeSync(fd); }
+      return b;
+    }) : null;
+  },
+};
 
 const APP = '255710';
 const isDir = (p: string) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };

@@ -22,8 +22,10 @@ import { createSchematic } from './schematic-view';
 import { createContextStore, createContextEditor, moneyField, parseMoney, describeRule } from './context-ui';
 import { bottomSheet, isPhone } from './sheet';
 import { createStreet } from './street/ui';
+import { createSatellite, liftOverlays } from './street/satellite';
 import { mouseScrollRows } from './hscroll';
 import { mountFindFile } from './findfile';
+import { detectOS } from './findfile-os';
 import { listRecent, rememberMap, rememberSave, forget, recentId, type Recent, type MapFormat } from './recent';
 import { loadContext, saveContext, sanitizeContext, type CityContext } from './context';
 import { showDistrictGlow, clearDistrictGlow } from './district-glow';
@@ -59,7 +61,7 @@ if (__GH_STARS__ >= 50) {
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 // ------------------------------------------------------------------ state
-type Mode = 'map' | 'terrain' | 'night';
+type Mode = 'map' | 'terrain' | 'satellite' | 'night';
 const saved = (() => { try { return JSON.parse(localStorage.getItem('atlas:opts') ?? '{}'); } catch { return {}; } })();
 const state = {
   mode: (saved.mode ?? 'map') as Mode,
@@ -77,8 +79,8 @@ const TRAFFIC_MODE = 'atlas:trafficMode';
 const TRAFFIC_STYLE = 'atlas:trafficStyle';
 let trafficStyle: TrafficStyle = (() => { try { return localStorage.getItem(TRAFFIC_STYLE) === 'simple' ? 'simple' : 'gradient'; } catch { return 'gradient'; } })();
 let trafficMode: TrafficMode = (() => { try { return localStorage.getItem(TRAFFIC_MODE) === 'directional' ? 'directional' : 'combined'; } catch { return 'combined'; } })();
-const persist = () => { try { localStorage.setItem('atlas:opts', JSON.stringify({ mode: state.mode, opts: state.opts })); } catch { /* private mode */ } };
-const styleOpts = (): StyleOptions => ({ ...state.opts, ...(hasLanes() ? {} : { bikeFromSave: true }), theme: state.mode === 'night' ? 'dark' : 'light', terrain: state.mode === 'terrain', contours: state.opts.contours || state.mode === 'terrain' });
+const persist = () => { try { localStorage.setItem('atlas:opts', JSON.stringify({ mode: state.mode === 'satellite' ? 'map' : state.mode, opts: state.opts })); } catch { /* private mode */ } };
+const styleOpts = (): StyleOptions => ({ ...state.opts, ...(hasLanes() ? {} : { bikeFromSave: true }), theme: state.mode === 'night' ? 'dark' : 'light', satellite: state.mode === 'satellite', terrain: state.mode === 'terrain', contours: state.opts.contours || state.mode === 'terrain' });
 
 // ------------------------------------------------------------------ map
 const initialHash = location.hash; // a shared link's position wins over fit-to-city
@@ -150,6 +152,7 @@ function applyStyle() {
   timelapse.refresh();
   closure.refresh();
   sim.refresh();
+  lift();
   document.documentElement.dataset.theme = state.mode === 'night' ? 'dark' : 'light';
   if ((state.opts.contours || state.mode === 'terrain') && state.city && !state.contoursLoaded) requestContours();
   syncUi();
@@ -238,6 +241,7 @@ function showCity(city: BuiltCity) {
   if (nav.isActive()) nav.stop();
   if (reach.isActive()) reach.close();
   timelapse.reset();
+  satellite.reset(); leaveSatellite(); // it needs the save of this one
   discoveries.set(city.discoveries ?? null);
   closure.reset();
   sim.reset();
@@ -295,37 +299,48 @@ function cityTexts(city: BuiltCity) {
 }
 
 // ------------------------------------------------------------------ welcome screen
+/** the exports found on this computer, newest first, by city */
+function showMaps(dir: string, maps: { file: string; size: number; mtime: number }[], open: (file: string) => void) {
+  const box = $('localMaps');
+  const groups = new Map<string, typeof maps>();
+  for (const m of maps) {
+    const city = m.file.normalize('NFC').replace(/\.(cslmap(\.gz)?|vellummap|cmm(\.gz)?)$/i, '').replace(/-\d{8}-\d{6}$/, '');
+    groups.set(city, [...(groups.get(city) ?? []), m]);
+  }
+  const fmt = (ms: number) => new Date(ms).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' });
+  const palette = ['#1a73e8', '#188038', '#e37400', '#a142f4', '#d93025', '#12a4af', '#5f6368'];
+  box.innerHTML = `<h3>${t('Exports on this computer')}</h3>${dir ? `<div class="dir">${esc(dir)}</div>` : ''}` + [...groups].map(([city, list], gi) => `
+    <div class="city-group">
+      <div class="city-row" role="button" tabindex="0" data-file="${esc(list[0].file)}">
+        <span class="avatar" style="background:${palette[gi % palette.length]}">${esc([...city][0] ?? '?')}</span>
+        <span class="grow"><div class="cname">${esc(city)}</div><div class="cmeta">${t('Latest {date}', { date: fmt(list[0].mtime) })} · ${fmtFixed(list[0].size / 1e6, 1)} MB${list.length > 1 ? ` · ${tn(list.length, '{n} save', '{n} saves')}` : ''}</div></span>
+        ${list.length > 1 ? `<button class="more" data-toggle>${t('History')}</button>` : ''}
+      </div>
+      <div class="versions" hidden>${list.map((m) => `<button class="version" data-file="${esc(m.file)}"><span>${esc(m.file)}</span><span>${fmt(m.mtime)}</span></button>`).join('')}</div>
+    </div>`).join('');
+  box.onclick = (e) => {
+    const t = e.target as HTMLElement;
+    if (t.closest('[data-toggle]')) { const v = t.closest('.city-group')!.querySelector('.versions') as HTMLElement; v.hidden = !v.hidden; return; }
+    const f = (t.closest('[data-file]') as HTMLElement | null)?.dataset.file;
+    if (f) open(f);
+  };
+  box.onkeydown = (e) => { if (e.key === 'Enter') (e.target as HTMLElement).click(); };
+}
+let steamMaps: File[] = [];
+/** the maps of the folder that was dropped or chosen on the start screen */
+function showSteamMaps() {
+  if (!steamMaps.length) return;
+  steamMaps.sort((a, b) => b.lastModified - a.lastModified);
+  showMaps('', steamMaps.map((f) => ({ file: f.name, size: f.size, mtime: f.lastModified })), (name) => { const f = steamMaps.find((x) => x.name === name); if (f) void openFile(f); });
+}
 let autoOpened = false;
 async function loadLocalList() {
-  const box = $('localMaps');
   try {
     const r = await fetch('/api/maps');
     if (!r.ok) return;
     const { dir, maps } = (await r.json()) as { dir: string; maps: { file: string; size: number; mtime: number }[] };
     if (!maps.length) return;
-    const groups = new Map<string, typeof maps>();
-    for (const m of maps) {
-      const city = m.file.normalize('NFC').replace(/\.(cslmap(\.gz)?|vellummap|cmm(\.gz)?)$/i, '').replace(/-\d{8}-\d{6}$/, '');
-      groups.set(city, [...(groups.get(city) ?? []), m]);
-    }
-    const fmt = (ms: number) => new Date(ms).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' });
-    const palette = ['#1a73e8', '#188038', '#e37400', '#a142f4', '#d93025', '#12a4af', '#5f6368'];
-    box.innerHTML = `<h3>${t('Exports on this computer')}</h3><div class="dir">${esc(dir)}</div>` + [...groups].map(([city, list], gi) => `
-      <div class="city-group">
-        <div class="city-row" role="button" tabindex="0" data-file="${esc(list[0].file)}">
-          <span class="avatar" style="background:${palette[gi % palette.length]}">${esc([...city][0] ?? '?')}</span>
-          <span class="grow"><div class="cname">${esc(city)}</div><div class="cmeta">${t('Latest {date}', { date: fmt(list[0].mtime) })} · ${fmtFixed(list[0].size / 1e6, 1)} MB${list.length > 1 ? ` · ${tn(list.length, '{n} save', '{n} saves')}` : ''}</div></span>
-          ${list.length > 1 ? `<button class="more" data-toggle>${t('History')}</button>` : ''}
-        </div>
-        <div class="versions" hidden>${list.map((m) => `<button class="version" data-file="${esc(m.file)}"><span>${esc(m.file)}</span><span>${fmt(m.mtime)}</span></button>`).join('')}</div>
-      </div>`).join('');
-    box.onclick = (e) => {
-      const t = e.target as HTMLElement;
-      if (t.closest('[data-toggle]')) { const v = t.closest('.city-group')!.querySelector('.versions') as HTMLElement; v.hidden = !v.hidden; return; }
-      const f = (t.closest('[data-file]') as HTMLElement | null)?.dataset.file;
-      if (f) openLocal(f);
-    };
-    box.onkeydown = (e) => { if (e.key === 'Enter') (e.target as HTMLElement).click(); };
+    showMaps(dir, maps, openLocal);
     const want = new URL(location.href).searchParams.get('map');
     if (want && !autoOpened && maps.some((m) => m.file === want)) { autoOpened = true; openLocal(want); }
   } catch { /* static hosting: no local listing */ }
@@ -367,6 +382,9 @@ async function renderRecent() {
     if (r) void openRecent(r);
   };
 }
+// on a computer the folder comes first: it has the maps and the models. Phones and tablets have no game
+if (detectOS()) { $('steamBtn').hidden = false; $('dropzone').classList.replace('primary', 'ghost'); }
+$('steamBtn').onclick = () => void street.askFolder();
 $('sampleBtn').onclick = () => { const u = new URL(location.href); u.searchParams.set('sample', ''); history.replaceState(null, '', u); void openSample(); };
 // Send to Phone: a page opened from the desktop's QR code receives the city and opens it like a recent one
 const receiveDeps = {
@@ -394,6 +412,7 @@ window.addEventListener('dragleave', (e) => { e.preventDefault(); if (--dragDept
 window.addEventListener('dragover', (e) => e.preventDefault());
 window.addEventListener('drop', (e) => {
   e.preventDefault(); dragDepth = 0; $('dropOverlay').hidden = true;
+  if (street.dropped(e.dataTransfer)) return;
   const f = e.dataTransfer?.files?.[0];
   // a save (or .skysave) dropped on an open map loads over it; anything else opens as a map
   if (f && state.city && /\.(crp|skysave)$/i.test(f.name)) { sim.open(); void sim.load(f); }
@@ -772,7 +791,7 @@ $('reachBtn').onclick = needRouting(() => { closeDrawer(); const c = map.getCent
 
 const timelapse = createTimelapse(map, {
   worker, city: () => state.city, currentFile: () => state.currentFile, toast,
-  onOpen: () => { closeDrawer(); closePanel(); sim.close(); if (reach.isActive()) reach.close(); if (measure.isActive()) measure.close(); discoveries.close(); closure.close(); },
+  onOpen: () => { leaveSatellite(); closeDrawer(); closePanel(); sim.close(); if (reach.isActive()) reach.close(); if (measure.isActive()) measure.close(); discoveries.close(); closure.close(); },
 });
 $('timelapseBtn').onclick = () => timelapse.open();
 
@@ -796,7 +815,7 @@ const sim = createSim(map, {
   worker, toast, city: () => state.city,
   onRules: () => dir.rulesChanged(),
   // a save was loaded, replaced or cleared: panels, the cycling chip and layer follow it
-  onData: () => { syncUi(); if (state.city) renderDrawer(state.city); if (!$('panel').hidden) panelRefresh?.(); },
+  onData: () => { satellite.reset(); leaveSatellite(); syncUi(); if (state.city) renderDrawer(state.city); if (!$('panel').hidden) panelRefresh?.(); },
   onLoaded: (f) => { if (state.recentId) void rememberSave(state.recentId, f.name, f); }, // the entry of the map it was loaded on
   context: async () => (state.city ? loadContext(state.city.meta.name) : null),
   onTrafficStyle: (s) => setTrafficStyle(s),
@@ -817,9 +836,20 @@ const sim = createSim(map, {
   onOpen: () => { closeDrawer(); closePanel(); hideCtx(); if (dir.isOpen()) dir.close(); if (reach.isActive()) reach.close(); if (measure.isActive()) measure.close(); if (timelapse.isActive()) timelapse.close(); discoveries.close(); closure.close(); },
 });
 const street = createStreet(map, $('streetBtn'), {
-  worker, toast, city: () => state.city?.meta.name ?? null, saveDate: () => sim.saveDate(), openSave: () => sim.pick(),
+  worker, toast, city: () => state.city?.meta.name ?? null, saveDate: () => sim.saveDate(), openSave: () => sim.pick(), onModels: () => { satellite.reset(); leaveSatellite(); },
+  atStart: () => !$('welcome').hidden, onMaps: (maps) => { steamMaps = maps; showSteamMaps(); $('localMaps').scrollIntoView({ block: 'center', behavior: 'smooth' }); $('localMaps').querySelector<HTMLElement>('.city-row')?.focus({ preventScroll: true }); },
   onOpen: () => { sim.close(); closeDrawer(); closePanel(); hideCtx(); if (dir.isOpen()) dir.close(); if (reach.isActive()) reach.close(); if (measure.isActive()) measure.close(); if (timelapse.isActive()) timelapse.close(); discoveries.close(); closure.close(); },
 });
+const satellite = createSatellite(map, { able: () => street.able(t('Satellite')), scene: async () => { const s = await street.scene(); if (!s) street.explain(t('Satellite')); return s; }, busy: street.isOpen, toast });
+const baseLayers = new Set((currentStyle.layers as LayerSpecification[]).map((l) => l.id).filter((id) => id !== 'contours')), lifted = new Map<string, string | undefined>();
+/** what lies over the map's areas (traffic, contours, travel times) goes over the satellite pictures too */
+function lift() { if (state.mode === 'satellite' || lifted.size) liftOverlays(map, baseLayers, state.mode === 'satellite', lifted); }
+map.on('styledata', lift);
+async function setMode(m: Mode) {
+  if (m === 'satellite') { if (state.mode === m || !await satellite.enter()) return; } else satellite.off();
+  state.mode = m; applyStyle();
+}
+function leaveSatellite() { if (state.mode === 'satellite') void setMode('map'); }
 $('simMenu').onclick = () => sim.open();
 $('openSave').onclick = () => sim.pick();
 $('simChip').onclick = () => sim.toggle();
@@ -1021,7 +1051,7 @@ $('chips').addEventListener('click', (e) => {
 });
 $('layerBtn').onclick = (e) => { e.stopPropagation(); syncUi(); $('layerPop').hidden = !$('layerPop').hidden; };
 document.addEventListener('click', (e) => { if (!$('layerSwitch').contains(e.target as Node)) $('layerPop').hidden = true; });
-document.querySelectorAll<HTMLElement>('.layer-opt').forEach((b) => (b.onclick = () => { state.mode = b.dataset.mode as Mode; applyStyle(); }));
+document.querySelectorAll<HTMLElement>('.layer-opt').forEach((b) => (b.onclick = () => void setMode(b.dataset.mode as Mode)));
 $('optLabels').onchange = (e) => { state.opts.labels = (e.target as HTMLInputElement).checked; applyStyle(); };
 $('opt3dTerrain').onchange = (e) => { state.terrain3d = (e.target as HTMLInputElement).checked; set3dTerrain(); };
 $('optNeutral').onchange = (e) => { state.opts.neutralRoads = (e.target as HTMLInputElement).checked; applyStyle(); };
@@ -1068,7 +1098,7 @@ map.on('pitchend', syncUi);
 // Google-style: footprints stay flat top-down, extrude once the camera tilts
 let extruded: boolean | null = null;
 function updateExtrusion() {
-  const want = state.opts.buildings3d && (map.getPitch() > 8 || state.terrain3d);
+  const want = state.opts.buildings3d && state.mode !== 'satellite' && (map.getPitch() > 8 || state.terrain3d);
   if (want === extruded || !map.getLayer('building-3d')) return;
   extruded = want;
   map.setLayoutProperty('building-3d', 'visibility', want ? 'visible' : 'none');
@@ -1125,7 +1155,7 @@ onLang(() => {
   if (state.city) { renderDrawer(state.city); cityTexts(state.city); }
   if (!$('panel').hidden) { if (panelRefresh) panelRefresh(); else closePanel(); }
   dir.relang(); nav.relang(); sim.relang(); measure.refresh(); pricingEd.refresh(); schem.relang(); discoveries.refresh(); closure.refresh();
-  if (!$('welcome').hidden) { loadLocalList(); void renderRecent(); }
+  if (!$('welcome').hidden) { if (steamMaps.length) showSteamMaps(); else loadLocalList(); void renderRecent(); }
 });
 renderLangSwitches();
 

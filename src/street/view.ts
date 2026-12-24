@@ -36,7 +36,7 @@ export class Street {
   readonly canvas = document.createElement('canvas');
   readonly renderer: T.WebGLRenderer; readonly scene = new T.Scene(); readonly camera = new T.PerspectiveCamera(65, 1, 0.2, 9000);
   readonly city: City;
-  private post = new Post(); private sky = new Sky(); private sun = new SunLight(0xffffff, 3); private fill = new T.HemisphereLight(0xdce4ee, 0x968c7c, 1); private glow = new T.LightProbe(); private env: T.PMREMGenerator; private envMap: T.WebGLRenderTarget | null = null;
+  protected post = new Post(); protected sky = new Sky(); protected sun = new SunLight(0xffffff, 3); private fill = new T.HemisphereLight(0xdce4ee, 0x968c7c, 1); private glow = new T.LightProbe(); private env: T.PMREMGenerator; private envMap: T.WebGLRenderTarget | null = null;
   heading: number; pitch: number; hour = 15;
   readonly pos = new T.Vector3(); readonly keys = new Set<string>(); private last = 0; private frame = 0; private size = new ResizeObserver(() => this.resize());
   /** where on which street one stands, or is on the way to */
@@ -45,7 +45,7 @@ export class Street {
   mouse: [number, number] | null = null; private aim: Aim | null = null; private aimed = '';
   private glide = new Glide(); private fastest = 14; private along: number | null = null; private legs: Leg[] = []; private jump = new T.Vector3(); private ease = 0;
   private arrows = new T.Group(); private ring = mark(flat(new T.RingGeometry(0.75, 1.15, 40)), 0.75); private exits: Exit[] = [];
-  private shaded = ''; private shade = 0; private toSun = new T.Vector3(); private sunlight = { color: new T.Color(), intensity: 0 }; private dome: T.Color[] = []; private ambient = 1;
+  private shaded = ''; private shade = 0; private toSun = new T.Vector3(); protected sunlight = { color: new T.Color(), intensity: 0 }; protected dome: T.Color[] = []; private ambient = 1;
   private cube = new T.CubeCamera(0.5, 3000, new T.WebGLCubeRenderTarget(512, { type: T.HalfFloatType })); private seen = new T.Vector3(NaN); private face = 0;
   private over = new T.Scene(); private shown = ''; private scale = 1; private times: number[] = []; private slow = Infinity;
   constructor(private host: HTMLElement, readonly scenery: CityScene, place: Place, progress: () => void, private moved: () => void = () => {}) {
@@ -132,7 +132,8 @@ export class Street {
 
   /** one of the lights of a picture. While moving: the sun, and all of the sky at once, without its shadows. Standing still, every fourth picture has the sun, from
    * somewhere on its face, and the others one place of the sky each, with its shadows: added up that is how daylight falls into a street */
-  private lamp(n: number) {
+  protected takes = STILL;
+  protected lamp(n: number) {
     const { sun, fill, toSun, sunlight } = this, m = n - 1, k = m - 1 - Math.floor(m / 4);
     fill.intensity = this.ambient; fill.color.setHex(0xdce4ee).multiplyScalar(0.22); fill.groundColor.setHex(0x968c7c).multiplyScalar(0.8);
     this.glow.intensity = n ? 0 : OPEN; shared.glint.value = n && m % 4 ? 0 : 1;
@@ -140,7 +141,7 @@ export class Street {
       if (n) sun.position.set(1, 0, 0).applyAxisAngle(UP, m * 2.4).multiplyScalar(Math.sqrt(spread(m / 4 + 1, 2)) * 0.9).addScaledVector(toSun, 100); else sun.position.copy(toSun).multiplyScalar(100);
       sun.color.copy(sunlight.color); sun.intensity = sunlight.intensity * (n ? 4 : 1);
     } else {
-      const i = k * 29 % DOME.length;
+      const i = this.takes === STILL ? k * 29 % DOME.length : Math.floor((k + 0.5) * DOME.length * 4 / 3 / this.takes); // few of them: spread evenly over all heights
       sun.position.copy(DOME[i]).multiplyScalar(100); sun.color.copy(this.dome[i]); sun.intensity = 2 * Math.PI * 4 / 3 * SKY;
     }
   }

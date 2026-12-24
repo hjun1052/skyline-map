@@ -1,7 +1,7 @@
 // Reads Workshop asset packages (.crp) the player is subscribed to: prefab objects with their fields by name, meshes,
 // materials and textures. The save readers in src/sim use the same container; this one reads what assets put in it.
-import fs from 'node:fs';
-import { pread, type Fields, type Material, type Mesh, type Texture } from './unity';
+import { latin, text, view, type Bytes, type Disk } from './disk';
+import { smaller, type Fields, type Material, type Mesh, type Texture } from './unity';
 
 export interface Entry { name: string; checksum: string; type: number; offset: number; size: number }
 export interface Component { type: string; mesh?: string; mats?: string[]; fields?: Fields }
@@ -9,12 +9,13 @@ export interface GameObject { name: string; components: Component[] }
 
 /** .NET BinaryReader over one entry */
 class Net {
-  constructor(private b: Buffer, public version: number, public p = 0) {}
+  private readonly v: DataView;
+  constructor(private b: Uint8Array, public version: number, public p = 0) { this.v = view(b); }
   bool() { return this.b[this.p++] !== 0; }
   u8() { return this.b[this.p++]; }
-  i32() { const v = this.b.readInt32LE(this.p); this.p += 4; return v; }
-  i64() { const v = Number(this.b.readBigInt64LE(this.p)); this.p += 8; return v; }
-  f32() { const v = this.b.readFloatLE(this.p); this.p += 4; return v; }
+  i32() { const v = this.v.getInt32(this.p, true); this.p += 4; return v; }
+  i64() { const v = Number(this.v.getBigInt64(this.p, true)); this.p += 8; return v; }
+  f32() { const v = this.v.getFloat32(this.p, true); this.p += 4; return v; }
   vec(n: number) { const v: number[] = []; for (let i = 0; i < n; i++) v.push(this.f32()); return v; }
   count(size = 1) { const n = this.i32(); if (n < 0 || n * size > this.b.length - this.p) throw new Error(`bad length ${n}`); return n; }
   bytes(n: number) { const v = this.b.subarray(this.p, this.p + n); this.p += n; return v; }
@@ -22,10 +23,10 @@ class Net {
     let n = 0, shift = 0, x: number;
     do { x = this.u8(); n |= (x & 127) << shift; shift += 7; } while (x > 127 && shift < 35);
     if (n < 0 || this.p + n > this.b.length) throw new Error('bad string');
-    const s = this.b.toString('utf8', this.p, this.p + n); this.p += n; return s;
+    const s = text(this.b, this.p, this.p + n); this.p += n; return s;
   }
   list<T>(f: () => T): T[] { const out: T[] = []; for (let n = this.count(); n > 0; n--) out.push(f()); return out; }
-  floats(dim: number) { const n = this.count(4 * dim) * dim, a = new Float32Array(n); for (let i = 0; i < n; i++) a[i] = this.b.readFloatLE(this.p + 4 * i); this.p += 4 * n; return a; }
+  floats(dim: number) { const n = this.count(4 * dim) * dim, a = new Float32Array(n); for (let i = 0; i < n; i++) a[i] = this.v.getFloat32(this.p + 4 * i, true); this.p += 4 * n; return a; }
   /** an object header: its type, or null for a null object */
   type() { if (this.bool()) return null; const t = this.str(), end = t.indexOf(','); return end < 0 ? t : t.slice(0, end); }
 }
@@ -129,40 +130,39 @@ export class Package {
   readonly entries: Entry[] = [];
   private readonly by = new Map<string, Entry>();
 
-  constructor(public readonly file: string) {
-    const fd = fs.openSync(file, 'r');
-    try {
-      const size = fs.fstatSync(fd).size;
-      let head = pread(fd, 0, Math.min(size, 65536));
-      if (head.toString('latin1', 0, 4) !== 'CRAP') throw new Error('not a package');
-      this.version = head.readUInt16LE(4);
-      const open = () => {
-        const r = new Net(head, this.version, 6), name = r.str();
-        r.str(); r.i32(); r.str();
-        const n = r.i32(), data = r.i64();
-        if (n < 0 || n > 20000 || data > size) throw new Error('bad package');
-        return { r, name, n, data };
-      };
-      let h = open();
-      if (h.data > head.length) { head = pread(fd, 0, h.data); h = open(); }
-      this.name = h.name;
-      for (let i = 0; i < h.n; i++) {
-        const e: Entry = { name: h.r.str(), checksum: h.r.str(), type: h.r.i32(), offset: h.data + h.r.i64(), size: h.r.i64() };
-        if (e.offset < 0 || e.size < 0 || e.offset + e.size > size) throw new Error('entry outside the file');
-        this.entries.push(e);
-        this.by.set(e.checksum, e);
-      }
-    } finally { fs.closeSync(fd); }
+  private readonly bytes: Bytes;
+
+  constructor(disk: Disk, public readonly file: string) {
+    const f = disk.open(file);
+    if (!f) throw new Error('not there');
+    this.bytes = f;
+    const size = f.size;
+    let head = f.read(0, Math.min(size, 65536));
+    if (latin(head, 0, 4) !== 'CRAP') throw new Error('not a package');
+    this.version = view(head).getUint16(4, true);
+    const open = () => {
+      const r = new Net(head, this.version, 6), name = r.str();
+      r.str(); r.i32(); r.str();
+      const n = r.i32(), data = r.i64();
+      if (n < 0 || n > 20000 || data > size) throw new Error('bad package');
+      return { r, name, n, data };
+    };
+    let h = open();
+    if (h.data > head.length) { head = f.read(0, h.data); h = open(); }
+    this.name = h.name;
+    for (let i = 0; i < h.n; i++) {
+      const e: Entry = { name: h.r.str(), checksum: h.r.str(), type: h.r.i32(), offset: h.data + h.r.i64(), size: h.r.i64() };
+      if (e.offset < 0 || e.size < 0 || e.offset + e.size > size) throw new Error('entry outside the file');
+      this.entries.push(e);
+      this.by.set(e.checksum, e);
+    }
   }
 
-  private read(e: Entry | undefined): { r: Net; type: string } {
+  private read(e: Entry | undefined, max = Infinity): { r: Net; type: string } {
     if (!e) throw new Error('missing entry');
-    const fd = fs.openSync(this.file, 'r');
-    try {
-      const r = new Net(pread(fd, e.offset, e.size), this.version), type = r.type();
-      if (!type) throw new Error('empty entry');
-      return { r, type };
-    } finally { fs.closeSync(fd); }
+    const r = new Net(this.bytes.read(e.offset, Math.min(e.size, max)), this.version), type = r.type();
+    if (!type) throw new Error('empty entry');
+    return { r, type };
   }
 
   /** a prefab, by entry name or checksum */
@@ -223,19 +223,25 @@ export class Package {
     return m;
   }
 
-  texture(checksum: string): Texture {
-    const { r } = this.read(this.by.get(checksum));
-    r.str(); r.bool();
-    if (this.version >= 6) r.i32();
-    const d = Buffer.from(r.bytes(r.count()));
-    if (d.toString('latin1', 0, 4) !== 'DDS ') return { kind: 3, w: 0, h: 0, mips: 1, data: d };
-    const h = d.readUInt32LE(12), w = d.readUInt32LE(16), mips = Math.max(1, d.readUInt32LE(28)), four = d.toString('latin1', 84, 88);
+  /** without the levels larger than `max`, which aren't even read; a small texture comes whole */
+  texture(checksum: string, max = Infinity): Texture {
+    const e = this.by.get(checksum), open = (n?: number) => { const { r } = this.read(e, n); r.str(); r.bool(); if (this.version >= 6) r.i32(); return r; };
+    if (e && e.size > 1 << 17 && max < Infinity) {
+      const r = open(4096), n = r.i32(), at = r.p + 128, d = r.bytes(128), v = view(d), four = latin(d, 84, 88), kind = four === 'DXT1' ? 1 : four === 'DXT5' ? 2 : 0;
+      if (d.length === 128 && latin(d, 0, 4) === 'DDS ' && kind && at - 128 + n <= e.size) {
+        const { skip, ...rest } = smaller(kind, v.getUint32(16, true), v.getUint32(12, true), Math.max(1, v.getUint32(28, true)), max);
+        if (skip < n - 128) return { kind, ...rest, data: this.bytes.read(e.offset + at + skip, n - 128 - skip) };
+      }
+    }
+    const r = open(), d = r.bytes(r.count());
+    if (latin(d, 0, 4) !== 'DDS ') return { kind: 3, w: 0, h: 0, mips: 1, data: d };
+    const v = view(d), h = v.getUint32(12, true), w = v.getUint32(16, true), mips = Math.max(1, v.getUint32(28, true)), four = latin(d, 84, 88);
     const kind = four === 'DXT1' ? 1 : four === 'DXT5' ? 2 : null;
     if (kind) return { kind, w, h, mips, data: d.subarray(128) };
-    if (d.readUInt32LE(88) !== 32) throw new Error(`DDS format ${four}`);
+    if (v.getUint32(88, true) !== 32) throw new Error(`DDS format ${four}`);
     // 32-bit pixels: the red mask says which end the colours start from
-    const px = Buffer.from(d.subarray(128, 128 + w * h * 4));
-    if (d.readUInt32LE(92) !== 0xff) for (let i = 0; i < px.length; i += 4) { const b = px[i]; px[i] = px[i + 2]; px[i + 2] = b; }
+    const px = d.slice(128, 128 + w * h * 4);
+    if (v.getUint32(92, true) !== 0xff) for (let i = 0; i < px.length; i += 4) { const b = px[i]; px[i] = px[i + 2]; px[i + 2] = b; }
     return { kind: 0, w, h, mips: 1, data: px };
   }
 }

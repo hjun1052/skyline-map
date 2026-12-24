@@ -1,29 +1,29 @@
 // Reads the game's own Unity files (serialized format 17, Unity 5.6) from the player's installation: prefab fields,
 // meshes, materials and textures. Read-only, and nothing is copied out of the game folder: callers hand the bytes to
 // the browser on the same computer.
-import fs from 'node:fs';
-import path from 'node:path';
+import { base, latin, text, view, type Bytes, type Disk } from './disk';
 
 /** little-endian cursor over one object's bytes */
 export class Cur {
-  constructor(public b: Buffer, public p = 0) {}
+  private readonly v: DataView;
+  constructor(public b: Uint8Array, public p = 0) { this.v = view(b); }
   u8() { return this.b[this.p++]; }
-  i32() { const v = this.b.readInt32LE(this.p); this.p += 4; return v; }
-  u32() { const v = this.b.readUInt32LE(this.p); this.p += 4; return v; }
-  f32() { const v = this.b.readFloatLE(this.p); this.p += 4; return v; }
-  i64() { const v = Number(this.b.readBigInt64LE(this.p)); this.p += 8; return v; }
+  i32() { const v = this.v.getInt32(this.p, true); this.p += 4; return v; }
+  u32() { const v = this.v.getUint32(this.p, true); this.p += 4; return v; }
+  f32() { const v = this.v.getFloat32(this.p, true); this.p += 4; return v; }
+  i64() { const v = Number(this.v.getBigInt64(this.p, true)); this.p += 8; return v; }
   align() { this.p = (this.p + 3) & ~3; }
   /** array length, refused when the data cannot hold it */
   count(size = 1) { const n = this.i32(); if (n < 0 || n * size > this.b.length - this.p) throw new Error(`bad length ${n}`); return n; }
-  str() { const n = this.count(); const s = this.b.toString('utf8', this.p, this.p + n); this.p += n; this.align(); return s; }
+  str() { const n = this.count(); const s = text(this.b, this.p, this.p + n); this.p += n; this.align(); return s; }
   bytes(n: number) { if (n < 0 || this.p + n > this.b.length) throw new Error('past the end'); const v = this.b.subarray(this.p, this.p + n); this.p += n; return v; }
 }
 
-export function pread(fd: number, offset: number, size: number): Buffer {
-  const b = Buffer.allocUnsafe(size);
-  let got = 0;
-  while (got < size) { const n = fs.readSync(fd, b, got, size - got, offset + got); if (!n) throw new Error('file ends early'); got += n; }
-  return b;
+/** The levels of a block-compressed texture (kind 1 or 2) that are at most `max` pixels wide and high, or its last: how many bytes come before them, and their size */
+export function smaller(kind: number, w: number, h: number, mips: number, max: number) {
+  let skip = 0;
+  for (; mips > 1 && Math.max(w, h) > max; mips--) { skip += Math.max(1, (w + 3) >> 2) * Math.max(1, (h + 3) >> 2) * (kind === 1 ? 8 : 16); w = Math.max(1, w >> 1); h = Math.max(1, h >> 1); }
+  return { skip, w, h, mips };
 }
 
 /** a reference to an object: the file that holds it and its id there */
@@ -32,29 +32,31 @@ export interface Ref { file: UnityFile; id: number }
 const enum C { GameObject = 1, Transform = 4, Material = 21, MeshRenderer = 23, Texture2D = 28, MeshFilter = 33, Mesh = 43, Shader = 48, MonoBehaviour = 114, MonoScript = 115 }
 
 export class UnityFile {
-  readonly fd: number;
+  private readonly file: Bytes;
   readonly types: { cls: number; script: number }[] = [];
   readonly scripts: { file: number; id: number }[] = [];
   readonly externals: string[] = [];
-  private readonly meta: Buffer;
+  private readonly meta: Uint8Array;
+  private readonly v: DataView;
   private readonly table: number;
   private readonly count: number;
   private readonly data: number;
   private index: Map<number, number> | null = null;
 
   constructor(public readonly game: UnityGame, public readonly name: string) {
-    this.fd = fs.openSync(path.join(game.dir, name), 'r');
-    const h = pread(this.fd, 0, 20);
-    const metaSize = h.readUInt32BE(0), version = h.readUInt32BE(8);
-    this.data = h.readUInt32BE(12);
+    const file = game.disk.open(`${game.dir}/${name}`);
+    if (!file) throw new Error(`${name}: not there`);
+    this.file = file;
+    const h = file.read(0, 20), hv = view(h), metaSize = hv.getUint32(0), version = hv.getUint32(8);
+    this.data = hv.getUint32(12);
     if (version !== 17 || h[16] !== 0) throw new Error(`${name}: format ${version} is not supported`);
-    this.meta = pread(this.fd, 20, metaSize);
+    this.meta = file.read(20, metaSize).slice(); this.v = view(this.meta);
     const c = new Cur(this.meta);
     this.zstr(c); // Unity version
     c.p += 4; // platform
     if (c.u8()) throw new Error(`${name}: has type trees`);
     for (let n = c.i32(); n > 0; n--) {
-      const cls = c.i32(); c.p += 1; const script = this.meta.readInt16LE(c.p); c.p += 2;
+      const cls = c.i32(); c.p += 1; const script = this.v.getInt16(c.p, true); c.p += 2;
       if (cls === C.MonoBehaviour) c.p += 16;
       c.p += 16;
       this.types.push({ cls, script });
@@ -65,27 +67,27 @@ export class UnityFile {
     c.p += this.count * 20;
     // object records are 20 bytes on 8-byte... the first is aligned and 20 stays 4-aligned
     for (let n = c.i32(); n > 0; n--) { const file = c.i32(); c.p = this.aligned(c.p); this.scripts.push({ file, id: c.i64() }); }
-    for (let n = c.i32(); n > 0; n--) { this.zstr(c); c.p += 20; this.externals.push(path.basename(this.zstr(c))); }
+    for (let n = c.i32(); n > 0; n--) { this.zstr(c); c.p += 20; this.externals.push(base(this.zstr(c))); }
   }
 
   /** alignment is relative to the file, and the metadata starts at byte 20 */
   private aligned(p: number) { return (p + 3) & ~3; }
-  private zstr(c: Cur) { const e = this.meta.indexOf(0, c.p); const s = this.meta.toString('utf8', c.p, e); c.p = e + 1; return s; }
+  private zstr(c: Cur) { const e = this.meta.indexOf(0, c.p); const s = text(this.meta, c.p, e); c.p = e + 1; return s; }
 
   /** [id, type index] of every object */
   *objects(): Generator<[number, number]> {
-    for (let i = 0, p = this.table; i < this.count; i++, p += 20) yield [Number(this.meta.readBigInt64LE(p)), this.meta.readInt32LE(p + 16)];
+    for (let i = 0, p = this.table; i < this.count; i++, p += 20) yield [Number(this.v.getBigInt64(p, true)), this.v.getInt32(p + 16, true)];
   }
   private row(id: number) {
     if (!this.index) { this.index = new Map(); let i = 0; for (const [o] of this.objects()) this.index.set(o, i++); }
     const i = this.index.get(id);
     return i === undefined ? -1 : this.table + i * 20;
   }
-  classOf(id: number) { const p = this.row(id); return p < 0 ? 0 : this.types[this.meta.readInt32LE(p + 16)].cls; }
+  classOf(id: number) { const p = this.row(id); return p < 0 ? 0 : this.types[this.v.getInt32(p + 16, true)].cls; }
   read(id: number, max = Infinity): Cur {
     const p = this.row(id);
     if (p < 0) throw new Error(`${this.name}: no object ${id}`);
-    return new Cur(pread(this.fd, this.data + this.meta.readUInt32LE(p + 8), Math.min(max, this.meta.readUInt32LE(p + 12))));
+    return new Cur(this.file.read(this.data + this.v.getUint32(p + 8, true), Math.min(max, this.v.getUint32(p + 12, true))));
   }
   /** follows a PPtr */
   ref(c: Cur): Ref | null {
@@ -134,7 +136,9 @@ const SCHEMA: Record<string, string[]> = {
     'm_endFlagsForbidden i', 'm_endFlagsForbidden2 i', 'm_colorMode i', 'm_prop P', 'm_tree P', 'm_position 3', 'm_angle f', 'm_segmentOffset f', 'm_repeatDistance f', 'm_minLength f', 'm_cornerAngle f', 'm_probability i', 'm_upgradable b', 'm_disableRuined b'],
   VehicleInfoBase: VEHICLE_BASE, VehicleInfoSub: VEHICLE_BASE,
   VehicleInfo: [...VEHICLE_BASE, 'm_class P', ...PLACE, 'm_vehicleType i', 'm_acceleration f', 'm_braking f', 'm_turning f', 'm_maxSpeed f', 'm_springs f', 'm_dampers f', 'm_nodMultiplier f', 'm_leanMultiplier f',
-    'm_attachOffsetFront f', 'm_attachOffsetBack f', 'm_maxTrailerCount i', 'm_useColorVariations b'],
+    'm_attachOffsetFront f', 'm_attachOffsetBack f', 'm_maxTrailerCount i', 'm_useColorVariations b', 'm_lightPositions [3]', 'm_doors [VehicleInfo.VehicleDoor]', 'm_trailers [VehicleInfo.VehicleTrailer]', 'm_subMeshes [VehicleInfo.MeshInfo]'],
+  'VehicleInfo.VehicleDoor': ['m_type i', 'm_location 3'], 'VehicleInfo.VehicleTrailer': ['m_info P', 'm_probability i', 'm_invertProbability i'],
+  'VehicleInfo.MeshInfo': ['m_subInfo P', 'm_vehicleFlagsRequired i', 'm_vehicleFlagsForbidden i', 'm_parkedFlagsRequired i', 'm_parkedFlagsForbidden i', 'm_variationMask i'],
   TerrainProperties: ['m_terrainShader P', 'm_topographyShader P', 'm_decorationShader P', 'm_decoRenderShader P', 'm_waterShader P', 'm_waterTransparentShader P', 'm_grassDecorations [P]', 'm_fertileDecorations [P]', 'm_cliffDecorations [P]',
     'm_useGrassDecorations b', 'm_useFertileDecorations b', 'm_useCliffDecorations b', 'm_grassDiffuse P', 'm_ruinedDiffuse P', 'm_pavementDiffuse P', 'm_gravelDiffuse P', 'm_cliffDiffuse P', 'm_oreDiffuse P', 'm_oilDiffuse P', 'm_sandDiffuse P',
     'm_cliffSandNormal P', 'm_waterNormal P', 'm_waterFoam P', 'm_waterArrow P', 'm_waterColorClean 4', 'm_waterColorDirty 4', 'm_waterColorUnder 4', 'm_waterRainFoam f', 'm_grassPollutionColorOffset 3', 'm_grassFieldColorOffset 3',
@@ -168,10 +172,10 @@ function fields(f: UnityFile, c: Cur, cls: string): Fields {
 /** vertex data as plain arrays; colors is null when every vertex is white or the mesh has none */
 export interface Mesh { pos: Float32Array; normal: Float32Array | null; tangent: Float32Array | null; color: Uint8Array | null; uv: Float32Array | null; index: Uint32Array }
 /** kind: 0 RGBA8 (first level only), 1 DXT1, 2 DXT5, 3 an image file (PNG or JPEG) */
-export interface Texture { kind: 0 | 1 | 2 | 3; w: number; h: number; mips: number; data: Buffer }
+export interface Texture { kind: 0 | 1 | 2 | 3; w: number; h: number; mips: number; data: Uint8Array }
 export interface Material<T> { shader: string; tex: Record<string, T>; color: Record<string, number[]>; float: Record<string, number> }
 
-const copy = (b: Buffer) => b.buffer.slice(b.byteOffset, b.byteOffset + b.length) as ArrayBuffer;
+const copy = (b: Uint8Array) => b.slice().buffer as ArrayBuffer;
 
 export class UnityGame {
   private files = new Map<string, UnityFile | null>();
@@ -182,9 +186,9 @@ export class UnityGame {
   private shaderNames = new Map<string, string>();
 
   /** dir: the game's Data folder */
-  constructor(public readonly dir: string) {
+  constructor(public readonly disk: Disk, public readonly dir: string) {
     const kinds = new Set(['BuildingInfo', 'PropInfo', 'TreeInfo', 'NetInfo', 'VehicleInfo']), shared = new Set(['TerrainProperties', 'NetProperties']);
-    for (const n of fs.readdirSync(dir).filter((x) => /^(level\d+|.*\.assets)$/.test(x)).sort()) {
+    for (const n of disk.list(dir).filter((x) => /^(level\d+|.*\.assets)$/.test(x)).sort()) {
       const f = this.file(n);
       if (!f) continue;
       const wanted = new Map<number, string>();
@@ -277,7 +281,7 @@ export class UnityGame {
     if (compression || !vc) throw new Error('compressed or empty mesh');
     const channels: { stream: number; offset: number; format: number; dim: number }[] = [];
     for (let n = c.count(4); n > 0; n--) channels.push({ stream: c.u8(), offset: c.u8(), format: c.u8(), dim: c.u8() });
-    const vb = c.bytes(c.count());
+    const vb = c.bytes(c.count()), vv = view(vb);
     const size = [4, 2, 1, 1], stride: number[] = [];
     for (const h of channels) if (h.dim) stride[h.stream] = Math.max(stride[h.stream] ?? 0, h.offset + size[h.format] * (h.format === 2 ? 4 : h.dim));
     const base: number[] = [];
@@ -288,14 +292,14 @@ export class UnityGame {
       if (!h?.dim) return null;
       const out = new Float32Array(vc * dim), st = stride[h.stream], sz = size[h.format];
       if (h.dim < dim || h.format > 1) throw new Error(`vertex channel ${ch} format ${h.format}`);
-      for (let v = 0, p = base[h.stream] + h.offset; v < vc; v++, p += st) for (let k = 0; k < dim; k++) out[v * dim + k] = h.format ? half(vb.readUInt16LE(p + k * sz)) : vb.readFloatLE(p + k * sz);
+      for (let v = 0, p = base[h.stream] + h.offset; v < vc; v++, p += st) for (let k = 0; k < dim; k++) out[v * dim + k] = h.format ? half(vv.getUint16(p + k * sz, true)) : vv.getFloat32(p + k * sz, true);
       return out;
     };
     let color: Uint8Array | null = null;
     if (channels[2]?.dim) {
       const h = channels[2], st = stride[h.stream];
       color = new Uint8Array(vc * 4);
-      for (let v = 0, p = base[h.stream] + h.offset; v < vc; v++, p += st) for (let k = 0; k < 4; k++) color[v * 4 + k] = h.format === 0 ? Math.round(Math.min(1, Math.max(0, vb.readFloatLE(p + 4 * k))) * 255) : vb[p + k];
+      for (let v = 0, p = base[h.stream] + h.offset; v < vc; v++, p += st) for (let k = 0; k < 4; k++) color[v * 4 + k] = h.format === 0 ? Math.round(Math.min(1, Math.max(0, vv.getFloat32(p + 4 * k, true))) * 255) : vb[p + k];
     }
     const all = new Uint16Array(ib), parts = subs.filter((s) => s.topology === 0);
     const index = new Uint32Array(parts.reduce((n, s) => n + s.count, 0));
@@ -325,32 +329,33 @@ export class UnityGame {
     const key = `${r.file.name}:${r.id}`;
     let n = this.shaderNames.get(key);
     if (n === undefined) {
-      try { n = /Custom\/[\w/ -]+/.exec(r.file.read(r.id).b.toString('latin1'))?.[0] ?? ''; } catch { n = ''; }
+      try { n = /Custom\/[\w/ -]+/.exec(latin(r.file.read(r.id).b))?.[0] ?? ''; } catch { n = ''; }
       this.shaderNames.set(key, n);
     }
     return n;
   }
 
-  texture(r: Ref): Texture {
+  /** without the levels larger than `max`, which aren't even read when they are in a file of their own */
+  texture(r: Ref, max = Infinity): Texture {
     if (r.file.classOf(r.id) !== C.Texture2D) throw new Error('not a 2D texture');
     const c = r.file.read(r.id);
     c.str();
-    const w = c.i32(), h = c.i32(); c.p += 4;
-    const format = c.i32(), mips = c.i32();
+    let w = c.i32(), h = c.i32(); c.p += 4;
+    const format = c.i32(); let mips = c.i32(), skip = 0;
+    const kind = format === 10 ? 1 : format === 12 ? 2 : 0;
+    if (kind) ({ skip, w, h, mips } = smaller(kind, w, h, mips, max));
     c.p += 4 + 8 + 16 + 8;
-    let data: Buffer = c.bytes(c.count());
+    let data: Uint8Array = c.bytes(c.count());
     if (!data.length) {
-      const offset = c.u32(), size = c.u32(), file = path.basename(c.str());
-      if (size > 1 << 28) throw new Error('texture too large');
-      const fd = fs.openSync(path.join(this.dir, file), 'r');
-      try { data = pread(fd, offset, size); } finally { fs.closeSync(fd); }
-    }
-    if (format === 10) return { kind: 1, w, h, mips, data };
-    if (format === 12) return { kind: 2, w, h, mips, data };
+      const offset = c.u32(), size = c.u32(), file = this.disk.open(`${this.dir}/${base(c.str())}`);
+      if (!file || size > 1 << 28) throw new Error('texture missing or too large');
+      data = file.read(offset + Math.min(skip, size), Math.max(0, size - skip));
+    } else data = data.subarray(skip);
+    if (kind) return { kind, w, h, mips, data };
     // alpha8, rgb24, rgba32, argb32: the first level as RGBA
     const order = ({ 1: [-1, -1, -1, 0], 3: [0, 1, 2, -1], 4: [0, 1, 2, 3], 5: [1, 2, 3, 0] } as Record<number, number[]>)[format];
     if (!order) throw new Error(`texture format ${format}`);
-    const step = format === 1 ? 1 : format === 3 ? 3 : 4, out = Buffer.alloc(w * h * 4, 255);
+    const step = format === 1 ? 1 : format === 3 ? 3 : 4, out = new Uint8Array(w * h * 4).fill(255);
     for (let i = 0; i < w * h; i++) for (let k = 0; k < 4; k++) if (order[k] >= 0) out[i * 4 + k] = data[i * step + order[k]];
     return { kind: 0, w, h, mips: 1, data: out };
   }
