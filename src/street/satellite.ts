@@ -4,6 +4,7 @@ import { addProtocol, type Map as GlMap, type RasterTileSource } from 'maplibre-
 import { HALF } from '../geo';
 import { locale, t } from '../i18n';
 import type { Above } from './above';
+import type { Info } from './assets';
 import type { CityScene } from './city';
 import { modelInfo } from './models';
 
@@ -37,7 +38,7 @@ export function next(seen: Tile[], has: (a: Tile) => boolean): Tile | null {
 /** changes from save to save and shows in no picture */
 const UNSEEN = new Set(['gameDate', 'segTraffic', 'citizenUnits', 'happiness', 'problems1', 'problems2']);
 /** tells saves apart: a building more, a tree of another kind or a turned prop is another city */
-export function mark(scene: CityScene): string {
+export function mark(scene: CityScene | Info): string {
   let h = 0x811c9dc5;
   const text = new TextEncoder(), add = (bytes: Uint8Array) => { for (let i = 0; i < bytes.length; i++) h = Math.imul(h ^ bytes[i], 0x01000193); };
   const walk = (v: unknown): void => {
@@ -140,7 +141,7 @@ export function createSatellite(map: GlMap, deps: { able: () => Promise<boolean>
     const made = new mod.Above(s, hour);
     await made.open();
     if (turn !== mine) { made.close(); return false; }
-    above = made; const name = `satellite-${LOOK}-${px}-${mark(s)}-${JSON.stringify(info).length}`;
+    above = made; const name = `satellite-${LOOK}-${px}-${mark(s)}-${mark(info!)}`;
     try {
       for (const old of (await caches.keys()).filter((k) => k.startsWith('satellite-') && k !== name).slice(0, -(CITIES - 1))) await caches.delete(old);
       const c = await caches.open(name), kept = (await c.keys()).map((r) => new URL(r.url).pathname.slice('/satellite/'.length));

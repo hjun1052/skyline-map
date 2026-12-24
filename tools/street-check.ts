@@ -142,6 +142,10 @@ try {
   for (const [p, n] of [[0, 4], [65530, 12], [65536, 65536], [131000, 70 * 100], [100, 150000], [199999, 1], [5, 0]]) assert.deepEqual(parts.read(p, n), long.subarray(p, p + n), `${n} bytes at ${p}`);
   assert.throws(() => parts.read(199999, 2)); assert.throws(() => parts.read(-1, 2));
 }
+// ---- satellite pictures are taken again when other assets are there, even as many of them
+const has = (...assets: string[]) => mark({ game: true, prefabs: 9, packages: assets.length, themes: 1, assets });
+assert.equal(new Set([has(), has('1'), has('2'), has('1', '2')]).size, 4); assert.equal(has('1', '2'), has('1', '2'));
+
 // ---- Metro Overhaul Mod: its tracks by name, and its loose models
 assert.equal(track('Metro Track'), null); assert.equal(track('Basic Road'), null);
 assert.deepEqual(track('Metro Track Elevated NoBar'), { steel: false, station: false, place: 'Elevated', width: '10m', oneWay: false, bar: false });
