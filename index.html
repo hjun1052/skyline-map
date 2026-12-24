@@ -153,7 +153,12 @@
     <button class="ctl" id="discoverBtn" title="City discoveries" aria-label="City discoveries" data-i18n-title="City discoveries" data-i18n-aria="City discoveries"><svg viewBox="0 0 24 24"><path d="M12 2l2.1 6.6L21 11l-6.9 2.4L12 20l-2.1-6.6L3 11l6.9-2.4zm7 13 .9 2.1 2.1.9-2.1.9L19 22l-.9-2.1L16 19l2.1-.9z"/></svg></button>
     <button class="ctl" id="measureBtn" title="Measure distance and area" aria-label="Measure distance" data-i18n-title="Measure distance and area" data-i18n-aria="Measure distance"><svg viewBox="0 0 24 24"><path d="M21.7 7.3 16.7 2.3a1 1 0 0 0-1.4 0L2.3 15.3a1 1 0 0 0 0 1.4l5 5a1 1 0 0 0 1.4 0l13-13a1 1 0 0 0 0-1.4zM8 19.6 4.4 16l1.3-1.3 1.8 1.8 1.4-1.4-1.8-1.8 1.6-1.6 1 1 1.4-1.4-1-1 1.6-1.6 1.8 1.8 1.4-1.4-1.8-1.8 1.6-1.6 1 1 1.4-1.4-1-1L16 4.4 19.6 8z"/></svg></button>
     <button class="ctl" id="streetBtn" title="Street view" aria-label="Street view" aria-pressed="false" data-i18n-title="Street view" data-i18n-aria="Street view"><svg viewBox="0 0 24 24"><path d="M12 2a2.6 2.6 0 1 1 0 5.2A2.6 2.6 0 0 1 12 2zM9.4 8h5.2A2.4 2.4 0 0 1 17 10.4V15h-2v5.4h-2.4V15h-1.2v5.4H9V15H7v-4.6A2.4 2.4 0 0 1 9.4 8z"/></svg></button>
-    <button class="ctl" id="tilt" title="Tilt view" aria-label="Toggle tilt" data-i18n-title="Tilt view" data-i18n-aria="Toggle tilt">3D</button>
+    <button class="ctl" id="tilt" title="Tilt view" aria-label="Tilt view" data-i18n-title="Tilt view" data-i18n-aria="Tilt view" aria-haspopup="true" aria-expanded="false">3D</button>
+    <div id="tiltPop" class="card" role="group" aria-label="Tilt view" data-i18n-aria="Tilt view" hidden>
+      <button type="button" data-view="flat"><b data-i18n="Flat">Flat</b><span data-i18n="From straight above">From straight above</span></button>
+      <button type="button" data-view="boxes"><b data-i18n="Blocks">Blocks</b><span data-i18n="Plain shapes, for every map">Plain shapes, for every map</span></button>
+      <button type="button" data-view="real"><b data-i18n="Real models">Real models</b><span data-i18n="Buildings and trees from your own game">Buildings and trees from your own game</span></button>
+    </div>
     <div class="ctl-group">
       <button class="ctl" id="zoomIn" title="Zoom in" aria-label="Zoom in" data-i18n-title="Zoom in" data-i18n-aria="Zoom in"><svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z"/></svg></button>
       <button class="ctl" id="zoomOut" title="Zoom out" aria-label="Zoom out" data-i18n-title="Zoom out" data-i18n-aria="Zoom out"><svg viewBox="0 0 24 24"><path d="M19 13H5v-2h14z"/></svg></button>

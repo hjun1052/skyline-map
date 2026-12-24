@@ -78,6 +78,8 @@ When you run Skyline Map on your computer, `npm run local` (after `npm ci` and `
 
 **Satellite** in the layer button turns the map into satellite pictures of the city, with every vehicle where it was when the game was saved, and road names, places and transit lines on top. The pictures are taken on your computer with the same models, starting with what is on screen: a street takes seconds, the whole map about a minute and a half on a recent Mac. They are kept in the browser, for each save and time of day (slider at the bottom).
 
+**3D → Real models** stands the buildings and trees of your own game on the tilted map in place of the plain blocks. It works on every map style, on satellite pictures and with 3D terrain, from close up (about a kilometre across the screen).
+
 The city stands as it was when the game was saved. There are no vehicles or people yet, and anything whose Workshop item you don't have is listed instead of drawn.
 
 ## Project layout

@@ -16,6 +16,8 @@ const LOOK = 5;
 /** pictures of this many cities (or states of one) are kept */
 const CITIES = 3;
 export interface Tile { z: number; x: number; y: number }
+/** models that stand on the pictures: these buildings (and the trees), wherever `covers` says so of a square */
+export interface OnTop { readonly drawn: Set<number>; covers(x: number, z: number, size: number): boolean }
 const id = ({ z, x, y }: Tile) => `${z}/${x}/${y}`;
 const up = ({ z, x, y }: Tile, n = 1): Tile => ({ z: z - n, x: x >> n, y: y >> n });
 const kids = ({ z, x, y }: Tile): Tile[] => [0, 1, 2, 3].map((i) => ({ z: z + 1, x: 2 * x + (i & 1), y: 2 * y + (i >> 1) }));
@@ -67,22 +69,26 @@ export function mark(scene: CityScene | Info): string {
 const clock = (h: number) => new Date(2000, 0, 1, h).toLocaleTimeString(locale(), { hour: 'numeric' });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-export function createSatellite(map: GlMap, deps: { able: () => Promise<boolean>; scene: () => Promise<CityScene | null>; /** the street view is open: the graphics card is its own */ busy: () => boolean; toast: (s: string) => void }) {
+export function createSatellite(map: GlMap, deps: { able: () => Promise<boolean>; scene: () => Promise<CityScene | null>; /** the street view is open: the graphics card is its own */ busy: () => boolean; /** another time of day was chosen */ onHour: () => void; toast: (s: string) => void }) {
   let above: Above | null = null, on = false, working = false, hour = 11 /* bright, with shadows that are short but still slant; real satellites pass at about this time too */, turn = 0, cache: Cache | null = null;
   const px = devicePixelRatio > 1 ? 1024 : 512, own = new Map<string, Blob>();
   let have = new Set<string>(), packing = new Set<string>(), packed: Promise<unknown> = Promise.resolve();
   /** pictures shown before they are stored: half-finished ones, and those still being packed */
   const drafts = new Map<string, OffscreenCanvas>();
-  /** tiles the map was given something else for than their own picture, and may still remember that way */
-  const poor = new Set<string>();
-  const key = (a: Tile) => `${hour}/${id(a)}`, has = (a: Tile) => have.has(key(a));
+  /** which picture the map was given for a tile, and may still remember; none if it was something else than one of its own */
+  const gave = new Map<string, string | null>();
+  /** Where models stand on the pictures, those of the ground alone are wanted. They are kept beside the others, which are still right further away.
+   * Wider squares are put together from smaller ones and always show everything */
+  let ghosts: OnTop | null = null;
+  const series = (a: Tile) => hour + (ghosts && a.z > PHOTO && ghosts.covers(...square(a)) ? `g${ghosts.drawn.size}` : '');
+  const key = (a: Tile) => `${series(a)}/${id(a)}`, has = (a: Tile) => have.has(key(a));
   const bar = document.createElement('div');
   bar.id = 'satBar'; bar.hidden = true;
   bar.innerHTML = '<label><svg viewBox="0 0 24 24"><path d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM11 1h2v3h-2zm0 19h2v3h-2zM1 11h3v2H1zm19 0h3v2h-3zM4.2 5.6l1.4-1.4 2.1 2.1-1.4 1.4zm12.1 12.1 1.4-1.4 2.1 2.1-1.4 1.4zM4.2 18.4l2.1-2.1 1.4 1.4-2.1 2.1zM16.3 6.3l2.1-2.1 1.4 1.4-2.1 2.1z"/></svg><input type="range" min="0" max="23" step="1"><output></output></label><span role="status"></span>';
   document.body.append(bar);
   const slider = bar.querySelector('input')!, out = bar.querySelector('output')!, note = bar.querySelector('span')!;
   slider.oninput = () => { out.textContent = clock(+slider.value); };
-  slider.onchange = () => { hour = +slider.value; above?.setHour(hour); reload(); void work(); };
+  slider.onchange = () => { hour = +slider.value; above?.setHour(hour); reload(); void work(); deps.onHour(); };
 
   async function load(k: string): Promise<ImageBitmap | null> {
     const b = own.get(k) ?? await cache?.match('/satellite/' + k).then((r) => r?.blob()).catch(() => undefined);
@@ -90,13 +96,13 @@ export function createSatellite(map: GlMap, deps: { able: () => Promise<boolean>
     if (!p) { have.delete(k); own.delete(k); void work(); } // gone from the storage: taken again
     return p ?? null;
   }
-  async function keep(a: Tile, h: number, b: Blob) {
+  async function keep(a: Tile, h: string, b: Blob) {
     const k = `${h}/${id(a)}`;
     try { if (!cache) throw 0; await cache.put('/satellite/' + k, new Response(b)); } catch { own.set(k, b); } // no room, or no storage: until the page closes
     have.add(k); drafts.delete(k);
   }
   /** draws what there is of a tile: its own picture, or those of its parts */
-  async function paint(g: OffscreenCanvasRenderingContext2D, a: Tile, h: number, x: number, y: number, w: number, deeper: number): Promise<void> {
+  async function paint(g: OffscreenCanvasRenderingContext2D, a: Tile, h: string, x: number, y: number, w: number, deeper: number): Promise<void> {
     if (have.has(`${h}/${id(a)}`)) { const b = await load(`${h}/${id(a)}`); if (b) { g.clearRect(x, y, w, w); g.drawImage(b, x, y, w, w); b.close(); return; } }
     const d = drafts.get(`${h}/${id(a)}`); if (d) { g.clearRect(x, y, w, w); g.drawImage(d, x, y, w, w); }
     if (deeper && a.z < CLOSE) await Promise.all(kids(a).map((k, i) => paint(g, k, h, x + (i & 1) * w / 2, y + (i >> 1) * w / 2, w / 2, deeper - 1)));
@@ -106,29 +112,32 @@ export function createSatellite(map: GlMap, deps: { able: () => Promise<boolean>
   // Every tile is answered at once with the best there is, so that the map never counts as still loading; the ones that
   // have their picture taken later are asked for again.
   addProtocol('cslsat', async ({ url }) => {
-    const [h, z, x, y] = url.slice('cslsat://'.length).split('/').map(Number), a = { z, x, y }, k = `${h}/${id(a)}`;
+    const [z, x, y] = url.split('/').slice(-3).map(Number), a = { z, x, y }, h = series(a), k = `${h}/${id(a)}`;
     let whole = have.has(k) ? await load(k) : null;
-    if (whole) { poor.delete(k); return { data: whole }; }
+    if (whole) { gave.set(id(a), k); return { data: whole }; }
     const g = sheet(px);
-    for (let n = 1; a.z - n >= WIDE; n++) if (have.has(`${h}/${id(up(a, n))}`)) { const b = await load(`${h}/${id(up(a, n))}`); if (!b) continue; const s = b.width / 2 ** n; g.drawImage(b, (x & (2 ** n - 1)) * s, (y & (2 ** n - 1)) * s, s, s, 0, 0, px, px); b.close(); break; }
-    await paint(g, a, h, 0, 0, px, Math.max(2, PHOTO - z));
+    for (const q of new Set([String(hour), h])) { // until the ground alone has its picture, one with everything on it will do
+      for (let n = 1; a.z - n >= WIDE; n++) if (have.has(`${q}/${id(up(a, n))}`)) { const b = await load(`${q}/${id(up(a, n))}`); if (!b) continue; const s = b.width / 2 ** n; g.drawImage(b, (x & (2 ** n - 1)) * s, (y & (2 ** n - 1)) * s, s, s, 0, 0, px, px); b.close(); break; }
+      await paint(g, a, q, 0, 0, px, Math.max(2, PHOTO - z));
+    }
     whole = have.has(k) ? await load(k) : null; // taken in the meantime
-    if (whole) poor.delete(k); else poor.add(k);
+    gave.set(id(a), whole ? k : null);
     return { data: whole ?? g.canvas.transferToImageBitmap() };
   });
-  // The map keeps the tiles that go out of sight, and only those in sight can be asked for again: what comes back may have got its picture since.
+  // The map keeps the tiles that go out of sight, and only those in sight can be asked for again: what comes back may have got its picture since, or
+  // now has models on it, or none any more.
   let mending = 0;
   function mend() {
-    if (mending || !on || !poor.size) return;
+    if (mending || !on || !gave.size) return;
     mending = window.setTimeout(() => {
       mending = 0;
-      const l = on && map.getSource(SRC) ? seen().filter((a) => poor.has(key(a)) && has(a)) : [];
+      const l = on && map.getSource(SRC) ? seen().filter((a) => gave.has(id(a)) && gave.get(id(a)) !== key(a) && has(a)) : [];
       if (l.length) map.refreshTiles(SRC, l);
     }, 200);
   }
   map.on('move', mend);
   map.on('sourcedata', (e) => { if (e.sourceId === SRC && e.tile) mend(); });
-  const reload = () => { poor.clear(); (map.getSource(SRC) as RasterTileSource | undefined)?.setTiles([`cslsat://${hour}/{z}/{x}/{y}`]); };
+  const reload = () => { gave.clear(); (map.getSource(SRC) as RasterTileSource | undefined)?.setTiles([`cslsat://${hour}${ghosts ? 'g' : ''}/{z}/{x}/{y}`]); };
 
   function seen(): Tile[] {
     const c = map.getCenter(), cx = c.lng / 360 + 0.5, cy = 0.5 - Math.log(Math.tan(Math.PI / 4 + c.lat * Math.PI / 360)) / (2 * Math.PI);
@@ -145,7 +154,8 @@ export function createSatellite(map: GlMap, deps: { able: () => Promise<boolean>
     let failed = 0;
     try {
       while (on && above) {
-        const mine = turn, h = hour, still = () => on && turn === mine && hour === h;
+        const mine = turn, then = hour, under = ghosts, still = () => on && turn === mine && hour === then && ghosts === under;
+        let h = '';
         const done = async (k: Tile, b: Promise<Blob>) => {
           packing.add(`${h}/${id(k)}`);
           try { const got = await b; if (turn !== mine) return; await keep(k, h, got); } finally { packing.delete(`${h}/${id(k)}`); }
@@ -160,6 +170,7 @@ export function createSatellite(map: GlMap, deps: { able: () => Promise<boolean>
           if (!a && !packing.size) break;
           if (!a || a.z < PHOTO) { const p = packed; packed = Promise.resolve(); await p; }
           if (!a) continue;
+          h = series(a);
           if (a.z < PHOTO) {
             const g = sheet(px); await Promise.all(kids(a).map((k, i) => paint(g, k, h, (i & 1) * px / 2, (i >> 1) * px / 2, px / 2, 0)));
             if (next([a], has) !== a) continue; // one of them is gone from the storage
@@ -177,7 +188,7 @@ export function createSatellite(map: GlMap, deps: { able: () => Promise<boolean>
             // a wider picture that is there already says more than a draft would
             let blank = shown(now); for (let n = 0; four.z - n >= WIDE; n++) if (has(up(four, n))) blank = false;
             const draft = (l: OffscreenCanvas[]) => { if (turn === mine) { kids(four).forEach((k, i) => { if (onMap(k) && !have.has(`${h}/${id(k)}`)) drafts.set(`${h}/${id(k)}`, l[i]); }); again(kids(four)); } };
-            const l = await rest() && await above.photo(...square(four), 2 * px, rest, x === undefined ? undefined : [x, z!], blank ? draft : undefined);
+            const l = await rest() && await above.photo(...square(four), 2 * px, rest, x === undefined ? undefined : [x, z!], blank ? draft : undefined, h === String(then) ? null : under!.drawn);
             if (!l) for (const k of kids(four)) drafts.delete(`${h}/${id(k)}`);
             if (!l || turn !== mine) continue;
             draft(l);
@@ -224,8 +235,10 @@ export function createSatellite(map: GlMap, deps: { able: () => Promise<boolean>
       return true;
     },
     off,
+    /** models stand on the pictures from now on, or none do */
+    stand(l: OnTop | null) { if (l === ghosts) return; ghosts = l; reload(); if (on) { say(); void work(); } },
     /** another city or save: nothing of this one is of use */
-    reset() { off(); turn++; ready = null; above?.close(); above = null; cache = null; have = new Set(); own.clear(); drafts.clear(); poor.clear(); },
+    reset() { off(); turn++; ready = null; above?.close(); above = null; cache = null; have = new Set(); own.clear(); drafts.clear(); gave.clear(); },
   };
 }
 

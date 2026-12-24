@@ -3,7 +3,7 @@ import * as T from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { SunLight } from 'three/addons/lights/SunLight.js';
 import { City, type CityScene, LEAVES } from './city';
-import { shared, wear } from './materials';
+import { shared, sunAt, wear } from './materials';
 import { Post, spread } from './post';
 import { Glide, wrap, type Exit, type Leg, type Spot } from './streets';
 
@@ -96,15 +96,13 @@ export class Street {
 
   setHour(h: number) {
     this.hour = h; this.post.forget();
-    // a sun that rises in the east at 6 and stands 55 degrees high at noon; three's z points south
-    const t = (h - 6) / 12 * Math.PI, up = Math.sin(t) * Math.sin(55 * Math.PI / 180), dir = new T.Vector3(Math.cos(t), up, Math.sin(t) * 0.57).normalize(), day = T.MathUtils.smoothstep(dir.y, -0.08, 0.25);
+    const { dir, low, warm, to, color, night } = sunAt(h), day = T.MathUtils.smoothstep(dir.y, -0.08, 0.25);
     const u = this.sky.material.uniforms;
     u.turbidity.value = 4; u.rayleigh.value = 1.4 + (1 - day) * 1.6; u.mieCoefficient.value = 0.004; u.mieDirectionalG.value = 0.8; u.sunPosition.value.copy(dir); if (u.cloudCoverage) u.cloudCoverage.value = 0.42;
-    const low = dir.y <= 0.03, warm = T.MathUtils.smoothstep(dir.y, 0, 0.45);
-    this.toSun.copy(low ? new T.Vector3(-dir.x, 0.6, -0.5).normalize() : dir); this.sun.position.copy(this.toSun).multiplyScalar(100);
-    this.sun.color.setRGB(1, 0.62 + 0.33 * warm, 0.35 + 0.5 * warm); if (low) this.sun.color.setRGB(0.55, 0.68, 1);
+    this.toSun.copy(to); this.sun.position.copy(this.toSun).multiplyScalar(100);
+    this.sun.color.copy(color);
     this.sun.intensity = low ? 0.45 : 0.8 + 4 * warm;
-    shared.night.value = 1 - T.MathUtils.smoothstep(dir.y, -0.02, 0.22);
+    shared.night.value = night;
     this.renderer.toneMappingExposure = 1.5 + 0.05 * (1 - warm) + 0.35 * (1 - day);
     u.showSunDisc && (u.showSunDisc.value = 0);
     const s = this.scene2();

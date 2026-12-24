@@ -14,7 +14,7 @@ import { diskOf, findIn, pickFrom, saveOf } from '../src/street/folder.ts';
 import { forgetGame, keepCity, keptData, lacking, needed, packed, partsOf, placesIn, unzip, zip } from '../src/street/keep.ts';
 import { levelled, rawHeight, waterLevel, type Terrain } from '../src/street/ground.ts';
 import { ShaderChunk } from 'three';
-import { geometry } from '../src/street/materials.ts';
+import { geometry, sunAt, wholeBlocks } from '../src/street/materials.ts';
 import { Dice } from '../src/street/place.ts';
 import { at, passes, Roads, type V3 } from '../src/street/roads.ts';
 import { around, mark, next, square, within, WIDE, PHOTO, type Tile } from '../src/street/satellite.ts';
@@ -232,6 +232,11 @@ try {
 // ---- only the sizes of a texture that will show are read
 assert.deepEqual(cutTexture(1, 1024, 512, 11, 512), { skip: 1024 * 512 / 2, w: 512, h: 256, mips: 10 }); assert.deepEqual(cutTexture(2, 8, 8, 4, 2), { skip: 64 + 16, w: 2, h: 2, mips: 2 });
 assert.deepEqual(cutTexture(1, 256, 256, 9, 512), { skip: 0, w: 256, h: 256, mips: 9 }); assert.equal(cutTexture(1, 2048, 2048, 1, 512).skip, 0, 'there is nothing smaller');
+// ---- a compressed texture the graphics card takes, whatever halving left of it
+{
+  const sizes = (w: number, h: number, n: number) => { const l = Array.from({ length: n }, (_, i) => ({ width: Math.max(1, w >> i), height: Math.max(1, h >> i) })); wholeBlocks(l); return l.map((m) => `${m.width}x${m.height}`).join(' '); };
+  assert.equal(sizes(256, 128, 3), '256x128 128x64 64x32'); assert.equal(sizes(215, 215, 8), '216x216 108x108 54x54 27x27 13x13 6x6 3x3 1x1'); assert.equal(sizes(256, 2, 3), '256x4 128x2 64x1'); assert.equal(sizes(9, 9, 4), '12x12', 'a level with another number of blocks is left out');
+}
 // ---- what is around the screen: a ring, the middle from closer up, all of it from further away
 {
   const screen = [[5, 5], [6, 5], [5, 6], [6, 6]].map(([x, y]) => ({ z: 16, x: 32000 + x, y: 32000 + y })), l = around(screen), of = (z: number) => l.filter((a) => a.z === z);
@@ -256,6 +261,15 @@ assert.ok(parts(track('Metro Track Ground')!).segments.includes('Ground_Fence') 
   assert.equal(momTrack('Metro Track Tunnel', () => own, () => null), own, 'tunnels stay the game\'s');
   const square = readObj('v 0 0 0\nv 2 0 0\nv 2 0 2\nv 0 0 2\nvt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nvn 0 1 0\nf 1/1/1 2/2/1 3/3/1 4/4/1\n', false);
   assert.deepEqual([...square.index], [0, 1, 2, 0, 2, 3]); assert.equal(square.pos.length, 12); assert.deepEqual([...square.tangent.subarray(0, 3)], [1, 0, 0]); assert.equal(square.color[1], 0);
+}
+
+// ---- models on the map: what stands under water shows only from the surface up, and all of it moves with a ground that isn't flat
+{
+  const c = new City({ net: { segCount: 0, nodeCount: 0 }, buildings: { count: 0, flags: new Uint32Array(0) }, props: none, trees: none, height: new Float32Array(9).fill(20), water: new Float32Array(9).fill(15), size: 3 } as unknown as CityScene, null as never, () => {}) as unknown as { flat: object; s: Terrain; sunk(x: number, y: number, z: number): number };
+  c.flat = { lift: null }; const top = waterLevel(c.s, 0, 0);
+  assert.ok(top > 20); assert.ok(Math.abs(c.sunk(0, 20, 0) - (20 - top)) < 1e-6); assert.equal(c.sunk(0, top + 9, 0), 0, 'a deck over the water stands on it');
+  c.flat = { lift: () => 7 }; assert.equal(c.sunk(0, top + 9, 0), 7);
+  const noon = sunAt(12), night = sunAt(0); assert.ok(Math.abs(noon.dir.x) < 1e-9 && noon.dir.y > 0.8 && noon.to === noon.dir && noon.night === 0); assert.ok(night.low && night.to.y > 0 && night.night === 1); assert.ok(sunAt(8).dir.x > 0 && sunAt(16).dir.x < 0);
 }
 
 console.log('street checks passed');

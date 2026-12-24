@@ -198,7 +198,7 @@ export function buildStyle(o: StyleOptions, fontBase: string): StyleSpecificatio
       id: 'building-3d', type: 'fill-extrusion', source: 'buildings', minzoom: 15, layout: { visibility: vis(o.buildings3d) },
       paint: {
         'fill-extrusion-color': extFill,
-        'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 15, 0, 16, ['get', 'h']],
+        'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 15, 0, 16, ['case', ['boolean', ['feature-state', 'real'], false], 0, ['get', 'h']]],
         'fill-extrusion-opacity': 0.92,
         'fill-extrusion-vertical-gradient': true,
       },
@@ -302,7 +302,7 @@ export function buildStyle(o: StyleOptions, fontBase: string): StyleSpecificatio
         visibility: lbl, 'symbol-placement': 'line', 'text-field': ['get', 'name'], 'text-font': font('SemiBold'),
         'text-size': ['interpolate', ['linear'], ['zoom'], 12, 11, 17, 14.5], 'symbol-spacing': 420, 'text-max-angle': 25, 'text-padding': 6, 'text-letter-spacing': 0.03,
       },
-      paint: { 'text-color': p.highwayText, 'text-halo-color': nr ? nr.highwayHalo : o.theme === 'light' ? '#fff8e1' : p.halo, 'text-halo-width': 2, 'text-halo-blur': 0.3 },
+      paint: { 'text-color': p.highwayText, 'text-halo-color': nr ? nr.highwayHalo : o.theme === 'light' && !o.satellite ? '#fff8e1' : p.halo, 'text-halo-width': 2, 'text-halo-blur': 0.3 },
     } as LayerSpecification,
     {
       // route shields (shields.ts) instead of the text label, spaced out and thinned by zoom like other map apps; major
