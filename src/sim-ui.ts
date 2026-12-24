@@ -993,6 +993,8 @@ export function createSim(map: MLMap, deps: {
     /** the place panel closed or shows something else: take the commute lines off the map */
     hideCommute,
     pick: () => { open(); input.click(); },
+    /** a save is being read */
+    busy: () => st.busy,
     /** resolves once no save is being read */
     settled: async () => { while (st.busy) await new Promise((r) => setTimeout(r, 100)); },
     /** load a save kept from an earlier visit (a .crp or a .skysave) */

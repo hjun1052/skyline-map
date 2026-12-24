@@ -11,7 +11,7 @@ import type { SaveNet } from '../src/sim/net.ts';
 import { cutTexture, packMesh, packTexture, unpackMesh, unpackTexture, type Building, type Net } from '../src/street/assets.ts';
 import { City, type CityScene } from '../src/street/city.ts';
 import { diskOf, findIn, pickFrom, saveOf } from '../src/street/folder.ts';
-import { needed, packed, partsOf, placesIn, unzip, zip } from '../src/street/keep.ts';
+import { forgetGame, keepCity, keptData, lacking, needed, packed, partsOf, placesIn, unzip, zip } from '../src/street/keep.ts';
 import { levelled, rawHeight, waterLevel, type Terrain } from '../src/street/ground.ts';
 import { ShaderChunk } from 'three';
 import { geometry } from '../src/street/materials.ts';
@@ -166,6 +166,31 @@ try {
   assert.deepEqual([partsOf(house).models.map((m) => m.mesh), partsOf(house).items], [['m1', 'm2', 'm3'], ['prop/Lamp', 'tree/Oak']]); assert.deepEqual(partsOf({ kind: 'tree', main: null, variations: [{ name: 'Fir', prob: 5 }] } as never).items, ['tree/Fir']); assert.deepEqual(partsOf(null).items, []);
   const names = ['gone', 'Used', null], scene = { buildings: { prefab: [1, 0, 2], flags: [1, 0, 1], prefabNames: names }, net: { segPrefab: [1], segFlags: [1], prefabNames: names, segTree: new Map([[1, 'Elm']]) }, props: { prefab: [1], names }, trees: { prefab: [], names }, cars: null } as never;
   assert.deepEqual(needed(scene).filter((n) => !/Road|Highway/.test(n)), ['building/Used', 'net/Used', 'prop/Used', 'tree/Elm']); assert.ok(needed(scene).includes('net/Basic Road Elevated'), 'and what stands in for a lost road');
+}
+// ---- a city is kept whole or not at all, also when it is removed or the disk fills up in the middle of it
+{
+  const rows = new Map<number, unknown>(); let last = 0, full = false, added = () => {};
+  const answer = <R>(result: R) => { const r = { result } as { result: R; onsuccess?: (e: object) => void }; queueMicrotask(() => r.onsuccess?.({ target: r })); return r; };
+  const transaction = () => {
+    let refused = false;
+    const tx = { oncomplete: () => {}, onabort: () => {}, objectStore: () => ({ getAll: () => answer([...rows.values()]), clear: () => rows.clear(), delete: (id: number) => rows.delete(id), add: (row: unknown) => { const id = ++last; if (full) refused = true; else { rows.set(id, row); setTimeout(added); } return answer(id); } }) };
+    setTimeout(() => refused ? tx.onabort() : tx.oncomplete()); return tx;
+  }, base = { close() {}, transaction };
+  Object.assign(globalThis, { indexedDB: { open: () => answer(base) } });
+  const model = { mesh: 'm|1', mat: { shader: '', tex: { _MainTex: 't|1' }, color: {}, float: {} } }, bytes = (k: string) => new TextEncoder().encode(k).slice().buffer;
+  const scene = (...names: string[]) => ({ environment: 'Sunny', buildings: { prefab: names.map((_, i) => i), flags: names.map(() => 1), prefabNames: names }, net: { segPrefab: [], segFlags: [], prefabNames: [], segTree: new Map() }, props: { prefab: [], names: [] }, trees: { prefab: [], names: [] }, cars: null }) as never;
+  const from = (data: (k: string) => Promise<ArrayBuffer>, stamp = 'a') => ({ info: { game: true, prefabs: 1, packages: 1, themes: 1, assets: [] }, stamp, data, ground: async () => ({ tex: { grass: 't|g' }, tiling: {}, water: [] }) as never, prefabs: async (l: string[]) => l.map((n) => n === 'building/House' ? { kind: 'building', main: model, parts: [], items: [] } as unknown as Building : null) });
+  const never = () => false, read = async (k: string) => zip(bytes(k)), big = async () => new ArrayBuffer(9 << 20);
+  assert.equal(await lacking(scene('House')), null, 'nothing yet');
+  assert.ok(await keepCity(scene('House'), from(read), never) > 0); assert.equal(await lacking(scene('House')), 0); assert.equal(await lacking(scene('House', 'New', 'Newer')), 2);
+  assert.equal(new TextDecoder().decode(await unzip(await keptData('m|1'))), 'm|1'); await assert.rejects(keptData('m|2'));
+  assert.equal(await keepCity(scene('House'), from(() => assert.fail('it is here already')), never), 0);
+  await keepCity(scene('House'), from(read, 'b'), never); assert.equal(rows.size, 2, 'after an update of the game nothing old is left');
+  await forgetGame(); assert.equal(await lacking(scene('House')), null);
+  let once = false; assert.equal(await keepCity(scene('House'), from(async () => { if (!once) { once = true; await forgetGame(); } return big(); }), never), 0); assert.equal(rows.size, 0, 'removed while a piece was read');
+  added = () => { added = () => {}; void forgetGame(); }; assert.equal(await keepCity(scene('House'), from(read), never), 0); assert.equal(rows.size, 0, 'removed while the last pieces were written');
+  full = true; await assert.rejects(keepCity(scene('House'), from(big), never), /not written/); full = false; assert.equal(rows.size, 0, 'no room');
+  Reflect.deleteProperty(globalThis, 'indexedDB');
 }
 // ---- the folder dropped on the page: the game, its Workshop items and own assets are found, other games are not looked at
 {

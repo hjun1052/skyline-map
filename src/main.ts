@@ -336,7 +336,8 @@ let steamMaps: File[] = [], saves: File[] = [], finding: Promise<void> = Promise
 async function findSave() {
   await sim.settled();
   const city = state.city, f = city && sim.saveDate() === null && await saveOf(saves, city.meta.name, exportTime(city.meta.generated));
-  if (f && city === state.city) void sim.load(f);
+  // another map, or a save chosen by hand while this one was looked for, comes first
+  if (f && city === state.city && !sim.busy() && sim.saveDate() === null) void sim.load(f);
 }
 /** the maps of the folder that was dropped or chosen on the start screen */
 function showSteamMaps() {

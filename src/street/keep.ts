@@ -114,7 +114,7 @@ export async function keepCity(s: CityScene, from: Source, ended: () => boolean)
   if (stamp !== from.stamp) await forgetGame();
   const at = await all(), since = cleared, stop = () => ended() || cleared !== since; // removed on the start screen in the meantime
   let pieces: Parameters<typeof packed>[0] = [], size = 0, news = 0, failed = false, writing = Promise.resolve();
-  const flush = () => { const p = packed(pieces); pieces = []; size = 0; return writing = writing.then(() => change((o) => { o.add(p).onsuccess = (e) => { mine.push((e.target as IDBRequest<number>).result); }; })); };
+  const flush = () => { const p = packed(pieces); pieces = []; size = 0; return writing = writing.then(() => change((o) => { if (cleared === since) o.add(p).onsuccess = (e) => { mine.push((e.target as IDBRequest<number>).result); }; })); };
   const add = (name: string, b: BlobPart & { byteLength: number }) => { pieces.push([name, b]); size += b.byteLength; news++; return size > PACK ? flush() : undefined; };
   const say = (name: string, v: unknown) => add(name, text.encode(JSON.stringify(v)));
   if (stamp !== from.stamp) { void say('stamp', from.stamp); news = 0; }
@@ -134,15 +134,15 @@ export async function keepCity(s: CityScene, from: Source, ended: () => boolean)
       for (const { k, max, name } of left) {
         if (stop() || failed) return;
         const b = await from.data(k, max || undefined).catch(() => null); // damaged, or gone: it is missing with the folder as well
-        if (b) await add(name, b);
+        if (b && cleared === since) await add(name, b);
       }
     }));
-    if (stop()) { if (pieces.length && cleared === since) await flush(); return 0; }
     if (pieces.length) await flush();
+    if (stop()) return 0;
     const now: [string, unknown][] = [...found, [`ground/${s.environment}`, ground], ['info', from.info]];
     for (const [name, v] of now) { const p = at.get(name), b = text.encode(JSON.stringify(v)); if (!p || await whole(p).text() !== JSON.stringify(v)) { pieces.push([name, b]); news++; } }
     if (pieces.length) await flush();
-    return news;
+    return cleared === since ? news : 0;
   } catch (e) {
     failed = true;
     if (stop()) return 0; // the files it was reading from were changed for others
