@@ -121,6 +121,9 @@ function points(s: string): Vec3[] {
   return out;
 }
 
+/** A depth in metres, as the exporters write it. Where ground was raised beside water, as at a dam, it is below zero, and 16 bits make that 1,010 m and more. */
+export const waterDepth = (m: number): number => m < 512 ? m : 0;
+
 export function parseCity(xml: string, progress: (msg: string) => void = () => {}): CityData {
   if (xml.charCodeAt(0) === 0xfeff) xml = xml.slice(1);
   if (xml.indexOf('<CSLExportXML') < 0) throw new Error('Not a CSLMapView export (missing <CSLExportXML>)');
@@ -249,7 +252,7 @@ export function parseCity(xml: string, progress: (msg: string) => void = () => {
       else if (c === 58) { first = cur; cur = 0; sawColon = true; }
       else if (c === 44) {
         if (idx < height.length) {
-          if (sawColon) { height[idx] = first / 64; water[idx] = cur < 0x8000 ? cur / 64 : 0; } // ground above the water beside it, as at a dam: a depth below zero, written as 1,010 m and more
+          if (sawColon) { height[idx] = first / 64; water[idx] = waterDepth(cur / 64); }
           else { height[idx] = cur / 64; }
         }
         idx++; cur = 0; sawColon = false;

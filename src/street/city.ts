@@ -247,11 +247,13 @@ export class City {
   private strip(seg: number): Strip | null {
     const info = this.roads.info(seg);
     if (!info) return null;
-    const [l, r] = this.roads.edges(seg), n = Math.max(2, Math.min(12, Math.round(Math.hypot(l[3][0] - l[0][0], l[3][2] - l[0][2]) / 8))), line: V3[] = [], net = this.s.net;
+    const [l, r] = this.roads.edges(seg), n = Math.max(2, Math.min(12, Math.round(Math.hypot(l[3][0] - l[0][0], l[3][2] - l[0][2]) / 8))), line: V3[] = [], edges: [V3[], V3[]] = [[], []], net = this.s.net;
     line.push(this.roads.pos(net.segStart[seg]));
-    for (let i = 0; i <= n; i++) { const a = onCurve(l, i / n), b = onCurve(r, i / n); line.push([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2]); }
+    for (let i = 0; i <= n; i++) { const a = onCurve(l, i / n), b = onCurve(r, i / n); edges[0].push(a); edges[1].push(b); line.push([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2]); }
     line.push(this.roads.pos(net.segEnd[seg]));
-    return { info, line };
+    // how far one edge begins, or ends, ahead of the other
+    const slant = (i: number, j: number) => { const [a, b, c] = [l[i], r[i], line[j]], d = line[j + 1], x = d[0] - c[0], z = d[2] - c[2]; return Math.abs((b[0] - a[0]) * x + (b[2] - a[2]) * z) / (Math.hypot(x, z) || 1); };
+    return Math.abs(l[3][1] - l[0][1]) > 0.2 && Math.max(slant(0, 1), slant(3, n)) > 0.5 ? { info, line, edges } : { info, line };
   }
   private footing = new Map<number, { lots: Lot[]; strips: Strip[]; bridges: Strip[] }>();
   /** the lots and roads whose middle is in a cell */

@@ -5,7 +5,7 @@ import type { CityScene } from './city';
 import { shared } from './materials';
 import { Street } from './view';
 
-/** From this far up, metres, every picture sees things from the same side: a tower cut by the edge of one goes on in the next. */
+/** how far up the camera is, metres */
 const HIGH = 60000;
 /** pictures added up for one, and the pixels taken beyond its edges, so that a light's glow reaches across them */
 const TAKES = 16, RIM = 16;
@@ -17,6 +17,13 @@ export class Above extends Street {
     super(document.createElement('div'), scenery, { x: 0, z: 0, heading: 0, hour }, () => {});
     this.renderer.setPixelRatio(1); this.post.flat = true; this.post.round = 0; this.post.punch = 0.93; this.sky.visible = false; this.scene.fog = null; this.renderer.toneMapping = T.ACESFilmicToneMapping;
     this.night = shared.night.value;
+    // every picture sees things from the same side, however high they are: a bridge cut by the edge of one goes on in the next
+    const c = this.camera, usual = c.updateProjectionMatrix;
+    c.updateProjectionMatrix = () => {
+      usual.call(c);
+      const e = c.projectionMatrix.elements, deep = c.far - c.near;
+      e[0] /= HIGH; e[5] /= HIGH; e[12] = -e[8]; e[13] = -e[9]; e[8] = e[9] = e[11] = 0; e[10] = -2 / deep; e[14] = -(c.far + c.near) / deep; e[15] = 1; c.projectionMatrixInverse.copy(c.projectionMatrix).invert();
+    };
     this.canvas.addEventListener('webglcontextlost', () => { this.lost = true; });
   }
   override async open(): Promise<boolean> { await this.city.open(true); return true; }

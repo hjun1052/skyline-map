@@ -118,6 +118,12 @@ assert.deepEqual([...(city as unknown as { blds: Map<number, number[]> }).blds.v
   near(c.footOf(300, 80, 0)(300, 0), 50, 0.5, 'a car on the bridge leans with it'); near(c.footOf(300, 20, 0)(300, 0), 20, 1e-3, 'one below it stays'); near(c.footOf(300, 80, 60)(300, 60), 20, 1e-3, 'and what is beside it');
   const cell = [...c.segs].find(([, l]) => l.includes(2))![0]; assert.ok(c.wideRoads.get(cell)! >= 200, 'half its length away it still shows');
 }
+// ---- a climbing road cut at a slant where it meets another: the ground stays under it from edge to edge
+{
+  const at = (x: number, z: number, y: number): V3 => [x, y, z], n = 10, up = (i: number) => 20 + i, edge = (z: number, off: number) => Array.from({ length: n + 1 }, (_, i) => at(off + 6 * i, z, up(i)));
+  const l = edge(8, 12), r = edge(-8, 0), line = [at(0, 0, 20), ...l.map((p, i) => at((p[0] + r[i][0]) / 2, 0, p[1])), at(72, 0, 30)], h = levelled(ground, 0, -32, 64, 64, [], [{ info: { ...type, halfWidth: 8, segments: [{}] } as unknown as Net, line, edges: [l, r] }]);
+  for (const [x, z] of [[36, 6], [36, 0], [36, -6]]) { const road = 20 + (x - 6 - z * 0.75) / 6; assert.ok(h[(z + 32) * 65 + x] < road - 0.3 && h[(z + 32) * 65 + x] > road - 0.8, `under the road at ${x}, ${z}: ${h[(z + 32) * 65 + x]}, not ${road}`); }
+}
 // ---- a depth below zero, as the map file has it where ground was raised beside water, is dry land
 assert.deepEqual([...parseCity('<CSLExportXML><City>x</City><Terrains><Ter>640:0,640:320,8000:64896,8000:65535</Ter></Terrains></CSLExportXML>', () => {}).water], [0, 5, 0, 0]);
 
