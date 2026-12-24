@@ -279,6 +279,7 @@ async function pair(cmmPath: string, cslPath: string) {
   let fSame = 0; for (let i = 0; i < m.forest.length; i++) if (m.forest[i] === c.forest[i]) fSame++;
   console.log(`  terrain: ${th.n} of ${m.height.length} heights differ (max ${th.mx.toFixed(2)} m); water depth: ${tw.n} differ (max ${tw.mx.toFixed(2)} m); forests ${pct(fSame, m.forest.length)} equal; sea level ${m.seaLevel} vs ${c.seaLevel}`);
   if (m.terrainSize !== c.terrainSize || th.n > m.height.length * 0.01) fail('terrain differs');
+  if (tw.mx > 1) fail('water depth differs');
 
   // ---- transit
   const ct = new Map(c.transports.map((t) => [t.id, t]));

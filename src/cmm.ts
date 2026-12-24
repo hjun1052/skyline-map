@@ -19,7 +19,7 @@
 //  - the game's own district and park grids give exact district boundaries;
 //  - automatic street names (the game's generated names) are used where the player gave none; a .cslmap has only the
 //    player's names.
-import type { CityData, CNode, CSeg, CBuilding, CArea, CTransport, CSegType, CLane, Vec3 } from './parse';
+import { waterDepth, type CityData, type CNode, type CSeg, type CBuilding, type CArea, type CTransport, type CSegType, type CLane, type Vec3 } from './parse';
 import type { LaneCatalog } from './lane-infer';
 import type { OneWayResult } from './oneway';
 import { FormatError, areaAt } from './vellummap';
@@ -323,7 +323,7 @@ export async function readCmm(bytes: Uint8Array, cat: LaneCatalog): Promise<City
 
   const seaLevel = typeof d.sea_level === 'number' && Number.isFinite(d.sea_level) ? d.sea_level : 0;
   const height = (await grid(d.terrain?.height, 'terrain height')) ?? new Float32Array(T * T);
-  const water = (await grid(d.terrain?.water_depth, 'water depth')) ?? new Float32Array(T * T);
+  const water = (await grid(d.terrain?.water_depth, 'water depth'))?.map(waterDepth) ?? new Float32Array(T * T);
   /** terrain height at a point (nearest sample), for things the file places in 2D. The samples are 16 m apart, corner to
    *  corner (17280 m / 1080), as for a .cslmap (build.ts makeTerrainSampler): the file's `cell` (17280 / 1081) is not their spacing */
   const ground = (x: number, z: number) => { const i = Math.round((x + 8640) / 16), j = Math.round((z + 8640) / 16); return i >= 0 && j >= 0 && i < T && j < T ? height[j * T + i] : 0; };

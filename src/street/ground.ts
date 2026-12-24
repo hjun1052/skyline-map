@@ -28,7 +28,15 @@ export function waterLevel({ height, water, size }: Terrain, x: number, z: numbe
 /** a building's lot: centre, height, angle, cells */
 export interface Lot { info: Building; x: number; y: number; z: number; mx: number; mz: number; angle: number; width: number; length: number }
 /** a road, track or path on the ground, as points along its middle */
-export interface Strip { info: Net; line: V3[] }
+export interface Strip { info: Net; line: V3[]; /** both edges, where it climbs and an end is cut at a slant, so that one edge is higher than the other */ edges?: [V3[], V3[]] }
+/** the height of a road's surface at a spot between its edges, which are given at the same places along it */
+function across([l, r]: [V3[], V3[]], x: number, z: number): number {
+  const past = (i: number) => (r[i][0] - l[i][0]) * (z - l[i][2]) - (r[i][2] - l[i][2]) * (x - l[i][0]), last = l.length - 1, way = Math.sign(past(0) - past(last));
+  let i = 0, a = past(0) * way, b = past(1) * way;
+  while (b > 0 && i < last - 1) { i++; a = b; b = past(i + 1) * way; }
+  const t = Math.max(0, Math.min(1, a / (a - b || 1))), at = (e: V3[], k: number) => e[i][k] + (e[i + 1][k] - e[i][k]) * t, ex = at(r, 0) - at(l, 0), ez = at(r, 2) - at(l, 2), w = Math.max(0, Math.min(1, ((x - at(l, 0)) * ex + (z - at(l, 2)) * ez) / (ex * ex + ez * ez || 1)));
+  return at(l, 1) + (at(r, 1) - at(l, 1)) * w;
+}
 
 const smooth = (t: number) => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
 /** how far below a road's own mesh the ground is kept, and how wide the slope beside it is */
@@ -53,7 +61,7 @@ export function levelled(t: Terrain, x0: number, z0: number, size: number, n: nu
   // nearest road wins at every point: its height inside, a slope back to the terrain beside it. What only lowers the ground
   // (`lower` without `flatten`: bridges, elevated roads) cuts through a hill in its way and leaves what lies below it alone
   const near = new Float32Array(w * w).fill(Infinity), level = new Float32Array(w * w), sunk = new Uint8Array(w * w), cut = new Float32Array(w * w).fill(Infinity), most = cut.slice();
-  for (const { info, line } of strips) {
+  for (const { info, line, edges } of strips) {
     if (!info.flatten && !info.lower) continue;
     const hw = info.halfWidth, r = hw + SLOPE, covered = info.segments.length > 0;
     for (let i = 0; i + 1 < line.length; i++) {
@@ -63,7 +71,7 @@ export function levelled(t: Terrain, x0: number, z0: number, size: number, n: nu
         if (d >= SLOPE) return;
         if (!info.flatten) { const y = a[1] + (b[1] - a[1]) * u - 0.03 - (covered ? UNDER * smooth(-d / 1.5) : 0); if (d <= 0) most[k] = Math.min(most[k], y); else if (out[k] > y) cut[k] = Math.min(cut[k], y + (out[k] - y) * smooth(d / SLOPE)); return; }
         if (d >= near[k]) return;
-        near[k] = d; level[k] = a[1] + (b[1] - a[1]) * u; sunk[k] = covered ? 1 : 0;
+        near[k] = d; level[k] = edges && i && i + 2 < line.length ? across(edges, x, z) : a[1] + (b[1] - a[1]) * u; sunk[k] = covered ? 1 : 0;
       });
     }
   }

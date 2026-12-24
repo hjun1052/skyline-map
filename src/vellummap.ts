@@ -13,7 +13,7 @@
 // As a reader of someone else's format this is lenient where that is safe: any 1.x version, unknown fields and
 // unknown entries are ignored. It is strict about what protects the tab and the data: declared sizes before
 // inflating (zip bombs), exact grid sizes, required modules, and each module's sha256.
-import type { CityData, CNode, CSeg, CBuilding, CArea, CTransport, Vec3 } from './parse';
+import { waterDepth, type CityData, type CNode, type CSeg, type CBuilding, type CArea, type CTransport, type Vec3 } from './parse';
 
 /** a reading failure the page can show translated (`key` is an i18n key, `params` its placeholders) */
 export class FormatError extends Error {
@@ -347,7 +347,7 @@ export function vellumToCity(d: VellumDoc): CityData {
     height[i] = terrain[i] / 64;
     // without captured depth (allowed by the format), wet cells are filled to sea level, at least 0.5 m: the
     // shoreline follows the mask, which the format calls its stable contract
-    wat[i] = depth ? depth[i] / 64 : mask[i] ? Math.max(0.5, seaLevel - height[i]) : 0;
+    wat[i] = depth ? waterDepth(depth[i] / 64) : mask[i] ? Math.max(0.5, seaLevel - height[i]) : 0;
   }
 
   const dg = d.files.get('districts.bin');
