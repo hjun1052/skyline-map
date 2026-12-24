@@ -17,6 +17,21 @@ export function rawHeight({ height, size }: Terrain, x: number, z: number): numb
     cubic(height[r2 + a], height[r2 + b], height[r2 + c], height[r2 + d], u), cubic(height[r3 + a], height[r3 + b], height[r3 + c], height[r3 + d], u), gz - j);
 }
 
+/** `rawHeight` on a grid of w by w points: the same numbers, with every row of the save smoothed only once */
+function rawGrid({ height, size }: Terrain, x0: number, z0: number, step: number, w: number): Float32Array {
+  const out = new Float32Array(w * w), most = size - 1, rows = new Map<number, Float64Array>(), spot = (v: number) => Math.max(0, Math.min(size - 1.001, (v + HALF) / CELL)), gx = Float64Array.from({ length: w }, (_, i) => spot(x0 + i * step));
+  const row = (r: number) => {
+    let l = rows.get(r);
+    if (!l) { rows.set(r, l = new Float64Array(w)); const o = r * size; for (let i = 0; i < w; i++) { const k = Math.floor(gx[i]); l[i] = cubic(height[o + Math.max(0, k - 1)], height[o + Math.min(most, k)], height[o + Math.min(most, k + 1)], height[o + Math.min(most, k + 2)], gx[i] - k); } }
+    return l;
+  };
+  for (let j = 0; j < w; j++) {
+    const gz = spot(z0 + j * step), k = Math.floor(gz), a = row(Math.max(0, k - 1)), b = row(Math.min(most, k)), c = row(Math.min(most, k + 1)), d = row(Math.min(most, k + 2));
+    for (let i = 0; i < w; i++) out[j * w + i] = cubic(a[i], b[i], c[i], d[i], gz - k);
+  }
+  return out;
+}
+
 /** the height of the water's surface at a spot; -Infinity where it is dry */
 export function waterLevel({ height, water, size }: Terrain, x: number, z: number): number {
   const g = (v: number) => Math.max(0, Math.min(size - 1.001, (v + HALF) / CELL)), i = Math.floor(g(x)), j = Math.floor(g(z)), u = g(x) - i, v = g(z) - j;
@@ -44,8 +59,7 @@ const UNDER = 0.55, SLOPE = 7;
 
 /** heights on an (n+1) x (n+1) grid over a square of `size` metres whose corner is (x0, z0) */
 export function levelled(t: Terrain, x0: number, z0: number, size: number, n: number, lots: Lot[], strips: Strip[]): Float32Array {
-  const step = size / n, w = n + 1, out = new Float32Array(w * w);
-  for (let j = 0; j < w; j++) for (let i = 0; i < w; i++) out[j * w + i] = rawHeight(t, x0 + i * step, z0 + j * step);
+  const step = size / n, w = n + 1, out = rawGrid(t, x0, z0, step, w);
   const each = (ax: number, az: number, bx: number, bz: number, f: (k: number, x: number, z: number) => void) => {
     const i0 = Math.max(0, Math.ceil((ax - x0) / step)), i1 = Math.min(n, Math.floor((bx - x0) / step)), j0 = Math.max(0, Math.ceil((az - z0) / step)), j1 = Math.min(n, Math.floor((bz - z0) / step));
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) f(j * w + i, x0 + i * step, z0 + j * step);
@@ -65,10 +79,11 @@ export function levelled(t: Terrain, x0: number, z0: number, size: number, n: nu
     if (!info.flatten && !info.lower) continue;
     const hw = info.halfWidth, r = hw + SLOPE, covered = info.segments.length > 0;
     for (let i = 0; i + 1 < line.length; i++) {
-      const a = line[i], b = line[i + 1], ex = b[0] - a[0], ez = b[2] - a[2], len = ex * ex + ez * ez || 1e-6;
+      const a = line[i], b = line[i + 1], ex = b[0] - a[0], ez = b[2] - a[2], len = ex * ex + ez * ez || 1e-6, far = r * r;
       each(Math.min(a[0], b[0]) - r, Math.min(a[2], b[2]) - r, Math.max(a[0], b[0]) + r, Math.max(a[2], b[2]) + r, (k, x, z) => {
-        const u = Math.max(0, Math.min(1, ((x - a[0]) * ex + (z - a[2]) * ez) / len)), d = Math.hypot(x - a[0] - ex * u, z - a[2] - ez * u) - hw;
-        if (d >= SLOPE) return;
+        const u = Math.max(0, Math.min(1, ((x - a[0]) * ex + (z - a[2]) * ez) / len)), dx = x - a[0] - ex * u, dz = z - a[2] - ez * u;
+        if (dx * dx + dz * dz >= far) return;
+        const d = Math.hypot(dx, dz) - hw;
         if (!info.flatten) { const y = a[1] + (b[1] - a[1]) * u - 0.03 - (covered ? UNDER * smooth(-d / 1.5) : 0); if (d <= 0) most[k] = Math.min(most[k], y); else if (out[k] > y) cut[k] = Math.min(cut[k], y + (out[k] - y) * smooth(d / SLOPE)); return; }
         if (d >= near[k]) return;
         near[k] = d; level[k] = edges && i && i + 2 < line.length ? across(edges, x, z) : a[1] + (b[1] - a[1]) * u; sunk[k] = covered ? 1 : 0;

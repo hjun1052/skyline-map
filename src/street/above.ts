@@ -13,6 +13,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export class Above extends Street {
   private night = 0; private lost = false;
+  /** how many pictures are added up in one go: as many as the graphics card finishes in time for the page to stay smooth */
+  private burst = 2;
   constructor(scenery: CityScene, hour: number) {
     super(document.createElement('div'), scenery, { x: 0, z: 0, heading: 0, hour }, () => {});
     this.renderer.setPixelRatio(1); this.post.flat = true; this.post.round = 0; this.post.punch = 0.93; this.sky.visible = false; this.scene.fog = null; this.renderer.toneMapping = T.ACESFilmicToneMapping;
@@ -43,10 +45,10 @@ export class Above extends Street {
       if (!await rest()) return null;
       shared.night.value = this.night; // the street view may have been open at another time of day
       city.update(eye); await sleep(16);
-      if (draft && performance.now() > soon && city.grounded && !city.settled) { if (!await this.expose(x0, z0, size, px, 4, rest)) return null; draft(this.cut(x0, z0, size, px, 4)); soon = performance.now() + 800; }
+      if (draft && performance.now() > soon && city.grounded && !city.settled) { city.update(eye, true); if (!await this.expose(x0, z0, size, px, 4, rest)) return null; draft(this.cut(x0, z0, size, px, 4)); soon = performance.now() + 800; }
     } while (!city.settled && performance.now() - t0 < 60000);
-    let n = 0;
-    return await this.expose(x0, z0, size, px, TAKES, () => { if (after && n++ % 3 === 0) city.ahead(after); return rest(); }) ? this.cut(x0, z0, size, px, 2) : null;
+    if (!city.settled) city.update(eye, true); // not all of it came: what did is shown
+    return await this.expose(x0, z0, size, px, TAKES, () => { if (after) city.ahead(after); return rest(); }) ? this.cut(x0, z0, size, px, 2) : null;
   }
   private async expose(x0: number, z0: number, size: number, px: number, takes: number, rest: () => Promise<boolean>): Promise<boolean> {
     const { camera: c, renderer: r, post, scenery: s } = this, x = x0 + size / 2, z = z0 + size / 2;
@@ -60,9 +62,14 @@ export class Above extends Street {
     const cast = this.sun.shadow; cast.camera.far = c.far; cast.bias = -0.15 / (2 * HIGH);
     if (this.canvas.width !== wide) { r.setSize(wide, wide, false); post.resize(wide, wide, wide, wide); }
     post.forget(); post.count = 0; this.takes = takes;
+    let last = performance.now(), run = 0;
     for (let i = 1; i <= takes; i++) {
       this.lamp(i); r.shadowMap.needsUpdate = true; post.render(r, this.scene, c, false);
-      r.getContext().flush(); if (!await rest()) return false; shared.night.value = this.night;
+      r.getContext().flush();
+      if (++run < this.burst && i < takes) continue;
+      run = 0; if (!await rest()) return false; shared.night.value = this.night;
+      const now = performance.now(), took = now - last; last = now;
+      this.burst = took < 25 ? Math.min(8, this.burst + 1) : took > 50 ? Math.max(1, this.burst >> 1) : this.burst;
     }
     post.present(r, new T.Scene(), c, this.night);
     if (this.lost) throw new Error('the graphics card let go'); // a black picture must not be kept
