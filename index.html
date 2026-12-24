@@ -129,6 +129,7 @@
       <div class="layer-opts">
         <button class="layer-opt" data-mode="map"><span class="thumb t-map"></span><span data-i18n="Default">Default</span></button>
         <button class="layer-opt" data-mode="terrain"><span class="thumb t-terrain"></span><span data-i18n="Terrain">Terrain</span></button>
+        <button class="layer-opt" data-mode="satellite"><span class="thumb t-sat"></span><span data-i18n="Satellite">Satellite</span></button>
         <button class="layer-opt" data-mode="night"><span class="thumb t-night"></span><span data-i18n="Night">Night</span></button>
       </div>
       <label class="switch-row"><input type="checkbox" id="optLabels" checked /> <span data-i18n="Labels">Labels</span></label>
@@ -183,6 +184,10 @@
             <p class="start-lede" data-i18n="Drop in a CSLMapView export from Cities: Skylines and get search, directions, a metro map and more, right in your browser. Your file never leaves your computer.">Drop in a CSLMapView export from Cities: Skylines and get search, directions, a metro map and more, right in your browser. Your file never leaves your computer.</p>
             <div class="start-actions">
               <div class="start-buttons">
+                <button class="start-btn primary" id="steamBtn" type="button" hidden>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+                  <span data-i18n="Open your Steam folder">Open your Steam folder</span>
+                </button>
                 <label class="start-btn primary" id="dropzone">
                   <input type="file" id="fileInput" class="start-file" />
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h16"/><path d="M12 15V4"/><path d="M7 9l5-5 5 5"/></svg>

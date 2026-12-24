@@ -7,7 +7,9 @@ export interface StyleOptions { theme: Theme; terrain: boolean; transit: boolean
   /** the file has no lanes (.vellummap): bike lanes come only from a matched save, as feature state `bike` (sim-ui.ts) */
   bikeFromSave?: boolean;
   /** grey highways and main roads instead of yellow and orange (Layers menu) */
-  neutralRoads?: boolean }
+  neutralRoads?: boolean;
+  /** pictures from above over the map's own areas, roads and buildings (street/satellite.ts) */
+  satellite?: boolean }
 
 type E = ExpressionSpecification;
 
@@ -58,6 +60,17 @@ const NEUTRAL = {
   dark: { casing: { motorway: '#33373d', motorway_link: '#33373d', trunk: '#363a40', primary: '#383c42' }, fill: { motorway: '#6a6f78', motorway_link: '#62676f', trunk: '#5a5f67', primary: '#50545b' }, highwayText: '#d5d9df', highwayHalo: '#17191c' },
 };
 
+/** under the satellite pictures: the same places in the colours they have in them, for as long as one isn't taken; light writing on top */
+const SAT = (() => {
+  const each = <K extends string>(o: Record<K, string>, c: string) => Object.fromEntries(Object.keys(o).map((k) => [k, c])) as Record<K, string>, d = PAL.dark, grass = '#4d5b33', stone = '#696a66';
+  return {
+    ...d, outside: '#20261f', land: grass, urban: '#5f6156', forest: '#3f4d2a', forestDense: '#374525', park: grass, water: '#3d5458', waterLine: '#3d5458', airport: stone,
+    lot: { ...each(d.lot, stone), park_building: grass, plaza: stone, cemetery: grass, sports: grass } as Record<string, string>, bld: '#9a9c9b', bldLine: '#7f8180', bldCommercial: '#9a9c9b', bldEdu: '#9a9c9b', bldHealth: '#9a9c9b', bldLandmark: '#a5a49c',
+    casing: each(d.casing, '#5b5e61'), fill: each(d.fill, '#55585c'), tunnelFill: '#4b5148', bridgeCasing: '#6d6f6e', rail: '#6b6256', railDash: '#54503f', subway: '#5a5d60', runway: '#4b4e52', taxiway: '#565a5d', path: '#8b8a80', pathCasing: '#5f6156',
+    text: '#e4e7ea', textStrong: '#ffffff', road: '#f1f3f4', halo: '#1c2022', station: '#dbe8ff', district: '#eceef0', parkText: '#b9e8b4', waterText: '#c4ddf2', highwayText: '#f6e2ae',
+  };
+})();
+
 // px per metre at a given zoom (512 px tiles, Web Mercator at the equator)
 const K = (z: number) => 2 ** z / 78271.517;
 
@@ -86,7 +99,7 @@ export function roadWidth(extra: [number, number, number, number] = [0, 0, 0, 0]
 const CASING: [number, number, number, number] = [0.6, 1.2, 2, 2.6];
 
 export function buildStyle(o: StyleOptions, fontBase: string): StyleSpecification {
-  const p0 = PAL[o.theme], nr = o.neutralRoads ? NEUTRAL[o.theme] : null;
+  const p0 = o.satellite ? SAT : PAL[o.theme], nr = o.neutralRoads && !o.satellite ? NEUTRAL[o.theme] : null;
   const p = nr ? { ...p0, casing: { ...p0.casing, ...nr.casing }, fill: { ...p0.fill, ...nr.fill }, highwayText: nr.highwayText } : p0;
   const font = (w: 'Regular' | 'Medium' | 'SemiBold' | 'Bold') => [`Pretendard ${w}`];
   const vis = (on: boolean) => (on ? 'visible' : 'none') as 'visible' | 'none';
@@ -195,6 +208,8 @@ export function buildStyle(o: StyleOptions, fontBase: string): StyleSpecificatio
     ...railLayers('bridge', ['==', ['get', 'brunnel'], 'bridge'] as unknown as E).map((l) => (l.id === 'bridge-rail' ? { ...l, paint: { ...(l as any).paint, 'line-color': p.rail } } : l)),
     casingLayer('bridge-casing', bridgeRoad, p.bridgeCasing),
     fillLayer('bridge-fill', bridgeRoad, fillColor),
+
+    { id: 'satellite', type: 'raster', source: 'satellite', layout: { visibility: vis(!!o.satellite) }, paint: { 'raster-fade-duration': 250 } },
 
     {
       // one-way arrows only where the direction is confirmed by transit routes or the keep-right rule
@@ -325,7 +340,7 @@ export function buildStyle(o: StyleOptions, fontBase: string): StyleSpecificatio
         'symbol-sort-key': ['get', 'rank'], 'icon-padding': 3,
       },
       paint: {
-        'text-color': ['match', ['get', 'poi'], 'hospital', '#c4433b', 'school', '#6a52b8', 'police', '#3f63c4', 'fire', '#c4543b', 'landmark', '#0d7f79', 'sports', '#2c8a4d', 'cemetery', '#5e7a63', o.theme === 'light' ? '#5f6368' : '#b0b5bd'],
+        'text-color': o.satellite ? p.textStrong : ['match', ['get', 'poi'], 'hospital', '#c4433b', 'school', '#6a52b8', 'police', '#3f63c4', 'fire', '#c4543b', 'landmark', '#0d7f79', 'sports', '#2c8a4d', 'cemetery', '#5e7a63', o.theme === 'light' ? '#5f6368' : '#b0b5bd'],
         'text-halo-color': p.halo, 'text-halo-width': 1.8,
       },
     } as LayerSpecification,
@@ -375,6 +390,8 @@ export function buildStyle(o: StyleOptions, fontBase: string): StyleSpecificatio
       land: empty, water: empty, lots: empty, buildings: empty, roads: { ...empty, promoteId: 'id' } as any, rails: empty, transit: empty, places: empty, roadLabels: empty, grid: empty, contours: empty, selection: empty, districts: empty, route: empty, measure: empty,
       // 512 px tiles stopping at z13 (≈9.5 m/px, finer than the 16 m heightmap): few tiles, one detail level, no seams
       dem: { type: 'raster-dem', tiles: ['csldem://{z}/{x}/{y}'], tileSize: 512, encoding: 'terrarium', minzoom: 7, maxzoom: 13, bounds: [-0.078, -0.078, 0.078, 0.078] },
+      // taken on this computer (street/satellite.ts), with the hour they show; zooms as in there
+      satellite: { type: 'raster', tiles: ['cslsat://13/{z}/{x}/{y}'], tileSize: 512, minzoom: 10, maxzoom: 19, bounds: [-0.0777, -0.0777, 0.0777, 0.0777] },
     },
     sky: o.theme === 'light'
       ? { 'sky-color': '#cfe3f7', 'horizon-color': '#eef3f8', 'fog-color': '#f1f2ee', 'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.85 }

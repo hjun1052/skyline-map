@@ -51,7 +51,7 @@ const kindOf = (c: CityData, name: string) => (/ramp|slip|link/i.test(name) ? 'r
 /** the vehicles with even (0) or odd (1) index */
 const halfOf = (v: SaveVehicles, k: number): SaveVehicles => {
   const idx = [...Array(v.n).keys()].filter((i) => i % 2 === k), pick = <T extends Uint8Array | Uint32Array | Float32Array>(a: T) => a.filter((_, i) => i % 2 === k) as T;
-  return { frame: v.frame, n: idx.length, path: pick(v.path), pathIndex: pick(v.pathIndex), velX: pick(v.velX), velZ: pick(v.velZ), posX: pick(v.posX), posZ: pick(v.posZ), block: pick(v.block), onLine: pick(v.onLine), length: pick(v.length), fleet: v.fleet, work: v.work };
+  return { frame: v.frame, n: idx.length, path: pick(v.path), pathIndex: pick(v.pathIndex), velX: pick(v.velX), velZ: pick(v.velZ), posX: pick(v.posX), posZ: pick(v.posZ), block: pick(v.block), onLine: pick(v.onLine), length: pick(v.length), cars: v.cars, fleet: v.fleet, work: v.work };
 };
 const share = (x: DirFeatures) => { const r = splitDensity(50, x); return x.f.lanes && x.b.lanes ? r.f / (r.f + r.b) : 0.5; };
 
@@ -65,6 +65,9 @@ for (const p of pairs) {
   if (m.filter((x) => x === M.Verified).length < 100) continue; // not this save's export after all
   const t0 = performance.now();
   const veh = readVehicles(sd), paths = readPaths(sd);
+  // every vehicle that can be seen, parked ones too: on the map or flying in, turned by a proper quaternion, of a known kind
+  { const { cars: c } = veh, n = c.prefab.length; if (n <= veh.n) throw new Error(`${n} vehicles to see, ${veh.n} on the road`);
+    for (let i = 0; i < n; i++) if (Math.abs(Math.hypot(...c.turn.subarray(4 * i, 4 * i + 4)) - 1) > 0.01 || Math.abs(c.x[i]) > 15000 || Math.abs(c.z[i]) > 15000 || !(c.y[i] > -100 && c.y[i] < 3000) || c.prefab[i] >= c.names.length) throw new Error(`vehicle ${i} of ${n} is nowhere`); }
   const verified = (id: number) => m[id] === M.Verified;
   const dt = directionalTraffic(c, net, verified, veh, paths);
   ms += performance.now() - t0; saves++;

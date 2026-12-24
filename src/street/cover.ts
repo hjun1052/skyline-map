@@ -83,8 +83,9 @@ export function water(t: Terrain, i: number, j: number, material: T.Material): T
   return m;
 }
 
-export function waterMaterial(colour: number[]): T.Material {
-  const c = new T.Color().setRGB(colour[0] ?? 0.09, colour[1] ?? 0.13, colour[2] ?? 0.15), m = new T.MeshStandardMaterial({ color: c, roughness: 0.06, metalness: 0, transparent: true, envMapIntensity: 5 });
+/** above: seen from straight above, where water shows its own depth, not the sky */
+export function waterMaterial(colour: number[], above = false): T.Material {
+  const c = new T.Color().setRGB(colour[0] ?? 0.09, colour[1] ?? 0.13, colour[2] ?? 0.15), m = new T.MeshStandardMaterial({ color: above ? c.multiplyScalar(0.1) : c, roughness: above ? 1 : 0.06, metalness: 0, transparent: true, envMapIntensity: above ? 0 : 5 });
   m.onBeforeCompile = (s) => {
     s.uniforms.time = shared.time; s.uniforms.glint = shared.glint;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float depth; varying float vDeep; varying vec3 vSpot;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvDeep = depth; vSpot = position;');
@@ -95,7 +96,9 @@ export function waterMaterial(colour: number[]): T.Material {
       float waves(vec2 p) { return bump(p * .35 + time * vec2(.25, .1)) * .9 + bump(p.yx * .9 - time * vec2(.3, .22)) * .4 + bump(p * 2.3 + time * vec2(-.4, .5)) * .16; }`)
       .replace('#include <normal_fragment_maps>', `{ vec2 p = vSpot.xz; float e = .18, far = 1. / (1. + distance(vSpot, cameraPosition) * .02), a = waves(p);
         vec3 up = normalize(vec3((a - waves(p + vec2(e, 0.))) * far * .55 / e * .3, 1., (a - waves(p + vec2(0., e))) * far * .55 / e * .3)); normal = normalize((viewMatrix * vec4(up, 0.)).xyz); }`)
-      .replace('#include <map_fragment>', 'diffuseColor.a = mix(.72, .96, smoothstep(0., 3., vDeep));');
+      .replace('#include <map_fragment>', above ? `{ // mud stirred up in the shallows, streaks of current, a fine ripple
+        vec2 p = vSpot.xz; float slow = bump(p * .0045) * .5 + bump(p.yx * .013 + 7.) * .3 + bump(p * vec2(.05, .021) + 3.) * .2, deep = smoothstep(.5, 13., vDeep + (slow - .5) * 6.);
+        vec3 own = diffuseColor.rgb; own = mix(vec3(.036, .042, .024), own * vec3(.8, 1.05, .95), .25 + .75 * deep) * (.75 + .5 * slow) * (.96 + .08 * bump(p * .55)); diffuseColor.rgb = own; diffuseColor.a = mix(.5, .98, smoothstep(0., 3., vDeep)) * smoothstep(0., .35, vDeep); /* it ends where it is nothing, not at the edge of a square */ }` : 'diffuseColor.a = mix(.72, .96, smoothstep(0., 3., vDeep));');
   };
   return m;
 }

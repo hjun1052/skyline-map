@@ -39,10 +39,12 @@ export interface Net {
   pavement: boolean; gravel: boolean; flatten: boolean; lower: boolean; clip: boolean; follow: boolean; flatJunctions: boolean; clipEnds: boolean; twistEnds: boolean; straightEnds: boolean; bendNodes: boolean; bendSegments: boolean; middleNodes: boolean; crossLanes: boolean; turnCos: number;
   group: number; sameGroupOnly: boolean; tags: string[]; ai: string; service: string; lanes: Lane[]; segments: NetSegment[]; nodes: NetNode[];
 }
-export type Prefab = Building | Prop | Tree | Net;
+/** colours: the four it is painted in, or one */
+export interface Vehicle { kind: 'vehicle'; main: Model | null; lod: Model | null; parts: { model: Model; lod: Model | null }[]; varied: boolean }
+export type Prefab = Building | Prop | Tree | Net | Vehicle;
 export type Kind = Prefab['kind'];
 export interface Ground { tex: Record<'grass' | 'ruined' | 'pavement' | 'gravel' | 'cliff' | 'sand' | 'road', Key | null>; tiling: Record<'grass' | 'ruined' | 'pavement' | 'gravel' | 'cliff' | 'sand', number>; water: number[] }
-export interface Info { game: boolean; prefabs: number; packages: number; themes: number }
+export interface Info { game: boolean; prefabs: number; packages: number; themes: number; assets: string[] /* which Workshop items and assets of one's own */ }
 
 /** a mesh in game coordinates (left-handed, y up); normals and tangents as signed bytes */
 export interface MeshData { pos: Float32Array; normal: Int8Array | null; tangent: Int8Array | null; uv: Float32Array | null; color: Uint8Array | null; index: Uint32Array }

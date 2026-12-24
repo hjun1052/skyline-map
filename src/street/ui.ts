@@ -1,14 +1,15 @@
 // Opening the street view from the map, and the controls around it. Needs a loaded save (where everything stands) and
-// the player's own game on this computer (what it looks like, local/); the 3D part is only fetched when it opens.
+// the player's own game (what it looks like), read from the Steam folder they drop here; the 3D part is only fetched when it opens.
 import { Marker, type Map as GlMap, type MapMouseEvent } from 'maplibre-gl';
 import { fromLngLat, toLngLat } from '../geo';
 import { locale, t } from '../i18n';
 import type { CityScene } from './city';
-import type { Info } from './assets';
+import { findIn, pickFrom, type Found } from './folder';
+import { addFiles, modelInfo } from './models';
+import { detectOS } from '../findfile-os';
 import type { Street } from './view';
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
-const GUIDE = 'https://github.com/hjun1052/skyline-map#street-view-with-your-own-game';
 const KEYS = new Set(['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift']);
 const clock = (h: number) => new Date(2000, 0, 1, Math.floor(h), Math.round((h % 1) * 60)).toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' });
 
@@ -17,6 +18,10 @@ export interface StreetDeps {
   /** the loaded save's in-game date as text; null without a save */
   saveDate: () => string | null;
   openSave: () => void; onOpen: () => void;
+  /** the models come from other files now: what was made with the old ones is of no use */
+  onModels: () => void;
+  /** the start screen is up, where the folder is dropped for the maps in it */
+  atStart: () => boolean; onMaps: (maps: File[]) => void;
 }
 
 export function createStreet(map: GlMap, button: HTMLElement, deps: StreetDeps) {
@@ -29,27 +34,78 @@ export function createStreet(map: GlMap, button: HTMLElement, deps: StreetDeps) 
     map.getCanvas().style.cursor = on ? 'crosshair' : '';
     if (on) deps.toast(t('Click where you want to stand')); else document.getElementById('toast')!.hidden = true;
   }
-  /** what is missing before it can open, said once with the way to get it */
-  function explain(save: boolean) {
+  /** the save is missing: said once, with the way to get it */
+  function explain(title = t('Street view')) {
     const d = document.createElement('dialog');
     d.className = 'card vellum-notice'; d.setAttribute('aria-labelledby', 'svTitle');
-    d.innerHTML = `<h2 id="svTitle">${esc(t('Street view'))}</h2>` + (save
-      ? `<p>${esc(t('Street view shows your city with the models of your own game. For that it needs the save (.crp) this map was exported from.'))}</p>`
-      : `<p>${esc(t('Street view shows your city with the models of your own game and Workshop items. They stay on your computer, so it only works in the copy of Skyline Map you run there.'))}</p>
-        <p class="vn-hint"><a href="${GUIDE}" target="_blank" rel="noopener">${esc(t('How to run it on your computer'))}</a></p>`)
-      + `<div class="vn-actions"><button type="button" class="pill${save ? '' : ' primary'}" data-v="x">${esc(t('Close'))}</button>${save ? `<button type="button" class="pill primary" data-v="save">${esc(t('Choose save file'))}</button>` : ''}</div>`;
+    d.innerHTML = `<h2 id="svTitle">${esc(title)}</h2><p>${esc(t('Street view and satellite pictures show your city with the models of your own game. For that they need the save (.crp) this map was exported from.'))}</p>
+      <div class="vn-actions"><button type="button" class="pill" data-v="x">${esc(t('Close'))}</button><button type="button" class="pill primary" data-v="save">${esc(t('Choose save file'))}</button></div>`;
     document.body.append(d);
     d.onclick = (e) => { const v = (e.target as HTMLElement).closest<HTMLElement>('[data-v]')?.dataset.v; if (v) d.close(); if (v === 'save') deps.openSave(); };
     d.onclose = () => d.remove();
     d.showModal();
   }
-  async function able(): Promise<boolean> {
-    if (deps.saveDate() === null) { explain(true); return false; }
-    // the public site has no such address, or answers it with a page
-    const info = await fetch('/local/info').then((r) => r.ok ? r.json() as Promise<Info> : null).catch(() => null);
-    if (!info?.game) { explain(false); return false; }
+  async function able(title?: string): Promise<boolean> {
+    if (deps.saveDate() === null) { explain(title); return false; }
+    return !!await modelInfo() || askFolder(title);
+  }
+  let give: ((look: Promise<Found>) => void) | null = null;
+  /** asks for the folder with the game; true once its models can be read */
+  function askFolder(title = deps.atStart() ? t('Open your Steam folder') : t('Street view')) {
+    return new Promise<boolean>((done) => {
+      const d = document.createElement('dialog'), here = detectOS() !== null, start = deps.atStart(), lead = start ? t('The maps you exported from the game are in there, and so are the models for street view and satellite pictures.') : t('Street view and satellite pictures show your city with the models of your own game and Workshop items.');
+      d.className = 'card vellum-notice'; d.setAttribute('aria-labelledby', 'svTitle');
+      d.innerHTML = `<h2 id="svTitle">${esc(title)}</h2><p>${esc(lead)}</p>` + (here
+        ? `<button type="button" class="sv-drop" data-v="pick"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8z"/></svg><b>${esc(t('Drop your Steam “steamapps” folder here'))}</b><span>${esc(t('or click to choose it'))}</span></button>
+          <p class="sv-found" role="status" hidden></p>
+          <p class="vn-hint">${esc(t('To find it: in Steam, right-click Cities: Skylines, then Manage, then Browse local files, and go up two folders.'))}</p>
+          <p class="vn-hint">${esc(t('The files are only read in this browser and never sent anywhere, even if your browser calls it an upload.'))}</p>
+          <input type="file" webkitdirectory hidden>`
+        : `<p>${esc(t('For that, open this page on the computer that has the game.'))}</p>`)
+        + `<div class="vn-actions"><button type="button" class="pill" data-v="x">${esc(t('Close'))}</button><button type="button" class="pill primary" data-v="go" hidden>${esc(t('Go on without them'))}</button></div>`;
+      document.body.append(d);
+      const say = d.querySelector<HTMLElement>('.sv-found'), pick = d.querySelector<HTMLInputElement>('input'), go = d.querySelector<HTMLButtonElement>('[data-v="go"]')!;
+      let ready = false, turn = 0;
+      const tell = (s: string, busy = false) => { say!.hidden = false; say!.textContent = s; d.classList.toggle('sv-busy', busy); };
+      give = here ? async (look) => {
+        const mine = ++turn;
+        ready = false; go.hidden = true; tell(t('Reading your game files…'), true);
+        try {
+          const found = await look;
+          if (mine !== turn || !d.open) return;
+          const maps = [...found.keys()].filter((k) => k.startsWith('maps/')).map((k) => { const f = found.get(k)!; found.delete(k); return f; });
+          if (start && (maps.length || found.size)) {
+            // with a part missing, street view and satellite ask for the folder themselves
+            const all = ['game/', 'workshop/'].every((p) => [...found.keys()].some((k) => k.startsWith(p)));
+            if (all) void addFiles(found).then(() => { if (deps.city()) deps.onModels(); }, (e) => console.error(e));
+            if (maps.length) { d.close(); deps.onMaps(maps); } else tell(t('There are no exported maps in this folder. Export your city with the CSLMapView mod first, or choose a .cslmap file.'));
+            return;
+          }
+          const info = await addFiles(found);
+          if (mine !== turn || !d.open) return;
+          if (!info) { tell(found.size ? t('Your Workshop items are here, but not the game itself. Drop its folder too.') : t('Cities: Skylines isn\'t in this folder.')); return; }
+          ready = true;
+          if (info.packages) { d.close(); return; }
+          tell(t('The game is here, but no Workshop items. Anything from the Workshop would be missing: drop the “workshop” folder too, or go on without them.')); go.hidden = false;
+        } catch (e) { console.error(e); if (mine === turn) tell(t('The game files could not be read.')); }
+      } : null;
+      d.onclick = (e) => { const v = (e.target as HTMLElement).closest<HTMLElement>('[data-v]')?.dataset.v; if (v === 'pick') { pick!.click(); tell(t('Reading your game files…')); /* listing a big folder takes the browser a while */ } else if (v) { if (v === 'x') ready = false; d.close(); } };
+      pick?.addEventListener('cancel', () => { say!.hidden = true; });
+      if (pick) pick.onchange = () => { const l = [...pick.files ?? []]; pick.value = ''; give?.(Promise.resolve(pickFrom(l))); };
+      d.onclose = () => { turn++; give = null; d.remove(); done(ready); };
+      d.showModal();
+    });
+  }
+  /** something was dropped on the page: true when that was a folder */
+  function dropped(dt: DataTransfer | null): boolean {
+    const l = [...dt?.items ?? []].map((i) => i.webkitGetAsEntry?.()).filter((e) => !!e);
+    if (!l.some((e) => e.isDirectory)) return false;
+    if (!give && !document.querySelector('dialog[open]')) void askFolder().then((ok) => { if (ok) { close(); deps.onModels(); deps.toast(t('Your game\'s models are ready')); } });
+    give?.(findIn(l));
     return true;
   }
+  /** where everything stands; null when the save doesn't tell (a .skysave has no buildings, props and trees to place) */
+  const scene = () => new Promise<(CityScene & { terrainSize: number }) | null>((ok) => { answers.set(++ask, ok as (r: unknown) => void); deps.worker.postMessage({ type: 'scenery', id: ask }); }).then((s): CityScene | null => { if (!s) return null; const { terrainSize, ...rest } = s; return { ...rest, size: terrainSize }; });
 
   async function enter(ll: [number, number]) {
     if (root || !(await able()) || root) return;
@@ -69,11 +125,11 @@ export function createStreet(map: GlMap, button: HTMLElement, deps: StreetDeps) 
     el.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Escape') close(); }; // until there is something to walk through
     let street: Street;
     try {
-      const [mod, s] = await Promise.all([import('./view'), new Promise<unknown>((ok) => { answers.set(++ask, ok); deps.worker.postMessage({ type: 'scenery', id: ask }); })]);
+      const [mod, s] = await Promise.all([import('./view'), scene()]);
       if (gone()) return;
-      if (!s) { close(); explain(true); return; } // a .skysave has no buildings, props and trees to place
-      const { terrainSize, ...rest } = s as CityScene & { terrainSize: number };
-      street = view = new mod.Street($('.sv-view'), { ...rest, size: terrainSize }, { x, z, heading: map.getBearing() * Math.PI / 180, hour }, () => status(), () => follow());
+      if (!s) { close(); explain(); return; }
+      street = view = new mod.Street($('.sv-view'), s, { x, z, heading: map.getBearing() * Math.PI / 180, hour }, () => status(), () => follow());
+      street.canvas.addEventListener('webglcontextlost', () => { if (!gone()) { close(); deps.toast(t('Street view could not be opened')); } }); // the models are only there
       if (!await street.open()) { close(); deps.toast(t('There is no street here')); return; }
     } catch (e) {
       console.error(e);
@@ -176,7 +232,7 @@ export function createStreet(map: GlMap, button: HTMLElement, deps: StreetDeps) 
   window.addEventListener('keydown', (e) => { if (picking && e.key === 'Escape') pick(false); });
 
   return {
-    enter, close,
+    enter, close, able, scene, explain, dropped, askFolder,
     isOpen: () => !!root,
     /** the map was clicked: true when that chose where to stand */
     click(e: MapMouseEvent) { if (!picking) return false; void enter([e.lngLat.lng, e.lngLat.lat]); return true; },
