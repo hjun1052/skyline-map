@@ -2,6 +2,7 @@
 // and drops what is left behind.
 import * as T from 'three';
 import type { Scenery } from '../sim/scenery';
+import { ROAD_FALLBACK } from './keep';
 import { dataOf, groundOf, prefabsOf } from './models';
 import { unpackMesh, unpackTexture, type Building, type Kind, type Mat, type MeshData, type Model, type Net, type Prefab, type Prop, type Tree, type Vehicle } from './assets';
 import { levelled, paint, rawHeight, waterLevel, type Lot, type Strip, type Terrain } from './ground';
@@ -56,7 +57,6 @@ const linear = (c: number[] | undefined): [number, number, number] => { const v 
 const GONE = 2 | 0x80000 | 0x8000000, COLLAPSED = 0x400000;
 /** AI kinds with nothing to see from the street: routes, pipes, tunnels */
 const UNSEEN = /TransportLine|TransportPath|TourLine|WaterPipe|ShipPath|FlightPath|CargoPath|Tunnel|ConnectionAI/;
-const ROAD_FALLBACK: [RegExp, string][] = [[/highway/i, 'Highway'], [/large|six|eight|8l|6l/i, 'Large Road'], [/medium|avenue|four|4l/i, 'Medium Road'], [/gravel|dirt/i, 'Gravel Road'], [/road|street|lane|alley|2l|3l/i, 'Basic Road']];
 
 /** trees have a layer of their own: windows don't reflect the ones close by, which would show up in every far tower */
 export const LEAVES = 1;

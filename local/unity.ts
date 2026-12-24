@@ -2,6 +2,7 @@
 // meshes, materials and textures. Read-only, and nothing is copied out of the game folder: callers hand the bytes to
 // the browser on the same computer.
 import { base, latin, text, view, type Bytes, type Disk } from './disk';
+import { cutTexture } from '../src/street/assets';
 
 /** little-endian cursor over one object's bytes */
 export class Cur {
@@ -17,13 +18,6 @@ export class Cur {
   count(size = 1) { const n = this.i32(); if (n < 0 || n * size > this.b.length - this.p) throw new Error(`bad length ${n}`); return n; }
   str() { const n = this.count(); const s = text(this.b, this.p, this.p + n); this.p += n; this.align(); return s; }
   bytes(n: number) { if (n < 0 || this.p + n > this.b.length) throw new Error('past the end'); const v = this.b.subarray(this.p, this.p + n); this.p += n; return v; }
-}
-
-/** The levels of a block-compressed texture (kind 1 or 2) that are at most `max` pixels wide and high, or its last: how many bytes come before them, and their size */
-export function smaller(kind: number, w: number, h: number, mips: number, max: number) {
-  let skip = 0;
-  for (; mips > 1 && Math.max(w, h) > max; mips--) { skip += Math.max(1, (w + 3) >> 2) * Math.max(1, (h + 3) >> 2) * (kind === 1 ? 8 : 16); w = Math.max(1, w >> 1); h = Math.max(1, h >> 1); }
-  return { skip, w, h, mips };
 }
 
 /** a reference to an object: the file that holds it and its id there */
@@ -343,7 +337,7 @@ export class UnityGame {
     let w = c.i32(), h = c.i32(); c.p += 4;
     const format = c.i32(); let mips = c.i32(), skip = 0;
     const kind = format === 10 ? 1 : format === 12 ? 2 : 0;
-    if (kind) ({ skip, w, h, mips } = smaller(kind, w, h, mips, max));
+    if (kind) ({ skip, w, h, mips } = cutTexture(kind, w, h, mips, max));
     c.p += 4 + 8 + 16 + 8;
     let data: Uint8Array = c.bytes(c.count());
     if (!data.length) {

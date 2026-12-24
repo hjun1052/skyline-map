@@ -26,6 +26,10 @@ import { createSatellite, liftOverlays } from './street/satellite';
 import { mouseScrollRows } from './hscroll';
 import { mountFindFile } from './findfile';
 import { detectOS } from './findfile-os';
+import { keptSize } from './street/keep';
+import { forgetKept } from './street/models';
+import { saveOf } from './street/folder';
+import { exportTime } from './history';
 import { listRecent, rememberMap, rememberSave, forget, recentId, type Recent, type MapFormat } from './recent';
 import { loadContext, saveContext, sanitizeContext, type CityContext } from './context';
 import { showDistrictGlow, clearDistrictGlow } from './district-glow';
@@ -290,6 +294,7 @@ function showCity(city: BuiltCity) {
     void rememberMap(format, city.meta.name, p.file, city.meta.generated, p.blob);
     if (p.save) void sim.load(new File([p.save.blob], p.save.file));
   }
+  finding = findSave();
   console.info(`[atlas] ${city.meta.name} ready in ${Math.round(performance.now() - loadT0)} ms`, city.meta.stats);
 }
 
@@ -326,7 +331,14 @@ function showMaps(dir: string, maps: { file: string; size: number; mtime: number
   };
   box.onkeydown = (e) => { if (e.key === 'Enter') (e.target as HTMLElement).click(); };
 }
-let steamMaps: File[] = [];
+let steamMaps: File[] = [], saves: File[] = [], finding: Promise<void> = Promise.resolve();
+/** loads the save the open map was exported with, when it is in the folder that was dropped and none is loaded */
+async function findSave() {
+  await sim.settled();
+  const city = state.city, f = city && sim.saveDate() === null && await saveOf(saves, city.meta.name, exportTime(city.meta.generated));
+  // another map, or a save chosen by hand while this one was looked for, comes first
+  if (f && city === state.city && !sim.busy() && sim.saveDate() === null) void sim.load(f);
+}
 /** the maps of the folder that was dropped or chosen on the start screen */
 function showSteamMaps() {
   if (!steamMaps.length) return;
@@ -346,9 +358,10 @@ async function loadLocalList() {
   } catch { /* static hosting: no local listing */ }
 }
 
+const forgetModels = () => { satellite.reset(); leaveSatellite(); return forgetKept(); };
 const fmtDate = (ms: number) => new Date(ms).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' });
 async function renderRecent() {
-  const box = $('recentMaps'), list = await listRecent();
+  const box = $('recentMaps'), [list, models] = await Promise.all([listRecent(), keptSize()]);
   box.hidden = !list.length;
   // a first visit has no cities yet: a shorter top, so "Need your file?" shows above the fold
   $('startHero').classList.toggle('first', !list.length);
@@ -372,11 +385,13 @@ async function renderRecent() {
       <ul class="recent-list${rest.length > 2 ? ' two' : ''}">${rest.map((r, i) => `<li class="recent-city">
         <button type="button" class="recent-open" data-recent="${esc(r.id)}"><span class="mini" style="background:${palette[(i + 1) % palette.length]}" aria-hidden="true">${initial(r)}</span><span class="recent-text"><span class="recent-cname">${esc(r.name)}</span><span class="recent-cwhen">${meta(r)}</span></span></button>
         ${forgetBtn(r, ' small')}</li>`).join('')}</ul></div>` : ''}
-    <p class="recent-note">${esc(t('Kept in this browser only. Forget a city to remove it.'))}</p>`;
+    <p class="recent-note">${esc(t('Kept in this browser only. Forget a city to remove it.'))}</p>
+    ${models ? `<p class="recent-note">${esc(t('Models from your game, for street view and satellite: {size}.', { size: models < 1e9 ? `${Math.ceil(models / 1e6)} MB` : `${fmtFixed(models / 1e9, 1)} GB` }))} <button type="button" class="recent-models" data-models>${esc(t('Remove'))}</button></p>` : ''}`;
   box.onclick = async (e) => {
     const el = e.target as HTMLElement;
     const f = (el.closest('[data-forget]') as HTMLElement | null)?.dataset.forget;
-    if (f !== undefined) { e.stopPropagation(); await forget(f); return renderRecent(); }
+    if (f !== undefined) { e.stopPropagation(); await forget(f); if (list.length < 2) await forgetModels(); return renderRecent(); }
+    if (el.closest('[data-models]')) { await forgetModels(); return renderRecent(); }
     const n = (el.closest('[data-recent]') as HTMLElement | null)?.dataset.recent;
     const r = n !== undefined && list.find((x) => x.id === n);
     if (r) void openRecent(r);
@@ -815,7 +830,7 @@ const sim = createSim(map, {
   worker, toast, city: () => state.city,
   onRules: () => dir.rulesChanged(),
   // a save was loaded, replaced or cleared: panels, the cycling chip and layer follow it
-  onData: () => { satellite.reset(); leaveSatellite(); syncUi(); if (state.city) renderDrawer(state.city); if (!$('panel').hidden) panelRefresh?.(); },
+  onData: () => { street.newSave(); satellite.reset(); leaveSatellite(); syncUi(); if (state.city) renderDrawer(state.city); if (!$('panel').hidden) panelRefresh?.(); },
   onLoaded: (f) => { if (state.recentId) void rememberSave(state.recentId, f.name, f); }, // the entry of the map it was loaded on
   context: async () => (state.city ? loadContext(state.city.meta.name) : null),
   onTrafficStyle: (s) => setTrafficStyle(s),
@@ -835,8 +850,11 @@ const sim = createSim(map, {
   selectLine: (id) => selectLine(id, true),
   onOpen: () => { closeDrawer(); closePanel(); hideCtx(); if (dir.isOpen()) dir.close(); if (reach.isActive()) reach.close(); if (measure.isActive()) measure.close(); if (timelapse.isActive()) timelapse.close(); discoveries.close(); closure.close(); },
 });
+/** resolves once a save on its way is there, or has failed */
+async function saveIn() { await finding; await sim.settled(); }
 const street = createStreet(map, $('streetBtn'), {
-  worker, toast, city: () => state.city?.meta.name ?? null, saveDate: () => sim.saveDate(), openSave: () => sim.pick(), onModels: () => { satellite.reset(); leaveSatellite(); },
+  worker, toast, city: () => state.city?.meta.name ?? null, saved: saveIn, saveDate: () => sim.saveDate(), openSave: () => sim.pick(), onModels: () => { satellite.reset(); leaveSatellite(); },
+  onSaves: (l) => { saves = l; if (state.city) finding = findSave(); },
   atStart: () => !$('welcome').hidden, onMaps: (maps) => { steamMaps = maps; showSteamMaps(); $('localMaps').scrollIntoView({ block: 'center', behavior: 'smooth' }); $('localMaps').querySelector<HTMLElement>('.city-row')?.focus({ preventScroll: true }); },
   onOpen: () => { sim.close(); closeDrawer(); closePanel(); hideCtx(); if (dir.isOpen()) dir.close(); if (reach.isActive()) reach.close(); if (measure.isActive()) measure.close(); if (timelapse.isActive()) timelapse.close(); discoveries.close(); closure.close(); },
 });
@@ -845,8 +863,10 @@ const baseLayers = new Set((currentStyle.layers as LayerSpecification[]).map((l)
 /** what lies over the map's areas (traffic, contours, travel times) goes over the satellite pictures too */
 function lift() { if (state.mode === 'satellite' || lifted.size) liftOverlays(map, baseLayers, state.mode === 'satellite', lifted); }
 map.on('styledata', lift);
+let wanted: Mode | null = null;
 async function setMode(m: Mode) {
-  if (m === 'satellite') { if (state.mode === m || !await satellite.enter()) return; } else satellite.off();
+  wanted = m;
+  if (m === 'satellite') { await saveIn(); if (wanted !== m || state.mode === m || !await satellite.enter()) return; } else satellite.off();
   state.mode = m; applyStyle();
 }
 function leaveSatellite() { if (state.mode === 'satellite') void setMode('map'); }

@@ -44,14 +44,14 @@ export interface Vehicle { kind: 'vehicle'; main: Model | null; lod: Model | nul
 export type Prefab = Building | Prop | Tree | Net | Vehicle;
 export type Kind = Prefab['kind'];
 export interface Ground { tex: Record<'grass' | 'ruined' | 'pavement' | 'gravel' | 'cliff' | 'sand' | 'road', Key | null>; tiling: Record<'grass' | 'ruined' | 'pavement' | 'gravel' | 'cliff' | 'sand', number>; water: number[] }
-export interface Info { game: boolean; prefabs: number; packages: number; themes: number; assets: string[] /* which Workshop items and assets of one's own */ }
+export interface Info { game: boolean; prefabs: number; packages: number; themes: number; assets: string[] /* which Workshop items and assets of one's own */; without?: number /* so many kinds of things are not there though the game has them: pictures taken now are not for later */ }
 
 /** a mesh in game coordinates (left-handed, y up); normals and tangents as signed bytes */
 export interface MeshData { pos: Float32Array; normal: Int8Array | null; tangent: Int8Array | null; uv: Float32Array | null; color: Uint8Array | null; index: Uint32Array }
 /** kind: 0 RGBA8, 1 DXT1, 2 DXT5, 3 an image file */
 export interface TextureData { kind: 0 | 1 | 2 | 3; w: number; h: number; mips: number; data: Uint8Array }
 
-const HEAD = 16;
+export const HEAD = 16;
 export function packMesh(m: { pos: Float32Array; normal: Float32Array | null; tangent: Float32Array | null; uv: Float32Array | null; color: Uint8Array | null; index: Uint32Array }): Uint8Array {
   const v = m.pos.length / 3;
   for (const i of m.index) if (i < 0 || i >= v) throw new Error('triangle outside the mesh');
@@ -77,6 +77,12 @@ export function unpackMesh(b: ArrayBuffer): MeshData {
     pos: take(1, (at) => new Float32Array(b, at, 3 * v), 12 * v)!, normal: take(f & 1, (at) => new Int8Array(b, at, 4 * v), 4 * v), tangent: take(f & 2, (at) => new Int8Array(b, at, 4 * v), 4 * v),
     uv: take(f & 4, (at) => new Float32Array(b, at, 2 * v), 8 * v), color: take(f & 8, (at) => new Uint8Array(b, at, 4 * v), 4 * v), index: new Uint32Array(b, p, i),
   };
+}
+/** The levels of a block-compressed texture (kind 1 or 2) that are at most `max` pixels wide and high, or its last: how many bytes come before them, and their size */
+export function cutTexture(kind: number, w: number, h: number, mips: number, max: number) {
+  let skip = 0;
+  for (; mips > 1 && Math.max(w, h) > max; mips--) { skip += Math.max(1, (w + 3) >> 2) * Math.max(1, (h + 3) >> 2) * (kind === 1 ? 8 : 16); w = Math.max(1, w >> 1); h = Math.max(1, h >> 1); }
+  return { skip, w, h, mips };
 }
 export function packTexture(t: TextureData): Uint8Array {
   const out = new Uint8Array(HEAD + t.data.length);

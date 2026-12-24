@@ -4,14 +4,14 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { inBlocks } from '../local/disk.ts';
-import { smaller } from '../local/unity.ts';
 import { localHandler } from '../local/handler.ts';
 import { momTrack, parts, readObj, track } from '../local/mom.ts';
 import { parseCity } from '../src/parse.ts';
 import type { SaveNet } from '../src/sim/net.ts';
-import { packMesh, packTexture, unpackMesh, unpackTexture, type Building, type Net } from '../src/street/assets.ts';
+import { cutTexture, packMesh, packTexture, unpackMesh, unpackTexture, type Building, type Net } from '../src/street/assets.ts';
 import { City, type CityScene } from '../src/street/city.ts';
-import { diskOf, findIn, pickFrom } from '../src/street/folder.ts';
+import { diskOf, findIn, pickFrom, saveOf } from '../src/street/folder.ts';
+import { forgetGame, keepCity, keptData, lacking, needed, packed, partsOf, placesIn, unzip, zip } from '../src/street/keep.ts';
 import { levelled, rawHeight, waterLevel, type Terrain } from '../src/street/ground.ts';
 import { ShaderChunk } from 'three';
 import { geometry } from '../src/street/materials.ts';
@@ -143,6 +143,55 @@ try {
   assert.equal((await ask('/local/info', 'evil.example'))[0], 403, 'another site\'s name'); assert.equal((await ask('/local/info', 'localhost.evil.example'))[0], 403);
   assert.equal((await ask('/local/data/..%2f..%2fetc%2fpasswd'))[0], 404); assert.equal((await ask('/index.html'))[0], 299, 'other pages pass through');
 } finally { server.close(); }
+// ---- a map finds its save: the same city, saved within moments of the export
+{
+  const str = (v: string) => { const b = new TextEncoder().encode(v); return [b.length, ...b]; }, num = (n: number, size: number) => { const b = new DataView(new ArrayBuffer(8)); b.setBigInt64(0, BigInt(n), true); return [...new Uint8Array(b.buffer, 0, size)]; };
+  const save = (name: string, city: string, at: number) => {
+    const meta = [0, ...str('SaveGameMetaData, x'), ...str('m'), ...num(1, 4), 0, ...str('System.String, y'), ...str('cityName'), ...str(city)], pad = 100000; // what is before it is not read
+    return new File([Uint8Array.from([...new TextEncoder().encode('CRAP'), 6, 0, ...str('p'), ...str(''), ...num(1, 4), ...str('m'), ...num(1, 4), ...num(0, 8), ...str('m'), ...str(''), ...num(101, 4), ...num(pad, 8), ...num(meta.length, 8)]), new Uint8Array(pad), Uint8Array.from(meta)].reduce<BlobPart[]>((l, b, k) => { l.push(k === 1 ? b.subarray((l[0] as Uint8Array).length) : b); return l; }, []), name, { lastModified: at });
+  };
+  const at = Date.parse('12/3/2026 2:58:25 PM'), min = 60_000, saves = [save('other', 'Two', at + 1000), save('later', 'One', at + 5 * min), save('mine', 'One', at + 3000), save('old', 'One', at - 60 * min), new File(['x'], 'broken', { lastModified: at })];
+  assert.equal((await saveOf(saves, 'One', at))?.name, 'mine'); assert.equal((await saveOf(saves, 'Two', at))?.name, 'other'); assert.equal(await saveOf(saves, 'One', at + 40 * min), null, 'too far apart'); assert.equal(await saveOf(saves, 'Three', at), null); assert.equal(await saveOf(saves, 'One', NaN), null);
+  assert.equal((await saveOf([save('é', 'Cafe\u0301', at)], 'Caf\u00e9', at))?.name, 'é');
+}
+// ---- what is kept of the game: packed, compressed, and the same when it comes back, at any sharpness
+{
+  const levels = Uint8Array.from({ length: 32 * 32 / 2 + 16 * 16 / 2 + 8 * 8 / 2 + 8 + 8 + 8 }, (_, i) => i * 31), tex = packTexture({ kind: 1, w: 32, h: 32, mips: 6, data: levels }), image = packTexture({ kind: 3, w: 0, h: 0, mips: 1, data: levels.slice(0, 50) });
+  const pieces: [string, ArrayBuffer][] = []; for (const [n, b] of [['t', tex], ['i', image], ['empty', new Uint8Array(0)]] as const) pieces.push([n, await zip(b.slice().buffer)]);
+  const at = placesIn([packed([['t', new Uint8Array(3)]]), packed(pieces)]), piece = (n: string) => { const p = at.get(n)!; return p.blob.slice(p.at, p.end); };
+  assert.deepEqual(new Uint8Array(await unzip(piece('t'))), tex, 'the later one counts'); assert.deepEqual(new Uint8Array(await unzip(piece('i'), 16)), image); assert.equal((await unzip(piece('empty'))).byteLength, 0);
+  for (const max of [64, 32, 16, 8, 1]) { const { skip, ...size } = cutTexture(1, 32, 32, 6, max); assert.deepEqual(unpackTexture(await unzip(piece('t'), max)), { kind: 1, ...size, data: levels.subarray(skip) }, `at most ${max}`); }
+  const mat = { shader: '', tex: { _MainTex: 'a' }, color: { _Color: [1, 1, 1, 1] }, float: {} }, model = (mesh: string) => ({ mesh, mat });
+  const house = { kind: 'building', main: model('m1'), lod: null, parts: [{ model: model('m2'), lod: model('m3'), flags: [0, 0, 0, 0], pos: [0, 0, 0], angle: 0 }], items: [{ prop: 'Lamp' }, { tree: 'Oak' }], surfaces: [1, 2], paved: [[1, 2]] } as unknown as Building;
+  assert.deepEqual([partsOf(house).models.map((m) => m.mesh), partsOf(house).items], [['m1', 'm2', 'm3'], ['prop/Lamp', 'tree/Oak']]); assert.deepEqual(partsOf({ kind: 'tree', main: null, variations: [{ name: 'Fir', prob: 5 }] } as never).items, ['tree/Fir']); assert.deepEqual(partsOf(null).items, []);
+  const names = ['gone', 'Used', null], scene = { buildings: { prefab: [1, 0, 2], flags: [1, 0, 1], prefabNames: names }, net: { segPrefab: [1], segFlags: [1], prefabNames: names, segTree: new Map([[1, 'Elm']]) }, props: { prefab: [1], names }, trees: { prefab: [], names }, cars: null } as never;
+  assert.deepEqual(needed(scene).filter((n) => !/Road|Highway/.test(n)), ['building/Used', 'net/Used', 'prop/Used', 'tree/Elm']); assert.ok(needed(scene).includes('net/Basic Road Elevated'), 'and what stands in for a lost road');
+}
+// ---- a city is kept whole or not at all, also when it is removed or the disk fills up in the middle of it
+{
+  const rows = new Map<number, unknown>(); let last = 0, full = false, added = () => {};
+  const answer = <R>(result: R) => { const r = { result } as { result: R; onsuccess?: (e: object) => void }; queueMicrotask(() => r.onsuccess?.({ target: r })); return r; };
+  const transaction = () => {
+    let refused = false;
+    const tx = { oncomplete: () => {}, onabort: () => {}, objectStore: () => ({ getAll: () => answer([...rows.values()]), clear: () => rows.clear(), delete: (id: number) => rows.delete(id), add: (row: unknown) => { const id = ++last; if (full) refused = true; else { rows.set(id, row); setTimeout(added); } return answer(id); } }) };
+    setTimeout(() => refused ? tx.onabort() : tx.oncomplete()); return tx;
+  }, base = { close() {}, transaction };
+  Object.assign(globalThis, { indexedDB: { open: () => answer(base) } });
+  const model = { mesh: 'm|1', mat: { shader: '', tex: { _MainTex: 't|1' }, color: {}, float: {} } }, bytes = (k: string) => new TextEncoder().encode(k).slice().buffer;
+  const scene = (...names: string[]) => ({ environment: 'Sunny', buildings: { prefab: names.map((_, i) => i), flags: names.map(() => 1), prefabNames: names }, net: { segPrefab: [], segFlags: [], prefabNames: [], segTree: new Map() }, props: { prefab: [], names: [] }, trees: { prefab: [], names: [] }, cars: null }) as never;
+  const from = (data: (k: string) => Promise<ArrayBuffer>, stamp = 'a') => ({ info: { game: true, prefabs: 1, packages: 1, themes: 1, assets: [] }, stamp, data, ground: async () => ({ tex: { grass: 't|g' }, tiling: {}, water: [] }) as never, prefabs: async (l: string[]) => l.map((n) => n === 'building/House' ? { kind: 'building', main: model, parts: [], items: [] } as unknown as Building : null) });
+  const never = () => false, read = async (k: string) => zip(bytes(k)), big = async () => new ArrayBuffer(9 << 20);
+  assert.equal(await lacking(scene('House')), null, 'nothing yet');
+  assert.ok(await keepCity(scene('House'), from(read), never) > 0); assert.equal(await lacking(scene('House')), 0); assert.equal(await lacking(scene('House', 'New', 'Newer')), 2);
+  assert.equal(new TextDecoder().decode(await unzip(await keptData('m|1'))), 'm|1'); await assert.rejects(keptData('m|2'));
+  assert.equal(await keepCity(scene('House'), from(() => assert.fail('it is here already')), never), 0);
+  await keepCity(scene('House'), from(read, 'b'), never); assert.equal(rows.size, 2, 'after an update of the game nothing old is left');
+  await forgetGame(); assert.equal(await lacking(scene('House')), null);
+  let once = false; assert.equal(await keepCity(scene('House'), from(async () => { if (!once) { once = true; await forgetGame(); } return big(); }), never), 0); assert.equal(rows.size, 0, 'removed while a piece was read');
+  added = () => { added = () => {}; void forgetGame(); }; assert.equal(await keepCity(scene('House'), from(read), never), 0); assert.equal(rows.size, 0, 'removed while the last pieces were written');
+  full = true; await assert.rejects(keepCity(scene('House'), from(big), never), /not written/); full = false; assert.equal(rows.size, 0, 'no room');
+  Reflect.deleteProperty(globalThis, 'indexedDB');
+}
 // ---- the folder dropped on the page: the game, its Workshop items and own assets are found, other games are not looked at
 {
   type Dir = { [name: string]: Dir | string };
@@ -162,7 +211,9 @@ try {
   assert.deepEqual(await look('Steam', { steamapps: steam }), all); assert.deepEqual(await look('workshop', steam.workshop as Dir), all.slice(6)); assert.deepEqual(await look('255710', items), all.slice(6));
   assert.deepEqual(await look('Cities_Skylines', { 'Cities.app': { Contents: { Resources: { Data: data } } } }), game); assert.deepEqual(await look('Cities.app', { Contents: { Resources: { Data: data } } }), game);
   assert.deepEqual(await look('Cities_Data', data), game); assert.deepEqual(await look('Data', data), game); assert.deepEqual(await look('Other_Data', data), [], 'another game');
-  assert.deepEqual(await look('Cities_Skylines', { Addons: { Assets: { 'mine.crp': 'm' } } }), ['addons/mine.crp']);
+  const mine: Dir = { Cities_Skylines: { Addons: { Assets: { 'mine.crp': 'm' } }, Saves: { 'one.crp': 's', 'one.png': 'p' }, Maps: { 'm.crp': 'no' } } }, own = ['addons/mine.crp', 'saves/one.crp'];
+  assert.deepEqual(await look('Cities_Skylines', mine.Cities_Skylines as Dir), own); assert.deepEqual(await look('Saves', (mine.Cities_Skylines as Dir).Saves as Dir), own.slice(1));
+  assert.deepEqual(await look('Application Support', { Steam: { steamapps: steam }, 'Colossal Order': mine, Another: { Saves: { 'x.crp': 'no' } } }), [...own, ...all].sort(), 'everything in one');
   assert.deepEqual(await look('CSLMapView', exports), maps.slice(0, 2)); assert.deepEqual(await look('Cities_Skylines', { CSLMapView: exports }), maps.slice(0, 2));
   // chosen instead of dropped: a list of every file
   const flat: File[] = [], walk = (at: string, d: Dir) => { for (const [n, v] of Object.entries(d)) if (typeof v === 'string') flat.push(Object.defineProperty(new File([v], n), 'webkitRelativePath', { value: `${at}/${n}` })); else walk(`${at}/${n}`, v); };
@@ -175,8 +226,8 @@ try {
   assert.throws(() => parts.read(199999, 2)); assert.throws(() => parts.read(-1, 2));
 }
 // ---- only the sizes of a texture that will show are read
-assert.deepEqual(smaller(1, 1024, 512, 11, 512), { skip: 1024 * 512 / 2, w: 512, h: 256, mips: 10 }); assert.deepEqual(smaller(2, 8, 8, 4, 2), { skip: 64 + 16, w: 2, h: 2, mips: 2 });
-assert.deepEqual(smaller(1, 256, 256, 9, 512), { skip: 0, w: 256, h: 256, mips: 9 }); assert.equal(smaller(1, 2048, 2048, 1, 512).skip, 0, 'there is nothing smaller');
+assert.deepEqual(cutTexture(1, 1024, 512, 11, 512), { skip: 1024 * 512 / 2, w: 512, h: 256, mips: 10 }); assert.deepEqual(cutTexture(2, 8, 8, 4, 2), { skip: 64 + 16, w: 2, h: 2, mips: 2 });
+assert.deepEqual(cutTexture(1, 256, 256, 9, 512), { skip: 0, w: 256, h: 256, mips: 9 }); assert.equal(cutTexture(1, 2048, 2048, 1, 512).skip, 0, 'there is nothing smaller');
 // ---- what is around the screen: a ring, the middle from closer up, all of it from further away
 {
   const screen = [[5, 5], [6, 5], [5, 6], [6, 6]].map(([x, y]) => ({ z: 16, x: 32000 + x, y: 32000 + y })), l = around(screen), of = (z: number) => l.filter((a) => a.z === z);
