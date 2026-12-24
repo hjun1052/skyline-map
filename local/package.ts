@@ -1,7 +1,8 @@
 // Reads Workshop asset packages (.crp) the player is subscribed to: prefab objects with their fields by name, meshes,
 // materials and textures. The save readers in src/sim use the same container; this one reads what assets put in it.
 import { latin, text, view, type Bytes, type Disk } from './disk';
-import { smaller, type Fields, type Material, type Mesh, type Texture } from './unity';
+import { cutTexture } from '../src/street/assets';
+import type { Fields, Material, Mesh, Texture } from './unity';
 
 export interface Entry { name: string; checksum: string; type: number; offset: number; size: number }
 export interface Component { type: string; mesh?: string; mats?: string[]; fields?: Fields }
@@ -229,7 +230,7 @@ export class Package {
     if (e && e.size > 1 << 17 && max < Infinity) {
       const r = open(4096), n = r.i32(), at = r.p + 128, d = r.bytes(128), v = view(d), four = latin(d, 84, 88), kind = four === 'DXT1' ? 1 : four === 'DXT5' ? 2 : 0;
       if (d.length === 128 && latin(d, 0, 4) === 'DDS ' && kind && at - 128 + n <= e.size) {
-        const { skip, ...rest } = smaller(kind, v.getUint32(16, true), v.getUint32(12, true), Math.max(1, v.getUint32(28, true)), max);
+        const { skip, ...rest } = cutTexture(kind, v.getUint32(16, true), v.getUint32(12, true), Math.max(1, v.getUint32(28, true)), max);
         if (skip < n - 128) return { kind, ...rest, data: this.bytes.read(e.offset + at + skip, n - 128 - skip) };
       }
     }
