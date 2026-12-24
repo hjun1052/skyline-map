@@ -44,7 +44,7 @@ export function createStreet(map: GlMap, button: HTMLElement, deps: StreetDeps) 
   function explain(title = t('Street view')) {
     const d = document.createElement('dialog');
     d.className = 'card vellum-notice'; d.setAttribute('aria-labelledby', 'svTitle');
-    d.innerHTML = `<h2 id="svTitle">${esc(title)}</h2><p>${esc(t('Street view and satellite pictures show your city with the models of your own game. For that they need the save (.crp) this map was exported from.'))}</p>
+    d.innerHTML = `<h2 id="svTitle">${esc(title)}</h2><p>${esc(t('Street view, satellite pictures and the 3D map show your city with the models of your own game. For that they need the save (.crp) this map was exported from.'))}</p>
       <div class="vn-actions"><button type="button" class="pill" data-v="x">${esc(t('Close'))}</button><button type="button" class="pill primary" data-v="save">${esc(t('Choose save file'))}</button></div>`;
     document.body.append(d);
     d.onclick = (e) => { const v = (e.target as HTMLElement).closest<HTMLElement>('[data-v]')?.dataset.v; if (v) d.close(); if (v === 'save') deps.openSave(); };
@@ -77,7 +77,7 @@ export function createStreet(map: GlMap, button: HTMLElement, deps: StreetDeps) 
   /** asks for the folder with the game; true once its models can be read. lack: so many kinds of things are not among those that were kept */
   function askFolder(title = deps.atStart() ? t('Open your Steam folder') : t('Street view'), lack = 0) {
     return new Promise<boolean>((done) => {
-      const d = document.createElement('dialog'), os = detectOS(), here = os !== null, start = deps.atStart(), lead = lack ? t('Kinds of objects in this city that are not kept in this browser yet: {n}. Drop the folder once more to add them, or go on without them.', { n: lack }) : start ? t('The maps you exported from the game are in there, and so are the models for street view and satellite pictures.') : t('Street view and satellite pictures show your city with the models of your own game and Workshop items.');
+      const d = document.createElement('dialog'), os = detectOS(), here = os !== null, start = deps.atStart(), lead = lack ? t('Kinds of objects in this city that are not kept in this browser yet: {n}. Drop the folder once more to add them, or go on without them.', { n: lack }) : start ? t('The maps you exported from the game are in there, and so are the models for street view and satellite pictures.') : t('Street view, satellite pictures and the 3D map show your city with the models of your own game and Workshop items.');
       d.className = 'card vellum-notice'; d.setAttribute('aria-labelledby', 'svTitle');
       d.innerHTML = `<h2 id="svTitle">${esc(title)}</h2><p>${esc(lead)}</p>` + (here
         ? `<button type="button" class="sv-drop" data-v="pick"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8z"/></svg><b>${esc(os === 'mac' ? t('Drop your “Application Support” folder here') : t('Drop your Steam “steamapps” folder here'))}</b><span>${esc(os === 'mac' ? t('or click to choose Steam\'s “steamapps” folder') : t('or click to choose it'))}</span></button>

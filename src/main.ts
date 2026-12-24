@@ -6,7 +6,7 @@ import './app.css';
 import './consent';
 import mlWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { buildStyle, SOURCE_KEYS, type StyleOptions } from './style';
-import { registerDemProtocol, setDem } from './dem';
+import { elevationAt, registerDemProtocol, setDem } from './dem';
 import { addIcons, iconDataUrl } from './icons';
 import type { BuiltCity, SearchEntry, FC } from './build';
 import { fromLngLat, toLngLat } from './geo';
@@ -21,6 +21,7 @@ import { createSim, type TrafficMode, type TrafficStyle } from './sim-ui';
 import { createSchematic } from './schematic-view';
 import { createContextStore, createContextEditor, moneyField, parseMoney, describeRule } from './context-ui';
 import { bottomSheet, isPhone } from './sheet';
+import type { Standing } from './street/standing';
 import { createStreet } from './street/ui';
 import { createSatellite, liftOverlays } from './street/satellite';
 import { mouseScrollRows } from './hscroll';
@@ -83,6 +84,8 @@ const TRAFFIC_MODE = 'atlas:trafficMode';
 const TRAFFIC_STYLE = 'atlas:trafficStyle';
 let trafficStyle: TrafficStyle = (() => { try { return localStorage.getItem(TRAFFIC_STYLE) === 'simple' ? 'simple' : 'gradient'; } catch { return 'gradient'; } })();
 let trafficMode: TrafficMode = (() => { try { return localStorage.getItem(TRAFFIC_MODE) === 'directional' ? 'directional' : 'combined'; } catch { return 'combined'; } })();
+/** the city's own buildings and trees on the tilted map, while they are shown */
+let standing: Standing | null = null;
 const persist = () => { try { localStorage.setItem('atlas:opts', JSON.stringify({ mode: state.mode === 'satellite' ? 'map' : state.mode, opts: state.opts })); } catch { /* private mode */ } };
 const styleOpts = (): StyleOptions => ({ ...state.opts, ...(hasLanes() ? {} : { bikeFromSave: true }), theme: state.mode === 'night' ? 'dark' : 'light', satellite: state.mode === 'satellite', terrain: state.mode === 'terrain', contours: state.opts.contours || state.mode === 'terrain' });
 
@@ -245,7 +248,7 @@ function showCity(city: BuiltCity) {
   if (nav.isActive()) nav.stop();
   if (reach.isActive()) reach.close();
   timelapse.reset();
-  satellite.reset(); leaveSatellite(); // it needs the save of this one
+  void setReal(false); satellite.reset(); leaveSatellite(); // it needs the save of this one
   discoveries.set(city.discoveries ?? null);
   closure.reset();
   sim.reset();
@@ -358,7 +361,7 @@ async function loadLocalList() {
   } catch { /* static hosting: no local listing */ }
 }
 
-const forgetModels = () => { satellite.reset(); leaveSatellite(); return forgetKept(); };
+const forgetModels = () => { void setReal(false); satellite.reset(); leaveSatellite(); return forgetKept(); };
 const fmtDate = (ms: number) => new Date(ms).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' });
 async function renderRecent() {
   const box = $('recentMaps'), [list, models] = await Promise.all([listRecent(), keptSize()]);
@@ -725,6 +728,9 @@ map.on('click', (e) => {
   if (sim.isOpen()) sim.close();
   const r = 6;
   const feats = map.queryRenderedFeatures([[e.point.x - r, e.point.y - r], [e.point.x + r, e.point.y + r]], { layers: interactive() });
+  // a model hides what is behind it, but for the names and symbols over it
+  const model = feats.some((f) => f.layer.type === 'symbol') ? null : standing?.at(e.point.x, e.point.y) ?? null, lot = model !== null && state.city.sources.lots.features.find((f) => f.properties!.id === model);
+  if (lot) return describe({ ...lot, layer: { id: 'lots' }, source: 'lots' } as unknown as MapGeoJSONFeature, e.lngLat.lng, e.lngLat.lat);
   if (!feats.length) { closePanel(); return; }
   // prefer symbols, then lines, then polygons
   const pri = (f: MapGeoJSONFeature) => INTERACTIVE.indexOf(f.layer.id);
@@ -830,7 +836,7 @@ const sim = createSim(map, {
   worker, toast, city: () => state.city,
   onRules: () => dir.rulesChanged(),
   // a save was loaded, replaced or cleared: panels, the cycling chip and layer follow it
-  onData: () => { street.newSave(); satellite.reset(); leaveSatellite(); syncUi(); if (state.city) renderDrawer(state.city); if (!$('panel').hidden) panelRefresh?.(); },
+  onData: () => { street.newSave(); void setReal(false); satellite.reset(); leaveSatellite(); syncUi(); if (state.city) renderDrawer(state.city); if (!$('panel').hidden) panelRefresh?.(); },
   onLoaded: (f) => { if (state.recentId) void rememberSave(state.recentId, f.name, f); }, // the entry of the map it was loaded on
   context: async () => (state.city ? loadContext(state.city.meta.name) : null),
   onTrafficStyle: (s) => setTrafficStyle(s),
@@ -858,16 +864,41 @@ const street = createStreet(map, $('streetBtn'), {
   atStart: () => !$('welcome').hidden, onMaps: (maps) => { steamMaps = maps; showSteamMaps(); $('localMaps').scrollIntoView({ block: 'center', behavior: 'smooth' }); $('localMaps').querySelector<HTMLElement>('.city-row')?.focus({ preventScroll: true }); },
   onOpen: () => { sim.close(); closeDrawer(); closePanel(); hideCtx(); if (dir.isOpen()) dir.close(); if (reach.isActive()) reach.close(); if (measure.isActive()) measure.close(); if (timelapse.isActive()) timelapse.close(); discoveries.close(); closure.close(); },
 });
-const satellite = createSatellite(map, { able: () => street.able(t('Satellite')), scene: async () => { const s = await street.scene(); if (!s) street.explain(t('Satellite')); return s; }, busy: street.isOpen, toast });
+const satellite = createSatellite(map, { able: () => street.able(t('Satellite')), scene: async () => { const s = await street.scene(); if (!s) street.explain(t('Satellite')); return s; }, busy: street.isOpen, onHour: () => syncStanding(), toast });
 const baseLayers = new Set((currentStyle.layers as LayerSpecification[]).map((l) => l.id).filter((id) => id !== 'contours')), lifted = new Map<string, string | undefined>();
 /** what lies over the map's areas (traffic, contours, travel times) goes over the satellite pictures too */
 function lift() { if (state.mode === 'satellite' || lifted.size) liftOverlays(map, baseLayers, state.mode === 'satellite', lifted); }
 map.on('styledata', lift);
+let standingAsked = 0;
+/** puts the models on the map, or takes them off; false when that isn't possible here (the reason was said) or something else was chosen meanwhile */
+async function setReal(on: boolean): Promise<boolean> {
+  const mine = ++standingAsked;
+  if (!on) { if (standing) { if (map.getLayer('standing')) map.removeLayer('standing'); standing = null; satellite.stand(null); syncUi(); } return true; }
+  if (standing) return true;
+  await saveIn();
+  if (mine !== standingAsked || !await street.able(t('Real models'))) return false;
+  const [s, mod] = await Promise.all([street.scene(), import('./street/standing')]);
+  if (mine !== standingAsked) return false;
+  if (!s) { street.explain(t('Real models')); return false; }
+  standing = new mod.Standing(s, new Set(state.city!.sources.buildings.features.map((f) => f.properties!.id as number)), standingLook());
+  const order = map.getLayersOrder(); map.addLayer(standing, order.slice(order.indexOf('satellite') + 1).find((l) => map.getLayer(l)?.type === 'symbol'));
+  syncStanding(); syncUi();
+  return true;
+}
+const standingLook = () => ({ hour: state.mode === 'satellite' ? satellite.hour : null, night: state.mode === 'night', lift: state.terrain3d ? groundOfMap : null });
+const groundOfMap = (x: number, z: number) => (elevationAt(x, z) ?? 0) * TERRAIN;
+/** the light and the ground follow the map; from far away, where there are no models, the pictures show the buildings themselves */
+function syncStanding() {
+  standing?.set(standingLook());
+  satellite.stand(standing && state.mode === 'satellite' && map.getZoom() >= 15 ? standing.drawn : null);
+}
+map.on('zoomend', syncStanding);
+map.on('webglcontextlost', () => void setReal(false));
 let wanted: Mode | null = null;
 async function setMode(m: Mode) {
   wanted = m;
   if (m === 'satellite') { await saveIn(); if (wanted !== m || state.mode === m || !await satellite.enter()) return; } else satellite.off();
-  state.mode = m; applyStyle();
+  state.mode = m; applyStyle(); syncStanding();
 }
 function leaveSatellite() { if (state.mode === 'satellite') void setMode('map'); }
 $('simMenu').onclick = () => sim.open();
@@ -1054,7 +1085,9 @@ function syncUi() {
   const dirHint = $('optTrafficModeDirectional');
   dirHint.hidden = trafficMode !== 'directional';
   dirHint.textContent = sim.hasTrafficDir() ? t("Estimated per direction where your save's vehicles show it; other roads keep the combined value.") : t("This save can't tell the directions apart, so each road shows the combined value.");
-  $('tilt').classList.toggle('on', map.getPitch() > 5);
+  const tilted = map.getPitch() > 5, view = standing ? 'real' : tilted && state.opts.buildings3d ? 'boxes' : tilted ? '' : 'flat';
+  $('tilt').classList.toggle('on', tilted);
+  document.querySelectorAll<HTMLElement>('#tiltPop [data-view]').forEach((b) => { const on = b.dataset.view === view; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
 }
 mouseScrollRows(); // chip and tab rows: mouse drag (and the wheel over the top chips and transit modes) scroll them sideways (#34)
 $('chips').addEventListener('click', (e) => {
@@ -1065,6 +1098,7 @@ $('chips').addEventListener('click', (e) => {
   (state.opts as any)[k] = !state.opts[k];
   if (k === 'bus' && state.opts.bus) state.opts.transit = true;
   if (k === 'transit' && !state.opts.transit) state.opts.bus = false;
+  if (k === 'buildings3d' && !state.opts.buildings3d) void setReal(false);
   if (k === 'buildings3d' && state.opts.buildings3d && map.getPitch() < 10 && map.getZoom() > 15) map.easeTo({ pitch: 50, duration: 600 });
   applyStyle();
   if (k === 'cycling' && state.opts.cycling && !hasLanes()) cyclingNote();
@@ -1098,15 +1132,29 @@ $('optTraffic').onchange = (e) => {
   if (!sim.hasTraffic()) { box.checked = false; $('layerPop').hidden = true; sim.open(); return; } // no save yet: open where it is added
   sim.showTraffic(box.checked); syncUi();
 };
+/** how much steeper the 3D terrain is than the game's */
+const TERRAIN = 1.2;
 function set3dTerrain() {
-  map.setTerrain(state.terrain3d ? { source: 'dem', exaggeration: 1.2 } : null);
+  map.setTerrain(state.terrain3d ? { source: 'dem', exaggeration: TERRAIN } : null);
   if (state.terrain3d && map.getPitch() < 30) map.easeTo({ pitch: 60, duration: 800 });
-  syncUi();
+  syncStanding(); syncUi();
 }
 $('zoomIn').onclick = () => map.zoomIn();
 $('zoomOut').onclick = () => map.zoomOut();
 $('compass').onclick = () => map.easeTo({ bearing: 0, pitch: 0 });
-$('tilt').onclick = () => map.easeTo({ pitch: map.getPitch() > 5 ? 0 : 55, duration: 700 });
+// how the city stands up: a menu, as there is more than on and off
+const tiltPop = $('tiltPop'), closeTilt = () => { tiltPop.hidden = true; $('tilt').setAttribute('aria-expanded', 'false'); };
+$('tilt').onclick = (e) => { e.stopPropagation(); if (!tiltPop.hidden) return closeTilt(); syncUi(); tiltPop.hidden = false; $('tilt').setAttribute('aria-expanded', 'true'); tiltPop.querySelector<HTMLElement>('.on')?.focus({ preventScroll: true }); };
+document.addEventListener('click', (e) => { if (!tiltPop.contains(e.target as Node)) closeTilt(); });
+tiltPop.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); closeTilt(); $('tilt').focus(); } });
+tiltPop.addEventListener('click', async (e) => {
+  const v = (e.target as HTMLElement).closest<HTMLElement>('[data-view]')?.dataset.view;
+  if (!v) return;
+  closeTilt();
+  if (!await setReal(v === 'real')) return;
+  if (v !== 'flat' && !state.opts.buildings3d) { state.opts.buildings3d = true; applyStyle(); }
+  if (v === 'flat' ? map.getPitch() > 0 : map.getPitch() < 30 || map.getZoom() < 15.2) map.easeTo({ pitch: v === 'flat' ? 0 : 55, ...(v === 'real' && map.getZoom() < 15.2 ? { zoom: 15.6 } : {}), duration: 700 });
+});
 // Google-style: the compass only shows once the map is turned or tilted (phones)
 const syncNorth = () => document.body.classList.toggle('north-up', Math.abs(map.getBearing()) < 0.5 && map.getPitch() < 1);
 map.on('rotate', () => { ($('compassIcon') as unknown as SVGElement).style.transform = `rotate(${-map.getBearing()}deg)`; syncNorth(); });

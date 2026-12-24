@@ -164,6 +164,13 @@ h1.brand { margin: 0; }
 .ctl.on { color: var(--accent); }
 #compass { border-radius: 50%; }
 #compassIcon { transition: transform .1s linear; }
+#tiltPop { position: absolute; right: 52px; bottom: 40px; width: 232px; padding: 6px; animation: slide .15s; }
+#tiltPop button { display: block; width: 100%; padding: 9px 12px; border-radius: 8px; text-align: left; color: var(--fg); }
+#tiltPop button:hover { background: var(--hover); }
+#tiltPop b { display: block; font-size: 14px; font-weight: 600; }
+#tiltPop span { font-size: 12px; color: var(--muted); }
+#tiltPop .on b { color: var(--accent); }
+body.sat-on #tiltPop [data-view='boxes'] { display: none; }
 .ctl-group { display: flex; flex-direction: column; background: var(--bg); box-shadow: var(--shadow); border-radius: 8px; overflow: hidden; }
 .ctl-group .ctl { box-shadow: none; border-radius: 0; }
 .ctl-group .ctl + .ctl { border-top: 1px solid var(--line); }
@@ -920,6 +927,7 @@ button.arr-row:hover { background: var(--hover); }
   #controls { right: 10px; bottom: auto; top: calc(164px + var(--safe-top)); gap: 10px; }
   #controls .ctl { width: 42px; height: 42px; border-radius: 50%; }
   #controls .ctl-group { display: none; }
+  #tiltPop { top: 104px; bottom: auto; }
   body.north-up #compass { display: none; }
   .fab { position: absolute; right: 14px; bottom: calc(var(--sheet-h, 0px) + 20px + var(--safe-bottom)); width: 56px; height: 56px; border-radius: 16px; background: var(--accent); color: #fff; box-shadow: var(--shadow-lg); z-index: 5; display: grid; place-items: center; transition: bottom .28s cubic-bezier(.2,.8,.2,1); }
   :root[data-theme='dark'] .fab { color: #202124; }

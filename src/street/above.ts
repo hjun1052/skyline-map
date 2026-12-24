@@ -36,11 +36,11 @@ export class Above extends Street {
   /** The square whose south-west corner is x0, z0, `size` metres wide, as four pictures of half its px by px pixels each: north-west, north-east,
    * south-west, south-east. All at once takes half as long as one after the other. `rest` is awaited between the steps: the map goes first. Null when
    * `rest` says that nobody wants it any more. What the square at `then` (its corner) needs is loaded in the meantime. `draft` gets the four with what
-   * is there so far, now and then, when loading takes long. */
-  async photo(x0: number, z0: number, size: number, px: number, rest: () => Promise<boolean>, then?: [number, number], draft?: (four: OffscreenCanvas[]) => void): Promise<OffscreenCanvas[] | null> {
+   * is there so far, now and then, when loading takes long. `ghosts`: the buildings to leave out, and the trees with them. */
+  async photo(x0: number, z0: number, size: number, px: number, rest: () => Promise<boolean>, then?: [number, number], draft?: (four: OffscreenCanvas[]) => void, ghosts: Set<number> | null = null): Promise<OffscreenCanvas[] | null> {
     const { city } = this, half = size / 2, eye = new T.Vector3(x0 + half, 0, -z0 - half), after = then && new T.Vector3(then[0] + half, 0, -then[1] - half), t0 = performance.now();
     let soon = t0 + 600;
-    city.above = { half, fine: size / px }; city.refresh();
+    city.above = { half, fine: size / px }; city.ghosts = ghosts; city.refresh();
     do {
       if (!await rest()) return null;
       shared.night.value = this.night; // the street view may have been open at another time of day

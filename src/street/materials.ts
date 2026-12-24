@@ -31,13 +31,25 @@ export function texture(d: TextureData, colour: boolean, max: number): Promise<T
   }
   const whole = mips.length > 1 && mips[mips.length - 1].width === 1 && mips[mips.length - 1].height === 1;
   if (!whole) mips.length = 1;
+  if (d.kind !== 0) wholeBlocks(mips);
   const { data, width, height } = mips[0];
   const t = d.kind === 0 ? new T.DataTexture(data as Uint8Array<ArrayBuffer>, width, height, T.RGBAFormat) : new T.CompressedTexture(mips as T.CompressedTextureMipmap[], width, height, d.kind === 1 ? T.RGB_S3TC_DXT1_Format : T.RGBA_S3TC_DXT5_Format);
   if (d.kind === 0) t.generateMipmaps = true;
   t.onUpdate = () => { for (const m of mips) m.data = null!; (t.image as { data?: unknown }).data = null; }; // the graphics card has it now: no second copy
   t.magFilter = T.LinearFilter;
-  t.minFilter = whole || d.kind === 0 ? T.LinearMipmapLinearFilter : T.LinearFilter;
+  t.minFilter = mips.length > 1 || d.kind === 0 ? T.LinearMipmapLinearFilter : T.LinearFilter;
   return done(t);
+}
+
+/** Graphics cards only take block-compressed textures whose size is a multiple of 4, which a big one may no longer be after it was halved. Its last
+ * blocks are complete all the same, so it is passed off as the next size up, with as many of the smaller levels as then still have the right number of blocks */
+export function wholeBlocks(mips: { width: number; height: number }[]) {
+  const up = (n: number) => (n + 3) >> 2, w = 4 * up(mips[0].width), h = 4 * up(mips[0].height);
+  for (const [i, m] of mips.entries()) {
+    const a = Math.max(1, w >> i), b = Math.max(1, h >> i);
+    if (up(a) !== up(m.width) || up(b) !== up(m.height)) { mips.length = i; return; }
+    m.width = a; m.height = b;
+  }
 }
 
 /** game coordinates are left-handed: z is turned round, and with it the winding and the tangents' sign */
@@ -76,6 +88,12 @@ export function decalGeometry(m: Mat): T.BufferGeometry {
 }
 
 export interface Ground3 { grass: T.Texture; pavement: T.Texture; gravel: T.Texture; ruined: T.Texture; cliff: T.Texture; road: T.Texture; tiling: { grass: number; pavement: number; gravel: number; ruined: number; cliff: number } }
+/** The sun at an hour: it rises in the east at 6 and stands 55 degrees high at noon; three's z points south. `to`: where the light comes from, the moon's when the sun is low */
+export function sunAt(h: number) {
+  const t = (h - 6) / 12 * Math.PI, dir = new T.Vector3(Math.cos(t), Math.sin(t) * Math.sin(55 * Math.PI / 180), Math.sin(t) * 0.57).normalize(), low = dir.y <= 0.03, warm = T.MathUtils.smoothstep(dir.y, 0, 0.45);
+  return { dir, low, warm, to: low ? new T.Vector3(-dir.x, 0.6, -0.5).normalize() : dir, color: low ? new T.Color(0.55, 0.68, 1) : new T.Color(1, 0.62 + 0.33 * warm, 0.35 + 0.5 * warm), night: 1 - T.MathUtils.smoothstep(dir.y, -0.02, 0.22) };
+}
+
 /** shared by every material: how dark it is outside, 0-1, and the seconds since the view opened */
 export const LAMPS = 28;
 export const shared = { night: { value: 0 }, /** whether the light is one with a glint: the sky's is in the reflections already */ glint: { value: 1 }, time: { value: 0 }, lamps: { value: Array.from({ length: LAMPS }, () => new T.Vector4()) }, lampCount: { value: 0 } };

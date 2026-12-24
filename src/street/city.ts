@@ -50,8 +50,9 @@ interface Look { material: T.Material; depth?: T.Material }
 /** a model ready to draw, or on its way */
 interface Shape { geometry: T.BufferGeometry | null; material: T.Material | null; depth?: T.Material; radius: number; state: 0 | 1 | 2 | 3; used: number }
 /** one thing standing somewhere: matrix, colour, and the models it is drawn with near and far */
-interface Stand { x: number; y: number; z: number; near: Model | null; far: Model | null; matrix: T.Matrix4; tint: [number, number, number, number]; kind: Kind; scale: number; lights?: V3[] }
-interface Cell { i: number; j: number; lots: Lot[]; strips: Strip[]; bridges: Strip[]; stands: Stand[]; items: Stand[]; trees: Stand[]; roads: T.Group | null; roadsFar: T.Group | null; height: Float32Array | null; level: Promise<void> | null; did: { b?: boolean; v?: boolean; i?: boolean; t?: boolean; r?: boolean; f?: boolean } }
+interface Stand { x: number; y: number; z: number; near: Model | null; far: Model | null; matrix: T.Matrix4; tint: [number, number, number, number]; kind: Kind; scale: number; lights?: V3[]; /** the building it is (a part of) */ id?: number; /** one of the map's own trees */ wild?: boolean }
+interface Grove { model: Model; tint: number[]; at: number[]; tints: number[] }
+interface Cell { i: number; j: number; lots: Lot[]; strips: Strip[]; bridges: Strip[]; stands: Stand[]; items: Stand[]; trees: Stand[]; /** the same for the map, by kind and ready to copy: there are tens of thousands */ groves: Map<string, Grove>; roads: T.Group | null; roadsFar: T.Group | null; height: Float32Array | null; level: Promise<void> | null; did: { b?: boolean; v?: boolean; i?: boolean; t?: boolean; r?: boolean; f?: boolean } }
 
 const linear = (c: number[] | undefined): [number, number, number] => { const v = new T.Color().setRGB(c?.[0] ?? 1, c?.[1] ?? 1, c?.[2] ?? 1, T.SRGBColorSpace); return [v.r, v.g, v.b]; };
 const GONE = 2 | 0x80000 | 0x8000000, COLLAPSED = 0x400000;
@@ -60,6 +61,9 @@ const UNSEEN = /TransportLine|TransportPath|TourLine|WaterPipe|ShipPath|FlightPa
 
 /** trees have a layer of their own: windows don't reflect the ones close by, which would show up in every far tower */
 export const LEAVES = 1;
+
+/** in no picture, but in the way of the sun: three takes what a shadow is cut out with from the material itself */
+const ghostOf = (m: T.Material): T.Material => m.userData.ghost ??= new T.MeshBasicMaterial({ colorWrite: false, depthWrite: false, map: (m as T.MeshStandardMaterial).map, side: m.side, alphaToCoverage: m.alphaToCoverage });
 
 export class City {
   readonly group = new T.Group();
@@ -96,7 +100,19 @@ export class City {
     if (cars) for (let i = 0; i < cars.prefab.length; i++) put(this.carsIn, cars.x[i], cars.z[i], i);
   }
 
+  /** on the map itself: only what stands on the ground, and that is flat there. How far it is shown, and how wide a pixel is one metre away */
+  flat: { /** the buildings the map has */ drawn: Set<number>; reach: number; pixel: number; at: T.Vector3; /** the height of the ground where the map isn't flat */ lift: ((x: number, z: number) => number) | null } | null = null;
+  /** pictures of the ground alone, for models to stand on: these buildings and the map's own trees only throw their shadows */
+  ghosts: Set<number> | null = null;
+  /** the buildings that are drawn with their models now */
+  readonly shown = new Set<number>();
+  /** the map's ground is another one: everything is put in its place again */
+  relay(lift: ((x: number, z: number) => number) | null) { this.flat!.lift = lift; this.cells.clear(); this.stale = true; }
   async open(above = false) {
+    if (this.flat) {
+      const p = this.plain(0x808080);
+      this.queue = new Queue(48); this.ground = { grass: p, pavement: p, gravel: p, ruined: p, cliff: p, road: p, tiling: {} } as unknown as Ground3; this.ready = true; return;
+    }
     if (above) { this.queue = new Queue(48); /* nobody walks here: what comes in may keep the page busy */ this.above = { half: 0, fine: 1 }; this.land = this.survey(); }
     const g = await groundOf(this.s.environment);
     const tex = async (k: string | null, fallback: number) => k ? this.texture(k, true, 2048) : this.plain(fallback);
@@ -225,7 +241,7 @@ export class City {
   }
 
   /** the largest textures of the models that stand around; as wide as a picture from above can get, nobody would see more */
-  private get detail() { return !this.above ? 1024 : this.above.fine < 0.5 ? 512 : 256; }
+  private get detail() { return this.flat ? 256 : !this.above ? 1024 : this.above.fine < 0.5 ? 512 : 256; }
   private shapeKeys = new WeakMap<Model, string>(); private keyed = 0;
   private shapeKey(m: Model) { if (this.keyed !== this.detail) { if (this.keyed) this.swept.set(1e7, 0, 0); /* those of the other size can go */ this.keyed = this.detail; this.shapeKeys = new WeakMap(); } let k = this.shapeKeys.get(m); if (!k) { const t = m.mat.tex; this.shapeKeys.set(m, k = [m.mesh, m.mat.shader, t._MainTex, t._ACIMap, t._XYCAMap, t._XYSMap, m.mat.color._DecalSize, this.keyed].join()); } return k; }
   private shape(m: Model, d: number): Shape {
@@ -249,7 +265,7 @@ export class City {
   private cell(i: number, j: number): Cell {
     const k = key(i, j);
     let c = this.cells.get(k);
-    if (!c) this.cells.set(k, c = { i, j, lots: [], strips: [], bridges: [], stands: [], items: [], trees: [], roads: null, roadsFar: null, height: null, level: null, did: {} });
+    if (!c) this.cells.set(k, c = { i, j, lots: [], strips: [], bridges: [], stands: [], items: [], trees: [], groves: new Map(), roads: null, roadsFar: null, height: null, level: null, did: {} });
     return c;
   }
   private strip(seg: number): Strip | null {
@@ -328,17 +344,21 @@ export class City {
     return s;
   }
 
+  /** On the map the ground is flat and so is the water: what stands on the bottom of it only shows from the surface up */
+  private sunk(x: number, y: number, z: number) { const w = waterLevel(this.s, x, z); return (w > rawHeight(this.s, x, z) ? Math.min(0, y - w) : 0) + (this.flat!.lift?.(x, z) ?? 0); }
   private async buildings(c: Cell) {
     const b = this.s.buildings, k = key(c.i, c.j);
-    await (this.above ? this.level(c) : this.base(c.i, c.j));
+    await (this.above ? this.level(c) : this.flat ? this.need((this.blds.get(k) ?? []).flatMap((id) => b.prefabNames[b.prefab[id]] ? ['building/' + b.prefabNames[b.prefab[id]]] : [])) : this.base(c.i, c.j));
     for (const id of this.blds.get(k) ?? []) {
       const info = this.find('building', b.prefabNames[b.prefab[id]] ?? '') as Building | null;
-      if (!info || b.flags[id] & COLLAPSED) continue;
+      if (!info || b.flags[id] & COLLAPSED || this.flat && !this.flat.drawn.has(id)) continue;
       const [x, z] = modelAt(info, b.posX[id], b.posZ[id], b.angle[id], b.length[id]), roll = info.varied ? new Dice(id).roll(4) : -1;
-      const colour = (m: Mat) => linear(roll >= 0 ? m.color['_ColorV' + roll] : m.color._Color), here = { x, y: b.posY[id], z, angle: b.angle[id], scale: 1 }, foot = this.footOfLot(id, info); // all its parts lean as one
+      const colour = (m: Mat) => linear(roll >= 0 ? m.color['_ColorV' + roll] : m.color._Color), here = { x, y: this.flat ? this.sunk(b.posX[id], b.posY[id], b.posZ[id]) : b.posY[id], z, angle: b.angle[id], scale: 1 }, foot = this.footOfLot(id, info); // all its parts lean as one
+      const from = c.stands.length;
       if (info.main) c.stands.push(this.place(here, foot, info.main, info.lod, 'building', colour(info.main.mat), id));
       const cos = Math.cos(b.angle[id]), sin = Math.sin(b.angle[id]);
       for (const p of info.parts) if (passes(p.flags, b.flags[id], b.flags2[id])) c.stands.push(this.place({ x: x + cos * p.pos[0] - sin * p.pos[2], y: here.y + p.pos[1], z: z + sin * p.pos[0] + cos * p.pos[2], angle: here.angle + p.angle * Math.PI / 180, scale: 1 }, foot, p.model, p.lod, 'building', colour(info.main?.mat ?? p.model.mat), id));
+      for (const o of c.stands.slice(from)) o.id = id;
     }
   }
   /** the levelled ground of a cell, for what stands on it */
@@ -390,9 +410,13 @@ export class City {
   private async trees(c: Cell) {
     const k = key(c.i, c.j), { trees } = this.s, own = this.treesIn.get(k) ?? [], name = (i: number) => trees.names[trees.prefab[i]];
     if (!own.length) return;
-    await Promise.all([this.needItems(own.flatMap((i) => name(i) ? ['tree/' + name(i)] : [])), this.level(c)]);
-    const ground = this.sampler(c);
-    for (const i of own) { const n = name(i), it = n && onMap(this.find, 'tree', n, trees.id[i], trees.x[i], trees.z[i], 0, ground), s = it && this.stand(it, i, this.foot); if (s) c.trees.push(s); }
+    await Promise.all([this.needItems(own.flatMap((i) => name(i) ? ['tree/' + name(i)] : [])), this.flat ? null : this.level(c)]);
+    const ground = this.flat ? this.flat.lift ?? (() => 0) : this.sampler(c);
+    for (const i of own) { const n = name(i), it = n && onMap(this.find, 'tree', n, trees.id[i], trees.x[i], trees.z[i], 0, ground), s = it && this.stand(it, i, this.foot); if (!s) continue;
+      if (!this.flat) { s.wild = true; c.trees.push(s); continue; }
+      let g = c.groves.get(n); if (!g) c.groves.set(n, g = { model: s.near!, tint: s.tint, at: [], tints: [] });
+      g.at.push(...s.matrix.elements); g.tints.push(...s.tint);
+    }
   }
   private leaning(b: Bent, foot: Foot) {
     const { pos } = b, [e, n] = LEAN;
@@ -593,8 +617,63 @@ export class City {
     return true;
   }
 
+  /** `update` for the map: `eye` is the camera, `at` the middle of what it looks at */
+  onMap(eye: T.Vector3): boolean {
+    const f = this.flat!;
+    if (!this.ready || this.stop) return false;
+    const moved = this.seen.distanceTo(eye) > 0.12 * eye.distanceTo(f.at);
+    if (!moved && (!this.stale || performance.now() - this.filled < this.pause)) return false;
+    const t0 = performance.now(); this.stale = false; this.seen.copy(eye); this.eye.copy(eye);
+    const R = Math.ceil(f.reach / CELL), ci = cellOf(f.at.x), cj = cellOf(-f.at.z), todo: [number, () => void][] = [];
+    for (let i = ci - R; i <= ci + R; i++) for (let j = cj - R; j <= cj + R; j++) {
+      const d = Math.hypot(i - ci, j - cj) * CELL, k = key(i, j);
+      if (d > f.reach || !this.blds.has(k) && !this.treesIn.has(k)) continue;
+      const c = this.cell(i, j), go = (n: 'b' | 't', run: () => Promise<unknown>) => { if (!c.did[n]) todo.push([d, () => { c.did[n] = true; this.going++; void run().then(() => { this.stale = true; }, () => { c.did[n] = false; }).finally(() => { this.going--; }); }]); };
+      go('b', () => this.buildings(c)); go('t', () => this.trees(c));
+    }
+    todo.sort((a, b) => a[0] - b[0]); for (const [, go] of todo) go();
+    this.shown.clear(); this.fill(); this.plant();
+    if (this.swept.x > 1e8) this.swept.copy(f.at); else if (this.swept.distanceTo(f.at) > 800 && !this.loading) { this.swept.copy(f.at); this.sweep(); }
+    this.filled = performance.now(); this.pause = Math.max(100, 3 * (this.filled - t0));
+    return true;
+  }
+  /** what to draw on the map: a model the smaller it is on the screen the simpler */
+  private eachOnMap(draw: (m: Model, s: Shape, o: Stand, shadow: boolean) => void) {
+    const f = this.flat!, { eye } = this;
+    for (const c of this.cells.values()) {
+      if (Math.hypot((c.i + 0.5) * CELL - HALF - f.at.x, (c.j + 0.5) * CELL - HALF + f.at.z) > f.reach + CELL) continue;
+      for (const o of c.stands) {
+        const d = Math.hypot(o.x - eye.x, o.y - eye.y, o.z + eye.z), first = o.far ?? o.near!, a = this.shapeOf(first), px = (a?.radius || 12) * 2 / (d * f.pixel);
+        if (px < 2) continue;
+        const n = px > 110 || !o.far ? this.shape(o.near!, d) : null, g = n?.state === 2 ? n : o.far ? this.shape(o.far, d) : n!;
+        if (g.state === 2) { draw(g === n ? o.near! : o.far!, g, o, true); if (o.id !== undefined) this.shown.add(o.id); }
+      }
+    }
+  }
+  /** the trees of the map, cell by cell */
+  private plant() {
+    const f = this.flat!, { eye } = this, want = new Map<string, { q: Shape; l: Grove[]; n: number }>();
+    for (const c of this.cells.values()) {
+      const x = (c.i + 0.5) * CELL - HALF, z = (c.j + 0.5) * CELL - HALF;
+      if (Math.hypot(x - f.at.x, z + f.at.z) > f.reach + CELL) continue;
+      const d = Math.max(1, Math.hypot(x - eye.x, f.at.y - eye.y, z + eye.z) - 90);
+      for (const g of c.groves.values()) {
+        const s = this.shape(g.model, d); if (s.state !== 2 || s.radius * 2 / (d * f.pixel) < 3) continue;
+        const k = this.shapeKey(g.model); let q = this.cards.get(k), w = want.get('grove:' + k); if (!q) this.cards.set(k, q = this.card(s, g.tint, false));
+        if (!w) want.set('grove:' + k, w = { q, l: [], n: 0 });
+        w.l.push(g); w.n += g.at.length / 16;
+      }
+    }
+    for (const [k, m] of this.live) if (k.startsWith('grove:') && !want.has(k)) m.visible = false;
+    for (const [k, { q, l, n }] of want) {
+      const m = this.batchOf(k, q, n, false, false), tint = m.geometry.attributes.tint as T.InstancedBufferAttribute; let i = 0;
+      for (const g of l) { m.instanceMatrix.array.set(g.at, 16 * i); tint.array.set(g.tints, 4 * i); i += g.at.length / 16; }
+      m.visible = true; m.count = n; m.instanceMatrix.needsUpdate = tint.needsUpdate = true; m.frustumCulled = false; m.renderOrder = 1e5; // they are all around, and seldom in front
+    }
+  }
   /** picks a model for everything in reach, and asks for those that aren't there yet */
   private each(draw: (m: Model, s: Shape, o: Stand, shadow: boolean) => void) {
+    if (this.flat) return this.eachOnMap(draw);
     const { x: ex, z: ez, y: ey } = this.eye;
     const { above } = this, reach = above ? BESIDE : FAR, shades = (d: number) => !!above || d < 190;
     const pick = (o: Stand, small: number) => {
@@ -612,27 +691,33 @@ export class City {
       if (d < reach.tree) for (const o of c.trees) this.pickTree(o, draw);
     }
   }
+  /** the batch things that look the same are drawn in, with room for n of them */
+  private batchOf(k: string, s: Shape, n: number, shadow: boolean, ghost: boolean): T.InstancedMesh {
+    let m = this.live.get(k);
+    if (!m || m.instanceMatrix.count < n) {
+      if (m) this.drop(k, m);
+      // the model's own buffers, shared, with room for a colour each
+      const cap = Math.ceil(n * 1.4) + 2, g = new T.BufferGeometry().setIndex(s.geometry!.index);
+      for (const [name, a] of Object.entries(s.geometry!.attributes)) g.setAttribute(name, a);
+      g.setAttribute('tint', new T.InstancedBufferAttribute(new Float32Array(4 * cap), 4));
+      m = new T.InstancedMesh(g, ghost ? ghostOf(s.material!) : s.material!, cap);
+      if (s.material!.userData.leafy) m.layers.set(LEAVES);
+      m.receiveShadow = true; m.castShadow = shadow && !(s.material as T.MeshStandardMaterial).transparent;
+      if (s.depth) m.customDepthMaterial = s.depth;
+      this.live.set(k, m); this.group.add(m);
+    }
+    return m;
+  }
   /** fills the instance buffers */
   private fill() {
-    const want = new Map<string, { s: Shape; m: Model; l: Stand[]; shadow: boolean }>(), { x: ex, z: ez } = this.eye;
-    this.each((m, s, o, shadow) => { const k = this.shapeKey(m) + (shadow ? '*' : ''), w = want.get(k); if (w) w.l.push(o); else want.set(k, { s, m, l: [o], shadow }); });
-    for (const [k, m] of this.live) if (!want.has(k)) m.visible = false;
-    for (const [k, { s, l, shadow }] of want) {
-      let m = this.live.get(k);
-      if (!m || m.instanceMatrix.count < l.length) {
-        if (m) this.drop(k, m);
-        // the model's own buffers, shared, with room for a colour each
-        const cap = Math.ceil(l.length * 1.4) + 2, g = new T.BufferGeometry().setIndex(s.geometry!.index);
-        for (const [n, a] of Object.entries(s.geometry!.attributes)) g.setAttribute(n, a);
-        g.setAttribute('tint', new T.InstancedBufferAttribute(new Float32Array(4 * cap), 4));
-        m = new T.InstancedMesh(g, s.material!, cap);
-        if (s.material!.userData.leafy) m.layers.set(LEAVES);
-        m.receiveShadow = true; m.castShadow = shadow && !(s.material as T.MeshStandardMaterial).transparent;
-        if (s.depth) m.customDepthMaterial = s.depth;
-        this.live.set(k, m); this.group.add(m);
-      }
+    const { ghosts } = this, want = new Map<string, { s: Shape; m: Model; l: Stand[]; shadow: boolean; ghost: boolean }>(), { x: ex, z: ez } = this.eye;
+    this.each((m, s, o, shadow) => { const ghost = !!ghosts && (o.wild || o.id !== undefined && ghosts.has(o.id)), k = this.shapeKey(m) + (shadow ? '*' : '') + (ghost ? '~' : ''), w = want.get(k); if (w) w.l.push(o); else want.set(k, { s, m, l: [o], shadow, ghost }); });
+    for (const [k, m] of this.live) if (!want.has(k) && !k.startsWith('grove:')) m.visible = false;
+    for (const [k, { s, l, shadow, ghost }] of want) {
+      const m = this.batchOf(k, s, l.length, shadow, ghost);
       const tint = m.geometry.attributes.tint as T.InstancedBufferAttribute;
-      l.forEach((o, i) => { o.matrix.toArray(m!.instanceMatrix.array as Float32Array, 16 * i); (tint.array as Float32Array).set(o.tint, 4 * i); });
+      l.forEach((o, i) => { o.matrix.toArray(m.instanceMatrix.array as Float32Array, 16 * i); (tint.array as Float32Array).set(o.tint, 4 * i); });
+      if (this.flat) m.userData.ids = l.map((o) => o.id);
       m.visible = true; m.count = l.length; m.instanceMatrix.needsUpdate = true; tint.needsUpdate = true;
       m.computeBoundingSphere(); // what is out of sight is skipped
       // nearest first, so that what they hide costs nothing; the ground and the sky come after them
@@ -643,7 +728,7 @@ export class City {
   /** lets go of what was left behind: cells out of reach, then every model, material and texture nothing here uses */
   private sweep() {
     for (const [k, c] of this.cells) {
-      if (this.above ? this.off(c.i * CELL - HALF, c.j * CELL - HALF, CELL) < 700 : Math.hypot((c.i + 0.5) * CELL - HALF - this.eye.x, (c.j + 0.5) * CELL - HALF + this.eye.z) < FAR.building + 2 * CELL) continue;
+      if (this.flat ? Math.hypot((c.i + 0.5) * CELL - HALF - this.flat.at.x, (c.j + 0.5) * CELL - HALF + this.flat.at.z) < this.flat.reach + 600 : this.above ? this.off(c.i * CELL - HALF, c.j * CELL - HALF, CELL) < 700 : Math.hypot((c.i + 0.5) * CELL - HALF - this.eye.x, (c.j + 0.5) * CELL - HALF + this.eye.z) < FAR.building + 2 * CELL) continue;
       for (const g of [c.roads, c.roadsFar]) if (g) { this.group.remove(g); g.traverse((o) => (o as T.Mesh).geometry?.dispose()); }
       this.cells.delete(k);
     }
@@ -653,7 +738,7 @@ export class City {
     this.weight = 0;
     const used = new Set<T.Material>();
     this.group.traverse((o) => { const m = o as T.Mesh; if (m.material) used.add(m.material as T.Material); });
-    for (const [k, s] of this.shapes) if (s.state === 2 && !used.has(s.material!) && !this.live.has(k) && !this.live.has(k + '*')) { s.geometry!.dispose(); this.shapes.delete(k); }
+    for (const [k, s] of this.shapes) if (s.state === 2 && !used.has(s.material!) && !['', '*', '*~'].some((x) => this.live.has(k + x)) && !this.live.has('grove:' + k)) { s.geometry!.dispose(); this.shapes.delete(k); }
     for (const s of this.shapes.values()) if (s.material) used.add(s.material);
     const keep = new Set<string>(this.fixed);
     for (const [k, m] of this.materials) if (m.got && !used.has(m.got.material)) { m.got.material.dispose(); m.got.depth?.dispose(); this.materials.delete(k); } else for (const t of m.keys) keep.add(t);
@@ -692,7 +777,9 @@ export class City {
 
   // ---- trees: the game's model near, a picture of it far away
 
-  private cards = new Map<string, Shape>();
+  private cards = new Map<string, Shape>(); private leaf = 1;
+  /** on the map: how bright the trees are */
+  leaves(k: number) { for (const c of this.cards.values()) (c.material as T.MeshStandardMaterial).color.multiplyScalar(k / this.leaf); this.leaf = k; }
   private pickTree(o: Stand, draw: (m: Model, s: Shape, o: Stand, shadow: boolean) => void) {
     const { above } = this, d = above ? this.off(o.x, o.z) : Math.hypot(o.x - this.eye.x, o.z + this.eye.z), s = this.shape(o.near!, d);
     if (s.state !== 2 || above && d > BESIDE.tree) return;
@@ -714,6 +801,7 @@ export class City {
     r.toneMapping = T.NoToneMapping; r.setClearColor(0x3c4a24, 0); r.setRenderTarget(rt); r.clear(); r.render(scene, cam); r.setRenderTarget(old); r.toneMapping = tone; r.setClearColor(colour, alpha); flat.dispose();
     if (top) return this.crown(rt.texture, w, h, s.radius);
     const g = new T.PlaneGeometry(2 * w, h).translate(0, h / 2, 0), m = new T.MeshStandardMaterial({ map: rt.texture, roughness: 1, alphaToCoverage: true, side: T.DoubleSide });
+    if (this.flat) m.color.setRGB(1.75, 1.75, 1.15).multiplyScalar(this.leaf);
     m.onBeforeCompile = (x) => {
       x.vertexShader = x.vertexShader.replace('#include <common>', '#include <common>')
         .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = normalize(vec3(0., 1.1, 0.) + normalize(cameraPosition - instanceMatrix[3].xyz) * .8);')
