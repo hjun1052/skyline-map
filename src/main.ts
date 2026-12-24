@@ -890,7 +890,7 @@ const groundOfMap = (x: number, z: number) => (elevationAt(x, z) ?? 0) * TERRAIN
 /** the light and the ground follow the map; from far away, where there are no models, the pictures show the buildings themselves */
 function syncStanding() {
   standing?.set(standingLook());
-  satellite.stand(standing && state.mode === 'satellite' && map.getZoom() >= 15 ? standing.drawn : null);
+  satellite.stand(standing && state.mode === 'satellite' && map.getZoom() >= 15 ? standing : null);
 }
 map.on('zoomend', syncStanding);
 map.on('webglcontextlost', () => void setReal(false));

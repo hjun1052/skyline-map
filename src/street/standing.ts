@@ -44,6 +44,14 @@ export class Standing implements CustomLayerInterface {
   /** how many buildings stand there now */
   get count() { return this.boxed.size; }
 
+  /** how far from the middle of the map models stand, metres: further when more of it shows */
+  private reach() { const { map } = this; return Math.min(FAR, 1.6 * map.getCanvas().clientHeight / 2 / Math.tan(map.getVerticalFieldOfView() * Math.PI / 360) / (K * 512 * 2 ** map.getZoom())); }
+  /** whether models stand on all of a square, given by its south-west corner */
+  covers(x0: number, z0: number, size: number) {
+    const { lng, lat } = this.map.getCenter(), [x, z] = fromLngLat(lng, lat);
+    return Math.hypot(Math.max(x - x0, x0 + size - x), Math.max(z - z0, z0 + size - z)) < this.reach() - 100;
+  }
+
   onAdd(map: GlMap) { this.map = map; }
   /** at the first picture, not when the layer is added: only then does the map expect somebody else to use its graphics context */
   private open(gl: WebGL2RenderingContext) {
@@ -90,7 +98,7 @@ export class Standing implements CustomLayerInterface {
     c.matrixWorldInverse.copy(v).premultiply(new T.Matrix4().makeScale(1 / s, 1 / s, 1 / s)); c.projectionMatrix.copy(p).multiply(new T.Matrix4().makeScale(s, s, s));
     c.projectionMatrixInverse.copy(c.projectionMatrix).invert(); c.matrixWorld.copy(c.matrixWorldInverse).invert();
     const eye = new T.Vector3().setFromMatrixPosition(c.matrixWorld), { lng, lat } = map.getCenter(), [x, z] = fromLngLat(lng, lat), now = performance.now(), view = c.matrixWorldInverse.elements.join();
-    f.at.set(x, f.lift?.(x, z) ?? 0, -z); f.pixel = a.fov / h; f.reach = Math.min(FAR, 1.6 * eye.distanceTo(f.at));
+    f.at.set(x, f.lift?.(x, z) ?? 0, -z); f.pixel = a.fov / h; f.reach = this.reach();
     shared.night.value = this.night; shared.lampCount.value = 0; // the street view and the pictures have an hour of their own
     if (view !== this.seen) { this.seen = view; this.still = now + 150; }
     if (city.onMap(eye)) { this.boxes(city.shown); this.late = true; }
