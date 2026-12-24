@@ -125,14 +125,16 @@ try {
       createReader: () => { let left = Object.entries(v); return { readEntries: (ok: (l: FileSystemEntry[]) => void) => { ok(left.slice(0, 2).map(([n, x]) => entry(n, fullPath, x))); left = left.slice(2); } }; } } as unknown as FileSystemEntry;
   };
   const data: Dir = { 'resources.assets': 'r', level0: 'l', 'a.resS': 's', Managed: { 'x.dll': 'x' } }, items: Dir = { 1: { 'a.crp': 'a', 'preview.png': 'p' }, 816260433: { models: { 'Rail.obj': 'o' } } };
-  const game = ['game/a.resS', 'game/level0', 'game/resources.assets'], all = [...game, 'workshop/1/a.crp', 'workshop/816260433/models/Rail.obj'];
-  const steam: Dir = { common: { Other: { Other_Data: { 'resources.assets': 'no' } }, Cities_Skylines: { Cities_Data: data } }, workshop: { content: { 255710: items, 4000: { 7: { 'b.crp': 'no' } } } } };
+  const exports: Dir = { 'One-20260101-120000.cslmap': 'm', 'One.cslmap.gz': 'z', 'CSLMapView.exe': 'x', Styles: { 'a.cslmap': 'no' } }, maps = ['maps/One-20260101-120000.cslmap', 'maps/One.cslmap.gz', 'maps/Two.cmm.gz'];
+  const game = ['game/a.resS', 'game/level0', 'game/resources.assets'], all = [...game, ...maps, 'workshop/1/a.crp', 'workshop/816260433/models/Rail.obj'];
+  const steam: Dir = { common: { Other: { Other_Data: { 'resources.assets': 'no' } }, Cities_Skylines: { Cities_Data: data, CSLMapView: exports, CSLModernMap: { 'Two.cmm.gz': 'n' } } }, workshop: { content: { 255710: items, 4000: { 7: { 'b.crp': 'no' } } } } };
   const look = async (name: string, d: Dir) => [...(await findIn([entry(name, '', d)])).keys()].sort();
   assert.deepEqual(await look('steamapps', steam), all); assert.ok(!opened.some((p) => /Other|4000/.test(p)), 'nothing else is opened');
-  assert.deepEqual(await look('Steam', { steamapps: steam }), all); assert.deepEqual(await look('workshop', steam.workshop as Dir), all.slice(3)); assert.deepEqual(await look('255710', items), all.slice(3));
+  assert.deepEqual(await look('Steam', { steamapps: steam }), all); assert.deepEqual(await look('workshop', steam.workshop as Dir), all.slice(6)); assert.deepEqual(await look('255710', items), all.slice(6));
   assert.deepEqual(await look('Cities_Skylines', { 'Cities.app': { Contents: { Resources: { Data: data } } } }), game); assert.deepEqual(await look('Cities.app', { Contents: { Resources: { Data: data } } }), game);
   assert.deepEqual(await look('Cities_Data', data), game); assert.deepEqual(await look('Data', data), game); assert.deepEqual(await look('Other_Data', data), [], 'another game');
   assert.deepEqual(await look('Cities_Skylines', { Addons: { Assets: { 'mine.crp': 'm' } } }), ['addons/mine.crp']);
+  assert.deepEqual(await look('CSLMapView', exports), maps.slice(0, 2)); assert.deepEqual(await look('Cities_Skylines', { CSLMapView: exports }), maps.slice(0, 2));
   // chosen instead of dropped: a list of every file
   const flat: File[] = [], walk = (at: string, d: Dir) => { for (const [n, v] of Object.entries(d)) if (typeof v === 'string') flat.push(Object.defineProperty(new File([v], n), 'webkitRelativePath', { value: `${at}/${n}` })); else walk(`${at}/${n}`, v); };
   walk('steamapps', steam); const found = pickFrom(flat); assert.deepEqual([...found.keys()].sort(), all);

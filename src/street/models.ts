@@ -6,7 +6,7 @@ import type { Ask } from './models.worker';
 
 /** reading is most of the wait: several do it at once */
 const POOL = Math.max(1, Math.min(4, Math.floor(navigator.hardwareConcurrency / 2)));
-let pool: { worker: Worker; busy: number }[] = [], known: Info | null = null, asked = 0;
+let pool: { worker: Worker; busy: number }[] = [], known: Info | null = null, asked = 0, opening: Promise<unknown> | null = null;
 const waiting = new Map<number, { ok: (v: never) => void; no: (e: Error) => void }>();
 const files: Found = new Map();
 
@@ -17,7 +17,8 @@ function ask<K extends keyof Ask>(type: K, arg: Ask[K], who = pool.reduce((a, b)
 function stop(why: string) { for (const p of pool) p.worker.terminate(); pool = []; known = null; for (const w of waiting.values()) w.no(new Error(why)); waiting.clear(); }
 
 /** Adds what was found in a folder to what is there. Null while the game itself is still missing */
-export async function addFiles(more: Found): Promise<Info | null> {
+export function addFiles(more: Found): Promise<Info | null> { const p = open(more); opening = p.catch(() => {}); return p; }
+async function open(more: Found): Promise<Info | null> {
   for (const [k, f] of more) files.set(k, f);
   if (![...files.keys()].some((k) => k.startsWith('game/'))) return null;
   stop('other files');
@@ -32,6 +33,7 @@ export async function addFiles(more: Found): Promise<Info | null> {
 
 /** what there is to read from; null when nothing is */
 export async function modelInfo(): Promise<Info | null> {
+  await opening;
   if (known) return known;
   // the public site has no such address, or answers it with a page
   const info = await fetch('/local/info').then((r) => r.ok ? r.json() as Promise<Info> : null).catch(() => null);

@@ -20,6 +20,8 @@ export interface StreetDeps {
   openSave: () => void; onOpen: () => void;
   /** the models come from other files now: what was made with the old ones is of no use */
   onModels: () => void;
+  /** the start screen is up, where the folder is dropped for the maps in it */
+  atStart: () => boolean; onMaps: (maps: File[]) => void;
 }
 
 export function createStreet(map: GlMap, button: HTMLElement, deps: StreetDeps) {
@@ -49,9 +51,9 @@ export function createStreet(map: GlMap, button: HTMLElement, deps: StreetDeps) 
   }
   let give: ((look: Promise<Found>) => void) | null = null;
   /** asks for the folder with the game; true once its models can be read */
-  function askFolder(title = t('Street view')) {
+  function askFolder(title = deps.atStart() ? t('Open your Steam folder') : t('Street view')) {
     return new Promise<boolean>((done) => {
-      const d = document.createElement('dialog'), here = detectOS() !== null, lead = t('Street view and satellite pictures show your city with the models of your own game and Workshop items.');
+      const d = document.createElement('dialog'), here = detectOS() !== null, start = deps.atStart(), lead = start ? t('The maps you exported from the game are in there, and so are the models for street view and satellite pictures.') : t('Street view and satellite pictures show your city with the models of your own game and Workshop items.');
       d.className = 'card vellum-notice'; d.setAttribute('aria-labelledby', 'svTitle');
       d.innerHTML = `<h2 id="svTitle">${esc(title)}</h2><p>${esc(lead)}</p>` + (here
         ? `<button type="button" class="sv-drop" data-v="pick"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8z"/></svg><b>${esc(t('Drop your Steam “steamapps” folder here'))}</b><span>${esc(t('or click to choose it'))}</span></button>
@@ -71,6 +73,14 @@ export function createStreet(map: GlMap, button: HTMLElement, deps: StreetDeps) 
         try {
           const found = await look;
           if (mine !== turn || !d.open) return;
+          const maps = [...found.keys()].filter((k) => k.startsWith('maps/')).map((k) => { const f = found.get(k)!; found.delete(k); return f; });
+          if (start && (maps.length || found.size)) {
+            // with a part missing, street view and satellite ask for the folder themselves
+            const all = ['game/', 'workshop/'].every((p) => [...found.keys()].some((k) => k.startsWith(p)));
+            if (all) void addFiles(found).then(() => { if (deps.city()) deps.onModels(); }, (e) => console.error(e));
+            if (maps.length) { d.close(); deps.onMaps(maps); } else tell(t('There are no exported maps in this folder. Export your city with the CSLMapView mod first, or choose a .cslmap file.'));
+            return;
+          }
           const info = await addFiles(found);
           if (mine !== turn || !d.open) return;
           if (!info) { tell(found.size ? t('Your Workshop items are here, but not the game itself. Drop its folder too.') : t('Cities: Skylines isn\'t in this folder.')); return; }
@@ -222,7 +232,7 @@ export function createStreet(map: GlMap, button: HTMLElement, deps: StreetDeps) 
   window.addEventListener('keydown', (e) => { if (picking && e.key === 'Escape') pick(false); });
 
   return {
-    enter, close, able, scene, explain, dropped,
+    enter, close, able, scene, explain, dropped, askFolder,
     isOpen: () => !!root,
     /** the map was clicked: true when that chose where to stand */
     click(e: MapMouseEvent) { if (!picking) return false; void enter([e.lngLat.lng, e.lngLat.lat]); return true; },
