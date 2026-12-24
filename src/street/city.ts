@@ -126,12 +126,15 @@ export class City {
     const { net } = this.s, reach = (k: number, r: number) => { if (r > (this.wideRoads.get(k) ?? BESIDE.road)) this.wideRoads.set(k, r); this.widest = Math.max(this.widest, r); };
     for (const [k, l] of this.segs) for (const s of l) {
       const i = this.roads.info(s); if (!i) continue;
-      const a = net.segStart[s], b = net.segEnd[s], [x, y, z] = this.roads.pos(a), [u, v, w] = this.roads.pos(b), len = Math.hypot(u - x, w - z), high = Math.max(this.up(a), this.up(b));
-      reach(k, len / 2 + i.halfWidth + 1.5 * high);
+      const a = net.segStart[s], b = net.segEnd[s], { line } = this.strip(s)!, [x, , z] = line[0], [u, , w] = line[line.length - 1], high = Math.max(this.up(a), this.up(b));
+      reach(k, Math.max(...line.map((p) => Math.hypot(p[0] - (x + u) / 2, p[2] - (z + w) / 2))) + i.halfWidth + 1.5 * high);
       for (const n of [a, b]) reach(key(cellOf(net.nodeX[n]), cellOf(net.nodeZ[n])), i.halfWidth + 1.5 * high);
       if (i.flatten) continue;
-      const cells = new Set<number>(), n = Math.ceil(len / 32) + 1;
-      for (let q = 0; q <= n; q++) for (const p of [-1, 1]) for (const o of [-1, 1]) cells.add(key(cellOf(x + (u - x) * q / n + 32 * p), cellOf(z + (w - z) * q / n + 32 * o)));
+      const cells = new Set<number>();
+      for (let j = 0; j + 1 < line.length; j++) { // along its curve
+        const [p, q] = [line[j], line[j + 1]], n = Math.ceil(Math.hypot(q[0] - p[0], q[2] - p[2]) / 32) || 1;
+        for (let m = 0; m <= n; m++) for (const e of [-32, 32]) for (const o of [-32, 32]) cells.add(key(cellOf(p[0] + (q[0] - p[0]) * m / n + e), cellOf(p[2] + (q[2] - p[2]) * m / n + o)));
+      }
       for (const c of cells) { const have = this.over.get(c); if (have) have.push(s); else this.over.set(c, [s]); }
     }
   }

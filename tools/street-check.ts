@@ -116,6 +116,12 @@ assert.deepEqual([...(city as unknown as { blds: Map<number, number[]> }).blds.v
   assert.deepEqual([1, 2, 3, 4].map((i) => c.up(i)), [0, 0, 60, 60]);
   near(c.under(2)(100, 0), 80, 1e-3, 'level with the road it meets'); near(c.under(2)(500, 0), 20, 1e-3, 'the land under its other end'); near(c.under(3)(500, 0), 20, 1e-3, 'the next one goes on from there');
   near(c.footOf(300, 80, 0)(300, 0), 50, 0.5, 'a car on the bridge leans with it'); near(c.footOf(300, 20, 0)(300, 0), 20, 1e-3, 'one below it stays'); near(c.footOf(300, 80, 60)(300, 60), 20, 1e-3, 'and what is beside it');
+  { // the same bridge in a wide bend to the north: its middle is 90 m and more from the straight line between its ends
+    const dir = (from: number) => Float32Array.from({ length: 12 }, (_, i) => i > 5 && i < 9 ? +(i === 8) : from * +(i % 3 === 0)), bent = { ...line, segStartDir: dir(1), segEndDir: dir(-1) } as SaveNet;
+    const e = new City({ net: bent, buildings: { count: 0, flags: new Uint32Array(0) }, props: none, trees: none, height: ground.height, water: new Float32Array(size * size), size } as unknown as CityScene, null as never, () => {}) as unknown as typeof c;
+    e.roads = new Roads(bent, (s) => kinds[+(s > 1)], () => 0); e.above = c.above; e.spans();
+    const [x, y, z] = (e as unknown as { strip(s: number): { line: V3[] } }).strip(2).line[7]; assert.ok(z > 80, `bends (${z})`); near(e.footOf(x, y, z)(x, z), e.under(2)(x, z), 1e-3, 'a car in the bend leans with the bridge'); assert.ok(e.under(2)(x, z) > 30);
+  }
   const cell = [...c.segs].find(([, l]) => l.includes(2))![0]; assert.ok(c.wideRoads.get(cell)! >= 200, 'half its length away it still shows');
 }
 // ---- a climbing road cut at a slant where it meets another: the ground stays under it from edge to edge
