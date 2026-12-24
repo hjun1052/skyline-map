@@ -44,7 +44,7 @@ export interface Vehicle { kind: 'vehicle'; main: Model | null; lod: Model | nul
 export type Prefab = Building | Prop | Tree | Net | Vehicle;
 export type Kind = Prefab['kind'];
 export interface Ground { tex: Record<'grass' | 'ruined' | 'pavement' | 'gravel' | 'cliff' | 'sand' | 'road', Key | null>; tiling: Record<'grass' | 'ruined' | 'pavement' | 'gravel' | 'cliff' | 'sand', number>; water: number[] }
-export interface Info { game: boolean; prefabs: number; packages: number; themes: number }
+export interface Info { game: boolean; prefabs: number; packages: number; themes: number; assets: string[] /* which Workshop items and assets of one's own */ }
 
 /** a mesh in game coordinates (left-handed, y up); normals and tangents as signed bytes */
 export interface MeshData { pos: Float32Array; normal: Int8Array | null; tangent: Int8Array | null; uv: Float32Array | null; color: Uint8Array | null; index: Uint32Array }

@@ -26,6 +26,7 @@ export class Library {
   private readonly keyOf = new Map<string, string>();
   private readonly mats = new Map<string, Mat | null>();
   private readonly cache = new Map<string, Prefab | null>();
+  private readonly assets: string[];
 
   /** plain: keys say themselves where the data is, so that several libraries over the same files understand each other's. Only for a page reading its own files: a server must not be told where to look */
   constructor(private readonly disk: Disk, at: Folders, private readonly plain = false) {
@@ -33,9 +34,10 @@ export class Library {
     if (at.workshop) for (const d of disk.list(at.workshop)) if (/^\d+$/.test(d)) this.folders.set(d, `${at.workshop}/${d}`);
     // assets saved in the game's own asset editor
     if (at.addons) for (const p of this.open(at.addons)) this.packs.set(p.name, [...(this.packs.get(p.name) ?? []), p]);
+    this.assets = [...this.folders.keys(), ...this.packs.keys()].sort();
   }
 
-  info(): Info { return { game: true, prefabs: [...this.game.prefabs.values()].reduce((n, m) => n + m.size, 0), packages: this.folders.size, themes: this.game.properties.get('TerrainProperties')?.length ?? 0 }; }
+  info(): Info { return { game: true, prefabs: [...this.game.prefabs.values()].reduce((n, m) => n + m.size, 0), packages: this.folders.size, themes: this.game.properties.get('TerrainProperties')?.length ?? 0, assets: this.assets }; }
 
   private open(dir: string): Package[] {
     const out: Package[] = [];

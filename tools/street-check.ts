@@ -146,6 +146,10 @@ try {
 // ---- only the sizes of a texture that will show are read
 assert.deepEqual(smaller(1, 1024, 512, 11, 512), { skip: 1024 * 512 / 2, w: 512, h: 256, mips: 10 }); assert.deepEqual(smaller(2, 8, 8, 4, 2), { skip: 64 + 16, w: 2, h: 2, mips: 2 });
 assert.deepEqual(smaller(1, 256, 256, 9, 512), { skip: 0, w: 256, h: 256, mips: 9 }); assert.equal(smaller(1, 2048, 2048, 1, 512).skip, 0, 'there is nothing smaller');
+// ---- satellite pictures are taken again when other assets are there, even as many of them
+const has = (...assets: string[]) => mark({ game: true, prefabs: 9, packages: assets.length, themes: 1, assets });
+assert.equal(new Set([has(), has('1'), has('2'), has('1', '2')]).size, 4); assert.equal(has('1', '2'), has('1', '2'));
+
 // ---- Metro Overhaul Mod: its tracks by name, and its loose models
 assert.equal(track('Metro Track'), null); assert.equal(track('Basic Road'), null);
 assert.deepEqual(track('Metro Track Elevated NoBar'), { steel: false, station: false, place: 'Elevated', width: '10m', oneWay: false, bar: false });
