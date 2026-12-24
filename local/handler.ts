@@ -26,7 +26,7 @@ export function localHandler(find: () => Folders | null) {
     if (!L) return end(404, 'game not found');
     if (url.pathname === '/local/ground') return json(L.ground(url.searchParams.get('theme') ?? ''));
     if (url.pathname.startsWith('/local/data/')) {
-      try { const d = L.data(url.pathname.slice(12)); return d ? end(200, d, 'application/octet-stream') : end(404, 'unknown key'); } catch (e) { return end(422, (e as Error).message); }
+      try { const d = L.data(url.pathname.slice(12), +(url.searchParams.get('max') ?? '') || Infinity); return d ? end(200, d, 'application/octet-stream') : end(404, 'unknown key'); } catch (e) { return end(422, (e as Error).message); }
     }
     if (url.pathname === '/local/prefabs' && req.method === 'POST') {
       const parts: Buffer[] = [];

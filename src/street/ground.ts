@@ -10,10 +10,11 @@ const HALF = 8640, CELL = 16;
 const cubic = (a: number, b: number, c: number, d: number, t: number) => b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
 /** the save's terrain, smoothed between its grid points */
 export function rawHeight({ height, size }: Terrain, x: number, z: number): number {
-  const g = (v: number) => Math.max(0, Math.min(size - 1.001, (v + HALF) / CELL)), gx = g(x), gz = g(z), i = Math.floor(gx), j = Math.floor(gz);
-  const v = (a: number, b: number) => height[Math.max(0, Math.min(size - 1, b)) * size + Math.max(0, Math.min(size - 1, a))];
-  const row = (b: number) => cubic(v(i - 1, b), v(i, b), v(i + 1, b), v(i + 2, b), gx - i);
-  return cubic(row(j - 1), row(j), row(j + 1), row(j + 2), gz - j);
+  // called millions of times: no closures
+  const most = size - 1, gx = Math.max(0, Math.min(size - 1.001, (x + HALF) / CELL)), gz = Math.max(0, Math.min(size - 1.001, (z + HALF) / CELL)), i = Math.floor(gx), j = Math.floor(gz), u = gx - i;
+  const a = Math.max(0, i - 1), b = Math.min(most, i), c = Math.min(most, i + 1), d = Math.min(most, i + 2), r0 = Math.max(0, j - 1) * size, r1 = Math.min(most, j) * size, r2 = Math.min(most, j + 1) * size, r3 = Math.min(most, j + 2) * size;
+  return cubic(cubic(height[r0 + a], height[r0 + b], height[r0 + c], height[r0 + d], u), cubic(height[r1 + a], height[r1 + b], height[r1 + c], height[r1 + d], u),
+    cubic(height[r2 + a], height[r2 + b], height[r2 + c], height[r2 + d], u), cubic(height[r3 + a], height[r3 + b], height[r3 + c], height[r3 + d], u), gz - j);
 }
 
 /** the height of the water's surface at a spot; -Infinity where it is dry */

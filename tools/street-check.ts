@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { inBlocks } from '../local/disk.ts';
+import { smaller } from '../local/unity.ts';
 import { localHandler } from '../local/handler.ts';
 import { momTrack, parts, readObj, track } from '../local/mom.ts';
 import type { SaveNet } from '../src/sim/net.ts';
@@ -142,6 +143,9 @@ try {
   for (const [p, n] of [[0, 4], [65530, 12], [65536, 65536], [131000, 70 * 100], [100, 150000], [199999, 1], [5, 0]]) assert.deepEqual(parts.read(p, n), long.subarray(p, p + n), `${n} bytes at ${p}`);
   assert.throws(() => parts.read(199999, 2)); assert.throws(() => parts.read(-1, 2));
 }
+// ---- only the sizes of a texture that will show are read
+assert.deepEqual(smaller(1, 1024, 512, 11, 512), { skip: 1024 * 512 / 2, w: 512, h: 256, mips: 10 }); assert.deepEqual(smaller(2, 8, 8, 4, 2), { skip: 64 + 16, w: 2, h: 2, mips: 2 });
+assert.deepEqual(smaller(1, 256, 256, 9, 512), { skip: 0, w: 256, h: 256, mips: 9 }); assert.equal(smaller(1, 2048, 2048, 1, 512).skip, 0, 'there is nothing smaller');
 // ---- Metro Overhaul Mod: its tracks by name, and its loose models
 assert.equal(track('Metro Track'), null); assert.equal(track('Basic Road'), null);
 assert.deepEqual(track('Metro Track Elevated NoBar'), { steel: false, station: false, place: 'Elevated', width: '10m', oneWay: false, bar: false });

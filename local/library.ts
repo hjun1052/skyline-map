@@ -63,13 +63,13 @@ export class Library {
     if (how === 'g') { const f = this.game.file(file); return f ? { game: { file: f, id: +id } } : undefined; }
     for (const pack of [...this.packages(file.split('/').at(-2)!), ...[...this.packs.values()].flat()]) if (pack.file === file) return { pack, sum: id };
   }
-  /** the bytes behind a key this library handed out; null for any other name */
-  data(key: string): Uint8Array | null {
+  /** the bytes behind a key this library handed out, of a texture only the levels up to `max` pixels; null for any other name */
+  data(key: string, max = Infinity): Uint8Array | null {
     const s = this.source(key);
     if (!s) return null;
     if ('file' in s) { const f = this.disk.open(s.file)!, data = f.read(0, f.size); return key[0] === 'm' ? packMesh(readObj(latin(data), s.flows)) : packTexture({ kind: 3, w: 0, h: 0, mips: 1, data }); }
     if (key[0] === 'm') return packMesh('game' in s ? this.game.mesh(s.game) : s.pack.mesh(s.sum));
-    return packTexture('game' in s ? this.game.texture(s.game) : s.pack.texture(s.sum));
+    return packTexture('game' in s ? this.game.texture(s.game, max) : s.pack.texture(s.sum, max));
   }
   private mat(s: Exclude<Src, Loose>): Mat | null {
     const id = 'game' in s ? `${s.game.file.name}:${s.game.id}` : `${s.pack.file}:${s.sum}`;
