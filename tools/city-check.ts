@@ -105,6 +105,9 @@ for (const f of ['tools/fixtures/seorang.vellummap', 'tools/fixtures/local/match
     'more buildings than any game': { buildings: Array.from({ length: 262_145 }, (_, i) => ({ ...c.buildings[0], id: i + 1, pts: [] })) }, 'a road of 1,000 lanes': { segTypes: new Map([[type.name, { ...type, lanes: Array(1000).fill(type.lanes[0]) }]]) },
   };
   ok((await unpackMap(await packMap({ ...tiny, ...roads(60, [there, back]) }))).segs.length === 60, 'a plain city of long roads works');
+  const line = (id: number, stops: number[]) => ({ id, name: 'L', type: 'Bus', color: [1, 2, 3] as [number, number, number], stops });
+  Object.assign(wild, { 'more stops than a game has nodes': { transports: Array.from({ length: 1000 }, (_, i) => line(i + 1, Array(60).fill(1))) },
+    'lines that take thousands of roads to every stop': { segs: [{ ...roads(1, [there]).segs[0], path: Array(20_000).fill(1) }], transports: Array.from({ length: 200 }, (_, i) => line(i + 1, [roads(1, [there]).segs[0].sn, roads(1, [there]).segs[0].en])) } });
   for (const [what, x] of Object.entries(wild)) { const f = await packMap({ ...tiny, ...x }); ok(await throws(() => unpackMap(f)), `refused: ${what}`); }
   // parts of one building, each hanging from the one before, listed from either end
   for (const step of [1, -1]) {
@@ -125,39 +128,57 @@ const sqlOf = (db: DatabaseSync) => (q: string, ...v: (string | number | null)[]
   const sql = sqlOf(new DatabaseSync(':memory:')), t = 1_800_000_000_000, a = new AccountStore(sql), s = new CityStore(sql);
   const person = (g: string, name: string | null, at = t) => { a.signIn(g, 's' + g, at); if (name) a.rename('s' + g, name, at); return a.who('s' + g, at)!; };
   const mina = person('1', 'Mina'), joon = person('2', 'Joon'), none = person('3', null);
-  const up = (who: typeof mina, id: string | null, at = t, name = 'City') => { const r = s.start(who, id, at); return r.ok && s.finish(who.id, r.id, r.rev, id === null, name, 9, true, at) ? r : null; };
-  const no = s.start(none, null, t); ok(!no.ok && no.error === 'no-name', 'a nickname comes first');
+  /** each person from an address of their own, unless said otherwise */
+  const start = (who: { id: string; name: string | null }, id: string | null, at: number, client = who.id) => s.start(who, id, client, at);
+  const up = (who: typeof mina, id: string | null, at = t, name = 'City') => { const r = start(who, id, at); return r.ok && s.finish(who.id, r.id, r.rev, id === null, name, 9, true, at) ? r : null; };
+  const no = start(none, null, t); ok(!no.ok && no.error === 'no-name', 'a nickname comes first');
   const c1 = up(mina, null)!;
   ok(CITY.id.test(c1.id) && CITY.rev.test(c1.rev) && s.get(c1.id)?.by === 'Mina' && !s.due(t + 1e9).length, 'a shared city is found by its link');
   ok(!JSON.stringify(s.get(c1.id)).includes(mina.id), 'the account\'s id isn\'t shown');
-  const steal = s.start(joon, c1.id, t);
+  const steal = start(joon, c1.id, t);
   ok(!steal.ok && steal.error === 'not-found' && !s.rename(joon.id, c1.id, 'x') && !s.remove(joon.id, c1.id, t) && s.get(c1.id), 'nobody changes someone else\'s city');
-  const half = s.start(joon, null, t); ok(half.ok && !s.finish(joon.id, c1.id, half.rev, false, 'x', 1, false, t) && s.get(c1.id)!.name === 'City', 'nor with a file of their own');
+  const half = start(joon, null, t); ok(half.ok && !s.finish(joon.id, c1.id, half.rev, false, 'x', 1, false, t) && s.get(c1.id)!.name === 'City', 'nor with a file of their own');
   ok(half.ok && !s.due(t).length && s.due(t + 3_600_000).join() === half.rev && s.nextDue() === t + 3_600_000, 'a broken upload is cleared away an hour later');
   s.gone(s.due(t + 3_600_000));
   const c2 = up(mina, c1.id, t + 5, 'New name')!;
   ok(c2.id === c1.id && s.get(c1.id)!.rev === c2.rev && s.get(c1.id)!.name === 'New name' && s.due(t + 5).join() === c1.rev, 'a newer file keeps the link, the old file goes');
   s.gone([c1.rev]);
-  const slow = s.start(mina, null, t); ok(slow.ok && !s.finish(mina.id, slow.id, slow.rev, true, 'x', 1, true, t + 3_600_000), 'an upload that took over an hour is too late: its file may be gone');
+  const slow = start(mina, null, t); ok(slow.ok && !s.finish(mina.id, slow.id, slow.rev, true, 'x', 1, true, t + 3_600_000), 'an upload that took over an hour is too late: its file may be gone');
   if (slow.ok) s.gone([slow.rev]);
-  const late = s.start(mina, c1.id, t); s.remove(mina.id, c1.id, t);
+  const late = start(mina, c1.id, t); s.remove(mina.id, c1.id, t);
   ok(late.ok && !s.finish(mina.id, c1.id, late.rev, false, 'x', 1, true, t) && !s.get(c1.id), 'a city deleted during an upload stays deleted');
   ok(late.ok && !s.finish(mina.id, newId(), newRev(), true, 'x', 1, true, t), 'an upload that never began can\'t end');
-  for (let i = 0; i < CITY.perAccountDay; i++) s.start(joon, null, t + 10);
-  const day = s.start(joon, null, t + 11), next = s.start(joon, null, t + 10 + 86_400_000);
+  for (let i = 0; i < CITY.perAccountDay; i++) start(joon, null, t + 10);
+  const day = start(joon, null, t + 11), next = start(joon, null, t + 10 + 86_400_000);
   ok(!day.ok && day.error === 'today' && next.ok, 'so many uploads a day for one person');
   let day2 = t + 10 * 86_400_000; const full = person('4', 'Full');
   for (let i = 0; i < CITY.perAccount; i++) { if (i % CITY.perAccountDay === 0) day2 += 86_400_001; ok(up(full, null, day2), `city ${i + 1}`); }
-  const over = s.start(full, null, day2 + 86_400_001); ok(!over.ok && over.error === 'full' && s.start(full, s.of(full.id)[0].id, day2 + 86_400_001).ok, 'so many cities for one person; those can still be renewed');
+  const over = start(full, null, day2 + 86_400_001); ok(!over.ok && over.error === 'full' && start(full, s.of(full.id)[0].id, day2 + 86_400_001).ok, 'so many cities for one person; those can still be renewed');
   const day3 = day2 + 9 * 86_400_000; let n = 0;
-  for (let i = 0; i < CITY.perDay; i++) { const p = i % CITY.perAccountDay ? null : person(`p${i}`, `P${i}`, day3); if (p) for (let k = 0; k < CITY.perAccountDay; k++) n += +s.start(p, null, day3).ok; }
-  const busy = s.start(mina, null, day3); ok(n === CITY.perDay && !busy.ok && busy.error === 'busy', 'so many uploads a day in all');
+  for (let i = 0; i < CITY.perDay; i++) { const p = i % CITY.perAccountDay ? null : person(`p${i}`, `P${i}`, day3); if (p) for (let k = 0; k < CITY.perAccountDay; k++) n += +start(p, null, day3).ok; }
+  const busy = start(mina, null, day3); ok(n === CITY.perDay && !busy.ok && busy.error === 'busy', 'so many uploads a day in all');
   const one = s.of(full.id)[0].id; for (let i = 0; i < CITY.reports + 5; i++) s.report(one, 'why', t);
   ok(s.reports().length === 1 && s.reports()[0].n === CITY.reports && s.reports()[0].reasons.split('\n').length === CITY.reports && s.reports()[0].by === 'Full' && !s.report(newId(), 'why', t), 'reports are kept, up to a limit');
-  const all = () => Number(sql('SELECT COUNT(*) AS n FROM upload')[0].n), before = all(), gone = sql('SELECT account FROM upload LIMIT 1')[0].account as string;
-  s.removeAll(gone, day3); ok(all() === before && !sql('SELECT 1 FROM upload WHERE account = ?', gone).length && !s.start(mina, null, day3).ok, 'deleting accounts makes no room for more uploads that day');
+  s.settle(one); for (let i = 0; i < 100; i++) s.report(one, 'n' + i, t + i);
+  ok(s.reports()[0].reasons.startsWith('n0\nn1\n') && s.reports()[0].reasons.endsWith('n98\nn99') && s.reports()[0].n === CITY.reports, 'the first and the newest reports of a city are kept, whatever comes between');
+  const two = s.of(full.id)[1].id; s.report(two, 'why', t + 200); ok(s.reports()[0].city === two && s.reported() === 2, 'the newest report is on top');
+  s.removeAll(mina.id, day3); a.remove('s1', day3); ok(!start(person('1', 'Mina', day3), null, day3).ok, 'deleting accounts makes no room for more uploads that day');
+  {
+    const day4 = day3 + 9 * 86_400_000; let who = person('5', 'Loop', day4), done = 0;
+    for (let i = 0; i < 4; i++) { for (let k = 0; k < CITY.perAccountDay; k++) done += +start(who, null, day4, 'c' + i).ok; s.removeAll(who.id, day4); a.remove('s5', day4); who = person('5', 'Loop', day4); }
+    ok(done === CITY.perAccountDay, 'the same person under a new account has no more uploads that day');
+    let same = 0; for (let i = 0; i < 5; i++) { const q = person(`q${i}`, `Q${i}`, day4); for (let k = 0; k < CITY.perAccountDay; k++) same += +start(q, null, day4, 'one address').ok; }
+    ok(same === CITY.perClientDay, 'nor do many accounts at one address');
+    s.gone(s.due(Infinity)); ok(s.nextDue() === day4 + 86_400_000, 'what is kept to count uploads is cleared away after a day'); s.forget(day4 + 86_400_000); ok(!sql('SELECT * FROM upload').length && s.nextDue() === null, 'all of it');
+    const bad = person('6', 'Bad', day4), b1 = up(bad, null, day4)!, b2 = up(bad, null, day4)!;
+    ok(!s.block(b1.id, day4, bad.id) && !s.block(newId(), day4) && s.get(b1.id), 'whoever runs the site can\'t block themselves');
+    ok(s.block(b1.id, day4) && !s.get(b1.id) && !s.get(b2.id) && s.due(day4).length === 2, 'a blocked person loses all their cities');
+    { const p = person('6b', 'Quick', day4), had = up(p, null, day4)!, on = start(p, null, day4); s.block(had.id, day4); ok(on.ok && !s.finish(p.id, on.id, on.rev, true, 'x', 1, false, day4) && !s.of(p.id).length, 'an upload on its way when someone is blocked is not shown'); }
+    a.remove('s6', day4); const back = start(person('6', 'Good', day4), null, day4 + 1e9); ok(!back.ok && back.error === 'blocked', 'and stays blocked with a new account');
+    const big = up(person('7', 'Big', day4), null, day4)!; sql('UPDATE city SET size = ? WHERE id = ?', CITY.total, big.id); const more = start(person('8', 'More', day4), null, day4); ok(!more.ok && more.error === 'busy', 'all files together have a limit'); s.removeAll(a.who('s7', day4)!.id, day4);
+  }
   s.gone(s.due(Infinity)); s.removeAll(full.id, t); a.remove('s4', day2);
-  ok(!s.get(one) && !s.reports().length && s.due(t).length === CITY.perAccount && !sql('SELECT * FROM upload WHERE account = ?', full.id).length, 'with an account go its cities, their files and what was said about them');
+  ok(!s.get(one) && !s.reports().length && s.due(t).length === CITY.perAccount, 'with an account go its cities, their files and what was said about them');
 }
 
 console.log('requests');
@@ -167,14 +188,14 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
   const files = ['../worker/account', '../worker/city'];
   const [{ Accounts }, { city, cityLink, cityPage }] = await Promise.all(files.map((f) => import(f))) as [any, any];
   const r2 = new Map<string, Uint8Array>(); let r2Down = false, alarm = 0;
-  const CITIES = { get: async (k: string) => (r2.has(k) ? { body: r2.get(k), size: r2.get(k)!.length } : null), put: async (k: string, v: ArrayBuffer) => { if (r2Down) throw new Error('R2 is down'); r2.set(k, new Uint8Array(v)); }, delete: async (ks: string[]) => { if (r2Down) throw new Error('R2 is down'); ks.forEach((k) => r2.delete(k)); } };
+  const CITIES = { get: async (k: string) => (r2.has(k) ? { body: r2.get(k), size: r2.get(k)!.length } : null), put: async (k: string, v: Blob) => { if (r2Down) throw new Error('R2 is down'); r2.set(k, new Uint8Array(await v.arrayBuffer())); }, delete: async (ks: string[]) => { if (r2Down) throw new Error('R2 is down'); ks.forEach((k) => r2.delete(k)); } };
   const sql = sqlOf(new DatabaseSync(':memory:')), people = new AccountStore(sql), html = readFileSync('index.html', 'utf8'), base = 'http://localhost';
   const env: Record<string, unknown> = { GOOGLE_CLIENT_ID: 'x', CITIES, ACCOUNTS: { idFromName: () => '', get: () => store }, ASSETS: { fetch: async (r: Request) => (new URL(r.url).pathname === '/' ? new Response(html) : new Response('no such page', { status: 404 })) } };
   const store = new Accounts({ storage: { sql: { exec: (q: string, ...v: []) => { const rows = sql(q, ...v); return { toArray: () => rows }; } }, setAlarm: async (t: number) => { alarm = t; } } }, env);
   const person = async (g: string, name?: string) => { const s = random(), k = await hash('session', s); people.signIn(g, k, Date.now()); if (name) people.rename(k, name, Date.now()); return { cookie: `__Host-session=${s}`, key: k, id: people.who(k, Date.now())!.id }; };
-  const send = async (path: string, who?: { cookie: string }, init: { body?: BodyInit; origin?: string; method?: string; length?: string } = {}, more: object = {}): Promise<Response> => {
+  const send = async (path: string, who?: { cookie: string }, init: { body?: BodyInit; origin?: string; method?: string; length?: string; site?: string; ip?: string } = {}, more: object = {}): Promise<Response> => {
     const body = init.body === undefined ? undefined : new Response(init.body), type = body?.headers.get('Content-Type'), bytes = body && new Uint8Array(await body.arrayBuffer()), url = new URL(base + path);
-    const headers: Record<string, string> = { ...(who && { Cookie: who.cookie }), ...(init.origin !== '' && { Origin: init.origin ?? base }), ...(type && { 'Content-Type': type }), ...(bytes && { 'Content-Length': init.length ?? String(bytes.length) }) };
+    const headers: Record<string, string> = { ...(who && { Cookie: who.cookie }), ...(init.origin !== '' && { Origin: init.origin ?? base }), ...(type && { 'Content-Type': type }), ...(bytes && { 'Content-Length': init.length ?? String(bytes.length) }), ...(init.site && { 'Sec-Fetch-Site': init.site }), ...(init.ip && { 'CF-Connecting-IP': init.ip }) };
     return (path.startsWith('/c/') ? cityLink : city)(new Request(url, { method: init.method ?? (bytes ? 'POST' : 'GET'), headers, body: bytes }), { ...env, ...more }, url);
   };
   const file = await packCity({ map: new Uint8Array(10) }), jpg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1]);
@@ -195,6 +216,10 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
     ['no name', await send('/city/save', mina, { body: form({ name: ' ' }) }), 400], ['a file too large', await send('/city/save', mina, { body: form({ file: Buffer.concat([file, Buffer.alloc(CITY.file)]) }) }), 413], ['a picture too large', await send('/city/save', mina, { body: form({ picture: Buffer.concat([jpg, Buffer.alloc(CITY.picture)]) }) }), 413], ['a size that says too much', await send('/city/save', mina, { body: form(), length: '99999999' }), 413],
     ['a new file for someone else\'s city', await send('/city/save', joon, { body: form({ id }) }), 404], ['someone else\'s name', await send('/city/rename', joon, { body: J({ id, name: 'x' }) }), 404], ['deleting someone else\'s', await send('/city/delete', joon, { body: J({ id }) }), 404], ['settling reports', await send('/city/settle', joon, { body: J({ id }) }), 404],
     ['a made-up link', await send(`/city/of/${newId()}`), 404], ['a made-up file', await send(`/city/file/${newRev()}`), 404], ['a path in a file name', await send('/city/file/..%2Fpicture'), 404], ['deleting by link', await send('/city/delete', mina), 405], ['nothing', await send('/city/nothing'), 404], ['a built-in name', await send('/city/constructor'), 404],
+    ['blocking someone', await send('/city/block', joon, { body: J({ id }) }), 404], ['blocking, signed out', await send('/city/block', undefined, { body: J({ id }) }), 401],
+    ['the file as a download link elsewhere', await send(`/city/file/${info.rev}`, undefined, { site: 'cross-site' }), 403], ['the file\'s address opened by itself', await send(`/city/file/${info.rev}`, undefined, { site: 'none' }), 403], ['the file, asked for by the map', await send(`/city/file/${info.rev}`, undefined, { site: 'same-origin' }), 200], ['a picture on a page elsewhere', await send(`/city/picture/${info.rev}`, undefined, { site: 'cross-site' }), 403], ['a picture for a link\'s preview', await send(`/city/picture/${info.rev}`), 200],
+    ['a flood from many addresses of one network', await send(`/city/of/${id}`, undefined, { ip: '2001:db8:7:1::1' }, { NETWORK_LIMIT: { limit: async ({ key }: { key: string }) => ({ success: key !== 'view:2001:db8:7::/48' }) } }), 429], ['another network', await send(`/city/of/${id}`, undefined, { ip: '2001:db8:8:1::1' }, { NETWORK_LIMIT: { limit: async ({ key }: { key: string }) => ({ success: key !== 'view:2001:db8:7::/48' }) } }), 200], ['an IPv4 address', await send(`/city/of/${id}`, undefined, { ip: '1.2.3.4' }, { NETWORK_LIMIT: { limit: async () => ({ success: false }) } }), 200],
+    ['a flood of downloads', await send(`/city/file/${info.rev}`, undefined, {}, { ACCOUNT_LIMIT: { limit: async () => ({ success: false }) } }), 429],
     ['switched off', await send(`/city/of/${id}`, undefined, {}, { CITIES: undefined }), 503], ['no accounts', await send(`/city/of/${id}`, undefined, {}, { GOOGLE_CLIENT_ID: undefined }), 503], ['a flood', await send(`/city/of/${id}`, undefined, {}, { ACCOUNT_LIMIT: { limit: async () => ({ success: false }) } }), 429],
   ] as [string, Response, number][]) ok(r.status === status, `${what}: ${r.status}, expected ${status}`);
 
@@ -223,6 +248,12 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
   r2Down = false; console.error = log; ok(logged === 2, 'the trouble is logged');
   await store.alarm(); ok(!r2.size && alarm > Date.now(), 'and the file goes as soon as it can; what the broken upload left is looked at later');
   await send('/city/save', mina, { body: form() }); ok(r2.size === 2, 'shared again');
+  { // a session that ended: the file isn't even read
+    const url = new URL(base + '/city/save'); let read = false; const req = { method: 'POST', headers: new Headers({ Origin: base, 'Content-Length': '9', Cookie: `__Host-session=${random()}` }), formData: async () => { read = true; return form(); } };
+    ok((await city(req, env, url)).status === 401 && !read, 'nothing is read from someone who isn\'t signed in');
+  }
+  const troll = await person('9', 'Troll'), bad = ((await (await send('/city/save', troll, { body: form() })).json()) as { id: string }).id;
+  ok((await send('/city/block', joon, { body: J({ id: bad }) })).status === 200 && (await send(`/city/of/${bad}`)).status === 404 && (await send('/city/save', troll, { body: form() })).status === 403, 'whoever runs the site blocks someone');
   await store.remove(mina.key); await store.alarm();
   ok(!r2.size && !sql('SELECT * FROM city').length, 'an account goes with its cities and their files');
 }

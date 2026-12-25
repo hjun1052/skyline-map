@@ -54,7 +54,7 @@ console.log('the way to Google');
 
 console.log('nicknames');
 for (const [raw, name] of [['  Mina   Kim ', 'Mina Kim'], ['서울시장', '서울시장'], ['Градо-строитель', 'Градо-строитель'], ['城市规划师', '城市规划师'], ['ＡＢＣ', 'ABC'], ['é2', 'é2']]) ok(nickname(raw)?.name === name, `accepted: ${raw}`);
-for (const raw of ['', 'a', ' a ', 'a'.repeat(21), '..', '- -', '<b>x</b>', 'a\nb', 'a\u202eb', 'a\u200bb', 'x😀', 'Admin', 'a.d.m.i.n', 'Skyline Map', '운영자', null, 42, { a: 1 }, 'e\u0316\u0317\u0318\u0319', 'Mina\ufe0f', 'admin\ufe0f', 'Mi\u034fna', '\u3164\u3164', '\u115f\u1160', 'Mina\u{e0100}', 'x'.repeat(5000)]) ok(!nickname(raw), `refused: ${JSON.stringify(raw)?.slice(0, 30)}`);
+for (const raw of ['', 'a', ' a ', 'a'.repeat(21), '..', '- -', '<b>x</b>', 'a\nb', 'a\u202eb', 'a\u200bb', 'x😀', 'Admin', 'a.d.m.i.n', 'Skyline Map', 'Skyline Map Support', 'Google Security', 'Admin 1', 'Official', '운영자', null, 42, { a: 1 }, 'e\u0316\u0317\u0318\u0319', 'Mina\ufe0f', 'admin\ufe0f', 'Mi\u034fna', '\u3164\u3164', '\u115f\u1160', 'Mina\u{e0100}', 'x'.repeat(5000)]) ok(!nickname(raw), `refused: ${JSON.stringify(raw)?.slice(0, 30)}`);
 ok(nickname('Mina Kim')!.key === nickname('MINA_KIM')!.key, 'letter case, spaces and punctuation don\'t make a name different');
 
 console.log('accounts and sessions');

@@ -4,7 +4,7 @@
 //   GET  /account/me       { signedIn, name }
 //   POST /account/name, /account/logout, /account/delete   only from our own pages
 import { DurableObject } from 'cloudflare:workers';
-import { clientOf } from './room-core';
+import { clientOf, networkOf } from './room-core';
 import { AccountStore, GOOGLE, SESSION_MS, TOKEN_RE, cookie, hash, random, signInUrl, verifyIdToken, type Jwk, type NameResult } from './account-core';
 import { CityStore, type City, type Report, type StartResult } from './city-core';
 
@@ -17,6 +17,8 @@ export interface AccountEnv {
   /** the account id of whoever runs the site: sees reports and may take cities down */
   ADMIN?: string;
   ACCOUNT_LIMIT?: RateLimit;
+  /** the same for a whole IPv6 network of 65,536 such addresses, which one customer can have */
+  NETWORK_LIMIT?: RateLimit;
   /** test-only: a stand-in for Google (tools/account-check.ts); unset in production */
   GOOGLE_AUTH?: string; GOOGLE_KEYS?: string;
 }
@@ -41,14 +43,14 @@ export class Accounts extends DurableObject<AccountEnv> {
   // shared cities (city.ts)
   private cities = new CityStore((q, ...v) => this.ctx.storage.sql.exec(q, ...v).toArray());
   city(id: string): City | null { return this.cities.get(id); }
-  mine(session: string): { cities: City[]; reports?: Report[] } | null {
+  mine(session: string): { cities: City[]; reports?: Report[]; reported?: number } | null {
     const me = this.who(session);
-    return me && { cities: this.cities.of(me.id), ...(me.id === this.env.ADMIN && { reports: this.cities.reports() }) };
+    return me && { cities: this.cities.of(me.id), ...(me.id === this.env.ADMIN && { reports: this.cities.reports(), reported: this.cities.reported() }) };
   }
-  async startCity(session: string, id: string | null): Promise<StartResult | { ok: false; error: 'signed-out' }> {
+  async startCity(session: string, id: string | null, client: string): Promise<StartResult | { ok: false; error: 'signed-out' }> {
     const me = this.who(session);
     if (!me) return { ok: false, error: 'signed-out' };
-    const r = this.cities.start(me, id, Date.now());
+    const r = this.cities.start(me, id, client, Date.now());
     if (r.ok) await this.sweepSoon();
     return r;
   }
@@ -66,11 +68,19 @@ export class Accounts extends DurableObject<AccountEnv> {
     return ok ? 'ok' : 'not-found';
   }
   report(id: string, reason: string) { return this.cities.report(id, reason, Date.now()); }
+  async block(session: string, id: string) {
+    const me = this.who(session);
+    if (!me) return 'signed-out';
+    const ok = me.id === this.env.ADMIN && this.cities.block(id, Date.now(), me.id);
+    await this.sweepSoon();
+    return ok ? 'ok' : 'not-found';
+  }
   settle(session: string, id: string) { const me = this.who(session); if (!me) return 'signed-out'; if (me.id !== this.env.ADMIN) return 'not-found'; this.cities.settle(id); return 'ok'; }
 
   /** files nobody can reach any more are deleted by the alarm; when that fails, it tries again every minute */
   private async sweepSoon() { const at = this.cities.nextDue(); if (at !== null) await this.ctx.storage.setAlarm(Math.max(at, Date.now())); }
   async alarm() {
+    this.cities.forget(Date.now());
     const revs = this.cities.due(Date.now());
     if (!this.env.CITIES) return;
     try { if (revs.length) await this.env.CITIES.delete(revs.flatMap((r) => [`file/${r}`, `picture/${r}`])); }
@@ -78,6 +88,12 @@ export class Accounts extends DurableObject<AccountEnv> {
     this.cities.gone(revs);
     await this.sweepSoon();
   }
+}
+
+/** no flood from one address or network: checked before the database is asked (approximate, per location) */
+export async function allowed(req: Request, env: AccountEnv, what = ''): Promise<boolean> {
+  const ip = req.headers.get('CF-Connecting-IP') ?? 'unknown', net = networkOf(ip);
+  return (!env.ACCOUNT_LIMIT || (await env.ACCOUNT_LIMIT.limit({ key: what + clientOf(ip) })).success) && (!net || !env.NETWORK_LIMIT || (await env.NETWORK_LIMIT.limit({ key: what + net })).success);
 }
 
 export const SESSION = '__Host-session';
@@ -133,7 +149,7 @@ async function answer(req: Request, env: AccountEnv, url: URL): Promise<Response
   const session = cookie(req.headers.get('Cookie'), SESSION);
   // most visitors have no account: answered without a database request
   if (path === 'me' && !session) return json({ signedIn: false });
-  if (env.ACCOUNT_LIMIT && !(await env.ACCOUNT_LIMIT.limit({ key: clientOf(req.headers.get('CF-Connecting-IP') ?? 'unknown') })).success) return refuse(url, 429, 'slow-down');
+  if (!(await allowed(req, env))) return refuse(url, 429, 'slow-down');
   const store = env.ACCOUNTS.get(env.ACCOUNTS.idFromName('accounts'));
   const drop = set(SESSION, '', 0, 'Lax');
 

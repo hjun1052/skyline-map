@@ -148,6 +148,8 @@ export function clientOf(ip: string): string {
   const all = tail === undefined ? h : [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t];
   return all.slice(0, 4).map((x) => (parseInt(x, 16) || 0).toString(16)).join(':') + '::/64';
 }
+/** the /48 an IPv6 address is in; null for IPv4 */
+export function networkOf(ip: string): string | null { const c = clientOf(ip); return c.endsWith('::/64') ? c.split(':').slice(0, 3).join(':') + '::/48' : null; }
 /** the per-day key a client's room count is kept under: a hash, so the budget never stores an address */
 export async function clientKey(ip: string, day: string): Promise<string> {
   return b64(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`skyline-relay:${day}:${clientOf(ip)}`))).slice(0, 16);

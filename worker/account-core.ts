@@ -53,6 +53,8 @@ export async function verifyIdToken(token: string, keys: Jwk[], clientId: string
 }
 
 const RESERVED = new Set(['admin', 'administrator', 'moderator', 'mod', 'staff', 'support', 'official', 'system', 'skyline', 'skylinemap', 'skylineatlas', 'google', '관리자', '운영자', '운영진', '공식', '管理员', '官方', 'администратор', 'модератор']);
+/** not anywhere in a nickname either: it is shown as "shared by …" */
+const OFFICIAL = /skylinemap|skylineatlas|google|cloudflare|administrator|moderator|official|support|관리자|운영자|운영진|공식|管理员|官方|администратор|модератор|^admin\d*$|^mod\d*$/;
 /** the nickname as it is shown, and the key that makes it unique (letter case, spaces and punctuation don't count) */
 // ponytail: look-alike letters of different scripts (Latin a, Cyrillic а) count as different; add a confusables table if someone abuses it
 export function nickname(raw: unknown): { name: string; key: string } | null {
@@ -63,7 +65,7 @@ export function nickname(raw: unknown): { name: string; key: string } | null {
   // characters that show nothing would make a second "Mina", or a blank name
   if (/\p{Default_Ignorable_Code_Point}/u.test(name)) return null;
   const key = name.toLowerCase().replace(/[ ._-]/g, '');
-  return key && /[\p{L}\p{N}]/u.test(key) && !RESERVED.has(key) ? { name, key } : null;
+  return key && /[\p{L}\p{N}]/u.test(key) && !RESERVED.has(key) && !OFFICIAL.test(key) ? { name, key } : null;
 }
 
 /** a SQLite database: the Durable Object's own, or node:sqlite in the check */

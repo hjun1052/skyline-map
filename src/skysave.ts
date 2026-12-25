@@ -25,6 +25,8 @@ export const SKYSAVE_VERSION = 1;
 const MAGIC = [0x53, 0x4b, 0x59, 0x53, 0x41, 0x56, 0x45]; // "SKYSAVE"
 /** largest header + data a .skysave may unpack to (a real one is about 1-2 MB) */
 const MAX_UNPACKED = 64 * 1024 * 1024;
+/** the part that isn't number arrays: 0.3 MB for a large city. Reading 60 MB of it would take half a minute and 900 MB. */
+const MAX_HEADER = 4 * 1024 * 1024;
 
 /** what a .skysave carries */
 export interface Skysave {
@@ -141,7 +143,7 @@ export async function decodeSkysave(b: Uint8Array): Promise<{ ok: true; s: Skysa
     const raw = await gunzip(b.subarray(8), MAX_UNPACKED);
     if (raw.length < 4) return { ok: false, why: 'bad' };
     const n = new DataView(raw.buffer, raw.byteOffset, 4).getUint32(0, true);
-    if (4 + n > raw.length) return { ok: false, why: 'bad' };
+    if (4 + n > raw.length || n > MAX_HEADER) return { ok: false, why: 'bad' };
     const bin = raw.subarray(4 + n);
     const s = unpack(JSON.parse(new TextDecoder().decode(raw.subarray(4, 4 + n))), bin, { left: bin.length }) as Skysave;
     if (!s || s.app !== 'skyline-atlas' || typeof s.v !== 'number' || !s.map || typeof s.map.fingerprint !== 'string' || typeof s.map.name !== 'string' || !s.sim || typeof s.sim !== 'object') return { ok: false, why: 'bad' };

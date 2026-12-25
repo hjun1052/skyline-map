@@ -14,7 +14,7 @@ There is no client secret, so there is nothing to leak or rotate. The client id 
 
 ## What is kept
 
-One SQLite-backed Durable Object (`Accounts`): Google's id for the person, the nickname, when the account was made, and session hashes with their expiry. Deleting an account removes its rows right away; Cloudflare can restore the database to a point in the past 30 days. Nicknames are unique (letter case, spaces and punctuation don't count).
+One SQLite-backed Durable Object (`Accounts`): Google's id for the person, the nickname, when the account was made, and session hashes with their expiry. Deleting an account removes its rows right away (all but what the limits and a block need, see below); Cloudflare can restore the database to a point in the past 30 days. Nicknames are unique (letter case, spaces and punctuation don't count).
 
 Room to grow: with 200,000 accounts and 400,000 sessions every query uses an index and takes under 0.1 ms, and an account takes about 0.7 KB, so the object's 10 GB hold some 15 million. The first limit is the object's 1,000 requests a second (Cloudflare's soft limit); visitors without a session never reach it.
 
@@ -22,11 +22,11 @@ Room to grow: with 200,000 accounts and 400,000 sessions every query uses an ind
 
 "Share this city" in the menu packs the open city in the browser (`src/skycity.ts`), uploads it and gives a link, `/c/<id>`. Whoever opens it needs no account. Nothing is listed; the id has 60 random bits.
 
-- **The file.** A .cslmap is 20 MB of XML; packed it is about 2 MB, over half of it terrain. Positions are kept to the centimetre, everything else exactly (widths and speeds to four decimals). A .vellummap or .cmm is packed the same way, from what the app reads out of it, so nothing else in those files goes along. What the save adds goes along as a .skysave, made for the packed map. If ticked, 64 pictures of the whole city from above go along too (`whole` in `street/satellite.ts`: 512 pixels for 2.4 km each, one time of day, about 4 MB), so that visitors without the game have a satellite map; they are only shown when each is a WebP of 512 by 512. Models are never uploaded. `unpackMap` refuses a file that doesn't add up, or says what the game can't make (a road of 20,000 km in a few bytes would fill the memory of whoever opens it, thousands of roads on one spot would keep their browser busy for minutes).
+- **The file.** A .cslmap is 20 MB of XML; packed it is about 2 MB, over half of it terrain. Positions are kept to the centimetre, everything else exactly (widths and speeds to four decimals). A .vellummap or .cmm is packed the same way, from what the app reads out of it, so nothing else in those files goes along. What the save adds goes along as a .skysave, made for the packed map. If ticked, 64 pictures of the whole city from above go along too (`whole` in `street/satellite.ts`: 512 pixels for 2.4 km each, one time of day, about 4 MB), so that visitors without the game have a satellite map; they are only shown when each is a WebP of 512 by 512. Models are never uploaded. `unpackMap` refuses a file that doesn't add up, or says what the game can't make (a road of 20,000 km in a few bytes would fill the memory of whoever opens it, thousands of roads on one spot, or lines with tens of thousands of stops, would keep their browser busy for minutes).
 - **Where it is.** Files are in R2 (`file/<rev>`, `picture/<rev>`), the list of cities in the `Accounts` object. A `rev` names one uploaded file; every one is either a city's or in the `trash` table, which an alarm empties. A new upload starts in the trash (due in an hour) and leaves it when it is complete, so nothing broken stays behind.
-- **Limits** (`CITY` in `worker/city-core.ts`): 12 MB a file, 20 cities and 10 uploads a day per account, 200 uploads a day in all. At those, storage grows by 2.4 GB a day at the very most.
-- **Strangers' files.** They are served as downloads with `nosniff` and a `sandbox` policy, never as a page. The page of a link gets a Content-Security-Policy that runs the site's own scripts only; Google Analytics isn't loaded there. Names are escaped where they are drawn.
-- **Reports.** Anyone can report a city (20 reports each are kept). Whoever's account id is in the `ADMIN` variable sees them under "Your cities" and can take cities down. The id: Cloudflare dashboard, the Worker, Durable Objects, `Accounts`, Data Studio, `SELECT id FROM account WHERE name = '…'`.
+- **Limits** (`CITY` in `worker/city-core.ts`): 12 MB a file, 20 cities and 10 uploads a day per person, 20 uploads a day from one internet address, 200 a day and 100 GB in all. Uploads are counted by Google's id, so deleting the account and signing in again gives no new ones; that id and a hash of the address are kept for a day. Files, pictures and the other requests are limited to 60 a minute per address each (an IPv6 /64), and 600 per IPv6 /48.
+- **Strangers' files.** They are served as downloads with `nosniff` and a `sandbox` policy, never as a page, and browsers get them only for the map's own page (`Sec-Fetch-Site`), so other sites can't use this as a place to host files or pictures. The page of a link gets a Content-Security-Policy that runs the site's own scripts only; Google Analytics isn't loaded there. Names are escaped where they are drawn.
+- **Reports.** Anyone can report a city. The first ten and the newest ten reports of each are kept, the city reported last is on top. Nothing tells you of a new one: look now and then. Whoever's account id is in the `ADMIN` variable sees them under "Your cities" and can take cities down, or block the person: that deletes all their cities and keeps Google's id for them in `blocked`, so a new account doesn't help. To lift a block, delete the row there. The id: Cloudflare dashboard, the Worker, Durable Objects, `Accounts`, Data Studio, `SELECT id FROM account WHERE name = '…'`.
 
 | File | What it does |
 |---|---|
@@ -59,11 +59,11 @@ To close it again in a hurry, comment the `r2_buckets` line out and deploy: the 
 
 `ADMIN` goes into `vars` after whoever runs the site has signed in once, since the id is made then (see "Reports"). Until then reports are kept, but nobody sees them.
 
-And in the Google Cloud project (`skyline-map-518802`, Google Auth Platform, Audience): **Publish app**. While it is in testing, only the test users named there can sign in.
+The Google Cloud project (`skyline-map-518802`, Google Auth Platform, Audience) is in production since 2026-12-25, so anyone with a Google account can sign in. Asking for more than `openid`, or giving it a logo, would need Google's review.
 
 ### What it can cost
 
-R2 prices from [Cloudflare's page](https://developers.cloudflare.com/r2/pricing/), read on 2026-12-25: 10 GB, 1 million writes and 10 million reads a month are free for all buckets of the account together, downloads always. Beyond that $0.015 per GB and month, $0.0185 from 2027 (accounts that switched R2 on before 2027 keep the old price until 15 March 2027). 10 GB hold about 1,600 cities of 6 MB. At the limit of 200 uploads of 12 MB every day, a year's files would come to about 880 GB, or $16 a month by the end of it. The account's $5 Workers Paid plan covers the rest at this size.
+R2 prices from [Cloudflare's page](https://developers.cloudflare.com/r2/pricing/), read on 2026-12-25: 10 GB, 1 million writes and 10 million reads a month are free for all buckets of the account together, downloads always. Beyond that $0.015 per GB and month, $0.0185 from 2027 (accounts that switched R2 on before 2027 keep the old price until 15 March 2027). 10 GB hold about 1,600 cities of 6 MB. The limit of 100 GB in all is about $1.70 a month. Requests are the other part: the limits are per address, so many addresses together could still run them up ($0.30 a million, and $0.36 for a million files). Cloudflare's own protection stands in front, and a billing notification in the dashboard tells you. The account's $5 Workers Paid plan covers the rest at this size.
 
 ## Deploying and rolling back
 
@@ -74,7 +74,6 @@ The `v2` migration adds a Durable Object class. Cloudflare refuses to roll back 
 - **Never serve an uploaded file as a page of this address.** Requests that change an account are trusted when they come from our own pages, so an uploaded HTML or SVG file shown here could act for whoever opens it.
 - `Accounts.remove` has to delete everything that belongs to the account, also in other storage.
 - Link things to the account's `id`, never to the nickname: a deleted account's nickname is free again at once. Once nicknames are public, keep released ones back for a while.
-- Banning needs a record that outlives the account, or deleting it and signing in again undoes the ban. The privacy page has to say so. The same record would hold the limit of 10 uploads a day, which a new account starts afresh today; the 200 for everyone together hold.
 - `CREATE TABLE IF NOT EXISTS` doesn't change a table that exists: the first new column needs an `ALTER TABLE`.
 - If the one object gets busy, let the signed session cookie carry the account id, or split sessions over several objects by their hash.
 

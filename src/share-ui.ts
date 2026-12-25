@@ -36,6 +36,7 @@ const why = (e: unknown): string => {
   if (code === 'full') return t('You have shared as many cities as an account can. Delete one, or replace one with this city.');
   if (code === 'today') return t('You have uploaded a lot today. Try again tomorrow.');
   if (code === 'busy' && status === 429) return t('Sharing has reached its limit for today. Try again tomorrow.');
+  if (code === 'blocked') return t('This account can\'t share cities any more.');
   if (code === 'too-large') return t('This city is too large to share.');
   if (code === 'gone' || status === 404) return t('This city isn\'t shared any more.');
   if (code === 'invalid') return t('That name can\'t be used.');
@@ -119,12 +120,12 @@ export async function openMine() {
   let cities: SharedCity[] = [], open: SharedCity | null = null;
   const day = (ms: number) => new Date(ms).toLocaleDateString(locale(), { dateStyle: 'medium' });
   const list = async () => {
-    const m = await ask<{ cities: SharedCity[]; reports?: Report[] }>('mine'); cities = m.cities; open = null;
+    const m = await ask<{ cities: SharedCity[]; reports?: Report[]; reported?: number }>('mine'); cities = m.cities; open = null;
     show(t('Your cities'), (cities.length ? `<ul class="share-list">${cities.map((c) => `<li><button type="button" data-city="${esc(c.id)}"><b>${esc(c.name)}</b><span>${esc(day(c.updated))} · ${(c.size / 1e6).toFixed(1)} MB</span></button></li>`).join('')}</ul>` : `<p>${esc(t('You haven\'t shared a city yet. Open one and choose Share this city in the menu.'))}</p>`)
-      + (m.reports?.length ? `<h3>${esc(t('Reports'))}</h3><ul class="share-list">${m.reports.map((r) => `<li class="share-report"><a href="${esc(linkOf(r.city))}" target="_blank" rel="noopener">${esc(r.name)}</a> (${esc(r.by)}, ${esc(day(r.at))}, ${r.n})<p>${esc(r.reasons)}</p><button type="button" class="pill danger" data-down="${esc(r.city)}">${esc(t('Take down'))}</button> <button type="button" class="pill" data-fine="${esc(r.city)}">${esc(t('Dismiss'))}</button></li>`).join('')}</ul>` : ''));
+      + (m.reports?.length ? `<h3>${esc(t('Reports'))} (${m.reported})</h3><ul class="share-list">${m.reports.map((r) => `<li class="share-report"><a href="${esc(linkOf(r.city))}" target="_blank" rel="noopener">${esc(r.name)}</a> (${esc(r.by)}, ${esc(day(r.at))}, ${r.n})<p>${esc(r.reasons)}</p><button type="button" class="pill danger" data-down="${esc(r.city)}">${esc(t('Take down'))}</button> <button type="button" class="pill danger" data-block="${esc(r.city)}" data-by="${esc(r.by)}">${esc(t('Block'))}</button> <button type="button" class="pill" data-fine="${esc(r.city)}">${esc(t('Dismiss'))}</button></li>`).join('')}</ul>` : ''));
   };
   dlg.addEventListener('click', (e) => {
-    const el = e.target as HTMLElement, d = (el.closest<HTMLElement>('[data-city],[data-copy],[data-down],[data-fine],[data-ac]') ?? el).dataset;
+    const el = e.target as HTMLElement, d = (el.closest<HTMLElement>('[data-city],[data-copy],[data-down],[data-block],[data-fine],[data-ac]') ?? el).dataset;
     if (d.city) {
       open = cities.find((c) => c.id === d.city)!;
       show(open.name, `<form><label for="shName">${esc(t('Name'))}</label><input id="shName" required maxlength="60" autocomplete="off" value="${esc(open.name)}"><button class="pill primary">${esc(t('Save'))}</button></form>${linkField(open.id)}
@@ -134,6 +135,9 @@ export async function openMine() {
     else if (d.ac === 'ask' && open) show(t('Delete {city}?', { city: open.name }), `<p>${esc(t('The link stops working right away, for everyone. This can\'t be undone.'))}</p>`, `<button type="button" class="pill danger" data-ac="delete">${esc(t('Delete'))}</button><button type="button" class="pill" data-ac="back">${esc(t('Back'))}</button>`);
     else if (d.ac === 'delete' && open) { const { id } = open; void during(async () => { await ask('delete', { id }); await list(); say(t('Deleted')); }); }
     else if (d.down) void during(async () => { await ask('delete', { id: d.down }); await list(); });
+    // asked first: it takes everything down that this person shared
+    else if (d.block && d.by) show(t('Block {name}?', { name: d.by }), `<p>${esc(t('All cities of this person are deleted, and they can\'t share again, even after deleting the account. This can\'t be undone here.'))}</p>`, `<button type="button" class="pill danger" data-block="${esc(d.block)}">${esc(t('Block'))}</button><button type="button" class="pill" data-ac="back">${esc(t('Back'))}</button>`);
+    else if (d.block) void during(async () => { await ask('block', { id: d.block }); await list(); });
     else if (d.fine) void during(async () => { await ask('settle', { id: d.fine }); await list(); });
   });
   dlg.addEventListener('submit', (e) => {
