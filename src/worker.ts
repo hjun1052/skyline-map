@@ -1,3 +1,4 @@
+import { isPackedMap, packCity, packMap, unpackMap } from './skycity';
 import { parseCity } from './parse';
 import { buildCity, buildContours } from './build';
 import { Router } from './router';
@@ -65,6 +66,7 @@ const laneCatalog = async () => { const m = await import('./lane-catalog.json');
 /** open any format: a zip is a .vellummap, cmm JSON a .cmm (CSLModernMap), anything else is read as .cslmap XML */
 async function readCity(buf: ArrayBuffer, p: (s: string) => void): Promise<CityData> {
   const bytes = await gunzip(buf);
+  if (isPackedMap(bytes)) { p('Reading nodes'); return unpackMap(bytes); }
   if (isZip(bytes)) { p('Reading nodes'); return vellumToCity(await readVellummap(bytes)); }
   if (isCmm(bytes)) { p('Reading nodes'); return readCmm(bytes, await laneCatalog()); }
   return parseCity(new TextDecoder('utf-8').decode(bytes), p);
@@ -82,8 +84,7 @@ self.onmessage = async (e: MessageEvent) => {
       // end i18n-keys
       const p = (s: string) => progress(s, 8 + (steps.indexOf(s) + 1) * 8.5);
       const city = await readCity(msg.buffer, p);
-      lastHeight = { h: city.height, size: city.terrainSize };
-      lastCity = city; history = null; vellumCtx = null; lastSim = null; lastPeople = null; lastScenery = null;
+      vellumCtx = null;
       // a .cmm states each one-way direction exactly; other formats infer them (oneway.ts)
       const oneway = city.extras?.oneway ?? inferOneWay(city);
       const tolls = detectTolls(city);
@@ -118,6 +119,9 @@ self.onmessage = async (e: MessageEvent) => {
       delete built.stopNames;
       schemInput = built.schem ?? null; schemCache.clear();
       delete built.schem;
+      // from here on this is the open city: had it failed above, the page would still show the one before
+      lastHeight = { h: city.height, size: city.terrainSize };
+      lastCity = city; history = null; lastSim = null; lastPeople = null; lastScenery = null;
       progress('Rendering', 96);
       const df = built.districtField;
       self.postMessage({ type: 'city', city: built }, { transfer: [built.dem.surface.buffer, ...(df ? [df.l1.buffer, df.d1.buffer, df.l2.buffer, df.d2.buffer, df.land.buffer] : [])] });
@@ -209,6 +213,14 @@ self.onmessage = async (e: MessageEvent) => {
       if (!lastSim || lastSim.city !== lastCity) { self.postMessage({ type: 'skysave', id: msg.id, buffer: null }); return; }
       const bytes = await makeSkysave(lastSim.sim, lastSim.city, msg.context ?? undefined);
       self.postMessage({ type: 'skysave', id: msg.id, buffer: bytes.buffer }, { transfer: [bytes.buffer as ArrayBuffer] });
+    } else if (msg.type === 'share') {
+      // the open city as one file for a link, under the name it is shared by. The save's part is tied to the map as whoever opens the link will read it
+      const city = lastCity && { ...lastCity, name: String(msg.name) };
+      if (!city) { self.postMessage({ type: 'share', id: msg.id, buffer: null }); return; }
+      // reading it back also makes sure that it opens: better no link than a dead one
+      const sim = msg.save && lastSim?.city === lastCity ? lastSim!.sim : null, map = await packMap(city), back = await unpackMap(map);
+      const bytes = await packCity({ map, save: sim ? await makeSkysave({ ...sim, save: { ...sim.save, city: city.name } }, back) : undefined });
+      self.postMessage({ type: 'share', id: msg.id, buffer: bytes.buffer }, { transfer: [bytes.buffer as ArrayBuffer] });
     } else if (msg.type === 'commute') {
       // one matched building's commute view (sim/people.ts commuteOf); null: no save loaded for this map, or a bad id
       const lp = lastPeople && lastPeople.city === lastCity ? lastPeople : null;

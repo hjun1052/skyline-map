@@ -993,6 +993,8 @@ export function createSim(map: MLMap, deps: {
     /** the place panel closed or shows something else: take the commute lines off the map */
     hideCommute,
     pick: () => { open(); input.click(); },
+    /** a save is loaded over the open map */
+    hasSave: () => !!st.data,
     /** a save is being read */
     busy: () => st.busy,
     /** resolves once no save is being read */

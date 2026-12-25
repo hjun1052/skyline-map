@@ -1,0 +1,154 @@
+// Sharing a city by a link: the dialog that uploads the open city, the list of one's own cities, and reading a link's city.
+// The server is worker/city.ts, the file src/skycity.ts. Loaded only when used, and only in a build with VITE_ACCOUNTS=1.
+// Nothing is sent before "Share" is pressed.
+import { locale, t } from './i18n';
+import { openAccount, whoAmI, type Me } from './account';
+import { unpackCity } from './skycity';
+
+export interface SharedCity { id: string; name: string; by: string; rev: string; size: number; picture: boolean; created: number; updated: number }
+interface Report { city: string; name: string; by: string; reasons: string; n: number; at: number }
+export interface ShareDeps {
+  city: string;
+  /** a save is loaded over the map */
+  hasSave: boolean;
+  /** the open city as one file */
+  pack: (save: boolean, name: string) => Promise<ArrayBuffer>;
+  /** the map as it is on screen */
+  picture: () => Promise<Blob | null>;
+  changed: (me: Me) => void;
+}
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+const linkOf = (id: string) => `${location.origin}/c/${id}`;
+
+class Refused extends Error { constructor(public status: number, public code: string) { super(code); } }
+async function ask<T>(path: string, body?: object | FormData): Promise<T> {
+  const r = await fetch(`/city/${path}`, { cache: 'no-store', ...(body && { method: 'POST', body: body instanceof FormData ? body : JSON.stringify(body) }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Refused(r.status, j.error ?? '');
+  return j as T;
+}
+const why = (e: unknown): string => {
+  const { status, code } = e instanceof Refused ? e : { status: 0, code: '' };
+  if (code === 'full') return t('You have shared as many cities as an account can. Delete one, or replace one with this city.');
+  if (code === 'today') return t('You have uploaded a lot today. Try again tomorrow.');
+  if (code === 'busy' && status === 429) return t('Sharing has reached its limit for today. Try again tomorrow.');
+  if (code === 'too-large') return t('This city is too large to share.');
+  if (code === 'gone' || status === 404) return t('This city isn\'t shared any more.');
+  if (code === 'invalid') return t('That name can\'t be used.');
+  if (code === 'pack') return t('Couldn\'t pack the city. Open it again and try once more.');
+  if (status === 401) return t('You have been signed out. Sign in again.');
+  return status === 429 ? t('Too many attempts. Wait a minute and try again.') : t('Couldn\'t reach the server. Check your connection and try again.');
+};
+
+function dialog(title: string) {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'card send-phone account share'; dlg.setAttribute('aria-labelledby', 'shTitle');
+  document.body.appendChild(dlg);
+  dlg.addEventListener('close', () => dlg.remove());
+  dlg.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('[data-ac=close]')) dlg.close(); });
+  const show = (head: string, body: string, actions = '') => { dlg.innerHTML = `<h2 id="shTitle">${esc(head)}</h2>${body}<p class="sp-status" role="status"></p><div class="sp-actions">${actions}<button type="button" class="pill" data-ac="close">${esc(t('Close'))}</button></div>`; };
+  const say = (text: string) => { const s = dlg.querySelector('.sp-status'); if (s) s.textContent = text; };
+  /** one request at a time; closing is always possible */
+  const during = async (f: () => Promise<void>) => {
+    const parts = dlg.querySelectorAll<HTMLButtonElement | HTMLInputElement>('button:not([data-ac=close]), input:not([readonly]), select');
+    parts.forEach((b) => (b.disabled = true));
+    try { await f(); } catch (e) { say(why(e)); }
+    parts.forEach((b) => (b.disabled = false));
+  };
+  show(title, ''); dlg.showModal();
+  return { dlg, show, say, during };
+}
+const linkField = (id: string) => `<div class="share-link"><input readonly aria-label="${esc(t('Link'))}" value="${esc(linkOf(id))}"><button type="button" class="pill" data-copy="${esc(linkOf(id))}">${esc(t('Copy link'))}</button></div>`;
+/** copies, or where that isn't allowed selects the link so that it can be copied by hand */
+async function copy(b: HTMLElement, say: (s: string) => void) {
+  try { await navigator.clipboard.writeText(b.dataset.copy!); say(t('Link copied')); } catch { b.parentElement!.querySelector('input')?.select(); }
+}
+
+export async function openShare(deps: ShareDeps) {
+  const { dlg, show, say, during } = dialog(t('Share this city'));
+  let picture: Blob | null = null, url = '';
+  dlg.addEventListener('close', () => { if (url) URL.revokeObjectURL(url); });
+  const signIn = (text: string) => show(t('Share this city'), `<p>${esc(text)}</p>`, `<button type="button" class="pill primary" data-ac="account">${esc(t('Sign in'))}</button>`);
+  dlg.addEventListener('click', (e) => {
+    const el = e.target as HTMLElement, c = el.closest<HTMLElement>('[data-copy]');
+    if (c) void copy(c, say);
+    // the account dialog, then back here
+    if (el.closest('[data-ac=account]')) { dlg.close(); let now: Me | null = null; openAccount((me) => { now = me; deps.changed(me); }, () => { if (now?.signedIn && now.name) void openShare(deps); }); }
+  });
+  await during(async () => {
+    const me = await whoAmI(); deps.changed(me);
+    if (!me.signedIn || !me.name) return signIn(me.signedIn ? t('Choose a nickname first: it is shown with your city.') : t('Sign in to share a city. Whoever opens the link needs no account.'));
+    const [{ cities }, shot] = await Promise.all([ask<{ cities: SharedCity[] }>('mine'), deps.picture().catch(() => null)]);
+    picture = shot; if (shot) url = URL.createObjectURL(shot);
+    show(t('Share this city'), `<form class="share-form">
+        ${url ? `<img src="${url}" alt="${esc(t('The picture shown with the link'))}">` : ''}
+        <label for="shName">${esc(t('Name'))}</label><input id="shName" required maxlength="60" autocomplete="off" value="${esc([...deps.city].slice(0, 60).join(''))}">
+        ${cities.length ? `<label for="shAs">${esc(t('Link'))}</label><select id="shAs"><option value="">${esc(t('A new link'))}</option>${cities.map((c) => `<option value="${esc(c.id)}">${esc(t('Replace {city}', { city: c.name }))}</option>`).join('')}</select>` : ''}
+        ${deps.hasSave ? `<label class="share-check"><input type="checkbox" id="shSave" checked> ${esc(t('Include what the save adds: traffic, passengers, land value, city figures'))}</label>` : ''}
+        <p class="rp-note">${esc(t('Uploads the map: roads, buildings, lines, terrain, and the names you gave them. Anyone with the link can open it. It isn\'t listed anywhere, and you can delete it at any time.'))} <a href="/privacy" target="_blank" rel="noopener">${esc(t('Privacy'))}</a></p>
+        <button class="pill primary">${esc(t('Share'))}</button></form>`);
+    dlg.querySelector<HTMLInputElement>('#shName')!.focus();
+  });
+  dlg.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const $ = <T extends HTMLElement>(id: string) => dlg.querySelector<T>('#' + id), name = $<HTMLInputElement>('shName')!.value, as = $<HTMLSelectElement>('shAs')?.value ?? '', save = !!$<HTMLInputElement>('shSave')?.checked;
+    void during(async () => {
+      say(t('Packing the city…'));
+      const file = new Blob([await deps.pack(save, name).catch(() => { throw new Refused(0, 'pack'); })]), form = new FormData();
+      form.set('name', name); form.set('file', file); if (picture) form.set('picture', picture); if (as) form.set('id', as);
+      say(t('Uploading {size} MB…', { size: (file.size / 1e6).toFixed(1) }));
+      const { id } = await ask<{ id: string }>('save', form);
+      show(t('Your city is shared'), linkField(id) + `<p class="rp-note">${esc(t('Your cities and their links are in the menu under your nickname.'))}</p>`);
+      dlg.querySelector<HTMLElement>('[data-copy]')!.focus();
+    });
+  });
+}
+
+/** one's own cities: open, copy the link, rename, delete. Whoever runs the site also sees what was reported. */
+export async function openMine() {
+  const { dlg, show, say, during } = dialog(t('Your cities'));
+  let cities: SharedCity[] = [], open: SharedCity | null = null;
+  const day = (ms: number) => new Date(ms).toLocaleDateString(locale(), { dateStyle: 'medium' });
+  const list = async () => {
+    const m = await ask<{ cities: SharedCity[]; reports?: Report[] }>('mine'); cities = m.cities; open = null;
+    show(t('Your cities'), (cities.length ? `<ul class="share-list">${cities.map((c) => `<li><button type="button" data-city="${esc(c.id)}"><b>${esc(c.name)}</b><span>${esc(day(c.updated))} · ${(c.size / 1e6).toFixed(1)} MB</span></button></li>`).join('')}</ul>` : `<p>${esc(t('You haven\'t shared a city yet. Open one and choose Share this city in the menu.'))}</p>`)
+      + (m.reports?.length ? `<h3>${esc(t('Reports'))}</h3><ul class="share-list">${m.reports.map((r) => `<li class="share-report"><a href="${esc(linkOf(r.city))}" target="_blank" rel="noopener">${esc(r.name)}</a> (${esc(r.by)}, ${esc(day(r.at))}, ${r.n})<p>${esc(r.reasons)}</p><button type="button" class="pill danger" data-down="${esc(r.city)}">${esc(t('Take down'))}</button> <button type="button" class="pill" data-fine="${esc(r.city)}">${esc(t('Dismiss'))}</button></li>`).join('')}</ul>` : ''));
+  };
+  dlg.addEventListener('click', (e) => {
+    const el = e.target as HTMLElement, d = (el.closest<HTMLElement>('[data-city],[data-copy],[data-down],[data-fine],[data-ac]') ?? el).dataset;
+    if (d.city) {
+      open = cities.find((c) => c.id === d.city)!;
+      show(open.name, `<form><label for="shName">${esc(t('Name'))}</label><input id="shName" required maxlength="60" autocomplete="off" value="${esc(open.name)}"><button class="pill primary">${esc(t('Save'))}</button></form>${linkField(open.id)}
+        <p><a href="${esc(linkOf(open.id))}" target="_blank" rel="noopener">${esc(t('Open'))}</a></p>`, `<button type="button" class="pill danger" data-ac="ask">${esc(t('Delete'))}</button><button type="button" class="pill" data-ac="back">${esc(t('Back'))}</button>`);
+    } else if (d.copy) void copy(el.closest<HTMLElement>('[data-copy]')!, say);
+    else if (d.ac === 'back') void during(list);
+    else if (d.ac === 'ask' && open) show(t('Delete {city}?', { city: open.name }), `<p>${esc(t('The link stops working right away, for everyone. This can\'t be undone.'))}</p>`, `<button type="button" class="pill danger" data-ac="delete">${esc(t('Delete'))}</button><button type="button" class="pill" data-ac="back">${esc(t('Back'))}</button>`);
+    else if (d.ac === 'delete' && open) { const { id } = open; void during(async () => { await ask('delete', { id }); await list(); say(t('Deleted')); }); }
+    else if (d.down) void during(async () => { await ask('delete', { id: d.down }); await list(); });
+    else if (d.fine) void during(async () => { await ask('settle', { id: d.fine }); await list(); });
+  });
+  dlg.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const c = open, name = dlg.querySelector<HTMLInputElement>('#shName')!.value;
+    if (c) void during(async () => { await ask('rename', { id: c.id, name }); c.name = name; dlg.querySelector('h2')!.textContent = name; say(t('Saved')); });
+  });
+  await during(list);
+}
+
+export function openReport(c: SharedCity) {
+  const { dlg, show, say, during } = dialog(t('Report this city'));
+  show(t('Report this city'), `<form class="share-form"><label for="shWhy">${esc(t('What is wrong with it?'))}</label><textarea id="shWhy" required maxlength="500" rows="4"></textarea><p class="rp-note">${esc(t('Only whoever runs this site reads it. Your name isn\'t sent.'))}</p><button class="pill primary">${esc(t('Send'))}</button></form>`);
+  dlg.addEventListener('submit', (e) => {
+    e.preventDefault();
+    void during(async () => { await ask('report', { id: c.id, reason: dlg.querySelector('textarea')!.value }); show(t('Report this city'), `<p>${esc(t('Thank you. It will be looked at.'))}</p>`); say(''); });
+  });
+}
+
+/** the city behind a link: what is known about it, its map, and the save's part if there is one */
+export async function fetchShared(id: string): Promise<{ city: SharedCity; map: Uint8Array; save?: Uint8Array }> {
+  try {
+    const city = await ask<SharedCity>(`of/${id}`), r = await fetch(`/city/file/${city.rev}`);
+    if (!r.ok) throw new Refused(r.status, '');
+    return { city, ...(await unpackCity(new Uint8Array(await r.arrayBuffer()))) };
+  } catch (e) { throw new Error(e instanceof Refused || e instanceof TypeError ? why(e) : (e as Error).message === 'newer' ? t('Reload the page to update Skyline Map, then open it again.') : t('The file is damaged.')); }
+}

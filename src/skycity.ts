@@ -1,0 +1,242 @@
+// The file behind a share link: a city's map packed small, with (if wanted) what its save adds as a .skysave.
+//
+// A .cslmap is 10-25 MB of XML. The app reads numbers and names out of it (parse.ts); this keeps exactly those, sorted into
+// columns (all node ids, then all x …), each number as its difference from the one a reader would guess, which gzip then
+// packs to 1-2 MB. Positions are kept to the centimetre (the export writes a tenth of a millimetre), terrain and water as the
+// export has them, widths and speeds to four decimals. A .vellummap or .cmm is packed the same way, from what its reader made of
+// it: nothing else that is in the file goes along.
+//
+// Files come from strangers. Every number is read from a typed array, so it can't be anything else, and every text is checked
+// to be text; a file that doesn't add up is refused as a whole.
+import type { OneWaySource } from './oneway';
+import type { CArea, CBuilding, CityData, CityExtras, CLane, CNode, CSeg, CSegType, CTransport, Vec3 } from './parse';
+import { gunzip, gzip, isSkysave, pack, unpack } from './skysave';
+
+export const SKYCITY_VERSION = 1;
+const MAP = [0x53, 0x4b, 0x59, 0x4d, 0x41, 0x50, 0x21]; // "SKYMAP!", a packed map
+const CITY = [0x53, 0x4b, 0x59, 0x43, 0x49, 0x54, 0x59]; // "SKYCITY", what a link holds: a map and maybe a save
+const MiB = 1024 * 1024;
+const starts = (b: Uint8Array, magic: number[]) => b.length >= 12 && magic.every((c, i) => b[i] === c);
+export const isPackedMap = (b: Uint8Array) => starts(b, MAP);
+
+// ------------------------------------------------------------------ numbers
+
+/** whole numbers as four runs of bytes (all lowest bytes, then all second ones …), small negatives as small numbers */
+function planes(v: ArrayLike<number>): Uint8Array {
+  const n = v.length, out = new Uint8Array(n * 4);
+  for (let i = 0; i < n; i++) { const z = (v[i] << 1) ^ (v[i] >> 31); out[i] = z; out[n + i] = z >>> 8; out[2 * n + i] = z >>> 16; out[3 * n + i] = z >>> 24; }
+  return out;
+}
+function whole(b: unknown, n?: number): Int32Array {
+  if (!(b instanceof Uint8Array) || b.length % 4 || (n !== undefined && b.length !== n * 4)) throw new Error('bad column');
+  const m = b.length / 4, out = new Int32Array(m);
+  if (m > 4 * MiB) throw new Error('long column'); // more than any terrain has
+  for (let i = 0; i < m; i++) { const z = b[i] | (b[m + i] << 8) | (b[2 * m + i] << 16) | (b[3 * m + i] << 24); out[i] = (z >>> 1) ^ -(z & 1); }
+  return out;
+}
+/** each number as its difference from the one before */
+const deltas = (v: number[]) => planes(v.map((x, i) => x - (i ? v[i - 1] : 0)));
+function summed(b: unknown, n?: number): Int32Array { const d = whole(b, n); for (let i = 1; i < d.length; i++) d[i] += d[i - 1]; return d; }
+
+/** a square grid: each cell as its difference from what its left, upper and upper-left neighbours suggest (as PNG and JPEG-LS do) */
+const guess = (v: Int32Array, n: number, x: number, y: number) => {
+  const i = y * n + x;
+  if (!y) return x ? v[i - 1] : 0;
+  if (!x) return v[i - n];
+  const l = v[i - 1], u = v[i - n], d = v[i - n - 1];
+  return d >= Math.max(l, u) ? Math.min(l, u) : d <= Math.min(l, u) ? Math.max(l, u) : l + u - d;
+};
+function grid(a: ArrayLike<number>, scale: number, n: number): Uint8Array {
+  const v = Int32Array.from({ length: n * n }, (_, i) => Math.round(a[i] * scale)), out = new Int32Array(n * n);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) out[y * n + x] = v[y * n + x] - guess(v, n, x, y);
+  return planes(out);
+}
+function ungrid(b: unknown, n: number): Int32Array {
+  const v = whole(b, n * n);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) v[y * n + x] += guess(v, n, x, y);
+  return v;
+}
+
+// ------------------------------------------------------------------ the map
+
+const CM = 100, FINE = 10_000;
+const cm = (v: number) => Math.round((Number.isFinite(v) ? v : 0) * CM);
+
+/** texts by number: the same few thousand names come back all the time */
+class Words {
+  list: string[] = []; private at = new Map<string, number>();
+  n = (s: string) => { let i = this.at.get(s); if (i === undefined) { i = this.list.length; this.list.push(s); this.at.set(s, i); } return i; };
+}
+
+/** a city packed; the same city comes back from `unpackMap`, positions to the centimetre */
+export async function packMap(c: CityData): Promise<Uint8Array> {
+  const w = new Words(), nodes = [...c.nodes.values()];
+  const col = <T>(a: T[], f: (x: T) => number) => deltas(a.map(f));
+  const ref = <T>(a: T[], f: (x: T) => string) => planes(a.map((x) => w.n(f(x))));
+  const at = <T extends Vec3>(a: T[]) => ({ x: col(a, (p) => cm(p.x)), y: col(a, (p) => cm(p.y)), z: col(a, (p) => cm(p.z)) });
+  // a road's first point is nearly always its first node, so it is kept as the difference from it
+  const points = (lists: Vec3[][], from: (i: number) => Vec3 | undefined) => {
+    const out: number[][] = [[], [], []];
+    lists.forEach((pts, i) => {
+      const f = from(i); let p = f ? [cm(f.x), cm(f.y), cm(f.z)] : [0, 0, 0];
+      for (const q of pts) { const v = [cm(q.x), cm(q.y), cm(q.z)]; v.forEach((n, k) => out[k].push(n - p[k])); p = v; }
+    });
+    return { n: planes(lists.map((l) => l.length)), x: planes(out[0]), y: planes(out[1]), z: planes(out[2]) };
+  };
+  const types = [...c.segTypes.values()], lanes = types.flatMap((t) => t.lanes), paths = c.segs.map((s) => s.path ?? []);
+  const areas = (a: CArea[]) => ({ id: col(a, (x) => x.id), name: ref(a, (x) => x.name), ...at(a), type: planes(a.map((x) => (x.type === undefined ? -1 : w.n(x.type)))) });
+  const body = {
+    v: SKYCITY_VERSION, name: c.name, generated: c.generated, seaLevel: planes([Math.round(c.seaLevel * FINE)]),
+    nodes: { id: col(nodes, (n) => n.id), ...at(nodes), flags: planes(nodes.map((n) => (n.ug ? 1 : 0) | (n.og === null ? 0 : n.og ? 4 : 2))), srv: ref(nodes, (n) => n.srv), sub: ref(nodes, (n) => n.subsrv), dist: col(nodes, (n) => n.dist), elev: planes(nodes.map((n) => n.elev)) },
+    segs: { id: col(c.segs, (s) => s.id), sn: col(c.segs, (s) => s.sn), en: planes(c.segs.map((s) => s.en - s.sn)), cls: ref(c.segs, (s) => s.icls), width: planes(c.segs.map((s) => Math.round(s.width * FINE))), name: ref(c.segs, (s) => s.name), custom: ref(c.segs, (s) => s.customName), pts: points(c.segs.map((s) => s.pts), (i) => c.nodes.get(c.segs[i].sn)), pathN: planes(c.segs.map((s) => (s.path ? s.path.length : -1))), path: deltas(paths.flat()) },
+    buildings: { id: col(c.buildings, (b) => b.id), name: ref(c.buildings, (b) => b.name), my: ref(c.buildings, (b) => b.myname), srv: ref(c.buildings, (b) => b.srv), sub: ref(c.buildings, (b) => b.subsrv), cls: ref(c.buildings, (b) => b.icls), parent: planes(c.buildings.map((b) => b.parent)), part: planes(c.buildings.map((b) => b.sub)), pts: points(c.buildings.map((b) => b.pts), (i) => c.buildings[i - 1]?.pts[0]) },
+    types: { name: ref(types, (t) => t.name), highway: planes(types.map((t) => +t.highway)), lanes: planes(types.map((t) => t.lanes.length)) },
+    lanes: { type: ref(lanes, (l) => l.type), vType: ref(lanes, (l) => l.vType), dir: ref(lanes, (l) => l.dir), pos: planes(lanes.map((l) => Math.round(l.pos * FINE))), width: planes(lanes.map((l) => Math.round(l.width * FINE))), speed: planes(lanes.map((l) => Math.round(l.speed * FINE))) },
+    districts: areas(c.districts), parks: areas(c.parks),
+    lines: { id: col(c.transports, (l) => l.id), name: ref(c.transports, (l) => l.name), type: ref(c.transports, (l) => l.type), color: planes(c.transports.flatMap((l) => l.color)), stopsN: planes(c.transports.map((l) => l.stops.length)), stops: deltas(c.transports.flatMap((l) => l.stops)) },
+    height: grid(c.height, 64, c.terrainSize), water: grid(c.water, 64, c.terrainSize), terrain: planes([c.terrainSize]),
+    forest: grid(c.forest, 1, c.forestSize), forestSize: planes([c.forestSize]),
+    ...(c.extras && { extras: packExtras(c.extras) }),
+  };
+  return wrap(MAP, { ...body, words: w.list });
+}
+
+/** the largest grids a game's map can have are 1081² (terrain) and 512² (trees) */
+const MAX_SIDE = 2048;
+
+/** What the game could never make is refused: a few bytes that say "a road of 20,000 km" would fill the memory of whoever
+ *  opens the link. The map is 17 km wide and up to 1 km high; a large city has 2,500 km of roads, up to 6 of them at a node.
+ *  The game itself stops at 32,768 nodes, 36,864 roads and 49,152 buildings; mods raise that a few times. */
+const FAR = 12_000, LOW = -1200, HIGH = 2500, ROADS = 20_000_000, AT_NODE = 64, THINGS = 262_144, LANES = 128;
+function plausible(c: CityData): CityData {
+  const at = (p: Vec3) => { if (!(Math.abs(p.x) <= FAR && Math.abs(p.z) <= FAR && p.y >= LOW && p.y <= HIGH)) throw new Error('off the map'); };
+  if (Math.max(c.nodes.size, c.segs.length, c.buildings.length, c.transports.length, c.segTypes.size) > THINGS || [...c.segTypes.values()].some((s) => s.lanes.length > LANES)) throw new Error('too many');
+  c.nodes.forEach(at); c.districts.forEach(at); c.parks.forEach(at); for (const b of c.buildings) b.pts.forEach(at);
+  let length = 0; const ends = new Map<number, number>();
+  for (const s of c.segs) {
+    s.pts.forEach((p, i) => { at(p); if (i) length += Math.hypot(p.x - s.pts[i - 1].x, p.z - s.pts[i - 1].z); });
+    for (const n of [s.sn, s.en]) { const k = (ends.get(n) ?? 0) + 1; if (k > AT_NODE) throw new Error('too many roads at a node'); ends.set(n, k); }
+  }
+  if (length > ROADS || !(Math.abs(c.seaLevel) <= HIGH) || !c.height.every((v) => v >= LOW && v <= HIGH) || !c.water.every((v) => v >= 0 && v <= HIGH)) throw new Error('not a city of this game');
+  return c;
+}
+
+export async function unpackMap(file: Uint8Array): Promise<CityData> {
+  const f = await unwrap(file, MAP, 64 * MiB, 16 * MiB), words = f.words;
+  if (!Array.isArray(words) || !words.every((s) => typeof s === 'string' && s.length <= 2000) || typeof f.name !== 'string' || typeof f.generated !== 'string') throw new Error('bad texts');
+  const text = (i: number): string => { if (!(i >= 0 && i < words.length)) throw new Error('bad text'); return words[i]; };
+  const list = <T>(ids: Int32Array, make: (i: number) => T): T[] => Array.from(ids, (_, i) => make(i));
+  /** `from` guesses the first point of list i, from what is already read */
+  const points = (p: any, count: number, from: (i: number, done: Vec3[][]) => Vec3 | undefined): Vec3[][] => {
+    const n = whole(p.n, count), x = whole(p.x), y = whole(p.y, x.length), z = whole(p.z, x.length), out: Vec3[][] = [];
+    let k = 0;
+    for (let i = 0; i < count; i++) {
+      if (n[i] < 0 || k + n[i] > x.length) throw new Error('bad points');
+      const g = from(i, out); let px = g ? cm(g.x) : 0, py = g ? cm(g.y) : 0, pz = g ? cm(g.z) : 0;
+      const pts: Vec3[] = [];
+      for (const end = k + n[i]; k < end; k++) pts.push({ x: (px += x[k]) / CM, y: (py += y[k]) / CM, z: (pz += z[k]) / CM });
+      out.push(pts);
+    }
+    return out;
+  };
+  /** cuts one long list into pieces of the given lengths; -1 is no list at all */
+  const pieces = (n: Int32Array, all: Int32Array): (number[] | null)[] => { let k = 0; return Array.from(n, (m) => { if (m < 0) return null; if (k + m > all.length) throw new Error('bad list'); return Array.from(all.subarray(k, (k += m))); }); };
+  const side = (b: unknown) => { const n = whole(b, 1)[0]; if (n < 1 || n > MAX_SIDE) throw new Error('bad size'); return n; };
+
+  const N = f.nodes, id = summed(N.id), c = id.length, nx = summed(N.x, c), ny = summed(N.y, c), nz = summed(N.z, c), flags = whole(N.flags, c), srv = whole(N.srv, c), sub = whole(N.sub, c), dist = summed(N.dist, c), elev = whole(N.elev, c);
+  const nodes = new Map<number, CNode>(list(id, (i) => [id[i], { id: id[i], x: nx[i] / CM, y: ny[i] / CM, z: nz[i] / CM, ug: !!(flags[i] & 1), srv: text(srv[i]), subsrv: text(sub[i]), dist: dist[i], og: flags[i] & 6 ? !!(flags[i] & 4) : null, elev: elev[i] }]));
+
+  const G = f.segs, gid = summed(G.id), g = gid.length, sn = summed(G.sn, g), en = whole(G.en, g), gc = whole(G.cls, g), gw = whole(G.width, g), gn = whole(G.name, g), gm = whole(G.custom, g), gp = points(G.pts, g, (i) => nodes.get(sn[i])), paths = pieces(whole(G.pathN, g), summed(G.path));
+  const segs: CSeg[] = list(gid, (i) => ({ id: gid[i], sn: sn[i], en: sn[i] + en[i], icls: text(gc[i]), width: gw[i] / FINE, name: text(gn[i]), customName: text(gm[i]), pts: gp[i], path: paths[i] }));
+
+  const B = f.buildings, bid = summed(B.id), b = bid.length, bn = whole(B.name, b), bm = whole(B.my, b), bs = whole(B.srv, b), bu = whole(B.sub, b), bc = whole(B.cls, b), pa = whole(B.parent, b), pt = whole(B.part, b), bp = points(B.pts, b, (i, done) => done[i - 1]?.[0]);
+  const buildings: CBuilding[] = list(bid, (i) => ({ id: bid[i], name: text(bn[i]), myname: text(bm[i]), srv: text(bs[i]), subsrv: text(bu[i]), icls: text(bc[i]), parent: pa[i], sub: pt[i], pts: bp[i] }));
+
+  const L = f.lanes, lt = whole(L.type), l = lt.length, lv = whole(L.vType, l), ld = whole(L.dir, l), lp = whole(L.pos, l), lw = whole(L.width, l), ls = whole(L.speed, l);
+  const T = f.types, tn = whole(T.name), th = whole(T.highway, tn.length), tl = pieces(whole(T.lanes, tn.length), Int32Array.from({ length: l }, (_, i) => i));
+  const lane = (i: number): CLane => ({ type: text(lt[i]), vType: text(lv[i]), dir: text(ld[i]), pos: lp[i] / FINE, width: lw[i] / FINE, speed: ls[i] / FINE });
+  const segTypes = new Map<string, CSegType>(list(tn, (i) => [text(tn[i]), { name: text(tn[i]), highway: !!th[i], lanes: (tl[i] ?? []).map(lane) }]));
+
+  const areas = (a: any): CArea[] => {
+    const ai = summed(a.id), n = ai.length, an = whole(a.name, n), x = summed(a.x, n), y = summed(a.y, n), z = summed(a.z, n), ty = whole(a.type, n);
+    return list(ai, (i) => ({ id: ai[i], name: text(an[i]), x: x[i] / CM, y: y[i] / CM, z: z[i] / CM, type: ty[i] < 0 ? undefined : text(ty[i]) }));
+  };
+  const R = f.lines, ri = summed(R.id), r = ri.length, rn = whole(R.name, r), rt = whole(R.type, r), co = whole(R.color, r * 3), st = pieces(whole(R.stopsN, r), summed(R.stops));
+  const transports: CTransport[] = list(ri, (i) => ({ id: ri[i], name: text(rn[i]), type: text(rt[i]), color: [co[3 * i], co[3 * i + 1], co[3 * i + 2]], stops: st[i] ?? [] }));
+
+  const terrainSize = side(f.terrain), forestSize = side(f.forestSize);
+  return plausible({
+    name: f.name.slice(0, 200), generated: f.generated.slice(0, 60), seaLevel: whole(f.seaLevel, 1)[0] / FINE, nodes, segs, buildings, segTypes, districts: areas(f.districts), parks: areas(f.parks), transports,
+    height: Float32Array.from(ungrid(f.height, terrainSize), (v) => v / 64), water: Float32Array.from(ungrid(f.water, terrainSize), (v) => v / 64), terrainSize, forest: Uint8Array.from(ungrid(f.forest, forestSize)), forestSize,
+    ...(f.extras && { extras: readExtras(f.extras) }),
+  });
+}
+
+/** what a .vellummap or .cmm adds (CityExtras). What only the check tools read stays out. */
+const SOURCES: OneWaySource[] = ['transit', 'keepright', 'prior', 'exact'];
+function packExtras(x: CityExtras) {
+  const o = x.oneway, ids = o && [...o.dir.keys()], speeds = x.carSpeed && [...x.carSpeed];
+  // the district grid's cells have eight parts (four areas, four weights): all first parts together, then all second ones …
+  const g = x.districtGrid, n = g && g.length / 8;
+  return {
+    source: x.source, lanes: x.caps.lanes, parts: x.caps.buildingParts, producer: x.producer,
+    ...(g && { grid: Uint8Array.from(g, (_, i) => g[(i % n!) * 8 + Math.floor(i / n!)]) }),
+    districts: [...x.districtStats].map(([id, s]) => ({ id, ...s })), stops: [...x.stopInfo].map(([id, s]) => ({ id, ...s })),
+    ...(o && { oneway: { id: deltas(ids!), dir: planes(ids!.map((i) => o.dir.get(i)!)), source: planes(ids!.map((i) => SOURCES.indexOf(o.source.get(i)!))), truth: planes(ids!.map((i) => o.truth.get(i) ?? 0)) } }),
+    ...(speeds && { speed: { id: deltas(speeds.map(([i]) => i)), v: planes(speeds.flatMap(([, v]) => v.map((k) => (k === null ? -1 : Math.round(k * FINE))))) } }),
+    ...(x.inferredLegs && { inferred: deltas([...x.inferredLegs]) }), ...(x.factsOnly && { facts: deltas([...x.factsOnly]) }),
+  };
+}
+const GRID = 900 * 900 * 8;
+function readExtras(x: any): CityExtras {
+  const text = (s: unknown) => { if (typeof s !== 'string' || s.length > 2000) throw new Error('bad text'); return s; };
+  const num = (v: unknown) => { if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error('bad number'); return v; };
+  const maybe = <T>(v: unknown, f: (v: any) => T) => (v === undefined || v === null ? undefined : f(v));
+  const rows = (a: unknown): any[] => { if (!Array.isArray(a) || !a.every((r) => r && typeof r === 'object')) throw new Error('bad list'); return a; };
+  const dir = (v: number) => (v < 0 ? -1 : 1);
+  if ((x.source !== 'vellummap' && x.source !== 'cmm') || (x.grid !== undefined && !(x.grid instanceof Uint8Array && x.grid.length === GRID))) throw new Error('bad extras');
+  const g = x.grid as Uint8Array | undefined, n = GRID / 8;
+  return {
+    source: x.source, caps: { lanes: x.lanes === true, buildingParts: x.parts === true }, producer: text(x.producer),
+    ...(g && { districtGrid: Uint8Array.from(g, (_, i) => g[(i & 7) * n + (i >> 3)]) }),
+    districtStats: new Map(rows(x.districts).map((d) => [num(d.id), { population: maybe(d.population, num), homes: maybe(d.homes, num), jobs: maybe(d.jobs, (j) => ({ commercial: num(j.commercial), industrial: num(j.industrial), office: num(j.office) })), specializations: maybe(d.specializations, (a) => { if (!Array.isArray(a)) throw new Error('bad list'); return a.map(text); }) }])),
+    stopInfo: new Map(rows(x.stops).map((s) => [num(s.id), { name: maybe(s.name, text), stationId: maybe(s.stationId, num) }])),
+    ...(x.oneway && (() => {
+      const id = summed(x.oneway.id), d = whole(x.oneway.dir, id.length), s = whole(x.oneway.source, id.length), t = whole(x.oneway.truth, id.length), bySource = Object.fromEntries(SOURCES.map((k) => [k, 0])) as Record<OneWaySource, number>;
+      for (const k of s) { if (!SOURCES[k]) throw new Error('bad source'); bySource[SOURCES[k]]++; }
+      return { oneway: { dir: new Map(Array.from(id, (k, i) => [k, dir(d[i])])), source: new Map(Array.from(id, (k, i) => [k, SOURCES[s[i]]])), truth: new Map(Array.from(id, (k, i) => [k, dir(t[i])] as [number, 1 | -1]).filter((_, i) => t[i])), stats: { oneway: id.length, groups: 0, conflicts: 0, bySource } } };
+    })()),
+    ...(x.speed && (() => { const id = summed(x.speed.id), v = whole(x.speed.v, id.length * 2), k = (i: number) => (v[i] < 0 ? null : v[i] / FINE); return { carSpeed: new Map(Array.from(id, (s, i) => [s, [k(2 * i), k(2 * i + 1)] as [number | null, number | null]])) }; })()),
+    ...(x.inferred && { inferredLegs: new Set(summed(x.inferred)) }), ...(x.facts && { factsOnly: new Set(summed(x.facts)) }),
+  };
+}
+
+// ------------------------------------------------------------------ the shared file
+
+/** what a link holds: `map` is a packed map, `save` a .skysave made for exactly that map */
+export interface Shared { map: Uint8Array; save?: Uint8Array }
+export const packCity = (s: Shared) => wrap(CITY, { v: SKYCITY_VERSION, map: s.map, ...(s.save && { save: s.save }) });
+export async function unpackCity(file: Uint8Array): Promise<Shared> {
+  const f = await unwrap(file, CITY, 24 * MiB, 4096);
+  // only a packed map and a .skysave: a link must not be a way to feed someone the readers of whole exports and saves
+  if (!(f.map instanceof Uint8Array) || !isPackedMap(f.map) || (f.save !== undefined && !(f.save instanceof Uint8Array && isSkysave(f.save)))) throw new Error('bad city');
+  return { map: f.map, save: f.save };
+}
+
+/** magic, version, then gzip of the header's length, the header and the arrays, as in a .skysave */
+async function wrap(magic: number[], body: object): Promise<Uint8Array> {
+  const bin: Uint8Array[] = [], header = new TextEncoder().encode(JSON.stringify(pack(body, bin, { n: 0 }))), len = new Uint8Array(4);
+  new DataView(len.buffer).setUint32(0, header.length, true);
+  const gz = await gzip([len, header, ...bin]), out = new Uint8Array(8 + gz.length);
+  out.set(magic); out[7] = SKYCITY_VERSION; out.set(gz, 8);
+  return out;
+}
+async function unwrap(file: Uint8Array, magic: number[], max: number, maxHeader: number): Promise<any> {
+  if (!starts(file, magic)) throw new Error('not a shared city');
+  if (file[7] > SKYCITY_VERSION) throw new Error('newer');
+  const raw = await gunzip(file.subarray(8), max), n = raw.length < 4 ? Infinity : new DataView(raw.buffer, raw.byteOffset, 4).getUint32(0, true);
+  if (4 + n > raw.length || n > maxHeader) throw new Error('bad header');
+  const bin = raw.subarray(4 + n), f = unpack(JSON.parse(new TextDecoder().decode(raw.subarray(4, 4 + n))), bin, { left: bin.length });
+  if (!f || typeof f !== 'object') throw new Error('bad header');
+  return f;
+}

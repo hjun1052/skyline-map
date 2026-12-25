@@ -34,6 +34,7 @@
     "check:cmm": "tsx tools/cmm-check.ts",
     "check:phone": "tsx tools/phone-check.ts",
     "check:account": "tsx tools/account-check.ts",
+    "check:city": "tsx tools/city-check.ts",
     "check:shields": "tsx tools/shields-check.ts",
     "check:traffic-style": "tsx tools/traffic-style-check.ts",
     "check:skysave": "tsx tools/skysave-check.ts",

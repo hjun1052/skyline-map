@@ -1,0 +1,116 @@
+// What is kept about shared cities, and who may do what with them. The files themselves are in R2 (city.ts); this is the list
+// of them, in the same database as the accounts, so that deleting an account and its cities is one step.
+// No Cloudflare types here: tools/city-check.ts runs it on node:sqlite.
+import type { Sql } from './account-core';
+
+export const CITY = {
+  /** a link's id: 60 bits, so links can't be guessed */
+  id: /^[A-Za-z0-9_-]{10}$/, rev: /^[A-Za-z0-9_-]{22}$/,
+  file: 8 * 1024 * 1024, picture: 400 * 1024,
+  perAccount: 20, perAccountDay: 10, perDay: 200,
+  reports: 20, reason: 500,
+};
+const DAY = 86_400_000, HOUR = 3_600_000;
+const b64 = (n: number) => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(n)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
+export const newId = () => b64(8).slice(0, 10);
+export const newRev = () => b64(16);
+
+/** one line of text as people may name a city: no line breaks, nothing that turns the text around it, 60 characters at most */
+export function cityName(raw: unknown): string | null {
+  if (typeof raw !== 'string' || raw.length > 400) return null;
+  const s = raw.normalize('NFC').replace(/[\p{Cc}\p{Cs}\u2028\u2029]/gu, ' ').replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim();
+  return s && /[\p{L}\p{N}\p{S}]/u.test(s) && [...s].length <= 60 ? s : null;
+}
+
+export interface City { id: string; name: string; by: string; rev: string; size: number; picture: boolean; created: number; updated: number }
+export interface Report { city: string; name: string; by: string; reasons: string; n: number; at: number }
+export type StartResult = { ok: true; id: string; rev: string } | { ok: false; error: 'not-found' | 'no-name' | 'full' | 'today' | 'busy' };
+
+/** `rev` names one uploaded file. Every file in R2 is either a city's `rev` or in `trash`, whatever goes wrong halfway. */
+export class CityStore {
+  constructor(private sql: Sql) {
+    sql('CREATE TABLE IF NOT EXISTS city (id TEXT PRIMARY KEY, account TEXT NOT NULL, name TEXT NOT NULL, rev TEXT NOT NULL, size INTEGER NOT NULL, picture INTEGER NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL)');
+    sql('CREATE INDEX IF NOT EXISTS city_account ON city (account, updated)');
+    sql('CREATE TABLE IF NOT EXISTS trash (rev TEXT PRIMARY KEY, due INTEGER NOT NULL)');
+    sql('CREATE INDEX IF NOT EXISTS trash_due ON trash (due)');
+    sql('CREATE TABLE IF NOT EXISTS upload (account TEXT NOT NULL, at INTEGER NOT NULL)');
+    sql('CREATE INDEX IF NOT EXISTS upload_at ON upload (at, account)');
+    sql('CREATE TABLE IF NOT EXISTS report (city TEXT NOT NULL, reason TEXT NOT NULL, at INTEGER NOT NULL)');
+    sql('CREATE INDEX IF NOT EXISTS report_city ON report (city)');
+  }
+  private count = (q: string, ...v: (string | number)[]) => Number(this.sql(q, ...v)[0].n);
+  private own = (account: string, id: string) => this.sql('SELECT rev FROM city WHERE id = ? AND account = ?', id, account)[0]?.rev as string | undefined;
+
+  /** may this account upload now? The new file counts as trash until `finish`, so a broken upload clears itself away. */
+  start(account: { id: string; name: string | null }, id: string | null, now: number): StartResult {
+    const no = (error: Exclude<StartResult, { ok: true }>['error']) => ({ ok: false as const, error });
+    if (!account.name) return no('no-name');
+    if (id !== null && !this.own(account.id, id)) return no('not-found');
+    if (id === null && this.count('SELECT COUNT(*) AS n FROM city WHERE account = ?', account.id) >= CITY.perAccount) return no('full');
+    this.sql('DELETE FROM upload WHERE at <= ?', now - DAY);
+    if (this.count('SELECT COUNT(*) AS n FROM upload WHERE account = ?', account.id) >= CITY.perAccountDay) return no('today');
+    if (this.count('SELECT COUNT(*) AS n FROM upload') >= CITY.perDay) return no('busy');
+    const rev = newRev();
+    this.sql('INSERT INTO upload (account, at) VALUES (?, ?)', account.id, now);
+    this.sql('INSERT INTO trash (rev, due) VALUES (?, ?)', rev, now + HOUR);
+    return { ok: true, id: id ?? newId(), rev };
+  }
+  /** the file is stored: from here on the link shows it */
+  finish(account: string, id: string, rev: string, fresh: boolean, name: string, size: number, picture: boolean, now: number): boolean {
+    if (!this.sql('SELECT 1 FROM trash WHERE rev = ? AND due > ?', rev, now).length || !this.sql('SELECT 1 FROM account WHERE id = ?', account).length) return false;
+    if (fresh) {
+      if (this.count('SELECT COUNT(*) AS n FROM city WHERE account = ?', account) >= CITY.perAccount) return false;
+      this.sql('INSERT INTO city (id, account, name, rev, size, picture, created, updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', id, account, name, rev, size, +picture, now, now);
+    } else {
+      const old = this.own(account, id);
+      if (!old) return false; // deleted while the file was on its way
+      this.sql('UPDATE city SET name = ?, rev = ?, size = ?, picture = ?, updated = ? WHERE id = ?', name, rev, size, +picture, now, id);
+      this.sql('INSERT INTO trash (rev, due) VALUES (?, ?)', old, now);
+    }
+    this.sql('DELETE FROM trash WHERE rev = ?', rev);
+    return true;
+  }
+  private city = (r: Record<string, unknown>): City => ({ id: r.id as string, name: r.name as string, by: r.by as string, rev: r.rev as string, size: r.size as number, picture: !!r.picture, created: r.created as number, updated: r.updated as number });
+  get(id: string): City | null {
+    const r = this.sql('SELECT city.*, account.name AS by FROM city JOIN account ON account.id = city.account WHERE city.id = ?', id)[0];
+    return r ? this.city(r) : null;
+  }
+  of(account: string): City[] {
+    return this.sql('SELECT city.*, account.name AS by FROM city JOIN account ON account.id = city.account WHERE city.account = ? ORDER BY updated DESC', account).map(this.city);
+  }
+  rename(account: string, id: string, name: string): boolean {
+    if (!this.own(account, id)) return false;
+    this.sql('UPDATE city SET name = ? WHERE id = ?', name, id);
+    return true;
+  }
+  /** `account` null: whoever runs the site takes it down */
+  remove(account: string | null, id: string, now: number): boolean {
+    const r = this.sql('SELECT account, rev FROM city WHERE id = ?', id)[0];
+    if (!r || (account !== null && r.account !== account)) return false;
+    this.sql('INSERT INTO trash (rev, due) VALUES (?, ?)', r.rev as string, now);
+    this.sql('DELETE FROM report WHERE city = ?', id);
+    this.sql('DELETE FROM city WHERE id = ?', id);
+    return true;
+  }
+  /** everything of an account that goes away */
+  removeAll(account: string, now: number) {
+    for (const c of this.sql('SELECT id FROM city WHERE account = ?', account)) this.remove(account, c.id as string, now);
+    // the uploads still count for the day, or deleting accounts would get around the limit for everyone together
+    this.sql("UPDATE upload SET account = '' WHERE account = ?", account);
+  }
+  report(id: string, reason: string, now: number): boolean {
+    if (!this.sql('SELECT 1 FROM city WHERE id = ?', id).length) return false;
+    if (this.count('SELECT COUNT(*) AS n FROM report WHERE city = ?', id) < CITY.reports) this.sql('INSERT INTO report (city, reason, at) VALUES (?, ?, ?)', id, reason, now);
+    return true;
+  }
+  reports(): Report[] {
+    // a line per city, so that many reports of one can't push another out of sight
+    return this.sql("SELECT report.city, group_concat(report.reason, char(10)) AS reasons, COUNT(*) AS n, MIN(report.at) AS at, city.name, account.name AS by FROM report JOIN city ON city.id = report.city JOIN account ON account.id = city.account GROUP BY report.city ORDER BY at LIMIT 200") as unknown as Report[];
+  }
+  /** reports looked at and found harmless */
+  settle(id: string) { this.sql('DELETE FROM report WHERE city = ?', id); }
+
+  due = (now: number): string[] => this.sql('SELECT rev FROM trash WHERE due <= ? ORDER BY due LIMIT 400', now).map((r) => r.rev as string);
+  gone(revs: string[]) { for (const r of revs) this.sql('DELETE FROM trash WHERE rev = ?', r); }
+  nextDue = (): number | null => (this.sql('SELECT MIN(due) AS n FROM trash')[0].n as number | null);
+}
