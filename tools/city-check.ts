@@ -204,7 +204,7 @@ const sqlOf = (db: DatabaseSync) => (q: string, ...v: (string | number | null)[]
   {
     const day6 = day3 + 60 * 86_400_000, ann = person('t1', 'Anna', day6), bob = person('t2', 'Bobby', day6), cat = person('t3', 'Cate', day6), shy = person('t4', null, day6);
     const put = (who: typeof ann) => { const r = start(who, null, day6); if (!r.ok) throw new Error(r.error); s.finish(who.id, r.id, r.rev, true, 'Talk', 9, true, day6, { listed: true, buildings: null, population: null }); return r.id; };
-    const id = put(ann), other = put(ann), read = (who: typeof ann | null, city = id) => s.talk.read(city, who?.id ?? null, null)!, say = (who: typeof ann, text: unknown, at = day6, client = who.id, city = id, places?: unknown) => s.say(who, city, text, places, client, at);
+    const id = put(ann), other = put(ann), read = (who: typeof ann | null, city = id) => s.talk.read(city, who?.id ?? null, null)!, say = (who: typeof ann, text: unknown, at = day6, client = who.id, city = id, places?: unknown, note = false) => s.say(who, city, text, places, note, client, at);
     ok(s.like(bob.id, id, true) === 'ok' && s.like(bob.id, id, true) === 'ok' && s.like(shy.id, id, true) === 'ok' && read(bob).likes === 2 && read(bob).liked && !read(cat).liked && !read(null).liked && s.get(id)!.likes === 2, 'one like for each person, a nickname isn\'t needed');
     ok(s.like(bob.id, id, false) === 'ok' && read(bob).likes === 1 && !read(bob).liked && s.like(bob.id, newId(), true) === 'not-found', 'taken back; none for a city that isn\'t there');
     ok(say(bob, ' Nice\u202e metro \r\n\n\n\nreally ') === 'ok' && read(null).comments[0].text === 'Nice metro\n\nreally' && read(null).comments[0].by === 'Bobby' && s.get(id)!.comments === 1, 'a comment, tidied up');
@@ -214,6 +214,14 @@ const sqlOf = (db: DatabaseSync) => (q: string, ...v: (string | number | null)[]
       const st = { name: 'Main St', x: -120, z: 8640 };
       ok(JSON.stringify(at([st, { name: '서랑역', x: 1, z: 2, more: 'x' }, { name: 'Gone', x: 1, z: 2 }, { ...st, x: 5 }])) === JSON.stringify([st, { name: '서랑역', x: 1, z: 2 }]) && !(at(undefined) as unknown[]).length && !(at([]) as unknown[]).length, 'the places a text names stay with it, once each and nothing else');
       for (const bad of ['x', {}, null, [null], [{ ...st, x: '1' }], [{ ...st, x: 0.5 }], [{ ...st, z: 1e9 }], [{ x: 1, z: 1 }], [{ ...st, name: 'a\nb' }], [{ ...st, name: 'a'.repeat(81) }], Array(11).fill(st)]) ok(at(bad) === 'invalid', `no place: ${JSON.stringify(bad).slice(0, 60)}`);
+    }
+    {
+      const st = [{ name: 'Old Town', x: 1, z: 2 }], note = (who: typeof ann, places: unknown = st) => say(who, 'Built first: 📍Old Town', day6, 'n', other, places, true), all = () => s.talk.read(other, null, null)!;
+      ok(note(ann) === 'ok' && note(bob) === 'invalid' && note(ann, []) === 'invalid' && all().notes.length === 1 && all().notes[0].host && !all().comments.length && !all().n && !s.get(other)!.comments, 'a note on the map: only from whoever shared the city, with a place, and not among the comments');
+      s.setTalk(ann.id, other, false); ok(all().notes.length === 1 && note(ann) === 'ok' && all().notes.length === 2 && say(ann, 'x', day6, 'n', other) === 'off' && !s.talk.read(other, null, 9e9)!.notes.length, 'notes stay with the comments off, and are on the first page'); s.setTalk(ann.id, other, true);
+      let more = 0; const eve = person('t5', 'Eve', day6), hers = put(eve); for (let i = 0; i < TALK.notes + 3; i++) more += +(say(eve, 'x 📍Old Town', day6, 'e', hers, st, true) === 'ok');
+      ok(more === TALK.notes && s.talk.unsay(eve.id, s.talk.read(hers, null, null)!.notes[0].id) && say(eve, 'x 📍Old Town', day6, 'e', hers, st, true) === 'ok', 'so many notes for a city, and room again when one goes');
+      s.removeAll(eve.id, day6); for (const c of all().notes) s.talk.unsay(ann.id, c.id);
     }
     say(ann, 'Thanks'); const [hers, his] = read(bob).comments;
     ok(hers.host && !hers.mine && his.mine && !his.host && !JSON.stringify(read(bob)).includes(bob.id) && !JSON.stringify(read(bob)).includes(ann.id), 'the newest first, whose it is, and no account ids');
@@ -294,7 +302,8 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
   // likes and comments
   {
     const post = (path: string, who: { cookie: string } | undefined, b: object, init = {}) => send(`/city/${path}`, who, { body: J(b), ...init }), talk = async (who?: { cookie: string }) => (await (await send(`/city/talk/${id}`, who)).json()) as { likes: number; liked: boolean; me: { name: string | null } | null; host: boolean; comments: { id: number; text: string; mine: boolean }[] };
-    ok(J(await talk()) === J({ on: true, likes: 0, liked: false, n: 0, comments: [], more: null, me: null, host: false }), 'anyone reads them');
+    ok(J(await talk()) === J({ on: true, likes: 0, liked: false, n: 0, notes: [], comments: [], more: null, me: null, host: false, owner: false }), 'anyone reads them');
+    ok((await post('say', joon, { id, text: '📍X', places: [{ name: 'X', x: 1, z: 1 }], note: true })).status === 400, 'a note only from whoever shared the city');
     ok((await post('like', joon, { id, on: true })).status === 200 && (await post('say', joon, { id, text: '<img src=x onerror=alert(1)>' })).status === 200, 'signed in, people like and write');
     const j = await talk(joon), m = await talk(mina), c = j.comments[0].id;
     ok(j.liked && j.likes === 1 && j.me!.name === 'Joon' && !j.host && j.comments[0].mine && m.host && !m.liked && !m.comments[0].mine && (await talk(none)).me!.name === null && !J([j, m]).includes(joon.id), 'everyone sees what is theirs');
