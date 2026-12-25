@@ -2,7 +2,7 @@
 // of them, in the same database as the accounts, so that deleting an account and its cities is one step.
 // No Cloudflare types here: tools/city-check.ts runs it on node:sqlite.
 import type { Sql } from './account-core';
-import { TalkStore, type SayResult } from './talk-core';
+import { TalkStore, visible, type SayResult } from './talk-core';
 
 export const CITY = {
   /** a link's id: 60 bits, so links can't be guessed */
@@ -11,7 +11,7 @@ export const CITY = {
   perAccount: 20, perAccountDay: 10, perClientDay: 20, perDay: 200,
   /** all files together, which caps what storage can cost */
   total: 100e9,
-  reports: 20, reason: 500,
+  reports: 20, reason: 500, reportsPerClientDay: 10, reportsPerDay: 500,
   /** cities on a page of the gallery */
   page: 12,
 };
@@ -20,17 +20,17 @@ const b64 = (n: number) => btoa(String.fromCharCode(...crypto.getRandomValues(ne
 export const newId = () => b64(8).slice(0, 10);
 export const newRev = () => b64(16);
 
-/** one line of text as people may name a city: no line breaks, nothing that turns the text around it, 60 characters at most */
+/** one line of text as people may name a city: 60 characters at most */
 export function cityName(raw: unknown): string | null {
   if (typeof raw !== 'string' || raw.length > 400) return null;
-  const s = raw.normalize('NFC').replace(/[\p{Cc}\p{Cs}\u2028\u2029]/gu, ' ').replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim();
+  const s = visible(raw).replace(/\s+/g, ' ');
   return s && /[\p{L}\p{N}\p{S}]/u.test(s) && [...s].length <= 60 ? s : null;
 }
 
 /** `listed`: in the gallery, like every city shared since 2026-12-26. Not so: those shared before, for people with the link only,
  *  until their owner puts them in, and those that whoever runs the site took out. The figures are what the browser said when it was shared; null is unknown.
- *  `talk`: people may comment on it. */
-export interface City { id: string; name: string; by: string; rev: string; size: number; picture: boolean; created: number; updated: number; listed: boolean; buildings: number | null; population: number | null; talk: boolean; likes: number; comments: number }
+ *  `talk`: people may comment on it. `declined`, for its owner only: taken out by whoever runs the site. */
+export interface City { id: string; name: string; by: string; rev: string; size: number; picture: boolean; created: number; updated: number; listed: boolean; buildings: number | null; population: number | null; talk: boolean; likes: number; comments: number; declined?: boolean }
 export type About = Pick<City, 'listed' | 'buildings' | 'population'>;
 export interface Report { city: string; name: string; by: string; reasons: string; n: number; at: number }
 export type StartResult = { ok: true; id: string; rev: string } | { ok: false; error: 'not-found' | 'no-name' | 'full' | 'today' | 'busy' | 'blocked' };
@@ -57,6 +57,9 @@ export class CityStore {
     sql('CREATE TABLE IF NOT EXISTS blocked (google TEXT PRIMARY KEY, at INTEGER NOT NULL)');
     sql('CREATE TABLE IF NOT EXISTS report (city TEXT NOT NULL, reason TEXT NOT NULL, at INTEGER NOT NULL)');
     sql('CREATE INDEX IF NOT EXISTS report_city ON report (city)');
+    // who reported something today, for the limits
+    sql('CREATE TABLE IF NOT EXISTS told (client TEXT NOT NULL, at INTEGER NOT NULL)');
+    sql('CREATE INDEX IF NOT EXISTS told_at ON told (at)');
   }
   private count = (q: string, ...v: (string | number)[]) => Number(this.sql(q, ...v)[0].n);
   private googleOf = (account: string) => this.sql('SELECT google FROM account WHERE id = ?', account)[0]?.google as string | undefined;
@@ -99,23 +102,23 @@ export class CityStore {
   }
   /** a city's row with its owner's nickname and the numbers under it */
   private static ROW = "SELECT city.*, city.rowid AS n, account.name AS by, (SELECT COUNT(*) FROM liked WHERE liked.city = city.id) AS likes, (SELECT COUNT(*) FROM comment WHERE comment.city = city.id AND comment.note = 0 AND city.talk = 1) AS comments FROM city JOIN account ON account.id = city.account";
-  private city = (r: Record<string, unknown>): City => ({ id: r.id as string, name: r.name as string, by: r.by as string, rev: r.rev as string, size: r.size as number, picture: !!r.picture, created: r.created as number, updated: r.updated as number, listed: !!r.listed, buildings: r.buildings as number | null, population: r.population as number | null, talk: !!r.talk, likes: r.likes as number, comments: r.comments as number });
+  private city = (r: Record<string, unknown>): City => ({ id: r.id as string, name: r.name as string, by: r.by as string, rev: r.rev as string, size: r.size as number, picture: !!r.picture, created: r.created as number, updated: r.updated as number, listed: r.listed === 1, buildings: r.buildings as number | null, population: r.population as number | null, talk: !!r.talk, likes: r.likes as number, comments: r.comments as number });
   get(id: string): City | null {
     const r = this.sql(`${CityStore.ROW} WHERE city.id = ?`, id)[0];
     return r ? this.city(r) : null;
   }
   of(account: string): City[] {
-    return this.sql(`${CityStore.ROW} WHERE city.account = ? ORDER BY updated DESC`, account).map(this.city);
+    return this.sql(`${CityStore.ROW} WHERE city.account = ? ORDER BY updated DESC`, account).map((r) => ({ ...this.city(r), declined: r.listed === -1 }));
   }
   rename(account: string, id: string, name: string): boolean {
     if (!this.own(account, id)) return false;
     this.sql('UPDATE city SET name = ? WHERE id = ?', name, id);
     return true;
   }
-  /** its owner puts it in the gallery; only whoever runs the site (`account` null) takes one out */
+  /** its owner puts it in the gallery; only whoever runs the site (`account` null) takes one out, and then (-1) it stays out */
   list(account: string | null, id: string, on: boolean): boolean {
     if (account !== null && !on) return false;
-    return !!this.sql('UPDATE city SET listed = ? WHERE id = ? AND (? IS NULL OR account = ?) RETURNING id', +on, id, account, account).length;
+    return !!this.sql('UPDATE city SET listed = ? WHERE id = ? AND (? IS NULL OR (account = ? AND listed != -1)) RETURNING id', on ? 1 : -1, id, account, account).length;
   }
   /** comments on or off. Switched off they are kept, and come back when it is switched on */
   setTalk(account: string, id: string, on: boolean): boolean {
@@ -169,6 +172,14 @@ export class CityStore {
     this.removeAll(account, now);
     return true;
   }
+  /** a report of a city, or of a comment (a number), by anyone. Counted first, so that the answer never tells whether it is there */
+  tell(about: string | number, reason: string, client: string, now: number): 'ok' | 'reports' {
+    this.forget(now);
+    if (this.count('SELECT COUNT(*) AS n FROM told WHERE client = ?', client) >= CITY.reportsPerClientDay || this.count('SELECT COUNT(*) AS n FROM told') >= CITY.reportsPerDay) return 'reports';
+    this.sql('INSERT INTO told (client, at) VALUES (?, ?)', client, now);
+    if (typeof about === 'number') this.talk.report(about, reason, now); else this.report(about, reason, now);
+    return 'ok';
+  }
   report(id: string, reason: string, now: number): boolean {
     if (!this.sql('SELECT 1 FROM city WHERE id = ?', id).length) return false;
     // the first half and the newest half stay: neither early nor late nonsense can push everything else out
@@ -186,8 +197,8 @@ export class CityStore {
 
   due = (now: number): string[] => this.sql('SELECT rev FROM trash WHERE due <= ? ORDER BY due LIMIT 400', now).map((r) => r.rev as string);
   gone(revs: string[]) { for (const r of revs) this.sql('DELETE FROM trash WHERE rev = ?', r); }
-  /** uploads count for a day, comments too */
-  forget(now: number) { this.sql('DELETE FROM sent WHERE at <= ?', now - DAY); this.talk.forget(now); }
+  /** uploads count for a day, reports and comments too */
+  forget(now: number) { for (const t of ['sent', 'told']) this.sql(`DELETE FROM ${t} WHERE at <= ?`, now - DAY); this.talk.forget(now); }
   /** when there is something to clear away next */
-  nextDue = (): number | null => (this.sql('SELECT MIN(n) AS n FROM (SELECT MIN(due) AS n FROM trash UNION ALL SELECT MIN(at) + ? FROM sent UNION ALL SELECT MIN(at) + ? FROM said)', DAY, DAY)[0].n as number | null);
+  nextDue = (): number | null => (this.sql('SELECT MIN(n) AS n FROM (SELECT MIN(due) AS n FROM trash UNION ALL SELECT MIN(at) + ? FROM sent UNION ALL SELECT MIN(at) + ? FROM said UNION ALL SELECT MIN(at) + ? FROM told)', DAY, DAY, DAY)[0].n as number | null);
 }

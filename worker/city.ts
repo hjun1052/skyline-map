@@ -9,7 +9,7 @@
 //   GET  /city/talk/<id>[/<n>]  likes and comments (talk-core.ts); `more` is the next page's <n>
 //   POST /city/rename, /city/list, /city/approve, /city/like, /city/say, /city/comments   { id, … }
 //   POST /city/delete, /city/settle, /city/block, /city/report   { id, … } for a city, { comment, … } for a comment
-import { clientKey, utcDay } from './room-core';
+import { signedClient } from './room-core';
 import { TOKEN_RE, cookie, hash } from './account-core';
 import { SESSION, allowed, fail, json, type AccountEnv } from './account';
 import { CITY, cityName, type City } from './city-core';
@@ -18,7 +18,12 @@ import type { Place } from './talk-core';
 export interface CityEnv extends AccountEnv { ASSETS: Fetcher }
 
 const store = (env: AccountEnv) => env.ACCOUNTS.get(env.ACCOUNTS.idFromName('accounts'));
-const ip = (req: Request) => req.headers.get('CF-Connecting-IP') ?? 'unknown';
+/** the internet address for the daily limits: only the Worker has the key, so what is stored can't be turned back into one */
+const client = (req: Request, env: AccountEnv) => signedClient(req.headers.get('CF-Connecting-IP') ?? 'unknown', env.RELAY_SECRET ?? 'none');
+/** the first page of the gallery is what every visitor of the start page asks for: from Cloudflare's cache for a minute, so that they don't all ask the one database */
+const shelf = (): Cache | undefined => (globalThis as { caches?: { default?: Cache } }).caches?.default;
+/** after a change: here at once, in Cloudflare's other places within the minute */
+const emptyShelf = (req: Request) => shelf()?.delete(new URL('/city/gallery', req.url).href);
 /** sharing works only with accounts and a place for the files */
 const open = (env: AccountEnv): env is AccountEnv & { CITIES: R2Bucket } => !!env.GOOGLE_CLIENT_ID && !!env.CITIES;
 
@@ -55,7 +60,10 @@ async function answer(req: Request, env: CityEnv, url: URL): Promise<Response> {
   }
   if (what === 'gallery') {
     if (arg !== undefined && !/^\d{1,15}$/.test(arg)) return fail(404, 'not-found');
-    return json(await store(env).gallery(arg === undefined ? null : +arg), 200, { 'Cache-Control': 'private, max-age=60' });
+    const first = arg === undefined ? shelf() : undefined, at = `${url.origin}/city/gallery`, kept = await first?.match(at);
+    const text = kept ? await kept.text() : JSON.stringify(await store(env).gallery(arg === undefined ? null : +arg)), headers = { 'Content-Type': 'application/json' };
+    if (first && !kept) await first.put(at, new Response(text, { headers: { ...headers, 'Cache-Control': 'public, max-age=60' } }));
+    return new Response(text, { headers: { ...headers, 'Cache-Control': 'private, max-age=60' } });
   }
   const token = cookie(req.headers.get('Cookie'), SESSION), key = TOKEN_RE.test(token) ? await hash('session', token) : '';
   if (what === 'talk') {
@@ -66,7 +74,7 @@ async function answer(req: Request, env: CityEnv, url: URL): Promise<Response> {
   if (what === 'report') {
     const b = await body(req), about = aim(b), reason = typeof b?.reason === 'string' ? b.reason.trim().slice(0, CITY.reason) : '';
     if (about === null || !reason) return fail(400, 'invalid');
-    return (await store(env).report(about, reason)) ? json({}) : fail(404, 'not-found');
+    return said(await store(env).report(about, reason, await client(req, env)));
   }
 
   if (!key) return fail(401, 'signed-out');
@@ -79,12 +87,13 @@ async function answer(req: Request, env: CityEnv, url: URL): Promise<Response> {
   }
   if (about === null || (what === 'rename' && !name) || ((what === 'list' || what === 'like' || what === 'comments') && typeof b?.on !== 'boolean') || (what === 'say' && typeof b?.text !== 'string')) return fail(400, 'invalid');
   const id = about;
-  if (what === 'say') return said(await s.say(key, id, b!.text as string, b!.places as Place[] | undefined, b!.note === true, await clientKey(ip(req), utcDay(Date.now()))));
+  if (what === 'say') return said(await s.say(key, id, b!.text as string, b!.places as Place[] | undefined, b!.note === true, await client(req, env)));
   if (what === 'like') return said(await s.like(key, id, on));
   const r = await (what === 'rename' ? s.renameCity(key, id, name!) : what === 'list' ? s.list(key, id, on) : what === 'comments' ? s.setTalk(key, id, on) : what === 'delete' ? s.removeCity(key, id) : what === 'approve' ? s.approve(key, id) : what === 'block' ? s.block(key, id) : s.settle(key, id));
+  if (r === 'ok') await emptyShelf(req);
   return said(r);
 }
-const said = (r: string) => (r === 'ok' ? json({}) : fail({ 'signed-out': 401, 'no-name': 409, off: 409, blocked: 403, today: 429, busy: 429, invalid: 400 }[r] ?? 404, r));
+const said = (r: string) => (r === 'ok' ? json({}) : fail({ 'signed-out': 401, 'no-name': 409, off: 409, blocked: 403, today: 429, busy: 429, reports: 429, invalid: 400 }[r] ?? 404, r));
 /** what a request is about: a comment by its number, or a city by its id */
 const aim = (b: Ask | null): number | string | null => (Number.isSafeInteger(b?.comment) && (b!.comment as number) > 0 ? (b!.comment as number) : b?.comment === undefined && CITY.id.test(String(b?.id)) ? String(b!.id) : null);
 
@@ -101,12 +110,14 @@ async function save(req: Request, env: AccountEnv & { CITIES: R2Bucket }, key: s
   if ((await head(file, 7)) !== 'SKYCITY' || (picture && (await head(picture, 3)) !== '\xff\xd8\xff')) return fail(400, 'invalid');
   // a page from before every new city was in the gallery still promises that only people with the link see it
   if (id === null && form!.get('gallery') !== '1') return fail(409, 'reload');
-  const s = await store(env).startCity(key, id as string | null, await clientKey(ip(req), utcDay(Date.now())));
+  const s = await store(env).startCity(key, id as string | null, await client(req, env));
   if (!s.ok) return fail({ 'signed-out': 401, 'not-found': 404, 'no-name': 409, full: 409, today: 429, busy: 429, blocked: 403 }[s.error], s.error);
   await Promise.all([env.CITIES.put(`file/${s.rev}`, file), picture && env.CITIES.put(`picture/${s.rev}`, picture)]);
   const figure = (k: string) => { const v = form!.get(k); return typeof v === 'string' && /^\d{1,8}$/.test(v) ? +v : null; };
   const about = { listed: true, buildings: figure('buildings'), population: figure('population') };
-  return (await store(env).finishCity(key, s.id, s.rev, id === null, name, file.size, !!picture, about)) ? json({ id: s.id }) : fail(409, 'gone');
+  if (!(await store(env).finishCity(key, s.id, s.rev, id === null, name, file.size, !!picture, about))) return fail(409, 'gone');
+  await emptyShelf(req);
+  return json({ id: s.id });
 }
 
 // ------------------------------------------------------------------ the page of a link

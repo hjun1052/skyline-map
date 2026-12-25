@@ -15,6 +15,7 @@ import { WHOLE } from '../src/street/satellite';
 import { AccountStore, hash, random } from '../worker/account-core';
 import { CITY, CityStore, cityName, newId, newRev } from '../worker/city-core';
 import { TALK, commentText } from '../worker/talk-core';
+import { signedClient } from '../worker/room-core';
 
 const ok = (c: unknown, what: string) => { if (!c) { console.error(`✗ ${what}`); process.exitCode = 1; } };
 const throws = async (f: () => Promise<unknown>) => { try { await f(); return false; } catch { return true; } };
@@ -123,7 +124,7 @@ for (const f of ['tools/fixtures/seorang.vellummap', 'tools/fixtures/local/match
 }
 
 console.log('the list');
-for (const [raw, want] of [['  Seorang \n City ', 'Seorang City'], ['서랑시 🏙️', '서랑시 🏙️'], ['a\u202eb', 'ab'], ['', null], ['   ', null], ['...', null], ['x'.repeat(61), null], [7, null], [['a'], null], ['<b>', '<b>']] as const) ok(cityName(raw) === want, `city name ${JSON.stringify(raw)}`);
+for (const [raw, want] of [['  Seorang \n City ', 'Seorang City'], ['서랑시 🏙️', '서랑시 🏙️'], ['a\u202eb', 'ab'], ['', null], ['   ', null], ['...', null], ['x'.repeat(61), null], [7, null], [['a'], null], ['<b>', '<b>'], ['\u3164', null], ['\u2800\u2800', null], ['A\u{e0041}\u00adB\u200b', 'AB'], ['e' + '\u0316'.repeat(59), 'e' + '\u0316'.repeat(4)]] as const) ok(cityName(raw) === want, `city name ${JSON.stringify(raw)}`);
 const sqlOf = (db: DatabaseSync) => (q: string, ...v: (string | number | null)[]) => db.prepare(q).all(...v) as Record<string, unknown>[];
 {
   const sql = sqlOf(new DatabaseSync(':memory:'));
@@ -193,7 +194,9 @@ const sqlOf = (db: DatabaseSync) => (q: string, ...v: (string | number | null)[]
     ok(!s.list(bob.id, a3, false) && !s.list(ann.id, a3, false) && seen() === 'A3,A1', 'nobody takes theirs out');
     ok(s.list(null, a1, false) && seen() === 'A3' && s.get(a1)!.name === 'A1', 'but whoever runs the site; the link still works');
     { const r = start(ann, a1, day5); ok(r.ok && s.finish(ann.id, a1, r.rev, false, 'A1', 9, true, day5, { listed: true, buildings: 12, population: null }) && seen() === 'A3', 'a newer file doesn\'t bring it back'); }
-    ok(!s.list(bob.id, a1, true) && s.list(ann.id, a1, true) && seen() === 'A3,A1' && s.list(null, a3, false) && seen() === 'A1', 'its owner puts it in, at the same place');
+    ok(!s.list(bob.id, a1, true) && !s.list(ann.id, a1, true) && seen() === 'A3' && s.of(ann.id).find((c) => c.id === a1)!.declined && !('declined' in s.get(a1)!), 'nor does its owner, who is told why');
+    sql('UPDATE city SET listed = 0 WHERE id = ?', a1); // as those shared before every city was public
+    ok(!s.list(bob.id, a1, true) && s.list(ann.id, a1, true) && seen() === 'A3,A1' && s.list(null, a3, false) && seen() === 'A1', 'one that was never in: its owner puts it there, at its place');
     ok(!JSON.stringify([s.gallery(null), s.waiting()]).includes(ann.id), 'no account ids');
     s.block(a1, day5); ok(seen() === '' && !s.isTrusted(ann.id), 'with a block, all of them go');
     s.approve(b1); s.removeAll(bob.id, day5); ok(!s.isTrusted(bob.id), 'and with an account');
@@ -257,6 +260,8 @@ const sqlOf = (db: DatabaseSync) => (q: string, ...v: (string | number | null)[]
 {
   const flood = 'a' + '\u0301'.repeat(50);
   ok(commentText('👍🏽 1️⃣ ก็ดี') === '👍🏽 1️⃣ ก็ดี'.normalize('NFC') && commentText(flood)!.length <= 6 && commentText('\u200b\u0301') === null && commentText('a\tb\u0000c') === 'a b c' && [...commentText('🏙'.repeat(TALK.text))!].length === TALK.text, 'emoji and other scripts stay, piles of marks and hidden characters don\'t');
+  ok(['👨‍👩‍👧 🏳️‍🌈', 'می‌خواهم', 'क्‍ष'].every((x) => commentText(x) === x.normalize('NFC')) && commentText('a \u200d\u200d b\u200c') === 'a  b' && ['\u3164', '\u2800\n\u2800', '\u115f\u200d'].every((x) => commentText(x) === null), 'joiners stay where they join something; what looks empty is empty');
+  ok(commentText(Array(250).fill('x').join('\n'))!.split('\n').length === TALK.lines && commentText('a\nb\nc') === 'a\nb\nc', 'a comment isn\'t a tower of lines');
 }
 console.log('requests');
 registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'data:text/javascript,export class DurableObject { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }', shortCircuit: true } : next(s, x)) });
@@ -314,7 +319,7 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
       ['a like that is neither', await post('like', joon, { id }), 400], ['no text', await post('say', joon, { id }), 400], ['an empty text', await post('say', joon, { id, text: ' ' }), 400], ['a text too large', await post('say', joon, { id, text: 'x'.repeat(9000) }), 400], ['on a city that isn\'t there', await post('say', joon, { id: newId(), text: 'x' }), 404],
       ['deleting someone else\'s comment', await post('delete', none, { comment: c }), 404], ['a comment and a city at once', await post('delete', joon, { id, comment: 'x' }), 400], ['a comment\'s number as text', await post('delete', joon, { comment: String(c) }), 400], ['renaming a comment', await post('rename', joon, { comment: c, name: 'x' }), 400],
       ['blocking its writer', await post('block', mina, { comment: c }), 404], ['settling its reports', await post('settle', mina, { comment: c }), 404], ['switching comments off for someone else', await post('comments', joon, { id, on: false }), 404], ['a made-up page', await send(`/city/talk/${id}/x`), 404], ['a page of something else', await send(`/city/of/${id}/1`), 404], ['a made-up city', await send(`/city/talk/${newId()}`), 404],
-      ['switching comments off', await post('comments', mina, { id, on: false }), 200], ['writing then', await post('say', joon, { id, text: 'x' }), 409], ['and on', await post('comments', mina, { id, on: true }), 200], ['reporting one, signed out', await post('report', undefined, { comment: c, reason: 'x' }), 200], ['one that isn\'t there', await post('report', undefined, { comment: 999, reason: 'x' }), 404],
+      ['switching comments off', await post('comments', mina, { id, on: false }), 200], ['writing then', await post('say', joon, { id, text: 'x' }), 409], ['and on', await post('comments', mina, { id, on: true }), 200], ['reporting one, signed out', await post('report', undefined, { comment: c, reason: 'x' }), 200], ['one that isn\'t there: the answer doesn\'t tell', await post('report', undefined, { comment: 999, reason: 'x' }), 200],
     ] as [string, Response, number][]) ok(r.status === status, `${what}: ${r.status}, expected ${status}`);
     env.ADMIN = none.id;
     { const s = new CityStore(sql); ok(!s.isTrusted(none.id), 'not trusted yet'); sql('UPDATE city SET listed = 0'); restart(); ok(s.isTrusted(none.id) && !s.isTrusted(mina.id) && !s.get(id)!.listed, 'whoever runs the site needs no look at their own cities; nobody else\'s are shown for that'); sql('UPDATE city SET account = ?', none.id); restart(); ok(s.get(id)!.listed, 'and theirs are in the gallery'); sql('UPDATE city SET account = ?', mina.id); }
@@ -342,6 +347,12 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
   await store.alarm();
   ok(again.status === 200 && info2.name === 'Renewed' && !info2.picture && info2.rev !== info.rev && !r2.has(`file/${info.rev}`) && !r2.has(`picture/${info.rev}`) && r2.has(`file/${info2.rev}`), 'a newer file behind the same link; the old one is erased');
   ok((await send('/city/report', undefined, { body: J({ id, reason: 'x' }) })).status === 200 && (await send('/city/report', undefined, { body: J({ id, reason: ' ' }) })).status === 400 && (await send('/city/report', undefined, { body: J({ id, reason: 'x'.repeat(9000) }) })).status === 400, 'anyone can report a city');
+  { const tell = (at: string, about: object) => send('/city/report', undefined, { body: J({ ...about, reason: 'x' }), ip: at }).then((r) => r.status), rows = () => sql('SELECT client FROM told').map((r) => String(r.client));
+    const got: number[] = []; for (let i = 0; i < CITY.reportsPerClientDay + 2; i++) got.push(await tell('203.0.113.7', i % 2 ? { id } : { comment: 900 + i }));
+    ok(got.filter((x) => x === 200).length === CITY.reportsPerClientDay && got.at(-1) === 429 && (await tell('203.0.113.8', { id })) === 200, 'so many reports a day from one address, real ones or not');
+    ok(!rows().join().includes('203') && rows().includes(await signedClient('203.0.113.7', 'none')) && (await signedClient('203.0.113.7', 'none')) !== (await signedClient('203.0.113.7', 'key')), 'the address is kept under a key');
+    const s = new CityStore(sql); for (let i = 0; i < CITY.reportsPerDay; i++) s.tell(id, 'x', 'c' + i, Date.now()); ok(s.tell(id, 'x', 'new', Date.now()) === 'reports' && s.nextDue()! <= Date.now() + 86_400_000, 'and in all');
+    s.forget(Date.now() + 86_400_001); ok(!rows().length, 'forgotten after a day'); }
   const troll0 = await person('8', 'Other'), mine = async (w: { cookie: string }) => (await (await send('/city/mine', w)).json()) as { cities: { id: string }[]; trusted: boolean; reports?: { city: string; n: number }[]; waiting?: { name: string }[] };
   ok((await mine(mina)).cities[0].id === id && !(await mine(mina)).reports && !(await mine(joon)).cities.length, 'everyone sees their own cities, and no reports');
   env.ADMIN = joon.id;
@@ -368,6 +379,17 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
     const [c] = await shown(); ok(c.name === 'Shown' && c.buildings === 6247 && c.population === null && (await me(joon)).todo === 0, 'in the gallery; a figure that can\'t be is unknown');
     ok((await send('/city/list', joon, { body: J({ id: g, on: false }) })).status === 200 && (await shown()).map((c) => c.name).join() === 'Seorang' && (await send(`/city/of/${g}`)).status === 200, 'taken out, the link works');
     await send('/city/delete', mina, { body: J({ id: g }) });
+  }
+  { // the first page of the gallery comes from the cache; a change here empties it
+    const kept = new Map<string, Response>(), g = globalThis as { caches?: unknown }, was = Object.getOwnPropertyDescriptor(g, 'caches'), real = store.gallery; let asked = 0;
+    Object.defineProperty(g, 'caches', { configurable: true, value: { default: { match: async (k: string) => kept.get(k)?.clone(), put: async (k: string, r: Response) => { kept.set(k, r); }, delete: async (k: string) => kept.delete(k) } } });
+    store.gallery = (b: number | null) => { asked++; return real.call(store, b); };
+    const get = async (path = '') => { const r = await send('/city/gallery' + path); return [r.headers.get('Cache-Control'), await r.text()].join(); }, a = await get(), b = await get();
+    ok(a === b && asked === 1 && a.startsWith('private') && /public, max-age=60/.test([...kept.values()][0].headers.get('Cache-Control')!), 'the start page asks the database once a minute, not once a visitor');
+    await get('/5'); await get('/5'); ok(asked === 3 && kept.size === 1, 'later pages aren\'t kept');
+    const mineNow = (await mine(mina)).cities[0].id; await send('/city/rename', mina, { body: J({ id: mineNow, name: 'New name' }) }); ok((await get()).includes('New name') && asked === 4, 'a change shows at once');
+    await send('/city/save', mina, { body: form({ id: mineNow, name: 'Newer file' }) }); ok((await get()).includes('Newer file') && asked === 5, 'so does an upload');
+    store.gallery = real; if (was) Object.defineProperty(g, 'caches', was); else delete g.caches;
   }
   const troll = await person('9', 'Troll'), bad = ((await (await send('/city/save', troll, { body: form() })).json()) as { id: string }).id;
   ok((await send('/city/block', joon, { body: J({ id: bad }) })).status === 200 && (await send(`/city/of/${bad}`)).status === 404 && (await send('/city/save', troll, { body: form() })).status === 403, 'whoever runs the site blocks someone');

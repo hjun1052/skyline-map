@@ -154,3 +154,5 @@ export function networkOf(ip: string): string | null { const c = clientOf(ip); r
 export async function clientKey(ip: string, day: string): Promise<string> {
   return b64(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`skyline-relay:${day}:${clientOf(ip)}`))).slice(0, 16);
 }
+/** the same for what is kept in a database for a day: keyed, as all addresses there are could be tried against a plain hash */
+export const signedClient = async (ip: string, secret: string) => b64(await crypto.subtle.sign('HMAC', await hmacKey(secret), new TextEncoder().encode(`address:${clientOf(ip)}`))).slice(0, 16);

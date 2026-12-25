@@ -1451,4 +1451,7 @@ export const KO: Record<string, string> = {
   "A city can have 30 notes at most.": "설명은 도시마다 30개까지 남길 수 있어요.",
   "Manage": "관리",
   "Posted. It will be here once the comments load again.": "올렸어요. 댓글을 다시 불러오면 여기에 보여요.",
+  "Too many reports today. Try again tomorrow.": "오늘은 신고가 너무 많아요. 내일 다시 해 주세요.",
+  "Whoever runs this site took it out of the gallery. Only people with the link see it.": "운영자가 갤러리에서 내렸어요. 링크가 있는 사람만 볼 수 있어요.",
+  "Site admin": "운영자",
 };

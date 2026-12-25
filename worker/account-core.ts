@@ -52,11 +52,19 @@ export async function verifyIdToken(token: string, keys: Jwk[], clientId: string
   } catch { return null; }
 }
 
-const RESERVED = new Set(['admin', 'administrator', 'moderator', 'mod', 'staff', 'support', 'official', 'system', 'skyline', 'skylinemap', 'skylineatlas', 'google', '관리자', '운영자', '운영진', '공식', '管理员', '官方', 'администратор', 'модератор']);
-/** not anywhere in a nickname either: it is shown as "shared by …" */
-const OFFICIAL = /skylinemap|skylineatlas|google|cloudflare|administrator|moderator|official|support|관리자|운영자|운영진|공식|管理员|官方|администратор|модератор|^admin\d*$|^mod\d*$/;
+/** letters that look like a Latin one, in the order of LATIN */
+const ALIKE = 'авеёкмнорстухѕіїјԁԛԝӏαβεηικνορτυχωıɩłøđɑɡμζ', LATIN = 'abeekmhopctyxsiijdqwlabenikvoptuxwiilodagmz';
+const TWIN = new Map([...ALIKE].map((c, i) => [c, LATIN[i]]));
+/** how a name looks: accents, look-alike letters of other scripts, and I, l and 1, or O and 0, don't count */
+// ponytail: the common look-alikes of Cyrillic and Greek; Unicode's full confusables table if someone finds another
+export const looks = (s: string) => [...s.normalize('NFKD').replace(/[ΝΗΥ]/g, (c) => 'NHY'['ΝΗΥ'.indexOf(c)]).toLowerCase().replace(/([\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}])\p{M}+/gu, '$1').normalize('NFC')]
+  .map((c) => TWIN.get(c) ?? c).join('').replace(/[ ._-]/g, '').replace(/[i1]/g, 'l').replace(/0/g, 'o').replace(/rn/g, 'm').replace(/vv/g, 'w');
+/** who a nickname must not claim to be, as it is shown under cities and comments: the whole name, its beginning or end, or anywhere in it */
+const RESERVED = new Set(['mod', 'mods', 'mod team', 'the mods', 'staff', 'system', 'skyline', 'owner', 'site owner', 'the owner', 'mayor', 'the mayor', 'host', 'developer', 'webmaster', 'root', '시장', '시장님', '주인', '개발자', '市长', '开发者', 'мэр', 'владелец', 'разработчик'].map(looks));
+const EDGE = ['admin', 'админ'].map(looks), SITE = looks('skyline'), ROLES = ['team', 'staff', 'crew', 'mod', 'mods', 'dev', 'owner'].map(looks);
+const OFFICIAL = ['skyline map', 'skyline atlas', 'google', 'cloudflare', 'administrator', 'moderator', 'official', 'support', '관리자', '운영자', '운영진', '운영팀', '공식', '管理员', '官方', 'администратор', 'модератор'].map(looks);
+const claims = (name: string) => [name, name.replace(/[\d ._-]+$/, '')].map(looks).some((s) => RESERVED.has(s) || EDGE.some((w) => s.startsWith(w) || s.endsWith(w)) || OFFICIAL.some((w) => s.includes(w)) || (s.startsWith(SITE) && ROLES.includes(s.slice(SITE.length))));
 /** the nickname as it is shown, and the key that makes it unique (letter case, spaces and punctuation don't count) */
-// ponytail: look-alike letters of different scripts (Latin a, Cyrillic а) count as different; add a confusables table if someone abuses it
 export function nickname(raw: unknown): { name: string; key: string } | null {
   if (typeof raw !== 'string' || raw.length > 200) return null;
   const name = raw.normalize('NFKC').trim().replace(/ +/g, ' ');
@@ -65,7 +73,7 @@ export function nickname(raw: unknown): { name: string; key: string } | null {
   // characters that show nothing would make a second "Mina", or a blank name
   if (/\p{Default_Ignorable_Code_Point}/u.test(name)) return null;
   const key = name.toLowerCase().replace(/[ ._-]/g, '');
-  return key && /[\p{L}\p{N}]/u.test(key) && !RESERVED.has(key) && !OFFICIAL.test(key) ? { name, key } : null;
+  return key && /[\p{L}\p{N}]/u.test(key) && !claims(name) ? { name, key } : null;
 }
 
 /** a SQLite database: the Durable Object's own, or node:sqlite in the check */
@@ -76,6 +84,10 @@ export type NameResult = 'ok' | 'taken' | 'invalid' | 'signed-out';
 export class AccountStore {
   constructor(private sql: Sql) {
     sql('CREATE TABLE IF NOT EXISTS account (id TEXT PRIMARY KEY, google TEXT NOT NULL UNIQUE, name TEXT, name_key TEXT UNIQUE, created INTEGER NOT NULL)');
+    // added later: how the name looks, so that nobody can be taken for someone else
+    if (!sql('PRAGMA table_info(account)').some((c) => c.name === 'looks')) sql('ALTER TABLE account ADD COLUMN looks TEXT');
+    for (const r of sql('SELECT id, name FROM account WHERE looks IS NULL AND name IS NOT NULL')) sql('UPDATE account SET looks = ? WHERE id = ?', looks(r.name as string), r.id as string);
+    sql('CREATE INDEX IF NOT EXISTS account_looks ON account (looks)');
     sql('CREATE TABLE IF NOT EXISTS session (hash TEXT PRIMARY KEY, account TEXT NOT NULL, expires INTEGER NOT NULL)');
     sql('CREATE INDEX IF NOT EXISTS session_account ON session (account, expires)');
     sql('CREATE INDEX IF NOT EXISTS session_expires ON session (expires)');
@@ -96,8 +108,8 @@ export class AccountStore {
     const me = this.who(session, now), n = nickname(raw);
     if (!me) return 'signed-out';
     if (!n) return 'invalid';
-    if (this.sql('SELECT 1 FROM account WHERE name_key = ? AND id != ?', n.key, me.id).length) return 'taken';
-    this.sql('UPDATE account SET name = ?, name_key = ? WHERE id = ?', n.name, n.key, me.id);
+    if (this.sql('SELECT 1 FROM account WHERE (name_key = ? OR looks = ?) AND id != ?', n.key, looks(n.name), me.id).length) return 'taken';
+    this.sql('UPDATE account SET name = ?, name_key = ?, looks = ? WHERE id = ?', n.name, n.key, looks(n.name), me.id);
     return 'ok';
   }
   signOut(session: string) { this.sql('DELETE FROM session WHERE hash = ?', session); }

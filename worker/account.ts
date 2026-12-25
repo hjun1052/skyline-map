@@ -17,6 +17,8 @@ export interface AccountEnv {
   CITIES?: R2Bucket;
   /** the account id of whoever runs the site: sees reports and may take cities down */
   ADMIN?: string;
+  /** the relay's secret; internet addresses are scrambled with it too (city.ts) */
+  RELAY_SECRET?: string;
   ACCOUNT_LIMIT?: RateLimit;
   /** the same for a whole IPv6 network of 65,536 such addresses, which one customer can have */
   NETWORK_LIMIT?: RateLimit;
@@ -50,15 +52,15 @@ export class Accounts extends DurableObject<AccountEnv> {
     const me = this.who(session);
     return me && { name: me.name, ...(me.id === this.env.ADMIN && { todo: this.cities.reported() + this.cities.talk.reported() + this.cities.waiting().length }) };
   }
-  mine(session: string): { cities: City[]; trusted: boolean; reports?: Report[]; reported?: number; waiting?: City[]; comments?: CommentReport[] } | null {
+  mine(session: string): { cities: City[]; trusted: boolean; reports?: Report[]; reported?: number; waiting?: City[]; comments?: CommentReport[]; reportedComments?: number } | null {
     const me = this.who(session);
-    return me && { cities: this.cities.of(me.id), trusted: this.cities.isTrusted(me.id), ...(me.id === this.env.ADMIN && { reports: this.cities.reports(), reported: this.cities.reported(), waiting: this.cities.waiting(), comments: this.cities.talk.reports() }) };
+    return me && { cities: this.cities.of(me.id), trusted: this.cities.isTrusted(me.id), ...(me.id === this.env.ADMIN && { reports: this.cities.reports(), reported: this.cities.reported(), waiting: this.cities.waiting(), comments: this.cities.talk.reports(), reportedComments: this.cities.talk.reported() }) };
   }
 
   // likes and comments (talk-core.ts)
   /** `me` null: nobody is signed in; `host`: may delete every comment here */
   talk(session: string, id: string, before: number | null): (Talk & { me: { name: string | null } | null; host: boolean; owner: boolean }) | null {
-    const me = session ? this.who(session) : null, r = this.cities.talk.read(id, me?.id ?? null, before);
+    const me = session ? this.who(session) : null, r = this.cities.talk.read(id, me?.id ?? null, before, this.env.ADMIN);
     const owner = !!me && this.cities.owns(me.id, id);
     return r && { ...r, me: me && { name: me.name }, host: owner || (!!me && me.id === this.env.ADMIN), owner };
   }
@@ -98,7 +100,7 @@ export class Accounts extends DurableObject<AccountEnv> {
     return ok ? 'ok' : 'not-found';
   }
   /** a city, or a comment (a number); so for `block` and `settle` */
-  report(id: string | number, reason: string) { return typeof id === 'number' ? this.cities.talk.report(id, reason, Date.now()) : this.cities.report(id, reason, Date.now()); }
+  async report(id: string | number, reason: string, client: string) { const r = this.cities.tell(id, reason, client, Date.now()); if (r === 'ok') await this.sweepSoon(); return r; }
   async block(session: string, id: string | number) {
     const me = this.who(session);
     if (!me) return 'signed-out';
