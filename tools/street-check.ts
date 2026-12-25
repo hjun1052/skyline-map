@@ -59,6 +59,11 @@ assert.ok(spot(40, 12) > 20.5 && spot(40, 12) < 30, 'a slope beside the road');
 // a bridge leaves the ground below it where it is, even above a road, and cuts through a hill that is higher than itself
 const bridge = { ...type, flatten: false, lower: true } as Net, over = (y: number, road: number | null) => levelled(ground, 0, -100, 200, 100, [], [{ info: bridge, line: [[0, y, 0], [80, y, 0]] }, ...road === null ? [] : [{ info: type, line: [[0, road, 0], [80, road, 0]] as V3[] }]])[50 * 101 + 20];
 near(over(30, null), 20, 1e-3, 'under a bridge'); near(over(30, 21), 21 - 0.58, 0.02, 'a road under a bridge'); near(over(15, null), 15 - 0.58, 0.02, 'a hill in the way of a bridge');
+{ // where roads lie on top of each other the lowest wins, in whichever order they come and however wide the other is; it is well below both where they are level
+  const wide = { ...type, halfWidth: 24 } as Net, strips = (y: number) => [{ info: wide, line: [[0, y, 4], [80, y, 4]] as V3[] }, { info: type, line: [[0, 15, 0], [80, 15, 0]] as V3[] }], on = (l: { info: Net; line: V3[] }[], z: number) => levelled(ground, 0, -100, 200, 100, [], l)[((z + 100) / 2) * 101 + 20];
+  for (const l of [strips(26), strips(26).reverse()]) { near(on(l, 0), 15 - 0.58, 0.02, 'a road through a canal'); near(on(l, 18), 26 - 0.58, 0.02, 'the canal beside it'); }
+  const edge = type.halfWidth - (type.halfWidth % 2 || 2); for (const l of [strips(15), strips(15).reverse()]) near(on(l, edge), 15 - 0.58, 0.02, 'both at one height');
+}
 const wet = 540 * size + 540; for (const k of [wet, wet + 1, wet + size, wet + size + 1]) ground.water[k] = 5;
 near(waterLevel(ground, 8, 8), 25, 1e-3, 'water'); assert.equal(waterLevel(ground, 400, 400), -Infinity);
 

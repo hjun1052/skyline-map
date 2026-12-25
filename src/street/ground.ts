@@ -72,10 +72,11 @@ export function levelled(t: Terrain, x0: number, z0: number, size: number, n: nu
       if (d < SLOPE) out[k] += (l.y - out[k]) * (1 - smooth(d / SLOPE));
     });
   }
-  // nearest road wins at every point: its height inside, a slope back to the terrain beside it. What only lowers the ground
+  // The nearest road wins beside them, with a slope back to the terrain, and where they lie on top of each other the lowest, as in the game: a road
+  // through a wide canal stays open. What only lowers the ground
   // (`lower` without `flatten`: bridges, elevated roads) cuts through a hill in its way and leaves what lies below it alone
-  const near = new Float32Array(w * w).fill(Infinity), level = new Float32Array(w * w), sunk = new Uint8Array(w * w), cut = new Float32Array(w * w).fill(Infinity), most = cut.slice();
-  for (const { info, line, edges } of strips) {
+  const near = new Float32Array(w * w).fill(Infinity), level = new Float32Array(w * w), sunk = new Uint8Array(w * w), from = new Int32Array(w * w), own = new Float32Array(w * w), cut = new Float32Array(w * w).fill(Infinity), most = cut.slice();
+  for (const [s, { info, line, edges }] of strips.entries()) {
     if (!info.flatten && !info.lower) continue;
     const hw = info.halfWidth, r = hw + SLOPE, covered = info.segments.length > 0;
     for (let i = 0; i + 1 < line.length; i++) {
@@ -85,8 +86,11 @@ export function levelled(t: Terrain, x0: number, z0: number, size: number, n: nu
         if (dx * dx + dz * dz >= far) return;
         const d = Math.hypot(dx, dz) - hw;
         if (!info.flatten) { const y = a[1] + (b[1] - a[1]) * u - 0.03 - (covered ? UNDER * smooth(-d / 1.5) : 0); if (d <= 0) most[k] = Math.min(most[k], y); else if (out[k] > y) cut[k] = Math.min(cut[k], y + (out[k] - y) * smooth(d / SLOPE)); return; }
-        if (d >= near[k]) return;
-        near[k] = d; level[k] = edges && i && i + 2 < line.length ? across(edges, x, z) : a[1] + (b[1] - a[1]) * u; sunk[k] = covered ? 1 : 0;
+        const both = d < 0 && near[k] < 0;
+        if (!both && d >= near[k]) return;
+        const y = edges && i && i + 2 < line.length ? across(edges, x, z) : a[1] + (b[1] - a[1]) * u, wins = !both || (from[k] === s ? d < own[k] : y < level[k]);
+        near[k] = Math.min(near[k], d); sunk[k] = covered || both && sunk[k] ? 1 : 0;
+        if (wins) { own[k] = d; level[k] = y; from[k] = s; }
       });
     }
   }
@@ -127,12 +131,13 @@ export function paint(g: CanvasRenderingContext2D | OffscreenCanvasRenderingCont
   }
   g.setTransform(k, 0, 0, k, -x0 * k, -z0 * k);
   g.lineJoin = g.lineCap = 'round';
-  for (const { info, line } of strips) {
+  const along = ({ info, line }: Strip, colour: string, more: number) => { g.strokeStyle = colour; g.lineWidth = info.halfWidth * 2 + more; g.beginPath(); for (const p of line) g.lineTo(p[0], p[2]); g.stroke(); };
+  for (const s of strips) {
+    const { info } = s;
     if (info.lower || !info.pavement && !info.gravel) continue; // a bridge has its own
-    g.strokeStyle = info.pavement ? '#f00' : '#0f0';
-    g.lineWidth = info.halfWidth * 2 + (info.segments.length ? 0.6 : 0);
-    g.beginPath();
-    for (const p of line) g.lineTo(p[0], p[2]);
-    g.stroke();
+    along(s, info.pavement ? '#f00' : '#0f0', info.segments.length ? 0.6 : 0);
   }
+  // canals and trenches are deep: their banks and bed are their own
+  g.lineCap = 'butt';
+  for (const s of strips) if (s.info.clip && s.info.segments.length && /^(Canal|DecorationWall)AI$/.test(s.info.ai)) along(s, '#fff', -0.5);
 }
