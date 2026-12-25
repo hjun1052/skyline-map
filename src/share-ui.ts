@@ -43,6 +43,7 @@ export const why = (e: unknown): string => {
   if (code === 'too-large') return t('This city is too large to share.');
   if (code === 'gone' || status === 404) return t('This city isn\'t shared any more.');
   if (code === 'invalid') return t('That name can\'t be used.');
+  if (code === 'reload') return t('Reload the page to update Skyline Map, then open it again.');
   if (code === 'pack') return t('Couldn\'t pack the city. Open it again and try once more.');
   if (code === 'pictures') return t('The satellite pictures could not be taken');
   if (status === 401) return t('You have been signed out. Sign in again.');
@@ -68,13 +69,9 @@ function dialog(title: string) {
   return { dlg, show, say, during };
 }
 const inGallery = (trusted: boolean) => (trusted ? t('It is on the start page.') : t('It appears on the start page after a first look by whoever runs this site.'));
-const listBox = (on: boolean) => `<label class="share-check"><input type="checkbox" id="shList"${on ? ' checked' : ''}> ${esc(t('Show it on the start page, for everyone'))}</label>`;
+/** every new city is on the start page. One shared before that was so, or taken out by whoever runs the site, isn't: its owner can put it there */
 const whoSees = (listed: boolean, trusted: boolean) => (listed ? inGallery(trusted) : t('Only people with the link see it.'));
-/** the box of a city that is shared already: at once, and back when it didn't work */
-async function setListed(box: HTMLInputElement, c: { id: string; listed: boolean }, trusted: boolean, say: (s: string) => void) {
-  const on = box.checked;
-  try { await ask('list', { id: c.id, on }); c.listed = on; say(whoSees(on, trusted)); } catch (e) { box.checked = !on; throw e; }
-}
+const listButton = (c: { id: string; listed: boolean }) => (c.listed ? '' : `<button type="button" class="pill" data-list="${esc(c.id)}">${esc(t('Show it on the start page, for everyone'))}</button>`);
 /** which link was made for which map in this browser: a city may be shared under another name than its map has */
 const LINKS = 'atlas:shared';
 const links = (): Record<string, string> => { try { return JSON.parse(localStorage.getItem(LINKS) ?? '{}') ?? {}; } catch { return {}; } };
@@ -93,16 +90,19 @@ export async function openShare(deps: ShareDeps) {
     const el = e.target as HTMLElement, c = el.closest<HTMLElement>('[data-copy]');
     if (c) void copy(c, say);
     const as = el.closest<HTMLElement>('[data-as]'); if (as) form(as.dataset.as!);
+    if (el.closest('[data-list]') && shared) { const c = shared; void during(async () => { await ask('list', { id: c.id, on: true }); done({ ...c, listed: true }, true); }); }
     // the account dialog, then back here
     if (el.closest('[data-ac=account]')) { dlg.close(); let now: Me | null = null; openAccount((me) => { now = me; deps.changed(me); }, () => { if (now?.signedIn && now.name) void openShare(deps); }); }
   });
   /** its link, and who sees it: after sharing, and when this city was shared before */
   const done = (c: { id: string; listed: boolean }, again: boolean) => {
     shared = c;
-    show(again ? t('This city is shared') : t('Your city is shared'), linkField(c.id) + listBox(c.listed) + (again ? '' : `<p class="rp-note">${esc(t('Your cities and their links are in the menu under your nickname.'))}</p>`),
+    show(again ? t('This city is shared') : t('Your city is shared'), linkField(c.id) + listButton(c) + (again ? '' : `<p class="rp-note">${esc(t('Your cities and their links are in the menu under your nickname.'))}</p>`),
       again ? `<button type="button" class="pill" data-as="${esc(c.id)}">${esc(t('Update it with this map'))}</button><button type="button" class="pill" data-as="">${esc(t('Make another link'))}</button>` : '');
     say(whoSees(c.listed, trusted)); dlg.querySelector<HTMLElement>('[data-copy]')!.focus();
   };
+  /** a newer file leaves it where it was */
+  const who = (as: string) => (cities.find((c) => c.id === as)?.listed === false ? t('Only people with the link see it.') : t('Everyone can see it: shared cities are on the start page, with your nickname.'));
   /** `as`: the city that gets a newer file, or '' for a new link */
   const form = (as: string) => {
     shared = null; const to = cities.find((c) => c.id === as);
@@ -112,8 +112,8 @@ export async function openShare(deps: ShareDeps) {
         ${cities.length ? `<label for="shAs">${esc(t('Link'))}</label><select id="shAs"><option value="">${esc(t('A new link'))}</option>${cities.map((c) => `<option value="${esc(c.id)}"${c === to ? ' selected' : ''}>${esc(t('Replace {city}', { city: c.name }))}</option>`).join('')}</select>` : ''}
         ${deps.hasSave ? `<label class="share-check"><input type="checkbox" id="shSave" checked> ${esc(t('Include what the save adds: traffic, passengers, land value, city figures'))}</label>` : ''}
         <label class="share-check"><input type="checkbox" id="shAbove"${able ? '' : ' disabled'}> ${esc(able ? t('Include satellite pictures of the whole city at {time}', { time: deps.time }) : t('Include satellite pictures (open the satellite map once, then share)'))}</label>
-        ${listBox(!!to?.listed)}
-        <p class="rp-note">${esc(t('Uploads the map: roads, buildings, lines, terrain, and the names you gave them. Only people with the link can open it, unless you show it on the start page. You can delete it at any time.'))} <a href="/privacy" target="_blank" rel="noopener">${esc(t('Privacy'))}</a></p>
+        <p id="shWho">${esc(who(as))}</p>
+        <p class="rp-note">${esc(t('Uploads the map: roads, buildings, lines, terrain, and the names you gave them. You can delete it at any time.'))} <a href="/privacy" target="_blank" rel="noopener">${esc(t('Privacy'))}</a></p>
         <button class="pill primary">${esc(t('Share'))}</button></form>`);
     dlg.querySelector<HTMLInputElement>('#shName')!.focus();
   };
@@ -125,11 +125,10 @@ export async function openShare(deps: ShareDeps) {
     const before = cities.find((c) => c.id === links()[deps.city]) ?? cities.find((c) => c.name === deps.city);
     if (before) done(before, true); else form('');
   });
-  // a newer file leaves it where it was, unless told otherwise
-  dlg.addEventListener('change', (e) => { const as = e.target as HTMLSelectElement, c = shared; if (c && as.id === 'shList') void during(() => setListed(e.target as HTMLInputElement, c, trusted, say)); if (as.id === 'shAs') dlg.querySelector<HTMLInputElement>('#shList')!.checked = !!cities.find((c) => c.id === as.value)?.listed; });
+  dlg.addEventListener('change', (e) => { const as = e.target as HTMLSelectElement; if (as.id === 'shAs') dlg.querySelector('#shWho')!.textContent = who(as.value); });
   dlg.addEventListener('submit', (e) => {
     e.preventDefault();
-    const $ = <T extends HTMLElement>(id: string) => dlg.querySelector<T>('#' + id), name = $<HTMLInputElement>('shName')!.value, as = $<HTMLSelectElement>('shAs')?.value ?? '', save = !!$<HTMLInputElement>('shSave')?.checked, above = $<HTMLInputElement>('shAbove')!.checked, listed = $<HTMLInputElement>('shList')!.checked;
+    const $ = <T extends HTMLElement>(id: string) => dlg.querySelector<T>('#' + id), name = $<HTMLInputElement>('shName')!.value, as = $<HTMLSelectElement>('shAs')?.value ?? '', save = !!$<HTMLInputElement>('shSave')?.checked, above = $<HTMLInputElement>('shAbove')!.checked;
     void during(async () => {
       const seen = above ? await deps.photograph((n) => { say(t('Taking pictures, {n} to go', { n })); return dlg.open; }) : null;
       if (!dlg.open) return; // closed meanwhile: nothing is sent
@@ -137,13 +136,13 @@ export async function openShare(deps: ShareDeps) {
       say(t('Packing the city…'));
       const file = new Blob([await deps.pack(save, name, seen).catch(() => { throw new Refused(0, 'pack'); })]), form = new FormData();
       form.set('name', name); form.set('file', file); if (picture) form.set('picture', picture); if (as) form.set('id', as);
-      if (listed) form.set('gallery', '1');
+      if (!as) form.set('gallery', '1');
       if (deps.buildings !== null) form.set('buildings', String(deps.buildings));
       if (save && deps.population !== null) form.set('population', String(deps.population)); // the save's, so only along with it
       say(t('Uploading {size} MB…', { size: (file.size / 1e6).toFixed(1) }));
       const { id } = await ask<{ id: string }>('save', form);
       try { localStorage.setItem(LINKS, JSON.stringify({ ...links(), [deps.city]: id })); } catch { /* storage blocked: found by its name */ }
-      done({ id, listed }, false);
+      done({ id, listed: cities.find((c) => c.id === as)?.listed ?? true }, false);
     });
   });
 }
@@ -165,14 +164,16 @@ export async function openMine(closed: () => void) {
   /** a city's id, or `c:` and a comment's number */
   const what = (v: string) => (v.startsWith('c:') ? { comment: +v.slice(2) } : { id: v });
   dlg.addEventListener('click', (e) => {
-    const el = e.target as HTMLElement, d = (el.closest<HTMLElement>('[data-city],[data-copy],[data-down],[data-block],[data-fine],[data-approve],[data-decline],[data-ac]') ?? el).dataset;
+    const el = e.target as HTMLElement, d = (el.closest<HTMLElement>('[data-city],[data-copy],[data-list],[data-down],[data-block],[data-fine],[data-approve],[data-decline],[data-ac]') ?? el).dataset;
     if (d.city) {
       open = cities.find((c) => c.id === d.city)!;
       show(open.name, `<form><label for="shName">${esc(t('Name'))}</label><input id="shName" required maxlength="60" autocomplete="off" value="${esc(open.name)}"><button class="pill primary">${esc(t('Save'))}</button></form>${linkField(open.id)}
-        ${listBox(open.listed)}
+        ${listButton(open)}
         <label class="share-check"><input type="checkbox" id="shTalk"${open.talk ? ' checked' : ''}> ${esc(t('People can comment on it'))}</label>
         <p><a href="${esc(linkOf(open.id))}" target="_blank" rel="noopener">${esc(t('Open'))}</a></p>`, `<button type="button" class="pill danger" data-ac="ask">${esc(t('Delete'))}</button><button type="button" class="pill" data-ac="back">${esc(t('Back'))}</button>`);
+      say(whoSees(open.listed, trusted));
     } else if (d.copy) void copy(el.closest<HTMLElement>('[data-copy]')!, say);
+    else if (d.list && open) { const c = open, b = el; void during(async () => { await ask('list', { id: c.id, on: true }); c.listed = true; b.remove(); say(inGallery(trusted)); }); }
     else if (d.ac === 'back') void during(list);
     else if (d.ac === 'ask' && open) show(t('Delete {city}?', { city: open.name }), `<p>${esc(t('The link stops working right away, for everyone. This can\'t be undone.'))}</p>`, `<button type="button" class="pill danger" data-ac="delete">${esc(t('Delete'))}</button><button type="button" class="pill" data-ac="back">${esc(t('Back'))}</button>`);
     else if (d.ac === 'delete' && open) { const { id } = open; void during(async () => { await ask('delete', { id }); await list(); say(t('Deleted')); }); }
@@ -191,7 +192,6 @@ export async function openMine(closed: () => void) {
   });
   dlg.addEventListener('change', (e) => {
     const box = e.target as HTMLInputElement, c = open, on = box.checked;
-    if (box.id === 'shList' && c) void during(() => setListed(box, c, trusted, say));
     if (box.id === 'shTalk' && c) void during(async () => { try { await ask('comments', { id: c.id, on }); c.talk = on; say(on ? t('Saved') : t('Nobody sees the comments any more. They come back when you switch this on again.')); } catch (err) { box.checked = !on; throw err; } });
   });
   await during(list);
