@@ -88,6 +88,7 @@ Guides at `/blog/` (exporting, finding files, transit maps, directions, tolls an
 | `src/main.ts` | UI: loading, search, selection, layer switching |
 | `src/phone/protocol.ts`, `src/phone/ui.ts` | Send to Phone: encrypted transfer protocol (pairing, AES-GCM framing, chunking, resume) and the desktop dialog / phone receive screen |
 | `src/skysave.ts` | .skysave: encode/decode, map fingerprint, checks on every part, loading for the open map |
+| `src/account.ts`, `worker/account.ts`, `worker/account-core.ts` | Accounts (Google sign-in, nickname); built in only with `VITE_ACCOUNTS=1` and switched off in production, see [accounts.md](accounts.md) |
 | `worker/index.ts`, `worker/room-core.ts`, `wrangler.relay.jsonc` | Cloudflare Worker for the Send to Phone relay (Durable Object rooms; rules in `room-core.ts`); deployed only with `wrangler.relay.jsonc`, where only `/relay/*` runs it |
 
 Game coordinates (metres, x = east, z = north) are projected onto Web Mercator at the equator, where one game metre is exactly one metre of map scale. Scale bars, road widths and building heights therefore stay physically correct.

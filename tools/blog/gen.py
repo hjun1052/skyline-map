@@ -169,6 +169,20 @@ open(ROOT + 'public/sitemap.xml', 'w').write(f'''<?xml version="1.0" encoding="U
 print('ok', len(POSTS))
 
 # privacy page (/privacy): what analytics collects, in plain words
+# the accounts section appears when accounts are opened to everyone (docs/accounts.md)
+ACCOUNTS_OPEN = False
+ACCOUNTS_EN = '''
+      <h2>If you make an account</h2>
+      <p>You need an account only to put something of yours online. You sign in with Google, and we ask Google for nothing but proof that it is you: we don't get your name, email address or picture.</p>
+      <ul>
+        <li><b>What we keep:</b> an ID number that Google gives us for you, the nickname you choose, and the day the account was made. Everyone can see the nickname.</li>
+        <li><b>Cookies:</b> <code>__Host-session</code> keeps you signed in for up to 90 days, and <code>__Host-login</code> lasts up to ten minutes while you sign in. Neither is used for anything else.</li>
+        <li><b>Where:</b> in Cloudflare's database. We don't sell it or share it with anyone else.</li>
+        <li><b>Deleting it:</b> menu, your nickname, "Delete account". Your account is deleted right away. Cloudflare's backups of the database are kept for up to 30 days.</li>
+      </ul>
+''' if ACCOUNTS_OPEN else ''
+ACCOUNTS_KO = '''
+        <p>계정은 내 것을 온라인에 올릴 때만 필요합니다. Google 계정으로 로그인하지만 이름, 이메일, 사진은 받지 않으며, Google이 알려 주는 고유 번호와 직접 정한 닉네임, 만든 날짜만 저장합니다. 로그인 유지용 쿠키는 최대 90일 갑니다. 메뉴에서 계정을 삭제하면 바로 지워지고, 데이터베이스 백업에서는 최대 30일 안에 사라집니다.</p>''' if ACCOUNTS_OPEN else ''
 url = SITE + '/privacy'
 title = 'Privacy: what Skyline Map collects'
 desc = 'What Skyline Map collects when you allow analytics cookies, what it never collects, and how to change your choice.'
@@ -196,6 +210,9 @@ page = head(title, desc, url, SITE + '/og-image.jpg', ld, 'website') + '''
       <h2>If you click "No thanks"</h2>
       <p>Google Analytics never loads and no analytics cookies are set. Everything on the site works the same.</p>
 
+      <h2>Page counts by Cloudflare</h2>
+      <p>The site is delivered by Cloudflare, which also counts page views and measures how fast pages load, whatever you chose above. Its small script sets no cookies and stores nothing in your browser. It shows us totals only: which pages were opened, from which site and country, and with what kind of device, browser and operating system. See <a href="https://www.cloudflare.com/web-analytics/" rel="noopener">Cloudflare Web Analytics</a>.</p>
+''' + ACCOUNTS_EN + '''
       <h2>Other things kept in your browser</h2>
       <p>Your language, map options, the prices you set for tolls and fares, and your cookie choice are saved in your browser's own storage so they are there next time. They stay on your device and are never sent to us.</p>
 
@@ -208,6 +225,7 @@ page = head(title, desc, url, SITE + '/og-image.jpg', ld, 'website') + '''
         <p>지도 파일은 브라우저 안에서만 읽히며 어디에도 업로드되지 않습니다.</p>
         <p>"좋아요"를 누르면 Google 애널리틱스가 쿠키(<code>_ga</code>, <code>_ga_123XJYCYYP</code>, 최대 2년)를 사용해 방문 페이지와 머문 시간, 재방문 여부, 유입 경로(검색, 링크 등), 대략적인 지역(IP로 추정하며 IP는 저장하지 않음), 기기·브라우저·언어, 페이지 끝까지 스크롤, 외부 링크 클릭을 수집합니다. 지도를 연 뒤 앱 안에서 하는 일은 수집하지 않습니다.</p>
         <p>"아니요"를 누르면 애널리틱스를 불러오지 않으며 쿠키도 만들지 않습니다. 선택은 위 버튼이나 앱 메뉴의 "쿠키 설정"에서 언제든 바꿀 수 있습니다.</p>
+        <p>사이트를 전송하는 Cloudflare는 위 선택과 관계없이 페이지 조회 수와 로딩 속도를 셉니다. 쿠키를 쓰지 않고 브라우저에 아무것도 저장하지 않으며, 저희는 페이지, 유입 사이트, 국가, 기기·브라우저·운영체제별 합계만 봅니다.</p>''' + ACCOUNTS_KO + '''
       </div>
     </div>
   </main>
