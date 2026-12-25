@@ -1357,7 +1357,6 @@ export const ZH: Record<string, string> = {
   "Your cities": "我的城市",
   "Your account, your nickname and every city you shared are deleted right away, and their links stop working. This can't be undone.": "您的账号、昵称和分享的所有城市会立即删除，链接也会失效。此操作无法撤销。",
   "Shared city": "分享的城市",
-  "{city}, shared by {name}": "{city}，由 {name} 分享",
   "Shared by {name}": "由 {name} 分享",
   "Report this city": "举报此城市",
   "You have shared as many cities as an account can. Delete one, or replace one with this city.": "您分享的城市已达账号上限。请删除一个，或用此城市替换其中一个。",
@@ -1418,4 +1417,10 @@ export const ZH: Record<string, string> = {
   "Only people with the link see it.": "只有拿到链接的人才能看到。",
   "Cities people shared": "大家分享的城市",
   "Show more": "显示更多",
+  "Shared": "分享于",
+  "Updated": "更新于",
+  "Gallery": "图库",
+  "Open your own city and share it from the menu to show it here.": "打开您的城市并从菜单中分享，即可在这里展示。",
+  "Open a city": "打开城市",
+  "See all": "查看全部",
 };

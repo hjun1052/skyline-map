@@ -176,10 +176,12 @@ export function openReport(c: SharedCity) {
 }
 
 /** the city behind a link: what is known about it, its map, and the save's part and the pictures from above if there are any */
-export async function fetchShared(id: string): Promise<{ city: SharedCity; map: Uint8Array; save?: Uint8Array; above?: FromAbove }> {
+export async function fetchShared(id: string, signal: AbortSignal): Promise<{ city: SharedCity; map: Uint8Array; save?: Uint8Array; above?: FromAbove }> {
   try {
-    const city = await ask<SharedCity>(`of/${id}`), r = await fetch(`/city/file/${city.rev}`);
+    const city = await ask<SharedCity>(`of/${id}`), r = await fetch(`/city/file/${city.rev}`, { signal });
     if (!r.ok) throw new Refused(r.status, '');
-    return { city, ...(await unpackCity(new Uint8Array(await r.arrayBuffer()))) };
+    const bytes = new Uint8Array(await r.arrayBuffer());
+    // a broken archive is a TypeError too, like a lost connection
+    return { city, ...(await unpackCity(bytes).catch((e: Error) => { throw new Error(e.message); })) };
   } catch (e) { throw new Error(e instanceof Refused || e instanceof TypeError ? why(e) : (e as Error).message === 'newer' ? t('Reload the page to update Skyline Map, then open it again.') : t('The file is damaged.')); }
 }
