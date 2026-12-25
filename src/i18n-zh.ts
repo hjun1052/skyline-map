@@ -1448,4 +1448,7 @@ export const ZH: Record<string, string> = {
   "Make another link": "另建一个链接",
   "Uploads the map: roads, buildings, lines, terrain, and the names you gave them. You can delete it at any time.": "将上传地图：道路、建筑、线路、地形以及您起的名称。您可以随时删除。",
   "Everyone can see it: shared cities are on the start page, with your nickname.": "所有人都能看到：分享的城市会连同您的昵称显示在首页。",
+  "Add a place": "添加地点",
+  "Choose a station, road or building on the map": "请在地图上选择车站、道路或建筑",
+  "A comment can name ten places at most.": "一条评论最多可添加十个地点。",
 };

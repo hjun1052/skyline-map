@@ -204,11 +204,17 @@ const sqlOf = (db: DatabaseSync) => (q: string, ...v: (string | number | null)[]
   {
     const day6 = day3 + 60 * 86_400_000, ann = person('t1', 'Anna', day6), bob = person('t2', 'Bobby', day6), cat = person('t3', 'Cate', day6), shy = person('t4', null, day6);
     const put = (who: typeof ann) => { const r = start(who, null, day6); if (!r.ok) throw new Error(r.error); s.finish(who.id, r.id, r.rev, true, 'Talk', 9, true, day6, { listed: true, buildings: null, population: null }); return r.id; };
-    const id = put(ann), other = put(ann), read = (who: typeof ann | null, city = id) => s.talk.read(city, who?.id ?? null, null)!, say = (who: typeof ann, text: unknown, at = day6, client = who.id, city = id) => s.say(who, city, text, client, at);
+    const id = put(ann), other = put(ann), read = (who: typeof ann | null, city = id) => s.talk.read(city, who?.id ?? null, null)!, say = (who: typeof ann, text: unknown, at = day6, client = who.id, city = id, places?: unknown) => s.say(who, city, text, places, client, at);
     ok(s.like(bob.id, id, true) === 'ok' && s.like(bob.id, id, true) === 'ok' && s.like(shy.id, id, true) === 'ok' && read(bob).likes === 2 && read(bob).liked && !read(cat).liked && !read(null).liked && s.get(id)!.likes === 2, 'one like for each person, a nickname isn\'t needed');
     ok(s.like(bob.id, id, false) === 'ok' && read(bob).likes === 1 && !read(bob).liked && s.like(bob.id, newId(), true) === 'not-found', 'taken back; none for a city that isn\'t there');
     ok(say(bob, ' Nice\u202e metro \r\n\n\n\nreally ') === 'ok' && read(null).comments[0].text === 'Nice metro\n\nreally' && read(null).comments[0].by === 'Bobby' && s.get(id)!.comments === 1, 'a comment, tidied up');
     ok(say(shy, 'x') === 'no-name' && say(bob, ' \n ') === 'invalid' && say(bob, 5) === 'invalid' && say(bob, 'x'.repeat(TALK.text + 1)) === 'invalid' && say(bob, 'x', day6, 'c', newId()) === 'not-found', 'not without a nickname or a text, nor too long, nor nowhere');
+    {
+      const at = (places: unknown, text = 'See 📍Main St and 📍서랑역에서') => { const r = say(bob, text, day6, 'p', id, places); const c = read(null).comments[0]; if (r === 'ok') s.talk.unsay(bob.id, c.id); return r === 'ok' ? c.places : r; };
+      const st = { name: 'Main St', x: -120, z: 8640 };
+      ok(JSON.stringify(at([st, { name: '서랑역', x: 1, z: 2, more: 'x' }, { name: 'Gone', x: 1, z: 2 }, { ...st, x: 5 }])) === JSON.stringify([st, { name: '서랑역', x: 1, z: 2 }]) && !(at(undefined) as unknown[]).length && !(at([]) as unknown[]).length, 'the places a text names stay with it, once each and nothing else');
+      for (const bad of ['x', {}, null, [null], [{ ...st, x: '1' }], [{ ...st, x: 0.5 }], [{ ...st, z: 1e9 }], [{ x: 1, z: 1 }], [{ ...st, name: 'a\nb' }], [{ ...st, name: 'a'.repeat(81) }], Array(11).fill(st)]) ok(at(bad) === 'invalid', `no place: ${JSON.stringify(bad).slice(0, 60)}`);
+    }
     say(ann, 'Thanks'); const [hers, his] = read(bob).comments;
     ok(hers.host && !hers.mine && his.mine && !his.host && !JSON.stringify(read(bob)).includes(bob.id) && !JSON.stringify(read(bob)).includes(ann.id), 'the newest first, whose it is, and no account ids');
     ok(!s.talk.unsay(cat.id, his.id) && !s.talk.unsay(bob.id, hers.id) && s.talk.unsay(bob.id, his.id) && read(null).n === 1, 'nobody deletes someone else\'s comment, everyone their own');

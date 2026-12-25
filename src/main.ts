@@ -348,6 +348,7 @@ function showCity(city: BuiltCity) {
   void pricing.attach(city);
   schem.reset();
   $('galleryChip').hidden = !shared;
+  mentioned.remove();
   if (shared) { const c = shared.city; void galleryUi().then((g) => { if (shared?.city === c && !target) g.opened(c); }); } else closeCity();
   if (!shared || !$('panel').hidden) closePanel();
   state.recentId = null;
@@ -559,10 +560,13 @@ document.addEventListener('click', (e) => {
 });
 /** the account dialogs were used: someone may have signed in, or deleted a comment there */
 const accountChanged = (now: Me) => { accountLabel(now); talks?.again(); };
+/** where a place named in a comment is, until the next click on the map */
+const mentioned = new maplibregl.Marker({ element: Object.assign(document.createElement('div'), { className: 'dir-pin-b mentioned' }), anchor: 'bottom' });
 /** likes and comments under the shared city that is open */
 let talks: ReturnType<typeof import('./talk').talk> | null = null;
 async function talkUi() {
   const { talk } = await import('./talk');
+  let before = citySheet.snap; // how high the sheet was while writing
   return (talks ??= talk({
     signIn: (city) => {
       if (location.hostname === 'skyline.codz.me') window.open(`https://skylinemap.app/c/${city}`, '_blank', 'noopener');
@@ -571,6 +575,15 @@ async function talkUi() {
     report: (c) => void shareUi().then((m) => m.openReport(c)),
     counted: (id, likes, comments) => cities?.counted(id, likes, comments),
     resized: () => citySheet.refresh(),
+    go: (p) => {
+      const ll = toLngLat(p.x, p.z);
+      mentioned.setLngLat(ll).addTo(map); citySheet.to('peek');
+      map.flyTo({ center: ll, zoom: Math.max(map.getZoom(), 15.5), speed: 1.6 });
+    },
+    point: (on) => {
+      if (on) { before = citySheet.snap; toast(t('Choose a station, road or building on the map')); } else $('toast').hidden = true;
+      citySheet.to(on ? 'peek' : before === 'peek' ? 'half' : before); map.getCanvas().style.cursor = on ? 'crosshair' : '';
+    },
   }));
 }
 // the cities people shared: on the start page, at /gallery, and beside the map
@@ -739,7 +752,7 @@ $('panelClose').onclick = closePanel;
 // there is no room for both, one takes the other's place
 const narrow = () => innerWidth <= 1100;
 let cityRefresh: (() => void) | null = null;
-function closeCity() { if ($('cityPanel').hidden) return; $('cityPanel').hidden = true; citySheet.hide(); cityRefresh = null; }
+function closeCity() { if ($('cityPanel').hidden) return; $('cityPanel').hidden = true; citySheet.hide(); cityRefresh = null; talks?.stop(); mentioned.remove(); }
 const citySheet = bottomSheet($('cityPanel'), {
   scroll: $('cityPanel'), snaps: ['peek', 'half', 'full'], publish: true,
   peek: () => { const q = $('cityPanel').querySelector<HTMLElement>('.p-head'); return q ? q.offsetTop + q.offsetHeight + 16 : 140; },
@@ -781,12 +794,13 @@ function selectLine(id: number, fit: boolean) {
   panel(head(line.name, t('{mode} line', { mode: modeName(line.type) }), iconDataUrl(line.type, line.color)) + `<div class="p-rows">${row('Mode', modeName(line.type))}${row('Stops', line.stops)}${row('Stations on map', stations || null)}${fareRow(line)}<div class="p-row"><span>${t('Colour')}</span><span><i class="swatch" style="background:${line.color}"></i>${line.color}</span></div></div>${pathNote(line)}${sim.lineHtml(id)}${stopList(line)}`, line.color);
 }
 
+const labelOf = (p: any, layer: string) => nameOf(p) || L(p.cls) || L(p.cat) || (layer === 'busstop' ? t('Bus stop') : t('Dropped pin'));
 function describe(f: MapGeoJSONFeature, lng: number, lat: number) {
   panelRefresh = () => describe(f, lng, lat); // units or language changed: redraw in place (line/toll panels set their own)
   const p = f.properties as any;
   const layer = f.layer.id;
   const geom = (f.geometry as any);
-  panelPlace = { label: nameOf(p) || L(p.cls) || L(p.cat) || (layer === 'busstop' ? t('Bus stop') : t('Dropped pin')), ll: geom.type === 'Point' ? geom.coordinates : [lng, lat] };
+  panelPlace = { label: labelOf(p, layer), ll: geom.type === 'Point' ? geom.coordinates : [lng, lat] };
   if (layer === 'transit-line') return selectLine(p.line, false);
   if (layer === 'station' || layer === 'busstop') {
     const names = String(p.lines ?? p.name).split(' · ');
@@ -806,6 +820,11 @@ function describe(f: MapGeoJSONFeature, lng: number, lat: number) {
     return;
   }
   describeRest(f, p, layer, geom, lng, lat);
+}
+/** the middle of a building's lot */
+function middle(lot: { geometry: unknown }): [number, number] {
+  const ring = (lot.geometry as any).coordinates[0].slice(1) as [number, number][];
+  return [ring.reduce((s, q) => s + q[0], 0) / ring.length, ring.reduce((s, q) => s + q[1], 0) / ring.length];
 }
 function showToll(p: any) {
   {
@@ -914,10 +933,33 @@ $('panelBody').addEventListener('change', (e) => {
 });
 $('panelBody').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.target as HTMLElement).matches('[data-panel-booth]')) (e.target as HTMLInputElement).blur(); });
 
+/** what a click there is about */
+function featureAt(e: maplibregl.MapMouseEvent): MapGeoJSONFeature | undefined {
+  const r = 6;
+  const feats = map.queryRenderedFeatures([[e.point.x - r, e.point.y - r], [e.point.x + r, e.point.y + r]], { layers: interactive() });
+  // a model hides what is behind it, but for the names and symbols over it
+  const model = feats.some((f) => f.layer.type === 'symbol') ? null : standing?.at(e.point.x, e.point.y) ?? null, lot = model !== null && state.city!.sources.lots.features.find((f) => f.properties!.id === model);
+  if (lot) return { ...lot, layer: { id: 'lots' }, source: 'lots' } as unknown as MapGeoJSONFeature;
+  // prefer symbols, then lines, then polygons
+  const pri = (f: MapGeoJSONFeature) => INTERACTIVE.indexOf(f.layer.id);
+  return feats.sort((a, b) => pri(a) - pri(b))[0];
+}
+/** the same for a comment: its name, and where it is; a road or line where it was clicked */
+function placeAt(e: maplibregl.MapMouseEvent): import('./talk').Place | null {
+  const f = featureAt(e), p = f?.properties as any, g = f?.geometry as any, layer = f?.layer.id ?? '';
+  if (!f) return null;
+  const lot = /^(building|lots)/.test(layer) && state.city!.sources.lots.features.find((x) => x.properties.id === p.id);
+  const [x, z] = fromLngLat(...(lot ? middle(lot) : g.type === 'Point' ? g.coordinates as [number, number] : [e.lngLat.lng, e.lngLat.lat] as [number, number]));
+  return { name: (layer === 'transit-line' && state.city!.meta.lines.find((l) => l.id === p.line)?.name) || labelOf(p, layer), x, z };
+}
+/** the pointer went down on the map while a comment was being written: the click that follows puts the place in it */
+let caret = false;
+map.getCanvasContainer().addEventListener('pointerdown', () => { caret = !isPhone() && !!talks?.typing(); }, true);
 map.on('click', (e) => {
   if (!state.city || nav.isActive()) return;
-  hideCtx();
+  hideCtx(); mentioned.remove();
   if (street.click(e)) return;
+  if (talks && (caret || talks.pointing())) { const p = placeAt(e); if (p) talks.put(p); if (p || talks.pointing()) return; }
   if (measure.isActive()) { measure.click(e); return; }
   if (reach.isActive()) { reach.click([e.lngLat.lng, e.lngLat.lat]); return; }
   if (discoveries.isActive()) return;
@@ -925,16 +967,8 @@ map.on('click', (e) => {
   if (dir.isOpen()) { dir.mapClick([e.lngLat.lng, e.lngLat.lat], placeLabelAt(e.point), roadAt(e.point).seg); return; }
   if (sim.openPin(e.point)) return;
   if (sim.isOpen()) sim.close();
-  const r = 6;
-  const feats = map.queryRenderedFeatures([[e.point.x - r, e.point.y - r], [e.point.x + r, e.point.y + r]], { layers: interactive() });
-  // a model hides what is behind it, but for the names and symbols over it
-  const model = feats.some((f) => f.layer.type === 'symbol') ? null : standing?.at(e.point.x, e.point.y) ?? null, lot = model !== null && state.city.sources.lots.features.find((f) => f.properties!.id === model);
-  if (lot) return describe({ ...lot, layer: { id: 'lots' }, source: 'lots' } as unknown as MapGeoJSONFeature, e.lngLat.lng, e.lngLat.lat);
-  if (!feats.length) { closePanel(); return; }
-  // prefer symbols, then lines, then polygons
-  const pri = (f: MapGeoJSONFeature) => INTERACTIVE.indexOf(f.layer.id);
-  feats.sort((a, b) => pri(a) - pri(b));
-  describe(feats[0], e.lngLat.lng, e.lngLat.lat);
+  const f = featureAt(e);
+  if (f) describe(f, e.lngLat.lng, e.lngLat.lat); else closePanel();
 });
 let hoverRaf = 0;
 map.on('mousemove', (e) => {
@@ -942,7 +976,7 @@ map.on('mousemove', (e) => {
   hoverRaf = requestAnimationFrame(() => {
     hoverRaf = 0;
     const hit = map.queryRenderedFeatures(e.point, { layers: interactive().filter((l) => l !== 'lots' && l !== 'water') }).length > 0;
-    map.getCanvas().style.cursor = hit ? 'pointer' : '';
+    map.getCanvas().style.cursor = hit ? 'pointer' : talks?.pointing() ? 'crosshair' : '';
   });
 });
 
@@ -1047,8 +1081,7 @@ const sim = createSim(map, {
   placeName: ({ properties: p }: { properties: any }) => nameOf(p) || L(p.cat) || t('Building'),
   modeName,
   openPlace: (f, layer) => {
-    const ring = layer === 'lots' ? (f.geometry as any).coordinates[0].slice(1) as [number, number][] : [(f.geometry as any).coordinates as [number, number]];
-    const c: [number, number] = [ring.reduce((s, q) => s + q[0], 0) / ring.length, ring.reduce((s, q) => s + q[1], 0) / ring.length];
+    const c = layer === 'lots' ? middle(f) : (f.geometry as any).coordinates as [number, number];
     describe({ ...f, layer: { id: layer }, source: layer === 'lots' ? 'lots' : 'places' } as unknown as MapGeoJSONFeature, c[0], c[1]);
     // the place in the part of the map its panel leaves free
     map.flyTo({ center: c, zoom: Math.max(map.getZoom(), layer === 'lots' ? 16.5 : 15), speed: 1.6, offset: isPhone() ? [0, -innerHeight * 0.2] : [200, 0] });
@@ -1250,6 +1283,7 @@ window.addEventListener('keydown', (e) => {
     if (document.querySelector('dialog[open]')) return; // it closes itself, and only itself
     // the start screen reopened over a map: Esc goes back to it (not while a map is loading)
     if (!$('welcome').hidden && state.city && $('loading').hidden) { closeStart(); return; }
+    if (talks?.pointing()) { talks.stop(); return; }
     if ($('panel').hidden) closeCity();
     closePanel(); closeDrawer(); hideCtx(); $('layerPop').hidden = true;
     // tool panels close too when focus is on the map (their own Esc handling covers focus inside them); not while

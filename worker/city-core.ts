@@ -122,9 +122,9 @@ export class CityStore {
     return !!this.sql('UPDATE city SET talk = ? WHERE id = ? AND account = ? RETURNING id', +on, id, account).length;
   }
   like(account: string, id: string, on: boolean): 'ok' | 'not-found' | 'blocked' { return this.isBlocked(this.googleOf(account)) ? 'blocked' : this.talk.like(account, id, on); }
-  say(account: { id: string; name: string | null }, id: string, text: unknown, client: string, now: number): SayResult {
+  say(account: { id: string; name: string | null }, id: string, text: unknown, places: unknown, client: string, now: number): SayResult {
     const google = this.googleOf(account.id);
-    return !account.name || !google ? 'no-name' : this.isBlocked(google) ? 'blocked' : this.talk.say(account.id, google, id, text, client, now);
+    return !account.name || !google ? 'no-name' : this.isBlocked(google) ? 'blocked' : this.talk.say(account.id, google, id, text, places, client, now);
   }
   /** the newest first; `more` is where the next page begins */
   gallery(before: number | null): { cities: City[]; more: number | null } {
