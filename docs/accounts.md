@@ -57,7 +57,7 @@ These belong together (`check:account` fails when only some are in):
 
 To close it again in a hurry, comment the `r2_buckets` line out and deploy: the server then refuses sharing and links, and the files stay where they are. To close it properly, take all of them back, and the texts that say a city is uploaded only when it is shared.
 
-`ADMIN` goes into `vars` after whoever runs the site has signed in once, since the id is made then (see "Reports"). Until then reports are kept, but nobody sees them.
+`ADMIN` in `vars` is the account id of whoever runs the site, made at their first sign-in. Deleting that account and signing in again gives a new id, which has to go there (see "Reports"); until then nobody sees the reports.
 
 The Google Cloud project (`skyline-map-518802`, Google Auth Platform, Audience) is in production since 2026-12-25, so anyone with a Google account can sign in. Asking for more than `openid`, or giving it a logo, would need Google's review.
 

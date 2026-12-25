@@ -17,7 +17,9 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TransferRoom", "RelayBudget"] }, { "tag": "v2", "new_sqlite_classes": ["Accounts"] }],
   // accounts: without this line every /account/ and /city/ request is refused. It belongs together with VITE_ACCOUNTS=1 in
   // the build and ACCOUNTS_OPEN in tools/blog/gen.py (privacy page). The id is public; there is no secret (docs/accounts.md)
-  "vars": { "GOOGLE_CLIENT_ID": "916340267946-h7l00n994c7trshlcorqdmc26tmrg3gg.apps.googleusercontent.com" },
+  "vars": { "GOOGLE_CLIENT_ID": "916340267946-h7l00n994c7trshlcorqdmc26tmrg3gg.apps.googleusercontent.com",
+    // whose account sees reports, takes cities down and blocks people ("Reports" in docs/accounts.md)
+    "ADMIN": "6b994a2f-12fe-4afc-828a-b4ad0b0725c9" },
   // the files of shared cities (worker/city.ts). The bucket has to exist, or the deploy fails:
   // see "Opening" in docs/accounts.md. Without it nothing can be shared and /city/* refuses everything
   "r2_buckets": [{ "binding": "CITIES", "bucket_name": "skyline-map-cities" }],
