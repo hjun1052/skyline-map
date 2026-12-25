@@ -188,19 +188,30 @@ const sqlOf = (db: DatabaseSync) => (q: string, ...v: (string | number | null)[]
     const day5 = day3 + 30 * 86_400_000, ann = person('g1', 'Ann', day5), bob = person('g2', 'Bob', day5), seen = () => s.gallery(null).cities.map((c) => c.name).join();
     const put = (who: typeof ann, name: string, listed = true, at = day5) => { const r = start(who, null, at); if (!r.ok) throw new Error(r.error); s.finish(who.id, r.id, r.rev, true, name, 9, true, at, { listed, buildings: 12, population: null }); return r.id; };
     const a1 = put(ann, 'A1'); put(ann, 'A2', false); const b1 = put(bob, 'B1');
-    ok(seen() === '' && s.waiting().map((c) => c.name).join() === 'A1,B1', 'nobody\'s city is in the gallery before it was looked at');
-    ok(!s.approve(newId()) && s.approve(a1) && seen() === 'A1' && s.waiting().map((c) => c.name).join() === 'B1', 'an approved one is');
-    const a3 = put(ann, 'A3'); ok(seen() === 'A3,A1' && s.gallery(null).cities[0].buildings === 12 && s.gallery(null).cities[0].population === null, 'so are later ones of the same person, the newest first; one kept to its link isn\'t');
+    ok(seen() === 'B1,A1', 'everybody\'s city is in the gallery at once'); s.remove(null, b1, day5);
+    const a3 = put(ann, 'A3'); ok(seen() === 'A3,A1' && s.gallery(null).cities[0].buildings === 12 && s.gallery(null).cities[0].population === null, 'the newest first; one kept to its link isn\'t');
     ok(!s.list(bob.id, a3, false) && !s.list(ann.id, a3, false) && seen() === 'A3,A1', 'nobody takes theirs out');
     ok(s.list(null, a1, false) && seen() === 'A3' && s.get(a1)!.name === 'A1', 'but whoever runs the site; the link still works');
     { const r = start(ann, a1, day5); ok(r.ok && s.finish(ann.id, a1, r.rev, false, 'A1', 9, true, day5, { listed: true, buildings: 12, population: null }) && seen() === 'A3', 'a newer file doesn\'t bring it back'); }
     ok(!s.list(bob.id, a1, true) && !s.list(ann.id, a1, true) && seen() === 'A3' && s.of(ann.id).find((c) => c.id === a1)!.declined && !('declined' in s.get(a1)!), 'nor does its owner, who is told why');
     sql('UPDATE city SET listed = 0 WHERE id = ?', a1); // as those shared before every city was public
     ok(!s.list(bob.id, a1, true) && s.list(ann.id, a1, true) && seen() === 'A3,A1' && s.list(null, a3, false) && seen() === 'A1', 'one that was never in: its owner puts it there, at its place');
-    ok(!JSON.stringify([s.gallery(null), s.waiting()]).includes(ann.id), 'no account ids');
-    s.block(a1, day5); ok(seen() === '' && !s.isTrusted(ann.id), 'with a block, all of them go');
-    s.approve(b1); s.removeAll(bob.id, day5); ok(!s.isTrusted(bob.id), 'and with an account');
-    const many = person('g3', 'Many', day5), names: string[] = []; for (let i = 0; i < 15; i++) put(many, `M${i}`, true, day5 + (i < 8 ? 0 : 2 * 86_400_000)); s.approve(s.of(many.id)[0].id);
+    ok(!JSON.stringify(s.gallery(null)).includes(ann.id), 'no account ids');
+    s.block(a1, day5); ok(seen() === '', 'with a block, all of them go');
+    { // reported from three addresses, a city is hidden until someone has looked
+      const id = put(bob, 'B2'), of = () => s.of(bob.id).find((c) => c.id === id)!, about = () => s.reports().find((r) => r.city === id), tell = (...who: string[]) => { for (const w of who) s.tell(id, 'bad', w, day5); return seen(); };
+      ok(tell('x', 'x', 'x', 'x', 'y') === 'B2' && !about()!.doubted, 'one person can\'t hide a city, nor can two');
+      ok(tell('z') === '' && of().doubted && !of().declined && !of().listed && !!about()!.doubted && !!s.get(id) && !sql('SELECT * FROM doubt').length, 'three do, until someone looks; the link works, and where the reports came from is forgotten');
+      ok(!s.list(bob.id, id, true) && seen() === '', 'its owner can\'t put it back');
+      { const r = start(bob, id, day5); ok(r.ok && s.finish(bob.id, id, r.rev, false, 'B2', 9, true, day5) && s.rename(bob.id, id, 'B2') && seen() === '', 'nor does a newer file or name'); }
+      s.settle(id); ok(seen() === 'B2' && !about() && tell('x', 'y', 'z') === 'B2' && about()!.n === 3, 'found harmless, it is back and stays');
+      s.rename(bob.id, id, 'B2'); ok(tell('x', 'y', 'z') === 'B2', 'also under the same name'); s.settle(id);
+      s.rename(bob.id, id, 'Bad'); ok(tell('x', 'y') === 'Bad' && tell('z') === '', 'another name can be doubted anew'); s.settle(id);
+      { const r = start(bob, id, day5); ok(r.ok && s.finish(bob.id, id, r.rev, false, 'Bad', 9, true, day5) && tell('x', 'y', 'z') === '', 'so can another file'); }
+      ok(s.list(null, id, false) && of().declined && !of().doubted && !about(), 'or it is kept out, and its reports are dealt with'); s.settle(id); ok(seen() === '' && of().declined, 'for good');
+      const b3 = put(bob, 'B3'); s.tell(b3, 'bad', 'q', day5); ok(sql('SELECT * FROM doubt').length === 1, 'counted'); s.removeAll(bob.id, day5); ok(!sql('SELECT * FROM doubt').length && !s.gallery(null).cities.length, 'nothing of it stays with the account gone');
+    }
+    const many = person('g3', 'Many', day5), names: string[] = []; for (let i = 0; i < 15; i++) put(many, `M${i}`, true, day5 + (i < 8 ? 0 : 2 * 86_400_000));
     for (let p = s.gallery(null); ; p = s.gallery(p.more)) { names.push(...p.cities.map((c) => c.name)); if (p.more === null) break; }
     ok(names.join() === Array.from({ length: 15 }, (_, i) => `M${14 - i}`).join() && s.gallery(null).cities.length === CITY.page, 'page after page, each city once'); s.removeAll(many.id, day5);
   }
@@ -322,9 +333,9 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
       ['switching comments off', await post('comments', mina, { id, on: false }), 200], ['writing then', await post('say', joon, { id, text: 'x' }), 409], ['and on', await post('comments', mina, { id, on: true }), 200], ['reporting one, signed out', await post('report', undefined, { comment: c, reason: 'x' }), 200], ['one that isn\'t there: the answer doesn\'t tell', await post('report', undefined, { comment: 999, reason: 'x' }), 200],
     ] as [string, Response, number][]) ok(r.status === status, `${what}: ${r.status}, expected ${status}`);
     env.ADMIN = none.id;
-    { const s = new CityStore(sql); ok(!s.isTrusted(none.id), 'not trusted yet'); sql('UPDATE city SET listed = 0'); restart(); ok(s.isTrusted(none.id) && !s.isTrusted(mina.id) && !s.get(id)!.listed, 'whoever runs the site needs no look at their own cities; nobody else\'s are shown for that'); sql('UPDATE city SET account = ?', none.id); restart(); ok(s.get(id)!.listed, 'and theirs are in the gallery'); sql('UPDATE city SET account = ?', mina.id); }
-    const all = (await (await send('/city/mine', none)).json()) as { comments: { comment: number }[] }; ok(all.comments[0].comment === c && !('comments' in (await (await send('/city/mine', mina)).json())) && store.me(none.key)!.todo === 2, 'whoever runs the site sees reported comments, nobody else');
-    ok((await post('settle', none, { comment: c })).status === 200 && store.me(none.key)!.todo === 1 && (await post('delete', mina, { comment: c })).status === 200 && !(await talk()).comments.length, 'settled; and whoever shared the city deletes it'); delete env.ADMIN;
+    { const s = new CityStore(sql); sql('UPDATE city SET listed = 0'); restart(); ok(!s.get(id)!.listed, 'a city from before every city was public stays with its link'); sql('UPDATE city SET account = ?', none.id); restart(); ok(s.get(id)!.listed, 'but those of whoever runs the site are in the gallery'); sql('UPDATE city SET account = ?', mina.id); }
+    const all = (await (await send('/city/mine', none)).json()) as { comments: { comment: number }[] }; ok(all.comments[0].comment === c && !('comments' in (await (await send('/city/mine', mina)).json())) && store.me(none.key)!.todo === 1, 'whoever runs the site sees reported comments, nobody else');
+    ok((await post('settle', none, { comment: c })).status === 200 && store.me(none.key)!.todo === 0 && (await post('delete', mina, { comment: c })).status === 200 && !(await talk()).comments.length, 'settled; and whoever shared the city deletes it'); delete env.ADMIN;
     await post('say', joon, { id, text: 'x' });
   }
 
@@ -353,7 +364,7 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
     ok(!rows().join().includes('203') && rows().includes(await signedClient('203.0.113.7', 'none')) && (await signedClient('203.0.113.7', 'none')) !== (await signedClient('203.0.113.7', 'key')), 'the address is kept under a key');
     const s = new CityStore(sql); for (let i = 0; i < CITY.reportsPerDay; i++) s.tell(id, 'x', 'c' + i, Date.now()); ok(s.tell(id, 'x', 'new', Date.now()) === 'reports' && s.nextDue()! <= Date.now() + 86_400_000, 'and in all');
     s.forget(Date.now() + 86_400_001); ok(!rows().length, 'forgotten after a day'); }
-  const troll0 = await person('8', 'Other'), mine = async (w: { cookie: string }) => (await (await send('/city/mine', w)).json()) as { cities: { id: string }[]; trusted: boolean; reports?: { city: string; n: number }[]; waiting?: { name: string }[] };
+  const troll0 = await person('8', 'Other'), mine = async (w: { cookie: string }) => (await (await send('/city/mine', w)).json()) as { cities: { id: string }[]; reports?: { city: string; n: number }[] };
   ok((await mine(mina)).cities[0].id === id && !(await mine(mina)).reports && !(await mine(joon)).cities.length, 'everyone sees their own cities, and no reports');
   env.ADMIN = joon.id;
   ok((await mine(joon)).reports![0].city === id && (await send('/city/settle', joon, { body: J({ id }) })).status === 200 && !(await mine(joon)).reports!.length, 'whoever runs the site sees reports and settles them');
@@ -370,13 +381,13 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
   {
     const shown = async () => ((await (await send('/city/gallery')).json()) as { cities: { name: string; population: number | null; buildings: number | null }[] }).cities, me = async (w: { key: string }) => store.me(w.key);
     const g = ((await (await send('/city/save', mina, { body: form({ name: 'Shown', gallery: '1', buildings: '6247', population: '-5' }) })).json()) as { id: string }).id;
-    ok(!(await shown()).length && (await me(joon)).todo === 2 && !('todo' in (await me(mina))) && !(await mine(mina)).trusted && (await mine(joon)).waiting!.map((c) => c.name).join() === 'Seorang,Shown' && !(await mine(mina)).waiting, 'every new city waits for a look, and only whoever runs the site hears of it');
+    ok((await shown()).map((c) => c.name).join() === 'Shown,Seorang' && (await me(joon)).todo === 0 && !('todo' in (await me(mina))), 'every new city is in the gallery at once');
     for (const [what, r, status] of [
-      ['approving one\'s own', await send('/city/approve', mina, { body: J({ id: g }) }), 404], ['approving, signed out', await send('/city/approve', undefined, { body: J({ id: g }) }), 401], ['listing someone else\'s', await send('/city/list', troll0, { body: J({ id: g, on: false }) }), 404],
+      ['listing someone else\'s', await send('/city/list', troll0, { body: J({ id: g, on: false }) }), 404],
       ['listing without saying which way', await send('/city/list', mina, { body: J({ id: g }) }), 400], ['listing from another site', await send('/city/list', mina, { body: J({ id: g, on: false }), origin: 'https://evil.example' }), 403], ['a made-up page', await send('/city/gallery/x'), 404], ['the page before the first', await send('/city/gallery/0'), 200],
-      ['whoever runs the site can\'t put in what its owner didn\'t', await send('/city/list', joon, { body: J({ id: g, on: true }) }), 404], ['approving', await send('/city/approve', joon, { body: J({ id: g }) }), 200],
+      ['whoever runs the site can\'t put in what its owner didn\'t', await send('/city/list', joon, { body: J({ id: g, on: true }) }), 404],
     ] as [string, Response, number][]) ok(r.status === status, `${what}: ${r.status}, expected ${status}`);
-    const [c] = await shown(); ok(c.name === 'Shown' && c.buildings === 6247 && c.population === null && (await me(joon)).todo === 0, 'in the gallery; a figure that can\'t be is unknown');
+    const [c] = await shown(); ok(c.name === 'Shown' && c.buildings === 6247 && c.population === null, 'a figure that can\'t be is unknown');
     ok((await send('/city/list', joon, { body: J({ id: g, on: false }) })).status === 200 && (await shown()).map((c) => c.name).join() === 'Seorang' && (await send(`/city/of/${g}`)).status === 200, 'taken out, the link works');
     await send('/city/delete', mina, { body: J({ id: g }) });
   }

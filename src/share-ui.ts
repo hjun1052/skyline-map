@@ -6,9 +6,9 @@ import { openAccount, whoAmI, type Me } from './account';
 import { unpackCity, type FromAbove } from './skycity';
 import type { Comment } from './talk';
 
-export interface SharedCity { id: string; name: string; by: string; rev: string; size: number; picture: boolean; created: number; updated: number; listed: boolean; buildings: number | null; population: number | null; talk: boolean; likes: number; comments: number; declined?: boolean }
+export interface SharedCity { id: string; name: string; by: string; rev: string; size: number; picture: boolean; created: number; updated: number; listed: boolean; buildings: number | null; population: number | null; talk: boolean; likes: number; comments: number; declined?: boolean; doubted?: boolean }
 interface CommentReport { comment: number; text: string; by: string; city: string; name: string; reasons: string; n: number; at: number }
-interface Report { city: string; name: string; by: string; reasons: string; n: number; at: number }
+interface Report { city: string; name: string; by: string; reasons: string; n: number; at: number; doubted: number }
 export interface ShareDeps {
   city: string;
   /** a save is loaded over the map */
@@ -69,11 +69,10 @@ function dialog(title: string) {
   show(title, ''); dlg.showModal();
   return { dlg, show, say, during };
 }
-const inGallery = (trusted: boolean) => (trusted ? t('It is on the start page.') : t('It appears on the start page after a first look by whoever runs this site.'));
-/** every new city is on the start page. One shared before that was so, or taken out by whoever runs the site, isn't: its owner can put it there */
-type Shown = Pick<SharedCity, 'id' | 'listed' | 'declined'>;
-const whoSees = (c: Shown, trusted: boolean) => (c.listed ? inGallery(trusted) : c.declined ? t('Whoever runs this site took it out of the gallery. Only people with the link see it.') : t('Only people with the link see it.'));
-const listButton = (c: Shown) => (c.listed || c.declined ? '' : `<button type="button" class="pill" data-list="${esc(c.id)}">${esc(t('Show it on the start page, for everyone'))}</button>`);
+/** every new city is on the start page. One shared before that was so isn't, and its owner can put it there; nor is one taken out by whoever runs the site, or because of reports */
+type Shown = Pick<SharedCity, 'id' | 'listed' | 'declined' | 'doubted'>;
+const whoSees = (c: Shown) => (c.listed ? t('It is on the start page.') : c.doubted ? t('Several people reported it, so it is out of the gallery until whoever runs this site has looked at it. Only people with the link see it.') : c.declined ? t('Whoever runs this site took it out of the gallery. Only people with the link see it.') : t('Only people with the link see it.'));
+const listButton = (c: Shown) => (c.listed || c.declined || c.doubted ? '' : `<button type="button" class="pill" data-list="${esc(c.id)}">${esc(t('Show it on the start page, for everyone'))}</button>`);
 /** which link was made for which map in this browser: a city may be shared under another name than its map has */
 const LINKS = 'atlas:shared';
 const links = (): Record<string, string> => { try { return JSON.parse(localStorage.getItem(LINKS) ?? '{}') ?? {}; } catch { return {}; } };
@@ -85,7 +84,7 @@ async function copy(b: HTMLElement, say: (s: string) => void) {
 
 export async function openShare(deps: ShareDeps) {
   const { dlg, show, say, during } = dialog(t('Share this city'));
-  let picture: Blob | null = null, url = '', able = false, cities: SharedCity[] = [], trusted = false, shared: Shown | null = null;
+  let picture: Blob | null = null, url = '', able = false, cities: SharedCity[] = [], shared: Shown | null = null;
   dlg.addEventListener('close', () => { if (url) URL.revokeObjectURL(url); });
   const signIn = (text: string) => show(t('Share this city'), `<p>${esc(text)}</p>`, `<button type="button" class="pill primary" data-ac="account">${esc(t('Sign in'))}</button>`);
   dlg.addEventListener('click', (e) => {
@@ -101,7 +100,7 @@ export async function openShare(deps: ShareDeps) {
     shared = c;
     show(again ? t('This city is shared') : t('Your city is shared'), linkField(c.id) + listButton(c) + (again ? '' : `<p class="rp-note">${esc(t('Your cities and their links are in the menu under your nickname.'))}</p>`),
       again ? `<button type="button" class="pill" data-as="${esc(c.id)}">${esc(t('Update it with this map'))}</button><button type="button" class="pill" data-as="">${esc(t('Make another link'))}</button>` : '');
-    say(whoSees(c, trusted)); dlg.querySelector<HTMLElement>('[data-copy]')!.focus();
+    say(whoSees(c)); dlg.querySelector<HTMLElement>('[data-copy]')!.focus();
   };
   /** a newer file leaves it where it was */
   const who = (as: string) => (cities.find((c) => c.id === as)?.listed === false ? t('Only people with the link see it.') : t('Everyone can see it: shared cities are on the start page, with your nickname.'));
@@ -121,8 +120,8 @@ export async function openShare(deps: ShareDeps) {
   await during(async () => {
     const me = await whoAmI(); deps.changed(me);
     if (!me.signedIn || !me.name) return signIn(me.signedIn ? t('Choose a nickname first: it is shown with your city.') : t('Sign in to share a city. Whoever opens the link needs no account.'));
-    const [mine, shot, can] = await Promise.all([ask<{ cities: SharedCity[]; trusted: boolean }>('mine'), deps.picture().catch(() => null), deps.canPhotograph().catch(() => false)]);
-    cities = mine.cities; trusted = mine.trusted; able = can; picture = shot; if (shot) url = URL.createObjectURL(shot);
+    const [mine, shot, can] = await Promise.all([ask<{ cities: SharedCity[] }>('mine'), deps.picture().catch(() => null), deps.canPhotograph().catch(() => false)]);
+    cities = mine.cities; able = can; picture = shot; if (shot) url = URL.createObjectURL(shot);
     const before = cities.find((c) => c.id === links()[deps.city]) ?? cities.find((c) => c.name === deps.city);
     if (before) done(before, true); else form('');
   });
@@ -143,7 +142,7 @@ export async function openShare(deps: ShareDeps) {
       say(t('Uploading {size} MB…', { size: (file.size / 1e6).toFixed(1) }));
       const { id } = await ask<{ id: string }>('save', form);
       try { localStorage.setItem(LINKS, JSON.stringify({ ...links(), [deps.city]: id })); } catch { /* storage blocked: found by its name */ }
-      const old = cities.find((c) => c.id === as); done({ id, listed: old?.listed ?? true, declined: old?.declined }, false);
+      const old = cities.find((c) => c.id === as); done({ id, listed: old?.listed ?? true, declined: old?.declined, doubted: old?.doubted }, false);
     });
   });
 }
@@ -153,13 +152,12 @@ export async function openShare(deps: ShareDeps) {
 export async function openMine(closed: () => void, at?: string) {
   const { dlg, show, say, during } = dialog(t('Your cities'));
   dlg.addEventListener('close', closed);
-  let cities: SharedCity[] = [], open: SharedCity | null = null, trusted = false;
+  let cities: SharedCity[] = [], open: SharedCity | null = null;
   const day = (ms: number) => new Date(ms).toLocaleDateString(locale(), { dateStyle: 'medium' });
   const list = async () => {
-    const m = await ask<{ cities: SharedCity[]; trusted: boolean; reports?: Report[]; reported?: number; waiting?: SharedCity[]; comments?: CommentReport[]; reportedComments?: number }>('mine'); ({ cities, trusted } = m); open = null;
+    const m = await ask<{ cities: SharedCity[]; reports?: Report[]; reported?: number; comments?: CommentReport[]; reportedComments?: number }>('mine'); ({ cities } = m); open = null;
     show(t('Your cities'), (cities.length ? `<ul class="share-list">${cities.map((c) => `<li><button type="button" data-city="${esc(c.id)}"><b>${esc(c.name)}</b><span>${esc([day(c.updated), `${(c.size / 1e6).toFixed(1)} MB`, ...(c.likes ? [t('Likes: {n}', { n: c.likes })] : []), ...(c.comments ? [t('Comments: {n}', { n: c.comments })] : [])].join(' · '))}</span></button></li>`).join('')}</ul>` : `<p>${esc(t('You haven\'t shared a city yet. Open one and choose Share this city in the menu.'))}</p>`)
-      + (m.waiting?.length ? `<h3>${esc(t('For the start page'))} (${m.waiting.length})</h3><p class="rp-note">${esc(t('First cities of people nobody has approved yet. Once you approve one, what the same person adds later is shown right away.'))}</p><ul class="share-list">${m.waiting.map((c) => `<li class="share-report">${c.picture ? `<img src="/city/picture/${esc(c.rev)}" alt="">` : ''}<a href="${esc(linkOf(c.id))}" target="_blank" rel="noopener">${esc(c.name)}</a> (${esc(c.by)}, ${esc(day(c.created))})<p></p><button type="button" class="pill primary" data-approve="${esc(c.id)}">${esc(t('Approve'))}</button> <button type="button" class="pill" data-decline="${esc(c.id)}">${esc(t('Decline'))}</button> <button type="button" class="pill danger" data-block="${esc(c.id)}" data-by="${esc(c.by)}">${esc(t('Block'))}</button></li>`).join('')}</ul>` : '')
-      + (m.reports?.length ? `<h3>${esc(t('Reports'))} (${m.reported})</h3><ul class="share-list">${m.reports.map((r) => `<li class="share-report"><a href="${esc(linkOf(r.city))}" target="_blank" rel="noopener">${esc(r.name)}</a> (${esc(r.by)}, ${esc(day(r.at))}, ${r.n})<p>${esc(r.reasons)}</p><button type="button" class="pill danger" data-down="${esc(r.city)}">${esc(t('Take down'))}</button> <button type="button" class="pill danger" data-block="${esc(r.city)}" data-by="${esc(r.by)}">${esc(t('Block'))}</button> <button type="button" class="pill" data-fine="${esc(r.city)}">${esc(t('Dismiss'))}</button></li>`).join('')}</ul>` : '')
+      + (m.reports?.length ? `<h3>${esc(t('Reports'))} (${m.reported})</h3><ul class="share-list">${m.reports.map((r) => `<li class="share-report"><a href="${esc(linkOf(r.city))}" target="_blank" rel="noopener">${esc(r.name)}</a> (${esc(r.by)}, ${esc(day(r.at))}, ${r.n})${r.doubted ? `<p><b>${esc(t('Hidden from the gallery. "Dismiss" puts it back.'))}</b></p>` : ''}<p>${esc(r.reasons)}</p><button type="button" class="pill" data-decline="${esc(r.city)}">${esc(t('Keep out of the gallery'))}</button> <button type="button" class="pill danger" data-down="${esc(r.city)}">${esc(t('Take down'))}</button> <button type="button" class="pill danger" data-block="${esc(r.city)}" data-by="${esc(r.by)}">${esc(t('Block'))}</button> <button type="button" class="pill" data-fine="${esc(r.city)}">${esc(t('Dismiss'))}</button></li>`).join('')}</ul>` : '')
       + (m.comments?.length ? `<h3>${esc(t('Reported comments'))} (${m.reportedComments})</h3><ul class="share-list">${m.comments.map((r) => `<li class="share-report"><b>${esc(r.by)}</b> (<a href="${esc(linkOf(r.city))}" target="_blank" rel="noopener">${esc(r.name)}</a>, ${esc(day(r.at))}, ${r.n})<blockquote>${esc(r.text)}</blockquote><p>${esc(r.reasons)}</p><button type="button" class="pill danger" data-down="c:${r.comment}">${esc(t('Delete'))}</button> <button type="button" class="pill danger" data-block="c:${r.comment}" data-by="${esc(r.by)}">${esc(t('Block'))}</button> <button type="button" class="pill" data-fine="c:${r.comment}">${esc(t('Dismiss'))}</button></li>`).join('')}</ul>` : ''));
   };
   const one = (c: SharedCity) => {
@@ -167,15 +165,15 @@ export async function openMine(closed: () => void, at?: string) {
     show(c.name, `<form><label for="shName">${esc(t('Name'))}</label><input id="shName" required maxlength="60" autocomplete="off" value="${esc(c.name)}"><button class="pill primary">${esc(t('Save'))}</button></form>${linkField(c.id)}
         ${listButton(c)}
         <label class="share-check"><input type="checkbox" id="shTalk"${c.talk ? ' checked' : ''}> ${esc(t('People can comment on it'))}</label>`, `<button type="button" class="pill danger" data-ac="ask">${esc(t('Delete'))}</button><button type="button" class="pill" data-ac="back">${esc(t('Back'))}</button>`);
-    say(whoSees(c, trusted));
+    say(whoSees(c));
   };
   /** a city's id, or `c:` and a comment's number */
   const what = (v: string) => (v.startsWith('c:') ? { comment: +v.slice(2) } : { id: v });
   dlg.addEventListener('click', (e) => {
-    const el = e.target as HTMLElement, d = (el.closest<HTMLElement>('[data-city],[data-copy],[data-list],[data-down],[data-block],[data-fine],[data-approve],[data-decline],[data-ac]') ?? el).dataset;
+    const el = e.target as HTMLElement, d = (el.closest<HTMLElement>('[data-city],[data-copy],[data-list],[data-down],[data-block],[data-fine],[data-decline],[data-ac]') ?? el).dataset;
     if (d.city) one(cities.find((c) => c.id === d.city)!);
     else if (d.copy) void copy(el.closest<HTMLElement>('[data-copy]')!, say);
-    else if (d.list && open) { const c = open, b = el; void during(async () => { await ask('list', { id: c.id, on: true }); c.listed = true; b.remove(); say(inGallery(trusted)); }); }
+    else if (d.list && open) { const c = open, b = el; void during(async () => { await ask('list', { id: c.id, on: true }); c.listed = true; b.remove(); say(whoSees(c)); }); }
     else if (d.ac === 'back') void during(list);
     else if (d.ac === 'ask' && open) show(t('Delete {city}?', { city: open.name }), `<p>${esc(t('The link stops working right away, for everyone. This can\'t be undone.'))}</p>`, `<button type="button" class="pill danger" data-ac="delete">${esc(t('Delete'))}</button><button type="button" class="pill" data-ac="back">${esc(t('Back'))}</button>`);
     else if (d.ac === 'delete' && open) { const { id } = open; void during(async () => { await ask('delete', { id }); await list(); say(t('Deleted')); }); }
@@ -183,7 +181,6 @@ export async function openMine(closed: () => void, at?: string) {
     // asked first: it takes everything down that this person shared
     else if (d.block && d.by) show(t('Block {name}?', { name: d.by }), `<p>${esc(t('All cities and comments of this person are deleted, and they can\'t share, like or comment again, even after deleting the account. This can\'t be undone here.'))}</p>`, `<button type="button" class="pill danger" data-block="${esc(d.block)}">${esc(t('Block'))}</button><button type="button" class="pill" data-ac="back">${esc(t('Back'))}</button>`);
     else if (d.block) void during(async () => { await ask('block', what(d.block!)); await list(); });
-    else if (d.approve) void during(async () => { await ask('approve', { id: d.approve }); await list(); });
     else if (d.decline) void during(async () => { await ask('list', { id: d.decline, on: false }); await list(); });
     else if (d.fine) void during(async () => { await ask('settle', what(d.fine!)); await list(); });
   });
