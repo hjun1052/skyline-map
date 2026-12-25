@@ -1451,4 +1451,5 @@ export const ZH: Record<string, string> = {
   "Add a place": "添加地点",
   "Choose a station, road or building on the map": "请在地图上选择车站、道路或建筑",
   "A comment can name ten places at most.": "一条评论最多可添加十个地点。",
+  "The comment is too long for another place.": "评论太长，无法再添加地点。",
 };

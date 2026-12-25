@@ -1443,4 +1443,5 @@ export const KO: Record<string, string> = {
   "Add a place": "장소 넣기",
   "Choose a station, road or building on the map": "지도에서 역, 도로, 건물을 고르세요",
   "A comment can name ten places at most.": "댓글 하나에 장소는 10개까지 넣을 수 있어요.",
+  "The comment is too long for another place.": "댓글이 길어서 장소를 더 넣을 수 없어요.",
 };

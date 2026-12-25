@@ -1443,4 +1443,5 @@ export const RU: Record<string, string> = {
   "Add a place": "Добавить место",
   "Choose a station, road or building on the map": "Выберите на карте станцию, дорогу или здание",
   "A comment can name ten places at most.": "В комментарии можно указать не больше десяти мест.",
+  "The comment is too long for another place.": "Комментарий слишком длинный, ещё одно место не поместится.",
 };

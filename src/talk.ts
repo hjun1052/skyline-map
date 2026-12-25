@@ -120,7 +120,7 @@ export function talk(d: TalkDeps) {
       void during(async (id, here) => {
         send.disabled = box.readOnly = true; // what is typed meanwhile would be cleared with it
         try {
-          await ask('say', { id, text: box.value, places: picked }); box.value = ''; picked = [];
+          await ask('say', { id, text: box.value, places: picked }); box.value = ''; if (here()) picked = []; // else they belong to what is written under another city
           const r = await ask<Talk>(`talk/${id}`); if (here()) { now = r; draw(); }
         } finally { send.disabled = box.readOnly = false; }
       });
@@ -154,12 +154,13 @@ export function talk(d: TalkDeps) {
       let name = base, i = 1;
       for (let q; (q = picked.find((x) => x.name === name)) && !near(q);) name = `${base} (${++i})`;
       point(false);
-      if (!picked.some((q) => q.name === name)) {
-        if (picked.length >= PLACES) { say(t('A comment can name ten places at most.')); return; }
-        picked.push({ name, x: Math.round(p.x), z: Math.round(p.z) });
-      }
-      const at = box.selectionStart, gap = at && !/\s/.test(box.value[at - 1]) ? ' ' : '';
-      box.setRangeText(gap + MARK + name, at, box.selectionEnd, 'end');
+      const at = box.selectionStart, end = box.selectionEnd, text = (at && !/\s/.test(box.value[at - 1]) ? ' ' : '') + MARK + name, fresh = !picked.some((q) => q.name === name);
+      // setRangeText doesn't mind maxlength, the server does
+      const full = fresh && picked.length >= PLACES ? t('A comment can name ten places at most.') : box.value.length - (end - at) + text.length > box.maxLength ? t('The comment is too long for another place.') : '';
+      say(full);
+      if (full) return;
+      if (fresh) picked.push({ name, x: Math.round(p.x), z: Math.round(p.z) });
+      box.setRangeText(text, at, end, 'end');
       box.focus({ preventScroll: true });
     },
   };
