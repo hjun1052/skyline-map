@@ -75,7 +75,7 @@ const isArea = (l: Layer): l is AreaLayer => (AREA_LAYERS as Layer[]).includes(l
 void ['Burned down or collapsed', 'Abandoned', 'On fire', 'No electricity', 'No water', 'Sewage backing up', 'No heating', 'Garbage piling up', 'Crime', 'Dead waiting to be collected', 'Pollution, dirty water or noise', 'Flooded', 'Can\'t be reached', 'Not enough workers', 'Not enough educated workers', 'Not enough customers', 'Not enough goods to sell', 'Not enough raw materials', 'No room for products', 'No fuel', 'Storage full', 'Taxes too high', 'Low land value or too few services', 'Other', 'Problem', 'Serious problem', 'Visitors now, whole place'];
 void ['City data', 'Close', 'Enhance your map with real traffic, population, transit, and other data from your Cities: Skylines save.',
   'Choose a save (.crp)', 'Tip: in the CSLMapView mod options, turn on “Auto export on saving game”. Every time you save, the mod writes a map export of the same moment, so the save and the export always match.',
-  'Saves are in the game\'s Saves folder:', 'Your files stay on this computer. Nothing is uploaded.',
+  'Saves are in the game\'s Saves folder:', 'Your files are read on this computer. Nothing is uploaded unless you share the city.',
   'Reading save file', 'Checking it matches this map', 'Reading city data', 'Reading {file}…',
   'Matches this map', 'Every road, junction and building on the map was found in the save, unchanged.',
   'Close match', 'Some objects differ between the two files: they were built, removed or changed in between. Simulation values appear only where the two match exactly.',
@@ -437,7 +437,7 @@ export function createSim(map: MLMap, deps: {
       <div class="tl-actions"><button class="pill primary" data-a="pick">${t('Choose a save (.crp)')}</button></div>
       <p class="sim-tip">${tip()}</p>
       <p class="sim-note">${t('Saves are in the game\'s Saves folder:')}<br><code>~/Library/Application Support/Colossal Order/Cities_Skylines/Saves</code><br><code>%LOCALAPPDATA%\\Colossal Order\\Cities_Skylines\\Saves</code></p>
-      <p class="sim-note">${t('Your files stay on this computer. Nothing is uploaded.')}</p>`;
+      <p class="sim-note">${t('Your files are read on this computer. Nothing is uploaded unless you share the city.')}</p>`;
   }
   function failure(f: SimFailure) {
     const v = f.v;

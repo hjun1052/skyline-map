@@ -51,7 +51,7 @@ body=f'''
         <h2>Step 3: open it in Skyline Map</h2>
         <p>Go to <a href="/">skylinemap.app</a> and drop the file anywhere on the page, or click <b>Choose a .cslmap file</b> and pick it. The start screen also shows the folder for your system with a button to copy the path, and the shortcut that jumps straight to it in the file picker.</p>
         {fig('e-welcome', 'The Skyline Map start screen with its Choose a .cslmap file button', 'The start screen. Drop a .cslmap or .cslmap.gz file.', '(min-width: 50rem) 560px, 100vw')}
-        <p class="note">The file is read inside your browser. It isn't uploaded anywhere, so it works the same for a city you'd rather keep to yourself.</p>
+        <p class="note">The file is read inside your browser. It isn't uploaded unless you share the city yourself, so it works the same for a city you'd rather keep to yourself.</p>
         <p>Large cities take a few seconds to build: the map draws roads, lots, buildings, water, forests and terrain from the raw data, then the transit network on top.</p>
 
         <h2>What you can do with it</h2>
@@ -528,6 +528,6 @@ body=f'''
         </ul>
 
         <h2>Is my city uploaded when I open it?</h2>
-        <p>No. Skyline Map reads the file in your browser and builds the map on your computer. Nothing is sent to a server.</p>
+        <p>No. Skyline Map reads the file in your browser and builds the map on your computer. It is sent to a server only if you sign in and share the city.</p>
 '''),
 ]

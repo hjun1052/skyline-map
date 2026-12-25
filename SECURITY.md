@@ -10,7 +10,7 @@ You should get a first reply within a week. Once a fix is ready and deployed, th
 
 ## Scope
 
-Skyline Map is a static site: map and save files are parsed in the visitor's browser and never uploaded. Problems worth reporting include:
+Map and save files are parsed in the visitor's browser. Only a city that its owner shares is uploaded, and other people's browsers open it ([docs/accounts.md](docs/accounts.md)). Problems worth reporting include:
 
 - a crafted `.cslmap` or `.crp` file that runs script in the page, leaks data or crashes the browser;
 - cross-site scripting through city, road, station or building names;

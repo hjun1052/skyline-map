@@ -1,6 +1,6 @@
 # Accounts and shared cities
 
-Sign in with Google, a nickname, sign out, delete; and sharing a city by a link. **Both are switched off in production**: the menu entries are hidden, the server refuses every `/account/` and `/city/` request, and `/c/<id>` is the usual "not found" page.
+Sign in with Google, a nickname, sign out, delete; and sharing a city by a link. Both are open since the deploy that put the lines under "Opening" in. Without those, the menu entries are hidden, the server refuses every `/account/` and `/city/` request, and `/c/<id>` is the usual "not found" page.
 
 ## How signing in works
 
@@ -49,14 +49,21 @@ Room to grow: with 200,000 accounts and 400,000 sessions every query uses an ind
 
 First, in the Cloudflare account: switch R2 on (it asks for the plan's terms) and make a bucket called `skyline-map-cities`, without public access. A deploy whose bucket doesn't exist fails. Should the deploy be refused for the token, give the token "Workers R2 Storage: Edit".
 
-Then all of these together (`check:account` fails when only some are done):
+These belong together (`check:account` fails when only some are in):
 
-- `wrangler.relay.jsonc`: put the `vars` line with `GOOGLE_CLIENT_ID` (add `ADMIN` there) and the `r2_buckets` line in
+- `wrangler.relay.jsonc`: the `vars` line with `GOOGLE_CLIENT_ID` and the `r2_buckets` line
 - `.github/workflows/deploy.yml`: `VITE_ACCOUNTS: '1'` next to `VITE_SEND_TO_PHONE`; `package.json`: `VITE_ACCOUNTS=1` in `deploy`
 - `tools/blog/gen.py`: `ACCOUNTS_OPEN = True`, then `python3 tools/blog/gen.py`
-- texts that say nothing is ever uploaded: `index.html` ("never leaves your computer", "never uploaded"), `showcase.html`, `README.md`, `src/sim-ui.ts` ("Nothing is uploaded", true of loading a save), with their translations
 
-And in the Google Cloud project (`skyline-map-518802`, Google Auth Platform, Audience): **Publish app**. Until then it is in testing.
+To close it again in a hurry, comment the `r2_buckets` line out and deploy: the server then refuses sharing and links, and the files stay where they are. To close it properly, take all of them back, and the texts that say a city is uploaded only when it is shared.
+
+`ADMIN` goes into `vars` after whoever runs the site has signed in once, since the id is made then (see "Reports"). Until then reports are kept, but nobody sees them.
+
+And in the Google Cloud project (`skyline-map-518802`, Google Auth Platform, Audience): **Publish app**. While it is in testing, only the test users named there can sign in.
+
+### What it can cost
+
+R2 prices from [Cloudflare's page](https://developers.cloudflare.com/r2/pricing/), read on 2026-12-25: 10 GB, 1 million writes and 10 million reads a month are free, downloads always. Beyond that $0.015 per GB and month, $0.0185 from 2027 (accounts that switched R2 on before 2027 keep the old price until 15 March 2027). 10 GB hold about 1,600 cities of 6 MB. At the limit of 200 uploads of 12 MB every day, a year's files would come to about 880 GB, or $16 a month by the end of it. The account's $5 Workers Paid plan covers the rest at this size.
 
 ## Deploying and rolling back
 

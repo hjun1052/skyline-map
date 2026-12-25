@@ -47,6 +47,7 @@ jobs:
         run: npm run build
         env:
           VITE_SEND_TO_PHONE: '1'
+          VITE_ACCOUNTS: '1'
       - name: Self-checks
         run: npm run check && npm run check:i18n
       - name: Deploy to Cloudflare

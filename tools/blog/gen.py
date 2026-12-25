@@ -111,7 +111,7 @@ for i, p in enumerate(POSTS):
     </article>
     <aside class="cta" aria-labelledby="cta-h">
       <h2 id="cta-h">Open your city as a map.</h2>
-      <p>Free, in your browser. Your file is read on your computer and never uploaded.</p>
+      <p>Free, in your browser. Your file is read on your computer. Nothing is uploaded unless you share your city.</p>
       <a class="btn btn-primary" href="/" target="_blank" rel="noopener">Open your export</a>
     </aside>
     <aside class="related" aria-labelledby="rel-h">
@@ -170,7 +170,7 @@ print('ok', len(POSTS))
 
 # privacy page (/privacy): what analytics collects, in plain words
 # the accounts section appears when accounts are opened to everyone (docs/accounts.md)
-ACCOUNTS_OPEN = False
+ACCOUNTS_OPEN = True
 ACCOUNTS_EN = '''
       <h2>If you make an account</h2>
       <p>You need an account only to put something of yours online. You sign in with Google, and we ask Google for nothing but proof that it is you: we don't get your name, email address or picture.</p>
