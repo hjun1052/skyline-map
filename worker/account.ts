@@ -39,9 +39,11 @@ async function googleKeys(env: AccountEnv, token: string, now: number): Promise<
   if (cached && now < cached.until && (cached.keys.some((k) => k.kid === kid) || now - cached.at < 60_000)) return cached.keys;
   const r = await fetch(env.GOOGLE_KEYS ?? GOOGLE.keys);
   if (!r.ok) throw new Error(`Google's keys: ${r.status}`);
+  const { keys } = (await r.json()) as { keys?: Jwk[] };
+  if (!Array.isArray(keys) || !keys.length) throw new Error('Google\'s keys: none'); // not remembered: the next sign-in asks again
   const age = Number(/max-age=(\d+)/.exec(r.headers.get('Cache-Control') ?? '')?.[1] ?? 3600);
-  cached = { keys: ((await r.json()) as { keys: Jwk[] }).keys, until: now + age * 1000, at: now };
-  return cached.keys;
+  cached = { keys, until: now + age * 1000, at: now };
+  return keys;
 }
 
 /** the last page of the sign-in window: tells the map's page, then closes. Opened in the map's own tab, it goes back to the map. */
@@ -56,7 +58,15 @@ function done(ok: boolean, cookies: string[], status = 200): Response {
 <script nonce="${nonce}">new BroadcastChannel('account').postMessage(${ok}); close(); setTimeout(() => location.replace('/'), 500);</script>`, { status, headers: h });
 }
 
+/** the sign-in window shows a page, so every trouble there has to end in one that closes it and tells the map */
+const inWindow = (url: URL) => /\/(login|return)$/.test(url.pathname);
+const refuse = (url: URL, status: number, error: string) => (inWindow(url) ? done(false, [], status) : fail(status, error));
+
 export async function account(req: Request, env: AccountEnv, url: URL): Promise<Response> {
+  // the database or Google's keys may be out of reach for a moment
+  try { return await answer(req, env, url); } catch (e) { console.error('account', e); return refuse(url, 503, 'busy'); }
+}
+async function answer(req: Request, env: AccountEnv, url: URL): Promise<Response> {
   const path = url.pathname.slice('/account/'.length), post = req.method === 'POST';
   const expected = { login: 'GET', me: 'GET', return: 'POST', name: 'POST', logout: 'POST', delete: 'POST' }[path];
   if (!expected) return fail(404, 'not-found');
@@ -68,7 +78,7 @@ export async function account(req: Request, env: AccountEnv, url: URL): Promise<
   const session = cookie(req.headers.get('Cookie'), SESSION);
   // most visitors have no account: answered without a database request
   if (path === 'me' && !session) return json({ signedIn: false });
-  if (env.ACCOUNT_LIMIT && !(await env.ACCOUNT_LIMIT.limit({ key: clientOf(req.headers.get('CF-Connecting-IP') ?? 'unknown') })).success) return fail(429, 'slow-down');
+  if (env.ACCOUNT_LIMIT && !(await env.ACCOUNT_LIMIT.limit({ key: clientOf(req.headers.get('CF-Connecting-IP') ?? 'unknown') })).success) return refuse(url, 429, 'slow-down');
   const store = env.ACCOUNTS.get(env.ACCOUNTS.idFromName('accounts'));
   const drop = set(SESSION, '', 0, 'Lax');
 
@@ -83,7 +93,7 @@ export async function account(req: Request, env: AccountEnv, url: URL): Promise<
     const form = new URLSearchParams(await req.text()), token = form.get('id_token') ?? '';
     if (!secret || form.get('state') !== (await hash('state', secret)) || !token) return done(false, [clear], 400);
     const now = Date.now();
-    const google = await verifyIdToken(token, await googleKeys(env, token, now).catch(() => []), id, await hash('nonce', secret), now);
+    const google = await verifyIdToken(token, await googleKeys(env, token, now), id, await hash('nonce', secret), now);
     if (!google) return done(false, [clear], 400);
     const fresh = random();
     await store.signIn(google, await hash('session', fresh));

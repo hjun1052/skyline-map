@@ -21,8 +21,9 @@ export function openAccount(changed: (me: Me) => void) {
   dlg.setAttribute('aria-labelledby', 'acTitle');
   document.body.appendChild(dlg);
   // the sign-in window says when it is done (worker/account.ts); it may also just have been closed
+  let shown: Me | null = null;
   const channel = new BroadcastChannel('account');
-  channel.onmessage = (e) => { if (e.data === true) void load(); else say(t('Signing in didn\'t work. Please try again.')); };
+  channel.onmessage = (e) => { if (shown?.signedIn) return; if (e.data === true) void load(); else say(t('Signing in didn\'t work. Please try again.')); };
   dlg.addEventListener('close', () => { channel.close(); dlg.remove(); });
 
   const show = (title: string, body: string, actions = '') => {
@@ -31,6 +32,7 @@ export function openAccount(changed: (me: Me) => void) {
   const say = (text: string) => { const s = dlg.querySelector('.sp-status'); if (s) s.textContent = text; };
   const trouble = (status: number) => say(status === 429 ? t('Too many attempts. Wait a minute and try again.') : t('Couldn\'t reach the server. Check your connection and try again.'));
   const render = (me: Me) => {
+    shown = me;
     changed(me);
     if (!me.signedIn) {
       return show(t('Sign in'), `<p>${esc(t('Everything on the map works without an account.'))}</p>
@@ -45,31 +47,36 @@ export function openAccount(changed: (me: Me) => void) {
     if (!me.name) dlg.querySelector('input')!.focus();
   };
   const load = async () => { try { render(await whoAmI()); } catch (e) { if (!dlg.querySelector('h2')) show(t('Your account'), ''); trouble(Number((e as Error).message)); } };
-  /** a request that ends signed out */
-  const leave = async (path: string) => { try { const r = await post(path); if (r.ok || r.status === 401) render({ signedIn: false }); else trouble(r.status); } catch { trouble(0); } };
+  /** one request at a time: a late answer to the first must not draw over the second */
+  const send = async (path: string, body?: object) => {
+    const buttons = dlg.querySelectorAll<HTMLButtonElement>('button:not([data-ac=close])');
+    buttons.forEach((b) => (b.disabled = true));
+    try {
+      const r = await post(path, body);
+      if (r.ok) return render(await r.json()), true;
+      if (r.status === 401) {
+        render({ signedIn: false });
+        if (path === 'delete') say(t('Your account was not deleted: you had been signed out. Sign in again to delete it.'));
+      } else if (r.status === 409) say(t('That nickname is taken.'));
+      else if (r.status === 400) say(t('That nickname can\'t be used.'));
+      else trouble(r.status);
+    } catch { trouble(0); }
+    buttons.forEach((b) => (b.disabled = false));
+    return false;
+  };
 
   dlg.addEventListener('click', (e) => {
     const act = (e.target as HTMLElement).closest<HTMLElement>('[data-ac]')?.dataset.ac;
     if (act === 'close') dlg.close();
     // a window of its own keeps the open city; where windows are blocked, this tab goes to Google and comes back to the start page
     else if (act === 'google') { say(''); if (!window.open('/account/login', 'account', 'popup,width=480,height=680')) location.assign('/account/login'); }
-    else if (act === 'logout') void leave('logout');
+    else if (act === 'logout') void send('logout');
     else if (act === 'ask') show(t('Delete your account?'), `<p>${esc(t('Your account and your nickname are deleted right away. This can\'t be undone.'))}</p>`, `<button type="button" class="pill danger" data-ac="delete">${esc(t('Delete account'))}</button>`);
-    else if (act === 'delete') void leave('delete');
+    else if (act === 'delete') void send('delete');
   });
   dlg.addEventListener('submit', (e) => {
     e.preventDefault();
-    const name = dlg.querySelector('input')!.value;
-    void (async () => {
-      try {
-        const r = await post('name', { name });
-        if (r.ok) { render(await r.json()); say(t('Saved')); }
-        else if (r.status === 401) render({ signedIn: false });
-        else if (r.status === 409) say(t('That nickname is taken.'));
-        else if (r.status === 400) say(t('That nickname can\'t be used.'));
-        else trouble(r.status);
-      } catch { trouble(0); }
-    })();
+    void send('name', { name: dlg.querySelector('input')!.value }).then((ok) => { if (ok) say(t('Saved')); });
   });
   dlg.showModal();
   void load();

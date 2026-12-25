@@ -482,8 +482,8 @@ function showAccount() {
 }
 $('accountSection').hidden = !ACCOUNTS;
 $('accountBtn').onclick = () => {
-  // an account belongs to the main address: Google sends people back there only
-  if (location.hostname === 'skyline.codz.me') { location.assign('https://skylinemap.app/'); return; }
+  // an account belongs to the main address: Google sends people back there only. A new tab keeps the open city
+  if (location.hostname === 'skyline.codz.me') { window.open('https://skylinemap.app/', '_blank', 'noopener'); return; }
   closeDrawer();
   void accountUi().then((m) => m.openAccount(accountLabel));
 };

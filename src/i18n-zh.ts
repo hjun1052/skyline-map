@@ -1353,4 +1353,5 @@ export const ZH: Record<string, string> = {
   "Signing in didn't work. Please try again.": "登录失败，请重试。",
   "Couldn't reach the server. Check your connection and try again.": "无法连接到服务器。请检查网络连接后重试。",
   "Saved": "已保存",
+  "Your account was not deleted: you had been signed out. Sign in again to delete it.": "账号未删除：您已退出登录。请重新登录后再删除。",
 };

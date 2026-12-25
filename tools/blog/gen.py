@@ -175,14 +175,14 @@ ACCOUNTS_EN = '''
       <h2>If you make an account</h2>
       <p>You need an account only to put something of yours online. You sign in with Google, and we ask Google for nothing but proof that it is you: we don't get your name, email address or picture.</p>
       <ul>
-        <li><b>What we keep:</b> an ID number that Google gives us for you, the nickname you choose, and the day the account was made. Everyone can see the nickname.</li>
+        <li><b>What we keep:</b> an ID number that Google gives us for you, the nickname you choose, and when the account was made. For each browser you are signed in on, a scrambled copy of its cookie and when it runs out. Everyone can see the nickname.</li>
         <li><b>Cookies:</b> <code>__Host-session</code> keeps you signed in for up to 90 days, and <code>__Host-login</code> lasts up to ten minutes while you sign in. Neither is used for anything else.</li>
         <li><b>Where:</b> in Cloudflare's database. We don't sell it or share it with anyone else.</li>
         <li><b>Deleting it:</b> menu, your nickname, "Delete account". Your account is deleted right away. Cloudflare's backups of the database are kept for up to 30 days.</li>
       </ul>
 ''' if ACCOUNTS_OPEN else ''
 ACCOUNTS_KO = '''
-        <p>계정은 내 것을 온라인에 올릴 때만 필요합니다. Google 계정으로 로그인하지만 이름, 이메일, 사진은 받지 않으며, Google이 알려 주는 고유 번호와 직접 정한 닉네임, 만든 날짜만 저장합니다. 로그인 유지용 쿠키는 최대 90일 갑니다. 메뉴에서 계정을 삭제하면 바로 지워지고, 데이터베이스 백업에서는 최대 30일 안에 사라집니다.</p>''' if ACCOUNTS_OPEN else ''
+        <p>계정은 내 것을 온라인에 올릴 때만 필요합니다. Google 계정으로 로그인하지만 이름, 이메일, 사진은 받지 않으며, Google이 알려 주는 고유 번호와 직접 정한 닉네임, 만든 시각, 로그인한 브라우저마다 쿠키를 알아볼 수 없게 바꾼 값과 만료 시각만 저장합니다. 닉네임은 누구나 볼 수 있습니다. 로그인 유지용 쿠키는 최대 90일, 로그인하는 동안 쓰는 쿠키는 최대 10분 갑니다. 메뉴에서 계정을 삭제하면 바로 지워지고, 데이터베이스 백업에서는 최대 30일 안에 사라집니다.</p>''' if ACCOUNTS_OPEN else ''
 url = SITE + '/privacy'
 title = 'Privacy: what Skyline Map collects'
 desc = 'What Skyline Map collects when you allow analytics cookies, what it never collects, and how to change your choice.'

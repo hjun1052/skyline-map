@@ -1345,4 +1345,5 @@ export const KO: Record<string, string> = {
   "Signing in didn't work. Please try again.": "로그인하지 못했어요. 다시 시도해 주세요.",
   "Couldn't reach the server. Check your connection and try again.": "서버에 연결할 수 없어요. 인터넷 연결을 확인하고 다시 시도해 주세요.",
   "Saved": "저장했어요",
+  "Your account was not deleted: you had been signed out. Sign in again to delete it.": "로그인이 풀려 있어서 계정을 삭제하지 못했어요. 다시 로그인한 뒤 삭제해 주세요.",
 };

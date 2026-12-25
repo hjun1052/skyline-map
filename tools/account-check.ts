@@ -1,9 +1,10 @@
 // Accounts: Google's signed statement, nicknames, sessions and the switch that keeps them off.
 //   npm run check:account
-// and against a running worker, with a stand-in for Google (docs/accounts.md has the wrangler command):
+// and the same requests against a running worker (docs/accounts.md has the wrangler command):
 //   ACCOUNT_URL=http://localhost:8797 npm run check:account
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
 import { AccountStore, SESSIONS, SESSION_MS, cookie, hash, nickname, random, signInUrl, verifyIdToken, type Jwk } from '../worker/account-core';
 import { b64 } from '../worker/room-core';
@@ -53,7 +54,7 @@ console.log('the way to Google');
 
 console.log('nicknames');
 for (const [raw, name] of [['  Mina   Kim ', 'Mina Kim'], ['서울시장', '서울시장'], ['Градо-строитель', 'Градо-строитель'], ['城市规划师', '城市规划师'], ['ＡＢＣ', 'ABC'], ['é2', 'é2']]) ok(nickname(raw)?.name === name, `accepted: ${raw}`);
-for (const raw of ['', 'a', ' a ', 'a'.repeat(21), '..', '- -', '<b>x</b>', 'a\nb', 'a\u202eb', 'a\u200bb', 'x😀', 'Admin', 'a.d.m.i.n', 'Skyline Map', '운영자', null, 42, { a: 1 }, 'e\u0316\u0317\u0318\u0319', 'x'.repeat(5000)]) ok(!nickname(raw), `refused: ${JSON.stringify(raw)?.slice(0, 30)}`);
+for (const raw of ['', 'a', ' a ', 'a'.repeat(21), '..', '- -', '<b>x</b>', 'a\nb', 'a\u202eb', 'a\u200bb', 'x😀', 'Admin', 'a.d.m.i.n', 'Skyline Map', '운영자', null, 42, { a: 1 }, 'e\u0316\u0317\u0318\u0319', 'Mina\ufe0f', 'admin\ufe0f', 'Mi\u034fna', '\u3164\u3164', '\u115f\u1160', 'Mina\u{e0100}', 'x'.repeat(5000)]) ok(!nickname(raw), `refused: ${JSON.stringify(raw)?.slice(0, 30)}`);
 ok(nickname('Mina Kim')!.key === nickname('MINA_KIM')!.key, 'letter case, spaces and punctuation don\'t make a name different');
 
 console.log('accounts and sessions');
@@ -90,13 +91,12 @@ console.log('the switch');
   ok(!/GOOGLE_AUTH|GOOGLE_KEYS/.test(config), 'the stand-in for Google is never configured in production');
 }
 
-/** against `wrangler dev`: real cookies, database and rate limit; Google is the small server below */
-async function live(base: string) {
-  console.log(`\nworker at ${base}`);
-  const google = createServer((_, res) => { res.setHeader('Cache-Control', 'max-age=60'); res.end(JSON.stringify({ keys })); });
-  await new Promise<void>((r) => google.listen(8795, '127.0.0.1', r));
-  const get = (p: string, c = '') => fetch(base + p, { redirect: 'manual', headers: { Cookie: c } });
-  const post = (p: string, c = '', body?: BodyInit, origin = base) => fetch(base + p, { method: 'POST', redirect: 'manual', headers: { Cookie: c, Origin: origin }, body });
+/** every request, answered by `send`; Google is the small server below */
+const google = createServer((req, res) => { res.setHeader('Cache-Control', 'max-age=60'); res.end(req.url === '/broken' ? '{}' : JSON.stringify({ keys })); });
+const PORT = 8795;
+async function requests(base: string, send: typeof fetch) {
+  const get = (p: string, c = '') => send(base + p, { redirect: 'manual', headers: { Cookie: c } });
+  const post = (p: string, c = '', body?: BodyInit, origin = base) => send(base + p, { method: 'POST', redirect: 'manual', headers: { Cookie: c, Origin: origin }, body });
   const jar = (r: Response, name: string) => r.headers.getSetCookie().find((c) => c.startsWith(name + '='));
   const value = (c?: string) => c?.split(';')[0] ?? '';
   const signIn = async (sub: string, spoil: { state?: string; nonce?: string; cookie?: string } = {}) => {
@@ -104,7 +104,7 @@ async function live(base: string) {
     const id_token = await sign(pair.privateKey, claims(now, { sub, nonce: spoil.nonce ?? q.get('nonce') }));
     return post('/account/return', spoil.cookie ?? value(jar(r, '__Host-login')), new URLSearchParams({ state: spoil.state ?? q.get('state')!, id_token }), 'https://accounts.google.com');
   };
-  try {
+  {
     const l = await get('/account/login'), lc = jar(l, '__Host-login') ?? '';
     ok(l.status === 302 && /Secure; HttpOnly; SameSite=None/.test(lc) && /Max-Age=600/.test(lc), 'signing in starts with a short-lived cookie');
     const me = await get('/account/me');
@@ -125,10 +125,54 @@ async function live(base: string) {
     ok((await post('/account/logout', o)).status === 200 && (await (await get('/account/me', o)).json()).signedIn === false, 'signed out: the old cookie is worth nothing');
     ok((await get('/account/delete', s)).status === 405 && (await get('/account/nothing')).status === 404, 'other methods and addresses are refused');
     ok((await post('/account/delete', s)).status === 200 && (await post('/account/delete', s)).status === 401, 'a deleted account is gone');
-    ok((await get('/')).status === 200, 'the map is still served');
-  } finally { google.close(); }
+  }
 }
-if (process.env.ACCOUNT_URL) await live(process.env.ACCOUNT_URL);
+/** a genuine answer from Google, ready to be posted */
+async function answer(send: typeof fetch, base: string, sub: string): Promise<RequestInit> {
+  const r = await send(base + '/account/login', { redirect: 'manual' }), q = new URL(r.headers.get('Location')!).searchParams;
+  const id_token = await sign(pair.privateKey, claims(Date.now(), { sub, nonce: q.get('nonce') }));
+  return { method: 'POST', headers: { Cookie: r.headers.getSetCookie()[0].split(';')[0], Origin: 'https://accounts.google.com' }, body: new URLSearchParams({ state: q.get('state')!, id_token }) };
+}
+await new Promise<void>((r) => google.listen(PORT, '127.0.0.1', r));
+try {
+  console.log('requests');
+  // the worker's own code, with a stand-in for the one Cloudflare module it imports
+  registerHooks({ resolve: (s, c, next) => (s === 'cloudflare:workers' ? { url: 'data:text/javascript,export class DurableObject { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }', shortCircuit: true } : next(s, c)) });
+  // by a name TypeScript doesn't follow: the worker has a type check of its own (npx tsc -p worker)
+  const file = '../worker/account';
+  const { account, Accounts } = (await import(file)) as { account: (req: Request, env: object, url: URL) => Promise<Response>; Accounts: new (ctx: object, env: object) => object };
+  const db = new DatabaseSync(':memory:');
+  const exec = (q: string, ...v: (string | number | null)[]) => { const rows = db.prepare(q).all(...v); return { toArray: () => rows }; };
+  const store = new Accounts({ storage: { sql: { exec } } }, {});
+  const env = { GOOGLE_CLIENT_ID: CLIENT, GOOGLE_KEYS: `http://127.0.0.1:${PORT}/`, ACCOUNTS: { idFromName: () => '', get: () => store } };
+  // a browser always says how long its body is
+  const worker = (more: object = {}) => ((url: string, init: RequestInit) => {
+    const headers = new Headers(init.headers); headers.set('Content-Length', String(init.body ? new TextEncoder().encode(String(init.body)).length : 0));
+    return account(new Request(url, { ...init, headers }), { ...env, ...more }, new URL(url));
+  }) as typeof fetch;
+  const base = 'http://localhost';
+  const failed = async (what: string, r: Response, status: number) => ok(r.status === status && /postMessage\(false\)/.test(await r.text()), `${what}: the window says so and closes`);
+
+  // a useless answer from Google must not be remembered: the requests after it still work
+  const bad = worker({ GOOGLE_KEYS: `http://127.0.0.1:${PORT}/broken` });
+  const log = console.error, expected: unknown[] = []; // the troubles below are made on purpose; the worker logs them
+  const quiet = async (f: () => Promise<void>) => { console.error = (...a) => void (a[0] === 'account' ? expected.push(a) : log(...a)); try { await f(); } finally { console.error = log; } };
+  await quiet(async () => { await failed('a useless answer about Google\'s keys', await bad(base + '/account/return', await answer(bad, base, 'x')), 503); });
+  await requests(base, worker());
+
+  const down = { ACCOUNTS: { idFromName: () => '', get: () => new Proxy({}, { get: () => async () => { throw new Error('overloaded'); } }) } };
+  const sent = await answer(worker(), base, 'y'), busy = worker(down), slow = worker({ ACCOUNT_LIMIT: { limit: async () => ({ success: false }) } });
+  await quiet(async () => {
+  await failed('the database is down', await busy(base + '/account/return', sent), 503);
+  await failed('too many attempts, on the way back', await slow(base + '/account/return', sent), 429);
+  await failed('too many attempts, on the way to Google', await slow(base + '/account/login', {}), 429);
+  ok((await busy(base + '/account/me', { headers: { Cookie: `__Host-session=${random()}` } })).status === 503, 'the database is down: the map is told, nobody is signed out');
+  });
+  ok(expected.length === 3, 'troubles are logged');
+  ok((await worker({ GOOGLE_CLIENT_ID: undefined })(base + '/account/login', {})).status === 503, 'switched off: refused');
+
+  if (process.env.ACCOUNT_URL) { console.log(`requests to ${process.env.ACCOUNT_URL}`); await requests(process.env.ACCOUNT_URL, fetch); ok((await fetch(process.env.ACCOUNT_URL)).status === 200, 'the map is still served'); }
+} finally { google.close(); }
 
 if (failures) { console.error(`\n${failures} account check(s) failed`); process.exit(1); }
 console.log('account checks passed');

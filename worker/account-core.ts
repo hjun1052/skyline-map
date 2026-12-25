@@ -60,6 +60,8 @@ export function nickname(raw: unknown): { name: string; key: string } | null {
   const name = raw.normalize('NFKC').trim().replace(/ +/g, ' ');
   const n = [...name].length;
   if (n < 2 || n > 20 || !/^[\p{L}\p{M}\p{N} ._-]+$/u.test(name) || /\p{M}{3}/u.test(name)) return null;
+  // characters that show nothing would make a second "Mina", or a blank name
+  if (/\p{Default_Ignorable_Code_Point}/u.test(name)) return null;
   const key = name.toLowerCase().replace(/[ ._-]/g, '');
   return key && /[\p{L}\p{N}]/u.test(key) && !RESERVED.has(key) ? { name, key } : null;
 }

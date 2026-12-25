@@ -1345,4 +1345,5 @@ export const RU: Record<string, string> = {
   "Signing in didn't work. Please try again.": "Не удалось войти. Попробуйте ещё раз.",
   "Couldn't reach the server. Check your connection and try again.": "Не удалось связаться с сервером. Проверьте подключение и повторите попытку.",
   "Saved": "Сохранено",
+  "Your account was not deleted: you had been signed out. Sign in again to delete it.": "Аккаунт не удалён: вы вышли из него. Войдите снова, чтобы удалить его.",
 };
