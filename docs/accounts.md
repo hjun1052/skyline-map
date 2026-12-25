@@ -1,6 +1,6 @@
 # Accounts and shared cities
 
-Sign in with Google, a nickname, sign out, delete; and sharing a city by a link. Both are open since the deploy that put the lines under "Opening" in. Without those, the menu entries are hidden, the server refuses every `/account/` and `/city/` request, and `/c/<id>` is the usual "not found" page.
+Sign in with Google, a nickname, sign out, delete; sharing a city by a link; and likes and comments under it. Both are open since the deploy that put the lines under "Opening" in. Without those, the menu entries are hidden, the server refuses every `/account/` and `/city/` request, and `/c/<id>` is the usual "not found" page.
 
 ## How signing in works
 
@@ -29,12 +29,24 @@ Room to grow: with 200,000 accounts and 400,000 sessions every query uses an ind
 - **The gallery** (`src/gallery.ts`) is a part of the start page, "Cities people shared", hidden while it is empty; a page of its own, `/gallery`; and a list in the panel on the right of a shared city's map, from which another city opens in place. That happens only in a page the server sent as `/c/<id>` or `/gallery` (`GUARDED` in `src/main.ts`): those come with a Content-Security-Policy that keeps an upload from running scripts, and without Google Analytics. From the plain start page a card is an ordinary link. A city is in it when its owner ticks "Show it on the start page" (`city.listed`) and the owner is in `trusted`. Whoever runs the site puts them there by approving one of their cities under "Your cities": a stranger's picture never appears on the start page unseen. What an approved person adds or changes later shows at once; "Block" ends that too. "Decline" takes one city out, its link still works. The newest city is first, by when it was first shared, so nobody gets to the top by switching it off and on. The population and the number of buildings are what the browser said and aren't checked.
 - **Reports.** Anyone can report a city. The first ten and the newest ten reports of each are kept, the city reported last is on top. The report is in the menu, in the corner of a shared city's map and under each city of the gallery. How many reports and cities wait is shown behind your nickname in the menu; nothing else tells you, so look now and then. Whoever's account id is in the `ADMIN` variable sees them under "Your cities" and can take cities down, or block the person: that deletes all their cities and keeps Google's id for them in `blocked`, so a new account doesn't help. To lift a block, delete the row there. The id: Cloudflare dashboard, the Worker, Durable Objects, `Accounts`, Data Studio, `SELECT id FROM account WHERE name = '…'`.
 
+## Likes and comments
+
+They stand under a shared city in the panel beside its map (`src/talk.ts`). Whoever can open the city reads them; liking needs an account, writing a nickname too.
+
+- **What is kept** (`worker/talk-core.ts`, in the `Accounts` object): `liked` (city, account), `comment` (city, account, text, time) and `comment_report`. They belong to the account's id, so a comment shows the nickname of today. They go with the city and with the account. Account ids are never sent to a browser.
+- **Text** is plain: 500 characters, line breaks, no links to click; characters that turn the text around it are taken out. It is escaped where it is drawn, and the page's Content-Security-Policy stands behind that.
+- **Limits** (`TALK`): 50 comments a day per person, 100 from one internet address, 2,000 in all, counted by Google's id as for uploads (`said`, kept for a day). Requests share the 60 a minute per address.
+- **Who deletes:** whoever wrote it, whoever shared the city, and `ADMIN`. The owner can switch comments off ("Your cities", "People can comment on it"): then nobody sees any, and they come back when switched on.
+- **Nothing is looked at before it shows.** Reported comments are under "Your cities" with the reported cities and count in the number behind your nickname. "Block" there does the same as for a city: everything of that person goes.
+
 | File | What it does |
 |---|---|
 | `worker/city-core.ts` | the list, limits, names; no Cloudflare parts |
+| `worker/talk-core.ts` | likes and comments; no Cloudflare parts |
 | `worker/city.ts` | the `/city/` requests and the `/c/<id>` page |
 | `src/skycity.ts` | the packed file |
 | `src/share-ui.ts` | the dialogs: share, your cities, report |
+| `src/talk.ts` | likes and comments in the panel |
 | `tools/city-check.ts` | `npm run check:city` |
 
 ## Accounts, file by file
@@ -70,7 +82,7 @@ R2 prices from [Cloudflare's page](https://developers.cloudflare.com/r2/pricing/
 
 The `v2` migration adds a Durable Object class. Cloudflare refuses to roll back to a version from before such a change, even with accounts switched off: to undo something, deploy a new version with the change taken out.
 
-## Before likes or comments build on this
+## Before more builds on this
 
 - **Never serve an uploaded file as a page of this address.** Requests that change an account are trusted when they come from our own pages, so an uploaded HTML or SVG file shown here could act for whoever opens it.
 - `Accounts.remove` has to delete everything that belongs to the account, also in other storage.

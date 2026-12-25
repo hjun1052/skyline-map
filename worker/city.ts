@@ -6,7 +6,9 @@
 //   GET  /city/gallery[/<n>] { cities, more }: a page of the gallery, `more` is the next one's <n>
 //   GET  /city/mine          the signed-in person's cities (for whoever runs the site also the reports, and what waits for the gallery)
 //   POST /city/save          a form: name, file, picture, gallery, buildings, population, and id to replace a city's file
-//   POST /city/rename, /city/list, /city/delete, /city/approve, /city/settle, /city/block, /city/report   { id, … }
+//   GET  /city/talk/<id>[/<n>]  likes and comments (talk-core.ts); `more` is the next page's <n>
+//   POST /city/rename, /city/list, /city/approve, /city/like, /city/say, /city/comments   { id, … }
+//   POST /city/delete, /city/settle, /city/block, /city/report   { id, … } for a city, { comment, … } for a comment
 import { clientKey, utcDay } from './room-core';
 import { TOKEN_RE, cookie, hash } from './account-core';
 import { SESSION, allowed, fail, json, type AccountEnv } from './account';
@@ -19,20 +21,20 @@ const ip = (req: Request) => req.headers.get('CF-Connecting-IP') ?? 'unknown';
 /** sharing works only with accounts and a place for the files */
 const open = (env: AccountEnv): env is AccountEnv & { CITIES: R2Bucket } => !!env.GOOGLE_CLIENT_ID && !!env.CITIES;
 
-const METHOD = new Map([['of', 'GET'], ['file', 'GET'], ['picture', 'GET'], ['gallery', 'GET'], ['mine', 'GET'], ['save', 'POST'], ['list', 'POST'], ['approve', 'POST'], ['rename', 'POST'], ['delete', 'POST'], ['settle', 'POST'], ['block', 'POST'], ['report', 'POST']]);
+const METHOD = new Map([['of', 'GET'], ['file', 'GET'], ['picture', 'GET'], ['gallery', 'GET'], ['mine', 'GET'], ['talk', 'GET'], ['like', 'POST'], ['say', 'POST'], ['comments', 'POST'], ['save', 'POST'], ['list', 'POST'], ['approve', 'POST'], ['rename', 'POST'], ['delete', 'POST'], ['settle', 'POST'], ['block', 'POST'], ['report', 'POST']]);
 
 export async function city(req: Request, env: CityEnv, url: URL): Promise<Response> {
   try { return await answer(req, env, url); } catch (e) { console.error('city', e); return fail(503, 'busy'); }
 }
 async function answer(req: Request, env: CityEnv, url: URL): Promise<Response> {
-  const [what, arg, more] = url.pathname.slice('/city/'.length).split('/'), post = req.method === 'POST';
+  const [what, arg, page, more] = url.pathname.slice('/city/'.length).split('/'), post = req.method === 'POST';
   const expected = METHOD.get(what);
-  if (!expected || more !== undefined) return fail(404, 'not-found');
+  if (!expected || more !== undefined || (page !== undefined && what !== 'talk')) return fail(404, 'not-found');
   if (req.method !== expected) return fail(405, 'method');
   if (!open(env)) return fail(503, 'off');
   if (post && req.headers.get('Origin') !== url.origin) return fail(403, 'origin');
 
-  if (!(await allowed(req, env, post ? 'city:' : what === 'file' || what === 'picture' ? `${what}:` : 'view:'))) return fail(429, 'slow-down');
+  if (!(await allowed(req, env, post ? 'city:' : what === 'file' || what === 'picture' || what === 'talk' ? `${what}:` : 'view:'))) return fail(429, 'slow-down');
   if (what === 'file' || what === 'picture') {
     // browsers get these only for the map's own page, so that this is no place to host files or pictures for other sites.
     // Whoever makes the preview of a link asks without this header.
@@ -54,24 +56,39 @@ async function answer(req: Request, env: CityEnv, url: URL): Promise<Response> {
     if (arg !== undefined && !/^\d{1,15}$/.test(arg)) return fail(404, 'not-found');
     return json(await store(env).gallery(arg === undefined ? null : +arg), 200, { 'Cache-Control': 'private, max-age=60' });
   }
+  const token = cookie(req.headers.get('Cookie'), SESSION), key = TOKEN_RE.test(token) ? await hash('session', token) : '';
+  if (what === 'talk') {
+    if (page !== undefined && !/^\d{1,15}$/.test(page)) return fail(404, 'not-found');
+    const r = CITY.id.test(arg ?? '') ? await store(env).talk(key, arg, page === undefined ? null : +page) : null;
+    return r ? json(r) : fail(404, 'not-found');
+  }
   if (what === 'report') {
-    const b = await body(req), reason = typeof b?.reason === 'string' ? b.reason.trim().slice(0, CITY.reason) : '';
-    if (!CITY.id.test(String(b?.id)) || !reason) return fail(400, 'invalid');
-    return (await store(env).report(b!.id as string, reason)) ? json({}) : fail(404, 'not-found');
+    const b = await body(req), about = aim(b), reason = typeof b?.reason === 'string' ? b.reason.trim().slice(0, CITY.reason) : '';
+    if (about === null || !reason) return fail(400, 'invalid');
+    return (await store(env).report(about, reason)) ? json({}) : fail(404, 'not-found');
   }
 
-  const token = cookie(req.headers.get('Cookie'), SESSION), key = TOKEN_RE.test(token) ? await hash('session', token) : '';
   if (!key) return fail(401, 'signed-out');
   if (what === 'mine') { const m = await store(env).mine(key); return m ? json(m) : fail(401, 'signed-out'); }
   if (what === 'save') return save(req, env, key);
-  const b = await body(req), id = String(b?.id), name = cityName(b?.name);
-  if (!CITY.id.test(id) || (what === 'rename' && !name) || (what === 'list' && typeof b?.on !== 'boolean')) return fail(400, 'invalid');
-  const s = store(env);
-  const r = await (what === 'rename' ? s.renameCity(key, id, name!) : what === 'list' ? s.list(key, id, b!.on as boolean) : what === 'delete' ? s.removeCity(key, id) : what === 'approve' ? s.approve(key, id) : what === 'block' ? s.block(key, id) : s.settle(key, id));
-  return r === 'ok' ? json({}) : fail(r === 'signed-out' ? 401 : 404, r);
+  const b = await body(req), about = aim(b), name = cityName(b?.name), s = store(env), on = b?.on === true;
+  if (typeof about === 'number') {
+    if (what !== 'delete' && what !== 'block' && what !== 'settle') return fail(400, 'invalid');
+    return said(await (what === 'delete' ? s.unsay(key, about) : what === 'block' ? s.block(key, about) : s.settle(key, about)));
+  }
+  if (about === null || (what === 'rename' && !name) || ((what === 'list' || what === 'like' || what === 'comments') && typeof b?.on !== 'boolean') || (what === 'say' && typeof b?.text !== 'string')) return fail(400, 'invalid');
+  const id = about;
+  if (what === 'say') return said(await s.say(key, id, b!.text as string, await clientKey(ip(req), utcDay(Date.now()))));
+  if (what === 'like') return said(await s.like(key, id, on));
+  const r = await (what === 'rename' ? s.renameCity(key, id, name!) : what === 'list' ? s.list(key, id, on) : what === 'comments' ? s.setTalk(key, id, on) : what === 'delete' ? s.removeCity(key, id) : what === 'approve' ? s.approve(key, id) : what === 'block' ? s.block(key, id) : s.settle(key, id));
+  return said(r);
 }
+const said = (r: string) => (r === 'ok' ? json({}) : fail({ 'signed-out': 401, 'no-name': 409, off: 409, blocked: 403, today: 429, busy: 429, invalid: 400 }[r] ?? 404, r));
+/** what a request is about: a comment by its number, or a city by its id */
+const aim = (b: Ask | null): number | string | null => (Number.isSafeInteger(b?.comment) && (b!.comment as number) > 0 ? (b!.comment as number) : b?.comment === undefined && CITY.id.test(String(b?.id)) ? String(b!.id) : null);
 
-const body = async (req: Request) => (Number(req.headers.get('Content-Length') ?? Infinity) > 8192 ? null : ((await req.json().catch(() => null)) as { id?: unknown; name?: unknown; reason?: unknown; on?: unknown } | null));
+interface Ask { id?: unknown; name?: unknown; reason?: unknown; on?: unknown; text?: unknown; comment?: unknown }
+const body = async (req: Request) => (Number(req.headers.get('Content-Length') ?? Infinity) > 8192 ? null : ((await req.json().catch(() => null)) as Ask | null));
 
 async function save(req: Request, env: AccountEnv & { CITIES: R2Bucket }, key: string): Promise<Response> {
   if (Number(req.headers.get('Content-Length') ?? Infinity) > CITY.file + CITY.picture + 8192) return fail(413, 'too-large');

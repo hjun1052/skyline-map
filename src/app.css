@@ -293,6 +293,29 @@ body.g-opening #cityPanel { z-index: 31; }
 .g-back + .p-head { padding-top: 10px; }
 .g-view > .shared-shot { margin: 10px 22px 0; }
 .g-view .p-title:focus { outline: none; }
+.g-count { display: inline-flex; align-items: center; gap: 3px; }
+.g-count svg { width: 12px; height: 12px; fill: currentColor; }
+.g-talk { padding: 14px 22px 20px; border-top: 1px solid var(--line); font-size: 14px; }
+.g-talk svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.t-like[aria-pressed='true'] { background: var(--accent-soft); border-color: transparent; }
+.t-like[aria-pressed='true'] svg { fill: currentColor; }
+.g-talk h3 { margin: 18px 0 10px; font-size: 15px; font-weight: 600; }
+.g-talk form { display: grid; gap: 8px; justify-items: end; }
+.g-talk textarea { width: 100%; min-height: 58px; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); font: inherit; resize: vertical; }
+.g-talk :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.t-say { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
+.t-say:empty { display: none; }
+.t-none { margin: 10px 0 0; color: var(--muted); }
+.g-talk ol { list-style: none; margin: 14px 0 0; padding: 0; }
+.g-talk li { padding: 12px 0; border-top: 1px solid var(--line); }
+.g-talk li p { margin: 0; }
+.g-talk li .t-do { margin-left: -4px; }
+.t-by { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: 13px; }
+.t-by b { font-weight: 600; overflow-wrap: anywhere; }
+.t-by time { color: var(--muted); font-size: 12px; }
+.t-host { padding: 1px 7px; border-radius: 9px; background: var(--accent-soft); color: var(--accent); font-size: 11.5px; }
+.g-talk .t-text { margin: 4px 0 2px; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
+.t-do { display: flex; gap: 8px; font-size: 12px; color: var(--muted); }
 .g-list { list-style: none; margin: 10px 0 14px; padding: 0; }
 .g-list li { position: relative; display: grid; grid-template-columns: 112px 1fr; column-gap: 14px; padding: 8px 22px; }
 .g-list li:hover, .g-list li:has([aria-current]) { background: var(--hover); }
@@ -1377,7 +1400,8 @@ body.nav-on .dir-pin-b { pointer-events: none; }
 .share-list [data-city] { display: flex; flex-direction: column; gap: 2px; width: 100%; min-height: 44px; padding: 8px 10px; border: 0; border-radius: 8px; background: none; color: var(--fg); font: inherit; font-size: 14px; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
 .share-list [data-city]:hover { background: var(--hover, rgba(128,128,128,.14)); }
 .share-list span { font-size: 12px; color: var(--muted); }
-.share-report p { white-space: pre-line; }
+.share-report p, .share blockquote { white-space: pre-line; }
+.share blockquote { margin: 6px 0; padding: 6px 10px; border-left: 3px solid var(--line); overflow-wrap: anywhere; }
 .share-report img { display: block; width: 100%; height: auto; margin: 0 0 6px; border-radius: 8px; }
 .share-report { padding: 8px 10px; border-top: 1px solid var(--line); font-size: 14px; overflow-wrap: anywhere; }
 #accountName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

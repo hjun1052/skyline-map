@@ -550,13 +550,29 @@ $('accountBtn').onclick = () => {
   // an account belongs to the main address: Google sends people back there only. A new tab keeps the open city
   if (location.hostname === 'skyline.codz.me') { window.open('https://skylinemap.app/', '_blank', 'noopener'); return; }
   closeDrawer();
-  void accountUi().then((m) => m.openAccount(accountLabel));
+  void accountUi().then((m) => m.openAccount(accountChanged));
 };
 // in the menu, and in the corner of the map
 document.addEventListener('click', (e) => {
   if (!shared || !(e.target as HTMLElement).closest(`#cityInfo [data-report], .maplibregl-ctrl-attrib [href="${REPORT}"]`)) return;
   e.preventDefault(); const { city } = shared; closeDrawer(); void shareUi().then((m) => m.openReport(city));
 });
+/** the account dialogs were used: someone may have signed in, or deleted a comment there */
+const accountChanged = (now: Me) => { accountLabel(now); talks?.again(); };
+/** likes and comments under the shared city that is open */
+let talks: ReturnType<typeof import('./talk').talk> | null = null;
+async function talkUi() {
+  const { talk } = await import('./talk');
+  return (talks ??= talk({
+    signIn: (city) => {
+      if (location.hostname === 'skyline.codz.me') window.open(`https://skylinemap.app/c/${city}`, '_blank', 'noopener');
+      else void accountUi().then((m) => m.openAccount(accountChanged));
+    },
+    report: (c) => void shareUi().then((m) => m.openReport(c)),
+    counted: (id, likes, comments) => cities?.counted(id, likes, comments),
+    resized: () => citySheet.refresh(),
+  }));
+}
 // the cities people shared: on the start page, at /gallery, and beside the map
 let cities: ReturnType<typeof import('./gallery').gallery> | null = null;
 async function galleryUi() {
@@ -568,6 +584,7 @@ async function galleryUi() {
       history.pushState(null, '', `/c/${c.id}`); void openShared(c);
     },
     report: (c) => void shareUi().then((m) => m.openReport(c)),
+    talk: (host, c) => { if (talks) talks.mount(host, c); else void talkUi().then((x) => { if (host.isConnected) x.mount(host, c); }); },
     panel: (html, refresh, snap) => {
       if (narrow() && !$('panel').hidden) closePanel();
       const wasOpen = !$('cityPanel').hidden;
@@ -1228,7 +1245,7 @@ $('results').addEventListener('mousedown', (e) => { const el = (e.target as HTML
 searchInput.addEventListener('blur', () => setTimeout(() => $('searchbox').classList.remove('open'), 120));
 $('searchClear').onclick = () => { searchInput.value = ''; runSearch(); searchInput.focus(); closePanel(); };
 window.addEventListener('keydown', (e) => {
-  if (e.key === '/' && document.activeElement !== searchInput && state.city) { e.preventDefault(); searchInput.focus(); }
+  if (e.key === '/' && !(e.target as HTMLElement).closest?.('input, textarea, select') && state.city) { e.preventDefault(); searchInput.focus(); }
   if (e.key === 'Escape') {
     if (document.querySelector('dialog[open]')) return; // it closes itself, and only itself
     // the start screen reopened over a map: Esc goes back to it (not while a map is loading)

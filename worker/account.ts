@@ -7,6 +7,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { clientOf, networkOf } from './room-core';
 import { AccountStore, GOOGLE, SESSION_MS, TOKEN_RE, cookie, hash, random, signInUrl, verifyIdToken, type Jwk, type NameResult } from './account-core';
 import { CityStore, type About, type City, type Report, type StartResult } from './city-core';
+import type { CommentReport, SayResult, Talk } from './talk-core';
 
 export interface AccountEnv {
   ACCOUNTS: DurableObjectNamespace<Accounts>;
@@ -46,12 +47,28 @@ export class Accounts extends DurableObject<AccountEnv> {
   /** who is signed in; for whoever runs the site also how much waits for them */
   me(session: string): { name: string | null; todo?: number } | null {
     const me = this.who(session);
-    return me && { name: me.name, ...(me.id === this.env.ADMIN && { todo: this.cities.reported() + this.cities.waiting().length }) };
+    return me && { name: me.name, ...(me.id === this.env.ADMIN && { todo: this.cities.reported() + this.cities.talk.reported() + this.cities.waiting().length }) };
   }
-  mine(session: string): { cities: City[]; trusted: boolean; reports?: Report[]; reported?: number; waiting?: City[] } | null {
+  mine(session: string): { cities: City[]; trusted: boolean; reports?: Report[]; reported?: number; waiting?: City[]; comments?: CommentReport[] } | null {
     const me = this.who(session);
-    return me && { cities: this.cities.of(me.id), trusted: this.cities.isTrusted(me.id), ...(me.id === this.env.ADMIN && { reports: this.cities.reports(), reported: this.cities.reported(), waiting: this.cities.waiting() }) };
+    return me && { cities: this.cities.of(me.id), trusted: this.cities.isTrusted(me.id), ...(me.id === this.env.ADMIN && { reports: this.cities.reports(), reported: this.cities.reported(), waiting: this.cities.waiting(), comments: this.cities.talk.reports() }) };
   }
+
+  // likes and comments (talk-core.ts)
+  /** `me` null: nobody is signed in; `host`: may delete every comment here */
+  talk(session: string, id: string, before: number | null): (Talk & { me: { name: string | null } | null; host: boolean }) | null {
+    const me = session ? this.who(session) : null, r = this.cities.talk.read(id, me?.id ?? null, before);
+    return r && { ...r, me: me && { name: me.name }, host: !!me && (me.id === this.env.ADMIN || this.cities.owns(me.id, id)) };
+  }
+  like(session: string, id: string, on: boolean) { const me = this.who(session); return !me ? 'signed-out' : this.cities.like(me.id, id, on); }
+  async say(session: string, id: string, text: string, client: string): Promise<SayResult | 'signed-out'> {
+    const me = this.who(session), r = me ? this.cities.say(me, id, text, client, Date.now()) : 'signed-out';
+    if (r === 'ok') await this.sweepSoon();
+    return r;
+  }
+  setTalk(session: string, id: string, on: boolean) { const me = this.who(session); return !me ? 'signed-out' : this.cities.setTalk(me.id, id, on) ? 'ok' : 'not-found'; }
+  unsay(session: string, comment: number) { const me = this.who(session); return !me ? 'signed-out' : this.cities.talk.unsay(me.id === this.env.ADMIN ? null : me.id, comment) ? 'ok' : 'not-found'; }
+
   gallery(before: number | null) { return this.cities.gallery(before); }
   list(session: string, id: string, on: boolean) {
     const me = this.who(session);
@@ -78,15 +95,16 @@ export class Accounts extends DurableObject<AccountEnv> {
     await this.sweepSoon();
     return ok ? 'ok' : 'not-found';
   }
-  report(id: string, reason: string) { return this.cities.report(id, reason, Date.now()); }
-  async block(session: string, id: string) {
+  /** a city, or a comment (a number); so for `block` and `settle` */
+  report(id: string | number, reason: string) { return typeof id === 'number' ? this.cities.talk.report(id, reason, Date.now()) : this.cities.report(id, reason, Date.now()); }
+  async block(session: string, id: string | number) {
     const me = this.who(session);
     if (!me) return 'signed-out';
     const ok = me.id === this.env.ADMIN && this.cities.block(id, Date.now(), me.id);
     await this.sweepSoon();
     return ok ? 'ok' : 'not-found';
   }
-  settle(session: string, id: string) { const me = this.who(session); if (!me) return 'signed-out'; if (me.id !== this.env.ADMIN) return 'not-found'; this.cities.settle(id); return 'ok'; }
+  settle(session: string, id: string | number) { const me = this.who(session); if (!me) return 'signed-out'; if (me.id !== this.env.ADMIN) return 'not-found'; typeof id === 'number' ? this.cities.talk.settle(id) : this.cities.settle(id); return 'ok'; }
 
   /** files nobody can reach any more are deleted by the alarm; when that fails, it tries again every minute */
   private async sweepSoon() { const at = this.cities.nextDue(); if (at !== null) await this.ctx.storage.setAlarm(Math.max(at, Date.now())); }
