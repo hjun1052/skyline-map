@@ -185,7 +185,7 @@ let loadT0 = 0;
 worker.onmessage = (e) => {
   const m = e.data;
   if (m.type === 'progress') { $('loadingStep').textContent = t(m.step) + '…'; $('loadingBar').style.width = m.pct + '%'; }
-  else if (m.type === 'error') { pending = null; arriving = null; for (const no of packed.values()) no(null); packed.clear(); $('loading').hidden = true; toast(t('Could not open map: {err}', { err: m.key ? t(m.key, m.params) : m.message })); if (!state.city) $('welcome').hidden = false; }
+  else if (m.type === 'error') { pending = null; arriving = null; for (const no of packed.values()) no(null); packed.clear(); $('loading').hidden = true; toast(t('Could not open map: {err}', { err: m.key ? t(m.key, m.params) : m.message })); if (!state.city) startPage(); }
   else if (m.type === 'city') showCity(m.city as BuiltCity);
   else if (m.type === 'route') { if (!schem.onRoute(m)) dir.onResult(m); }
   else if (m.type === 'schematic') schem.onMessage(m);
@@ -257,7 +257,7 @@ async function openShared(id: string) {
     if (LINK.exec(location.pathname)?.[1] !== id) return; // another map was opened meanwhile
     pending = null; arriving = { city, save, above }; state.currentFile = '';
     await openBuffer(file.buffer as ArrayBuffer, city.name);
-  } catch (err) { if (LINK.exec(location.pathname)?.[1] !== id) return; dropSample(); $('loading').hidden = true; $('welcome').hidden = !!state.city; toast(t('Could not open map: {err}', { err: (err as Error).message })); }
+  } catch (err) { if (LINK.exec(location.pathname)?.[1] !== id) return; dropSample(); $('loading').hidden = true; if (!state.city) startPage(); toast(t('Could not open map: {err}', { err: (err as Error).message })); }
 }
 async function openLocal(file: string) {
   $('loading').hidden = false; $('loadingTitle').textContent = file; $('loadingStep').textContent = t('Downloading…'); $('loadingBar').style.width = '1%';
@@ -532,7 +532,9 @@ document.addEventListener('click', (e) => {
 // the cities people shared, on the start page
 let cities: ReturnType<typeof import('./gallery').gallery> | null = null;
 const showGallery = async () => { cities ??= (await import('./gallery')).gallery($('gallery'), (c) => void shareUi().then((m) => m.openReport(c))); return cities.show(); };
-if (ACCOUNTS && !$('welcome').hidden) showGallery().catch(() => {}); // without them the page is what it always was
+/** the start page, with the gallery unless it is there already; without it the page is what it always was */
+function startPage() { $('welcome').hidden = false; if (ACCOUNTS && $('gallery').hidden) showGallery().catch(() => {}); }
+if (!$('welcome').hidden) startPage();
 $('galleryBtn').onclick = async () => {
   closeDrawer();
   const n = await showGallery().catch(() => null);
@@ -576,7 +578,7 @@ $('sendPhone').onclick = () => {
     skysave: () => sim.skysave(false),
   }));
 };
-const openStart = () => { closeDrawer(); void renderRecent(); $('startBack').hidden = !state.city; $('welcome').hidden = false; $('welcome').scrollTop = 0; if (state.city) $('startBack').focus(); };
+const openStart = () => { closeDrawer(); void renderRecent(); $('startBack').hidden = !state.city; startPage(); $('welcome').scrollTop = 0; if (state.city) $('startBack').focus(); };
 $('openOther').onclick = openStart;
 // reopened over a map: a way back to it (button or Esc)
 $('startBack').onclick = () => { $('welcome').hidden = true; };
