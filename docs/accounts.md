@@ -1,6 +1,6 @@
-# Accounts
+# Accounts and shared cities
 
-Sign in with Google, a nickname, sign out, delete. This is the base for sharing a city; there is nothing to do with an account yet, so **accounts are switched off in production**: the menu entry is hidden and the server refuses every `/account/` request.
+Sign in with Google, a nickname, sign out, delete; and sharing a city by a link. **Both are switched off in production**: the menu entries are hidden, the server refuses every `/account/` and `/city/` request, and `/c/<id>` is the usual "not found" page.
 
 ## How signing in works
 
@@ -18,6 +18,26 @@ One SQLite-backed Durable Object (`Accounts`): Google's id for the person, the n
 
 Room to grow: with 200,000 accounts and 400,000 sessions every query uses an index and takes under 0.1 ms, and an account takes about 0.7 KB, so the object's 10 GB hold some 15 million. The first limit is the object's 1,000 requests a second (Cloudflare's soft limit); visitors without a session never reach it.
 
+## Shared cities
+
+"Share this city" in the menu packs the open city in the browser (`src/skycity.ts`), uploads it and gives a link, `/c/<id>`. Whoever opens it needs no account. Nothing is listed; the id has 60 random bits.
+
+- **The file.** A .cslmap is 20 MB of XML; packed it is about 2 MB, over half of it terrain. Positions are kept to the centimetre, everything else exactly (widths and speeds to four decimals). A .vellummap or .cmm is packed the same way, from what the app reads out of it, so nothing else in those files goes along. What the save adds goes along as a .skysave, made for the packed map. `unpackMap` refuses a file that doesn't add up, or says what the game can't make (a road of 20,000 km in a few bytes would fill the memory of whoever opens it, thousands of roads on one spot would keep their browser busy for minutes).
+- **Where it is.** Files are in R2 (`file/<rev>`, `picture/<rev>`), the list of cities in the `Accounts` object. A `rev` names one uploaded file; every one is either a city's or in the `trash` table, which an alarm empties. A new upload starts in the trash (due in an hour) and leaves it when it is complete, so nothing broken stays behind.
+- **Limits** (`CITY` in `worker/city-core.ts`): 8 MB a file, 20 cities and 10 uploads a day per account, 200 uploads a day in all. At those, storage grows by 1.6 GB a day at the very most.
+- **Strangers' files.** They are served as downloads with `nosniff` and a `sandbox` policy, never as a page. The page of a link gets a Content-Security-Policy that runs the site's own scripts only; Google Analytics isn't loaded there. Names are escaped where they are drawn.
+- **Reports.** Anyone can report a city (20 reports each are kept). Whoever's account id is in the `ADMIN` variable sees them under "Your cities" and can take cities down. The id: Cloudflare dashboard, the Worker, Durable Objects, `Accounts`, Data Studio, `SELECT id FROM account WHERE name = '…'`.
+
+| File | What it does |
+|---|---|
+| `worker/city-core.ts` | the list, limits, names; no Cloudflare parts |
+| `worker/city.ts` | the `/city/` requests and the `/c/<id>` page |
+| `src/skycity.ts` | the packed file |
+| `src/share-ui.ts` | the dialogs: share, your cities, report |
+| `tools/city-check.ts` | `npm run check:city` |
+
+## Accounts, file by file
+
 | File | What it does |
 |---|---|
 | `worker/account-core.ts` | checks, nicknames, the store; no Cloudflare parts |
@@ -25,13 +45,16 @@ Room to grow: with 200,000 accounts and 400,000 sessions every query uses an ind
 | `src/account.ts` | the dialog, loaded when the menu is first opened |
 | `tools/account-check.ts` | `npm run check:account` |
 
-## Opening accounts to everyone
+## Opening
 
-All of these together (`check:account` fails when only some are done):
+First, in the Cloudflare account: switch R2 on (it asks for the plan's terms) and make a bucket called `skyline-map-cities`, without public access. A deploy whose bucket doesn't exist fails. Should the deploy be refused for the token, give the token "Workers R2 Storage: Edit".
 
-- `wrangler.relay.jsonc`: put the `vars` line with `GOOGLE_CLIENT_ID` in
+Then all of these together (`check:account` fails when only some are done):
+
+- `wrangler.relay.jsonc`: put the `vars` line with `GOOGLE_CLIENT_ID` (add `ADMIN` there) and the `r2_buckets` line in
 - `.github/workflows/deploy.yml`: `VITE_ACCOUNTS: '1'` next to `VITE_SEND_TO_PHONE`; `package.json`: `VITE_ACCOUNTS=1` in `deploy`
 - `tools/blog/gen.py`: `ACCOUNTS_OPEN = True`, then `python3 tools/blog/gen.py`
+- texts that say nothing is ever uploaded: `index.html` ("never leaves your computer", "never uploaded"), `showcase.html`, `README.md`, `src/sim-ui.ts` ("Nothing is uploaded", true of loading a save), with their translations
 
 And in the Google Cloud project (`skyline-map-518802`, Google Auth Platform, Audience): **Publish app**. Until then it is in testing.
 
@@ -39,12 +62,12 @@ And in the Google Cloud project (`skyline-map-518802`, Google Auth Platform, Aud
 
 The `v2` migration adds a Durable Object class. Cloudflare refuses to roll back to a version from before such a change, even with accounts switched off: to undo something, deploy a new version with the change taken out.
 
-## Before cities, likes or a gallery build on this
+## Before likes or a gallery build on this
 
-- **Never serve an uploaded file as a page of this address.** Requests that change an account are trusted when they come from our own pages, so an uploaded HTML or SVG file shown here could act for whoever opens it. Serve uploads with a fixed harmless `Content-Type`, `nosniff` and `Content-Disposition: attachment`, or from another host.
-- `AccountStore.remove` has to delete everything that belongs to the account, also in other storage.
+- **Never serve an uploaded file as a page of this address.** Requests that change an account are trusted when they come from our own pages, so an uploaded HTML or SVG file shown here could act for whoever opens it.
+- `Accounts.remove` has to delete everything that belongs to the account, also in other storage.
 - Link things to the account's `id`, never to the nickname: a deleted account's nickname is free again at once. Once nicknames are public, keep released ones back for a while.
-- Banning needs a record that outlives the account, or deleting it and signing in again undoes the ban. The privacy page has to say so.
+- Banning needs a record that outlives the account, or deleting it and signing in again undoes the ban. The privacy page has to say so. The same record would hold the limit of 10 uploads a day, which a new account starts afresh today; the 200 for everyone together hold.
 - `CREATE TABLE IF NOT EXISTS` doesn't change a table that exists: the first new column needs an `ALTER TABLE`.
 - If the one object gets busy, let the signed session cookie carry the account id, or split sessions over several objects by their hash.
 
@@ -60,4 +83,4 @@ npx wrangler dev -c wrangler.relay.jsonc --port 8797 --local-upstream localhost:
 ACCOUNT_URL=http://localhost:8797 npm run check:account
 ```
 
-`--local-upstream` matters: without it `wrangler dev` presents itself as skylinemap.app, and Google's answer goes to the real site. For the real Google, use port 8787 (the address registered for the project's "local testing" client), that client's id, and a build with `VITE_ACCOUNTS=1`.
+`--local-upstream` matters: without it `wrangler dev` presents itself as skylinemap.app, and Google's answer goes to the real site. To try sharing too, put the `r2_buckets` line in first: `wrangler dev` keeps the files on this computer. For the real Google, use port 8787 (the address registered for the project's "local testing" client), that client's id, and a build with `VITE_ACCOUNTS=1`.

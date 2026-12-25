@@ -295,7 +295,7 @@ export function createSchematic(d: SchemDeps) {
     ensureModes(r);
     const lines = lineById(), S = stations(), ss = st.layout?.stopStation ?? {};
     const fc = d.pricing.fareCost(r);
-    const fare = fc && fc.missing.length < fc.rides.length ? ` · ${d.pricing.money(fc.total)}${fc.missing.length ? '+' : ''}` : '';
+    const fare = fc && fc.missing.length < fc.rides.length ? ` · ${esc(d.pricing.money(fc.total))}${fc.missing.length ? '+' : ''}` : '';
     const rides = r.legs.filter((l) => l.kind === 'ride');
     const legRows = rides.map((l) => {
       const sl = l.line ? lines.get(l.line.id) : undefined;

@@ -43,6 +43,7 @@ async function adoptContext(raw: unknown): Promise<void> {
   const r = raw as Partial<CityContext> | null;
   if (!r || typeof r.city !== 'string' || !r.city || r.city.length > 200 || typeof r.updated !== 'string') return;
   const ctx = sanitizeContext(r, r.city), mine = await loadContext(ctx.city);
+  if (!(Date.parse(r.updated) <= Date.now() + 86_400_000)) return; // no date, or one that would win for ever
   if (!mine || mine.updated < r.updated) await saveContext(ctx);
 }
 // Send to Phone is built in only when VITE_SEND_TO_PHONE=1 (it needs the relay of wrangler.relay.jsonc); otherwise the
@@ -50,6 +51,13 @@ async function adoptContext(raw: unknown): Promise<void> {
 const SEND_TO_PHONE = import.meta.env.VITE_SEND_TO_PHONE === '1';
 // accounts (worker/account.ts) are built in only when VITE_ACCOUNTS=1; otherwise the menu item stays hidden
 const ACCOUNTS = import.meta.env.VITE_ACCOUNTS === '1';
+/** the address of a shared city */
+const LINK = /^\/c\/([A-Za-z0-9_-]{10})$/;
+type SharedCity = import('./share-ui').SharedCity;
+const shareUi = () => (ACCOUNTS ? import('./share-ui') : Promise.reject(new Error('Sharing is not built in')));
+/** cities being packed for a link, waiting for the worker */
+const packed = new Map<number, (b: ArrayBuffer | null) => void>();
+let packId = 0;
 // a Send to Phone pairing link (#phone=…), read before the map takes over the URL hash for its position
 const pairingHash = SEND_TO_PHONE && location.hash.startsWith('#phone=') ? location.hash : '';
 if (pairingHash) history.replaceState(null, '', location.pathname + location.search);
@@ -174,13 +182,14 @@ let loadT0 = 0;
 worker.onmessage = (e) => {
   const m = e.data;
   if (m.type === 'progress') { $('loadingStep').textContent = t(m.step) + '…'; $('loadingBar').style.width = m.pct + '%'; }
-  else if (m.type === 'error') { pending = null; $('loading').hidden = true; toast(t('Could not open map: {err}', { err: m.key ? t(m.key, m.params) : m.message })); if (!state.city) $('welcome').hidden = false; }
+  else if (m.type === 'error') { pending = null; arriving = null; for (const no of packed.values()) no(null); packed.clear(); $('loading').hidden = true; toast(t('Could not open map: {err}', { err: m.key ? t(m.key, m.params) : m.message })); if (!state.city) $('welcome').hidden = false; }
   else if (m.type === 'city') showCity(m.city as BuiltCity);
   else if (m.type === 'route') { if (!schem.onRoute(m)) dir.onResult(m); }
   else if (m.type === 'schematic') schem.onMessage(m);
   else if (m.type === 'reach') reach.onResult(m);
   else if (m.type === 'closure' || m.type === 'closureReach') closure.onMessage(m);
   else if (m.type === 'sim' || m.type === 'simProgress' || m.type === 'skysave' || m.type === 'commute' || m.type === 'riders' || m.type === 'follow' || m.type === 'flow' || m.type === 'brief') sim.onMessage(m);
+  else if (m.type === 'share') { packed.get(m.id)?.(m.buffer); packed.delete(m.id); }
   else if (m.type === 'scenery') street.onMessage(m);
   else if (m.type === 'contours') { (map.getSource('contours') as GeoJSONSource).setData(m.fc); state.contoursLoaded = true; }
 };
@@ -193,8 +202,11 @@ async function openBuffer(buf: ArrayBuffer, label: string) {
 }
 /** a map opened from a file (or a remembered one): kept in the browser once it opens */
 let pending: { blob: Blob; file: string; save?: Recent['save'] } | null = null;
-/** opening another map: a reload must not bring the sample back */
-const dropSample = () => { const u = new URL(location.href); if (u.searchParams.has('sample')) { u.searchParams.delete('sample'); history.replaceState(null, '', u); } };
+/** the city of a link (/c/<id>) that is open, and the one on its way */
+type Shared = { city: SharedCity; save?: Uint8Array };
+let shared: Shared | null = null, arriving: Shared | null = null;
+/** opening another map: a reload must not bring the sample or a link's city back */
+const dropSample = () => { arriving = null; const u = new URL(location.href); u.searchParams.delete('sample'); if (LINK.test(u.pathname)) u.pathname = '/'; if (u.href !== location.href) history.replaceState(null, '', u); };
 // first time a .vellummap is opened: what it carries compared with a .cslmap (unless turned off)
 const VELLUM_NOTICE_OFF = 'atlas:vellumNoticeOff';
 /** Ask before opening a .vellummap; resolves false when cancelled. Other files open straight away. */
@@ -225,7 +237,7 @@ async function vellumNotice(f: File): Promise<boolean> {
 async function openFile(f: File) { if (!(await vellumNotice(f))) return; dropSample(); state.currentFile = ''; pending = { blob: f, file: f.name }; await openBuffer(await f.arrayBuffer(), f.name); }
 async function openRecent(r: Recent) { dropSample(); state.currentFile = ''; pending = { blob: r.map, file: r.file, save: r.save }; await openBuffer(await r.map.arrayBuffer(), r.file); }
 async function openSample() {
-  pending = null;
+  pending = null; arriving = null;
   $('loading').hidden = false; $('loadingTitle').textContent = t('Sample city'); $('loadingStep').textContent = t('Downloading…'); $('loadingBar').style.width = '1%';
   try {
     const r = await fetch('/samples/seorang.cslmap.gz');
@@ -233,6 +245,16 @@ async function openSample() {
     state.currentFile = '';
     await openBuffer(await r.arrayBuffer(), t('Sample city'));
   } catch (err) { $('loading').hidden = true; toast(t('Failed to load {file}: {err}', { file: t('Sample city'), err: (err as Error).message })); }
+}
+/** the city of a link: nothing of it is kept in this browser's recent cities */
+async function openShared(id: string) {
+  $('welcome').hidden = true; $('loading').hidden = false; $('loadingTitle').textContent = t('Shared city'); $('loadingStep').textContent = t('Downloading…'); $('loadingBar').style.width = '1%';
+  try {
+    const { city, map: file, save } = await shareUi().then((m) => m.fetchShared(id));
+    if (LINK.exec(location.pathname)?.[1] !== id) return; // another map was opened meanwhile
+    pending = null; arriving = { city, save }; state.currentFile = '';
+    await openBuffer(file.buffer as ArrayBuffer, city.name);
+  } catch (err) { if (LINK.exec(location.pathname)?.[1] !== id) return; dropSample(); $('loading').hidden = true; $('welcome').hidden = !!state.city; toast(t('Could not open map: {err}', { err: (err as Error).message })); }
 }
 async function openLocal(file: string) {
   $('loading').hidden = false; $('loadingTitle').textContent = file; $('loadingStep').textContent = t('Downloading…'); $('loadingBar').style.width = '1%';
@@ -247,6 +269,8 @@ async function openLocal(file: string) {
 }
 
 function showCity(city: BuiltCity) {
+  shared = arriving; arriving = null;
+  if (shared) city.meta.name = shared.city.name; // it may have been renamed since
   if (nav.isActive()) nav.stop();
   if (reach.isActive()) reach.close();
   timelapse.reset();
@@ -298,6 +322,10 @@ function showCity(city: BuiltCity) {
     state.recentId = recentId(format, city.meta.name);
     void rememberMap(format, city.meta.name, p.file, city.meta.generated, p.blob);
     if (p.save) void sim.load(new File([p.save.blob], p.save.file));
+  }
+  if (shared) {
+    if (shared.save) void sim.load(new File([shared.save as BlobPart], 'shared.skysave'));
+    toast(t('{city}, shared by {name}', { city: shared.city.name, name: shared.city.by }));
   }
   finding = findSave();
   console.info(`[atlas] ${city.meta.name} ready in ${Math.round(performance.now() - loadT0)} ms`, city.meta.stats);
@@ -405,7 +433,7 @@ async function renderRecent() {
 // on a computer the folder comes first: it has the maps and the models. Phones and tablets have no game
 if (detectOS()) { $('steamBtn').hidden = false; $('dropzone').classList.replace('primary', 'ghost'); }
 $('steamBtn').onclick = () => void street.askFolder();
-$('sampleBtn').onclick = () => { const u = new URL(location.href); u.searchParams.set('sample', ''); history.replaceState(null, '', u); void openSample(); };
+$('sampleBtn').onclick = () => { dropSample(); const u = new URL(location.href); u.searchParams.set('sample', ''); history.replaceState(null, '', u); void openSample(); };
 // Send to Phone: a page opened from the desktop's QR code receives the city and opens it like a recent one
 const receiveDeps = {
   open: async (map: Blob, file: string, save?: Recent['save']) => { dropSample(); state.currentFile = ''; pending = { blob: map, file, save }; await openBuffer(await map.arrayBuffer(), file); },
@@ -422,7 +450,9 @@ if (SEND_TO_PHONE) window.addEventListener('hashchange', () => {
   history.replaceState(null, '', location.pathname + location.search);
   void phoneUi().then((m) => m.receiveFromHash(h, receiveDeps));
 });
-if (!receiving && new URL(location.href).searchParams.has('sample')) void openSample();
+const link = ACCOUNTS && LINK.exec(location.pathname);
+if (link) void openShared(link[1]);
+else if (!receiving && new URL(location.href).searchParams.has('sample')) void openSample();
 
 mountFindFile($('findFile'));
 $('fileInput').addEventListener('change', (e) => { const el = e.target as HTMLInputElement, f = el.files?.[0]; el.value = ''; if (f) openFile(f); });
@@ -446,6 +476,7 @@ function renderDrawer(city: BuiltCity) {
   const n = (v: number | undefined) => (v ?? 0).toLocaleString(locale());
   $('cityInfo').innerHTML = `
     <div class="city-title">${esc(city.meta.name)}</div>
+    ${shared ? `<div class="city-meta">${esc(t('Shared by {name}', { name: shared.city.by }))} <button type="button" class="recent-models" data-report>${esc(t('Report this city'))}</button></div>` : ''}
     <div class="city-meta">${t('Saved {date}', { date: esc(fmtGenerated(city.meta.generated)) })}${state.currentFile ? ' · ' + esc(state.currentFile) : ''}</div>
     ${city.meta.source ? `<div class="city-source">${esc(city.meta.source.format === 'cmm' ? t('Opened from {producer} (.cmm)', { producer: city.meta.source.producer }) : t('Opened from {producer} (.vellummap)', { producer: city.meta.source.producer || 'Vellum' }))}${city.meta.source.format === 'cmm' ? ` <span class="exp-tag">${esc(t('Experimental'))}</span>` : ''}${city.meta.source.lanes ? '' : ` <button class="link-btn" data-why-no-route>${esc(!city.meta.source.approxRoutes ? t('Directions are off for this map') : sim.savedLanes() !== null ? t('Directions use lanes from your save') : t('Directions on this map are approximate'))}</button>`}</div>` : ''}
     <div class="stats">
@@ -475,6 +506,8 @@ const accountUi = () => (ACCOUNTS ? import('./account') : Promise.reject(new Err
 const accountLabel = (now: Me | null) => { me = now; $('accountName').textContent = me?.signedIn ? me.name ?? t('Your account') : t('Sign in'); };
 function showAccount() {
   if (!ACCOUNTS) return;
+  // someone else's city, or the sample, isn't yours to share
+  $('shareCity').hidden = !state.city || !!shared || new URL(location.href).searchParams.has('sample');
   accountLabel(me);
   if (meAsked) return;
   meAsked = true;
@@ -486,6 +519,31 @@ $('accountBtn').onclick = () => {
   if (location.hostname === 'skyline.codz.me') { window.open('https://skylinemap.app/', '_blank', 'noopener'); return; }
   closeDrawer();
   void accountUi().then((m) => m.openAccount(accountLabel));
+};
+$('cityInfo').addEventListener('click', (e) => { if (shared && (e.target as HTMLElement).closest('[data-report]')) { const { city } = shared; closeDrawer(); void shareUi().then((m) => m.openReport(city)); } });
+$('shareCity').onclick = () => {
+  if (location.hostname === 'skyline.codz.me') { window.open('https://skylinemap.app/', '_blank', 'noopener'); return; }
+  closeDrawer();
+  const city = state.city!;
+  void shareUi().then((m) => m.openShare({
+    city: city.meta.name, hasSave: sim.hasSave(), changed: accountLabel,
+    pack: async (save, name) => {
+      if (state.city !== city) throw new Error('another map was opened');
+      const id = ++packId, b = await new Promise<ArrayBuffer | null>((done) => { packed.set(id, done); worker.postMessage({ type: 'share', id, save, name }); });
+      if (!b) throw new Error('could not pack');
+      return b;
+    },
+    picture: () => new Promise((done) => {
+      // as for the PNG: the pixels can be read only inside the render event
+      map.once('render', () => {
+        const from = map.getCanvas(), to = document.createElement('canvas'), k = Math.max(1200 / from.width, 630 / from.height), w = 1200 / k, h = 630 / k;
+        to.width = 1200; to.height = 630;
+        to.getContext('2d')!.drawImage(from, (from.width - w) / 2, (from.height - h) / 2, w, h, 0, 0, 1200, 630);
+        to.toBlob(done, 'image/jpeg', 0.82);
+      });
+      map.triggerRepaint();
+    }),
+  }));
 };
 $('menuBtn').onclick = openDrawer; $('drawerClose').onclick = closeDrawer; $('scrim').onclick = closeDrawer;
 $('sendPhone').hidden = !SEND_TO_PHONE;
@@ -861,7 +919,8 @@ const sim = createSim(map, {
   onLoaded: (f) => { if (state.recentId) void rememberSave(state.recentId, f.name, f); }, // the entry of the map it was loaded on
   context: async () => (state.city ? loadContext(state.city.meta.name) : null),
   onTrafficStyle: (s) => setTrafficStyle(s),
-  adoptContext,
+  // a stranger's file brings no prices: they would replace one's own for a city of the same name
+  adoptContext: async (raw) => { if (!shared) await adoptContext(raw); },
   onPanelResize: () => panelSheet.refresh(),
   openPanel: (title, sub, body, refresh, low) => { panelPlace = null; setSelection([]); panelRefresh = refresh; panel(head(title, sub) + body); if (low) panelSheet.to('peek'); },
   closePanel: () => closePanel(),

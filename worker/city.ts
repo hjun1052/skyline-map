@@ -1,0 +1,110 @@
+// Shared cities: /c/<id> is the page a link opens, /city/* what it and the share dialog ask. Rules and lists are in city-core.ts.
+//   GET  /c/<id>             the map's page, with the city's name and picture for link previews
+//   GET  /city/of/<id>       { name, by, rev, size, … }
+//   GET  /city/file/<rev>, /city/picture/<rev>
+//   GET  /city/mine          the signed-in person's cities (and the reports, for whoever runs the site)
+//   POST /city/save          a form: name, file, picture, and id to replace a city's file
+//   POST /city/rename, /city/delete, /city/settle, /city/report   { id, … }
+import { clientOf } from './room-core';
+import { TOKEN_RE, cookie, hash } from './account-core';
+import { SESSION, fail, json, type AccountEnv } from './account';
+import { CITY, cityName, type City } from './city-core';
+
+export interface CityEnv extends AccountEnv { ASSETS: Fetcher }
+
+const store = (env: AccountEnv) => env.ACCOUNTS.get(env.ACCOUNTS.idFromName('accounts'));
+const allowed = async (req: Request, env: AccountEnv, what: string) => !env.ACCOUNT_LIMIT || (await env.ACCOUNT_LIMIT.limit({ key: `${what}:${clientOf(req.headers.get('CF-Connecting-IP') ?? 'unknown')}` })).success;
+/** sharing works only with accounts and a place for the files */
+const open = (env: AccountEnv): env is AccountEnv & { CITIES: R2Bucket } => !!env.GOOGLE_CLIENT_ID && !!env.CITIES;
+
+const METHOD = new Map([['of', 'GET'], ['file', 'GET'], ['picture', 'GET'], ['mine', 'GET'], ['save', 'POST'], ['rename', 'POST'], ['delete', 'POST'], ['settle', 'POST'], ['report', 'POST']]);
+
+export async function city(req: Request, env: CityEnv, url: URL): Promise<Response> {
+  try { return await answer(req, env, url); } catch (e) { console.error('city', e); return fail(503, 'busy'); }
+}
+async function answer(req: Request, env: CityEnv, url: URL): Promise<Response> {
+  const [what, arg, more] = url.pathname.slice('/city/'.length).split('/'), post = req.method === 'POST';
+  const expected = METHOD.get(what);
+  if (!expected || more !== undefined) return fail(404, 'not-found');
+  if (req.method !== expected) return fail(405, 'method');
+  if (!open(env)) return fail(503, 'off');
+  if (post && req.headers.get('Origin') !== url.origin) return fail(403, 'origin');
+
+  if (what === 'file' || what === 'picture') {
+    const o = CITY.rev.test(arg ?? '') ? await env.CITIES.get(`${what}/${arg}`) : null;
+    if (!o) return fail(404, 'not-found');
+    // a stranger's bytes: never a page of this address, whatever is in them
+    return new Response(o.body, { headers: {
+      'Content-Type': what === 'file' ? 'application/octet-stream' : 'image/jpeg', 'Content-Length': String(o.size), 'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': "default-src 'none'; sandbox", 'Cache-Control': 'private, max-age=3600', ...(what === 'file' && { 'Content-Disposition': 'attachment; filename="city.skycity"' }),
+    } });
+  }
+  if (!(await allowed(req, env, post ? 'city' : 'view'))) return fail(429, 'slow-down');
+  if (what === 'of') {
+    const c = CITY.id.test(arg ?? '') ? await store(env).city(arg) : null;
+    return c ? json(c) : fail(404, 'not-found');
+  }
+  if (what === 'report') {
+    const b = await body(req), reason = typeof b?.reason === 'string' ? b.reason.trim().slice(0, CITY.reason) : '';
+    if (!CITY.id.test(String(b?.id)) || !reason) return fail(400, 'invalid');
+    return (await store(env).report(b!.id as string, reason)) ? json({}) : fail(404, 'not-found');
+  }
+
+  const token = cookie(req.headers.get('Cookie'), SESSION), key = TOKEN_RE.test(token) ? await hash('session', token) : '';
+  if (!key) return fail(401, 'signed-out');
+  if (what === 'mine') { const m = await store(env).mine(key); return m ? json(m) : fail(401, 'signed-out'); }
+  if (what === 'save') return save(req, env, key);
+  const b = await body(req), id = String(b?.id), name = cityName(b?.name);
+  if (!CITY.id.test(id) || (what === 'rename' && !name)) return fail(400, 'invalid');
+  const r = what === 'rename' ? await store(env).renameCity(key, id, name!) : what === 'delete' ? await store(env).removeCity(key, id) : await store(env).settle(key, id);
+  return r === 'ok' ? json({}) : fail(r === 'signed-out' ? 401 : 404, r);
+}
+
+const body = async (req: Request) => (Number(req.headers.get('Content-Length') ?? Infinity) > 8192 ? null : ((await req.json().catch(() => null)) as { id?: unknown; name?: unknown; reason?: unknown } | null));
+
+async function save(req: Request, env: AccountEnv & { CITIES: R2Bucket }, key: string): Promise<Response> {
+  if (Number(req.headers.get('Content-Length') ?? Infinity) > CITY.file + CITY.picture + 8192) return fail(413, 'too-large');
+  const form = await req.formData().catch(() => null), file = form?.get('file'), picture = form?.get('picture'), name = cityName(form?.get('name')), id = form?.get('id') ?? null;
+  if (!(file instanceof Blob) || !name || (picture !== null && !(picture instanceof Blob)) || (id !== null && !CITY.id.test(String(id)))) return fail(400, 'invalid');
+  if (file.size > CITY.file || (picture?.size ?? 0) > CITY.picture) return fail(413, 'too-large');
+  const head = async (b: Blob, n: number) => String.fromCharCode(...new Uint8Array(await b.slice(0, n).arrayBuffer()));
+  if ((await head(file, 7)) !== 'SKYCITY' || (picture && (await head(picture, 3)) !== '\xff\xd8\xff')) return fail(400, 'invalid');
+  const s = await store(env).startCity(key, id as string | null);
+  if (!s.ok) return fail({ 'signed-out': 401, 'not-found': 404, 'no-name': 409, full: 409, today: 429, busy: 429 }[s.error], s.error);
+  await Promise.all([env.CITIES.put(`file/${s.rev}`, await file.arrayBuffer()), picture && env.CITIES.put(`picture/${s.rev}`, await picture.arrayBuffer())]);
+  return (await store(env).finishCity(key, s.id, s.rev, id === null, name, file.size, !!picture)) ? json({ id: s.id }) : fail(409, 'gone');
+}
+
+// ------------------------------------------------------------------ the page of a link
+
+const attr = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+/** The page shows what a stranger uploaded. Names are escaped where they are drawn; should one slip through, this keeps it from
+ *  running: only the site's own scripts do. Cloudflare's visitor count is the one from elsewhere. */
+const CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://static.cloudflareinsights.com; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' data: blob: https://cloudflareinsights.com; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+/** index.html with the city's own title, text and picture where link previews look for them */
+export function cityPage(html: string, origin: string, c: City | null): string {
+  const meta = (name: string, value: string) => { html = html.replace(new RegExp(`(<meta (?:name|property)="${name}" content=")[^"]*`), (_, a: string) => a + attr(value)); };
+  html = html.replace(/<link rel="canonical"[^>]*>/, '<meta name="robots" content="noindex">'); // whoever has the link; search engines don't
+  if (!c) return html;
+  const title = `${c.name} · Skyline Map`, about = `A Cities: Skylines city by ${c.by}, on an interactive map.`;
+  html = html.replace(/<title>[^<]*/, () => `<title>${attr(title)}`);
+  for (const p of ['og:title', 'twitter:title']) meta(p, title);
+  for (const p of ['description', 'og:description', 'twitter:description']) meta(p, about);
+  meta('og:url', `${origin}/c/${c.id}`); meta('og:image:alt', c.name);
+  if (c.picture) for (const p of ['og:image', 'twitter:image']) meta(p, `${origin}/city/picture/${c.rev}`);
+  return html;
+}
+
+/** The link's address is for whoever was given it: other pages, the site's own included, are told only the site it came from. */
+export async function cityLink(req: Request, env: CityEnv, url: URL): Promise<Response> {
+  if (!open(env) || req.method !== 'GET') return env.ASSETS.fetch(req); // the usual "not found" page
+  const id = url.pathname.slice('/c/'.length);
+  let c: City | null = null, status = 404;
+  if (CITY.id.test(id)) {
+    // the page asks again itself: a slow database costs the preview, not the map
+    try { if (await allowed(req, env, 'view')) { c = await store(env).city(id); status = c ? 200 : 404; } else status = 200; } catch (e) { console.error('city page', e); status = 200; }
+  }
+  const page = await env.ASSETS.fetch(new Request(new URL('/', url)));
+  return new Response(cityPage(await page.text(), url.origin, c), { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin', 'Content-Security-Policy': CSP } });
+}

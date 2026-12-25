@@ -4,6 +4,8 @@ import { type Lang, LANG_EVENT, isLang, pickLang, savedLang, browserLangs } from
 const GA_ID = 'G-123XJYCYYP';
 const KEY = 'atlas:consent';
 const LIVE = ['skylinemap.app', 'skyline.codz.me'].includes(location.hostname);
+/** a shared city's page: its address is for whoever was given it, so Google never hears of it (and the page lets no script from elsewhere in, worker/city.ts) */
+const SHARED = location.pathname.startsWith('/c/');
 
 type Choice = 'granted' | 'denied';
 const read = (): Choice | null => { try { const v = localStorage.getItem(KEY); return v === 'granted' || v === 'denied' ? v : null; } catch { return null; } };
@@ -23,7 +25,7 @@ declare global { interface Window { dataLayer?: unknown[]; gtag?: (...a: unknown
 
 let loaded = false;
 function loadGA() {
-  if (!LIVE) return;
+  if (!LIVE || SHARED) return;
   if (loaded) { window.gtag!('consent', 'update', { analytics_storage: 'granted' }); return; }
   loaded = true;
   window.dataLayer = window.dataLayer || [];
@@ -86,7 +88,7 @@ function show() {
 
 const choice = read();
 if (choice === 'granted') loadGA();
-else if (!choice) show();
+else if (!choice && !SHARED) show();
 // the app's language switch: re-word an open banner
 document.addEventListener(LANG_EVENT, (e) => { const l = (e as CustomEvent).detail; if (isLang(l)) { lang = l; fill(); } });
 document.addEventListener('click', (e) => {

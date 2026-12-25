@@ -213,10 +213,12 @@ export function buildingGroups(buildings: CBuilding[]): Map<number, number> {
   const ids = new Set(buildings.map((b) => b.id));
   const head = new Map<number, number>();
   for (const id of parent.keys()) {
+    if (head.has(id)) continue;
     const seen = new Set<number>([id]);
     let r = id;
-    for (let p = parent.get(r); p !== undefined && ids.has(p) && !seen.has(p); p = parent.get(r)) { seen.add(p); r = p; }
-    if (r !== id) head.set(id, r);
+    for (let p = parent.get(r); p !== undefined && ids.has(p) && !seen.has(p); p = parent.get(r)) { seen.add(p); r = head.get(p) ?? p; if (r !== p) break; }
+    // for every part on the way, so that a long chain is walked once, not once per part
+    for (const s of seen) if (s !== r) head.set(s, r);
   }
   return head;
 }

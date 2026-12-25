@@ -1,0 +1,212 @@
+// Shared cities: the packed file (src/skycity.ts), the list and its limits (worker/city-core.ts), and every request through the
+// worker's own code (worker/city.ts) with a database and a file store in memory.
+import { DatabaseSync } from 'node:sqlite';
+import { registerHooks } from 'node:module';
+import { gunzipSync, gzipSync } from 'node:zlib';
+import { existsSync, readFileSync } from 'node:fs';
+import { parseCity, type CityData } from '../src/parse';
+import { readCmm } from '../src/cmm';
+import { readVellummap, vellumToCity } from '../src/vellummap';
+import catalog from '../src/lane-catalog.json' with { type: 'json' };
+import type { LaneCatalog } from '../src/lane-infer';
+import { buildingGroups } from '../src/build';
+import { packCity, packMap, unpackCity, unpackMap } from '../src/skycity';
+import { AccountStore, hash, random } from '../worker/account-core';
+import { CITY, CityStore, cityName, newId, newRev } from '../worker/city-core';
+
+const ok = (c: unknown, what: string) => { if (!c) { console.error(`✗ ${what}`); process.exitCode = 1; } };
+const throws = async (f: () => Promise<unknown>) => { try { await f(); return false; } catch { return true; } };
+
+/** the city that comes back from a packed one is the same, but for the last digits */
+async function same(c: CityData, map: Uint8Array, what = '') {
+  const d = await unpackMap(map), say = (s: string) => what + s;
+  let far = 0; const rough = (k: string, v: unknown) => (typeof v !== 'number' ? v : /^[xyz]$/.test(k) ? 0 : Math.round(v * 1e4) / 1e4);
+  const near = (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) => { far = Math.max(far, Math.abs(a.x - b.x), Math.abs(a.y - b.y), Math.abs(a.z - b.z)); };
+  for (const [id, n] of c.nodes) near(n, d.nodes.get(id)!);
+  for (const k of ['segs', 'buildings'] as const) c[k].forEach((s, i) => s.pts.forEach((p, j) => near(p, d[k][i].pts[j])));
+  for (const k of ['districts', 'parks'] as const) c[k].forEach((a, i) => near(a, d[k][i]));
+  ok(far <= 0.0051, say(`positions to the centimetre (${far.toFixed(4)} m)`));
+  // Maps and Sets as lists, undefined left out; the check tools' own notes (extras.cmm, oneway.stats) aren't sent
+  const text = (x: unknown) => JSON.stringify(x, (k, v) => (k === 'cmm' || k === 'stats' ? undefined : v instanceof Map || v instanceof Set ? [...v] : ArrayBuffer.isView(v) ? 0 : rough(k, v)));
+  for (const k of Object.keys(c) as (keyof CityData)[]) {
+    const a = c[k], b = d[k];
+    if (a instanceof Float32Array) { let off = 0; a.forEach((v, i) => { off = Math.max(off, Math.abs(v - (b as Float32Array)[i])); }); ok(off <= (what ? 1 / 128 : 0), say(`${k} as exported (${off} m)`)); }
+    else ok(ArrayBuffer.isView(a) ? Buffer.compare(a as Uint8Array, b as Uint8Array) === 0 : text(a) === text(b), say(`${k}: nothing but positions differs`));
+  }
+  const g = c.extras?.districtGrid; if (g) ok(Buffer.compare(g, d.extras!.districtGrid!) === 0, say('the district grid is the export\'s'));
+  ok(Object.keys(d).length === Object.keys(c).length, say('every part of the city is there'));
+}
+
+console.log('the file');
+const xml = gunzipSync(readFileSync('public/samples/seorang.cslmap.gz')).toString('utf8'), c = parseCity(xml), map = await packMap(c);
+{
+  await same(c, map);
+  ok(map.length < 0.12 * xml.length && map.length < 2.2e6, `small: ${(map.length / 1e6).toFixed(2)} MB of ${(xml.length / 1e6).toFixed(1)}`);
+  const save = new TextEncoder().encode('SKYSAVE1 and so on');
+  const s = await unpackCity(await packCity({ map, save }));
+  ok(Buffer.compare(s.map, map) === 0 && Buffer.compare(s.save!, save) === 0 && (await unpackCity(await packCity({ map }))).save === undefined, 'a map travels with or without its save');
+}
+{
+  // files from strangers: anything that doesn't add up is refused, nothing hangs
+  const raw = gunzipSync(map.subarray(8)), n = raw.readUInt32LE(0), head = JSON.parse(raw.subarray(4, 4 + n).toString()), bin = raw.subarray(4 + n);
+  const forge = (change: (h: any) => void, tail: Uint8Array = bin) => { const h = structuredClone(head); change(h); const j = Buffer.from(JSON.stringify(h)), l = Buffer.alloc(4); l.writeUInt32LE(j.length); return new Uint8Array(Buffer.concat([map.subarray(0, 8), gzipSync(Buffer.concat([l, j, tail]), { level: 1 })])); };
+  ok((await unpackMap(forge(() => {}))).nodes.size === c.nodes.size, 'the forging itself works');
+  const bad: Record<string, Uint8Array> = {
+    'a text that is an object': forge((h) => { h.words[0] = { toString: 'x' }; }), 'a text that is a list': forge((h) => { h.words[0] = ['<img src=x onerror=alert(1)>']; }), 'a name that is a list': forge((h) => { h.name = ['<b>']; }),
+    'too few texts': forge((h) => { h.words.length = 3; }), 'a number given as text': forge((h) => { h.nodes.x = '<b>'; }), 'another kind of array': forge((h) => { h.nodes.x.$t = 'f32'; h.nodes.x.n /= 4; }),
+    'a missing column': forge((h) => { delete h.segs.cls; }), 'a short column': forge((h) => { h.segs.sn.n -= 4; }), 'an array past the end': forge((h) => { h.height.o = 1e9; }), 'the same bytes many times': forge((h) => { h.extra = Array(400).fill(h.height); }),
+    'cut off': map.subarray(0, map.length / 2), 'another file': new Uint8Array(100), 'a later version': Uint8Array.from(map, (x, i) => (i === 7 ? 9 : x)),
+    'gigabytes of zeros': new Uint8Array(Buffer.concat([map.subarray(0, 8), gzipSync(Buffer.alloc(200e6), { level: 1 })])),
+  };
+  for (const [what, f] of Object.entries(bad)) ok(await throws(() => unpackMap(f)), `refused: ${what}`);
+  ok(await throws(() => unpackCity(map)) && await throws(async () => unpackMap(await packCity({ map }))), 'a map isn\'t taken for a shared file, or the other way round');
+  ok(await throws(async () => unpackCity(await packCity({ map, save: new TextEncoder().encode(xml.slice(0, 1000)) }))), 'refused: a save that isn\'t a .skysave');
+  ok(await throws(async () => unpackCity(await packCity({ map: new Uint8Array(Buffer.concat([map, Buffer.alloc(25 * 1024 * 1024)])) }))), 'refused: a shared file that swells');
+  for (const [what, m] of Object.entries({ 'an export as it is': new TextEncoder().encode(xml), 'a zip': new Uint8Array(readFileSync('tools/fixtures/minimal-valid.vellummap')) })) { const f = await packCity({ map: m }); ok(await throws(() => unpackCity(f)), `refused behind a link: ${what}`); }
+}
+
+for (const f of ['tools/fixtures/seorang.vellummap', 'tools/fixtures/local/match.vellummap', 'tools/fixtures/local/match.cmm.gz']) {
+  if (!existsSync(f)) continue;
+  const raw = readFileSync(f), bytes = new Uint8Array(raw[0] === 0x1f ? gunzipSync(raw) : raw), v = f.includes('.cmm') ? await readCmm(bytes, catalog as unknown as LaneCatalog) : vellumToCity(await readVellummap(bytes)), p = await packMap(v);
+  await same(v, p, `${f}: `);
+  console.log(`  ${f}: ${(raw.length / 1e6).toFixed(1)} MB, packed ${(p.length / 1e6).toFixed(2)}`);
+}
+{
+  const tiny: CityData = { ...c, nodes: new Map(), segs: [], buildings: [], segTypes: new Map(), districts: [], parks: [], transports: [], height: new Float32Array(1), water: new Float32Array(1), terrainSize: 1, forest: new Uint8Array(1), forestSize: 1 };
+  // what the game can't make: a few bytes of it would fill the memory of whoever opens the link
+  const node = (id: number, x: number, y = 0) => [id, { ...[...c.nodes.values()][0], id, x, y, z: 0 }] as const, seg = { ...c.segs[0], sn: 1, en: 2, path: null };
+  const roads = (n: number, pts: { x: number; y: number; z: number }[], nodes = [node(1, 0), node(2, 100)]) => ({ nodes: new Map(nodes), segs: Array.from({ length: n }, (_, i) => ({ ...seg, id: i + 1, pts })) });
+  const there = { x: -8000, y: 0, z: 0 }, back = { x: 8000, y: 0, z: 0 }, type = { ...[...c.segTypes.values()][0] };
+  const wild: Record<string, Partial<CityData>> = {
+    'a node off the map': { nodes: new Map([node(1, 1e6)]) }, 'a node in the sky': { nodes: new Map([node(1, 0, 9000)]) }, 'a road off the map': roads(1, [there, { x: 1e7, y: 0, z: 0 }]), 'a road without end': roads(1, Array.from({ length: 3000 }, (_, i) => (i % 2 ? there : back))),
+    'a node with 100 roads': roads(100, [there, back]),
+    // each on its own two nodes, all on the same 20 metres: every road would be compared with every other
+    'thousands of roads on one spot': { nodes: new Map(Array.from({ length: 12_000 }, (_, i) => node(i + 1, (i % 2) * 20))), segs: Array.from({ length: 6000 }, (_, i) => ({ ...seg, id: i + 1, sn: 2 * i + 1, en: 2 * i + 2, pts: [{ x: 0, y: 0, z: 0 }, { x: 20, y: 0, z: 0 }] })) },
+    'bent roads with one middle': { segs: Array.from({ length: 6000 }, (_, i) => { const x = i - 3000; return { ...seg, id: i + 1, sn: 2 * i + 1, en: 2 * i + 2, pts: [{ x, y: 0, z: x }, { x: x * 2, y: 0, z: 3000 }, { x: -x, y: 0, z: -x }] }; }) },
+    'thousands of buildings on one spot': { buildings: Array.from({ length: 6000 }, (_, i) => ({ ...c.buildings[0], id: i + 1 })) }, '2,000 lines': { transports: Array(2000).fill(c.transports[0]) }, 'a mountain of 9 km': { height: new Float32Array([9000]) }, 'water below nothing': { water: new Float32Array([-5]) }, 'a sea in the sky': { seaLevel: 9000 },
+    'more buildings than any game': { buildings: Array.from({ length: 262_145 }, (_, i) => ({ ...c.buildings[0], id: i + 1, pts: [] })) }, 'a road of 1,000 lanes': { segTypes: new Map([[type.name, { ...type, lanes: Array(1000).fill(type.lanes[0]) }]]) },
+  };
+  ok((await unpackMap(await packMap({ ...tiny, ...roads(60, [there, back]) }))).segs.length === 60, 'a plain city of long roads works');
+  for (const [what, x] of Object.entries(wild)) { const f = await packMap({ ...tiny, ...x }); ok(await throws(() => unpackMap(f)), `refused: ${what}`); }
+  // parts of one building, each hanging from the one before, listed from either end
+  for (const step of [1, -1]) {
+    const parts = Array.from({ length: 100_000 }, (_, i) => ({ ...c.buildings[0], id: i + 1, parent: i })), t0 = performance.now(), g = buildingGroups(step > 0 ? parts : parts.reverse());
+    ok(g.size === 99_999 && [...g.values()].every((h) => h === 1) && performance.now() - t0 < 2000, 'a building of 100,000 parts is one building, found at once');
+  }
+  // the same strictness for what a .vellummap or .cmm adds
+  const evil = '<img src=x>', base = { source: 'cmm' as const, caps: { lanes: true, buildingParts: true }, producer: 'x', districtStats: new Map(), stopInfo: new Map() };
+  const tries: Record<string, object> = { 'a population that is a text': { districtStats: new Map([[1, { population: evil }]]) }, 'jobs that are lists': { districtStats: new Map([[1, { jobs: { commercial: [evil], industrial: 1, office: 1 } }]]) }, 'a specialization that is a list': { districtStats: new Map([[1, { specializations: [[evil]] }]]) }, 'a stop name that is a list': { stopInfo: new Map([[1, { name: [evil] }]]) }, 'another producer': { producer: [evil] }, 'another source': { source: evil }, 'a short grid': { districtGrid: new Uint8Array(80) } };
+  ok((await unpackMap(await packMap({ ...tiny, extras: base }))).extras?.source === 'cmm', 'a tiny city works');
+  for (const [what, x] of Object.entries(tries)) { const f = await packMap({ ...tiny, extras: { ...base, ...x } as never }); ok(await throws(() => unpackMap(f)), `refused: ${what}`); }
+}
+
+console.log('the list');
+for (const [raw, want] of [['  Seorang \n City ', 'Seorang City'], ['서랑시 🏙️', '서랑시 🏙️'], ['a\u202eb', 'ab'], ['', null], ['   ', null], ['...', null], ['x'.repeat(61), null], [7, null], [['a'], null], ['<b>', '<b>']] as const) ok(cityName(raw) === want, `city name ${JSON.stringify(raw)}`);
+const sqlOf = (db: DatabaseSync) => (q: string, ...v: (string | number | null)[]) => db.prepare(q).all(...v) as Record<string, unknown>[];
+{
+  const sql = sqlOf(new DatabaseSync(':memory:')), t = 1_800_000_000_000, a = new AccountStore(sql), s = new CityStore(sql);
+  const person = (g: string, name: string | null, at = t) => { a.signIn(g, 's' + g, at); if (name) a.rename('s' + g, name, at); return a.who('s' + g, at)!; };
+  const mina = person('1', 'Mina'), joon = person('2', 'Joon'), none = person('3', null);
+  const up = (who: typeof mina, id: string | null, at = t, name = 'City') => { const r = s.start(who, id, at); return r.ok && s.finish(who.id, r.id, r.rev, id === null, name, 9, true, at) ? r : null; };
+  const no = s.start(none, null, t); ok(!no.ok && no.error === 'no-name', 'a nickname comes first');
+  const c1 = up(mina, null)!;
+  ok(CITY.id.test(c1.id) && CITY.rev.test(c1.rev) && s.get(c1.id)?.by === 'Mina' && !s.due(t + 1e9).length, 'a shared city is found by its link');
+  ok(!JSON.stringify(s.get(c1.id)).includes(mina.id), 'the account\'s id isn\'t shown');
+  const steal = s.start(joon, c1.id, t);
+  ok(!steal.ok && steal.error === 'not-found' && !s.rename(joon.id, c1.id, 'x') && !s.remove(joon.id, c1.id, t) && s.get(c1.id), 'nobody changes someone else\'s city');
+  const half = s.start(joon, null, t); ok(half.ok && !s.finish(joon.id, c1.id, half.rev, false, 'x', 1, false, t) && s.get(c1.id)!.name === 'City', 'nor with a file of their own');
+  ok(half.ok && !s.due(t).length && s.due(t + 3_600_000).join() === half.rev && s.nextDue() === t + 3_600_000, 'a broken upload is cleared away an hour later');
+  s.gone(s.due(t + 3_600_000));
+  const c2 = up(mina, c1.id, t + 5, 'New name')!;
+  ok(c2.id === c1.id && s.get(c1.id)!.rev === c2.rev && s.get(c1.id)!.name === 'New name' && s.due(t + 5).join() === c1.rev, 'a newer file keeps the link, the old file goes');
+  s.gone([c1.rev]);
+  const slow = s.start(mina, null, t); ok(slow.ok && !s.finish(mina.id, slow.id, slow.rev, true, 'x', 1, true, t + 3_600_000), 'an upload that took over an hour is too late: its file may be gone');
+  if (slow.ok) s.gone([slow.rev]);
+  const late = s.start(mina, c1.id, t); s.remove(mina.id, c1.id, t);
+  ok(late.ok && !s.finish(mina.id, c1.id, late.rev, false, 'x', 1, true, t) && !s.get(c1.id), 'a city deleted during an upload stays deleted');
+  ok(late.ok && !s.finish(mina.id, newId(), newRev(), true, 'x', 1, true, t), 'an upload that never began can\'t end');
+  for (let i = 0; i < CITY.perAccountDay; i++) s.start(joon, null, t + 10);
+  const day = s.start(joon, null, t + 11), next = s.start(joon, null, t + 10 + 86_400_000);
+  ok(!day.ok && day.error === 'today' && next.ok, 'so many uploads a day for one person');
+  let day2 = t + 10 * 86_400_000; const full = person('4', 'Full');
+  for (let i = 0; i < CITY.perAccount; i++) { if (i % CITY.perAccountDay === 0) day2 += 86_400_001; ok(up(full, null, day2), `city ${i + 1}`); }
+  const over = s.start(full, null, day2 + 86_400_001); ok(!over.ok && over.error === 'full' && s.start(full, s.of(full.id)[0].id, day2 + 86_400_001).ok, 'so many cities for one person; those can still be renewed');
+  const day3 = day2 + 9 * 86_400_000; let n = 0;
+  for (let i = 0; i < CITY.perDay; i++) { const p = i % CITY.perAccountDay ? null : person(`p${i}`, `P${i}`, day3); if (p) for (let k = 0; k < CITY.perAccountDay; k++) n += +s.start(p, null, day3).ok; }
+  const busy = s.start(mina, null, day3); ok(n === CITY.perDay && !busy.ok && busy.error === 'busy', 'so many uploads a day in all');
+  const one = s.of(full.id)[0].id; for (let i = 0; i < CITY.reports + 5; i++) s.report(one, 'why', t);
+  ok(s.reports().length === 1 && s.reports()[0].n === CITY.reports && s.reports()[0].reasons.split('\n').length === CITY.reports && s.reports()[0].by === 'Full' && !s.report(newId(), 'why', t), 'reports are kept, up to a limit');
+  const all = () => Number(sql('SELECT COUNT(*) AS n FROM upload')[0].n), before = all(), gone = sql('SELECT account FROM upload LIMIT 1')[0].account as string;
+  s.removeAll(gone, day3); ok(all() === before && !sql('SELECT 1 FROM upload WHERE account = ?', gone).length && !s.start(mina, null, day3).ok, 'deleting accounts makes no room for more uploads that day');
+  s.gone(s.due(Infinity)); s.removeAll(full.id, t); a.remove('s4', day2);
+  ok(!s.get(one) && !s.reports().length && s.due(t).length === CITY.perAccount && !sql('SELECT * FROM upload WHERE account = ?', full.id).length, 'with an account go its cities, their files and what was said about them');
+}
+
+console.log('requests');
+registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'data:text/javascript,export class DurableObject { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }', shortCircuit: true } : next(s, x)) });
+{
+  // by names TypeScript doesn't follow: the worker has a type check of its own (npx tsc -p worker)
+  const files = ['../worker/account', '../worker/city'];
+  const [{ Accounts }, { city, cityLink, cityPage }] = await Promise.all(files.map((f) => import(f))) as [any, any];
+  const r2 = new Map<string, Uint8Array>(); let r2Down = false, alarm = 0;
+  const CITIES = { get: async (k: string) => (r2.has(k) ? { body: r2.get(k), size: r2.get(k)!.length } : null), put: async (k: string, v: ArrayBuffer) => { if (r2Down) throw new Error('R2 is down'); r2.set(k, new Uint8Array(v)); }, delete: async (ks: string[]) => { if (r2Down) throw new Error('R2 is down'); ks.forEach((k) => r2.delete(k)); } };
+  const sql = sqlOf(new DatabaseSync(':memory:')), people = new AccountStore(sql), html = readFileSync('index.html', 'utf8'), base = 'http://localhost';
+  const env: Record<string, unknown> = { GOOGLE_CLIENT_ID: 'x', CITIES, ACCOUNTS: { idFromName: () => '', get: () => store }, ASSETS: { fetch: async (r: Request) => (new URL(r.url).pathname === '/' ? new Response(html) : new Response('no such page', { status: 404 })) } };
+  const store = new Accounts({ storage: { sql: { exec: (q: string, ...v: []) => { const rows = sql(q, ...v); return { toArray: () => rows }; } }, setAlarm: async (t: number) => { alarm = t; } } }, env);
+  const person = async (g: string, name?: string) => { const s = random(), k = await hash('session', s); people.signIn(g, k, Date.now()); if (name) people.rename(k, name, Date.now()); return { cookie: `__Host-session=${s}`, key: k, id: people.who(k, Date.now())!.id }; };
+  const send = async (path: string, who?: { cookie: string }, init: { body?: BodyInit; origin?: string; method?: string; length?: string } = {}, more: object = {}): Promise<Response> => {
+    const body = init.body === undefined ? undefined : new Response(init.body), type = body?.headers.get('Content-Type'), bytes = body && new Uint8Array(await body.arrayBuffer()), url = new URL(base + path);
+    const headers: Record<string, string> = { ...(who && { Cookie: who.cookie }), ...(init.origin !== '' && { Origin: init.origin ?? base }), ...(type && { 'Content-Type': type }), ...(bytes && { 'Content-Length': init.length ?? String(bytes.length) }) };
+    return (path.startsWith('/c/') ? cityLink : city)(new Request(url, { method: init.method ?? (bytes ? 'POST' : 'GET'), headers, body: bytes }), { ...env, ...more }, url);
+  };
+  const file = await packCity({ map: new Uint8Array(10) }), jpg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1]);
+  const form = (f: Record<string, string | Uint8Array | null> = {}) => { const d = new FormData(); for (const [k, v] of Object.entries({ name: 'Seorang', file, picture: jpg, ...f })) if (v !== null) d.set(k, typeof v === 'string' ? v : new Blob([v as BlobPart])); return d; };
+  const J = JSON.stringify, mina = await person('1', 'Mina'), joon = await person('2', 'Joon'), none = await person('3');
+
+  const up = await send('/city/save', mina, { body: form() }), id = ((await up.clone().json()) as { id: string }).id;
+  ok(up.status === 200 && CITY.id.test(id), 'a city is shared');
+  const info = (await (await send(`/city/of/${id}`)).json()) as { rev: string; by: string; name: string };
+  ok(info.by === 'Mina' && info.name === 'Seorang' && !J(info).includes(mina.id), 'anyone with the link sees its name and nickname, no account id');
+  const f = await send(`/city/file/${info.rev}`), p = await send(`/city/picture/${info.rev}`);
+  ok(Buffer.compare(new Uint8Array(await f.arrayBuffer()), file) === 0 && f.headers.get('Content-Type') === 'application/octet-stream' && /attachment/.test(f.headers.get('Content-Disposition')!), 'the file comes back, as a download only');
+  ok(p.headers.get('Content-Type') === 'image/jpeg' && [f, p].every((r) => r.headers.get('X-Content-Type-Options') === 'nosniff' && /sandbox/.test(r.headers.get('Content-Security-Policy')!)), 'a file can never be a page of this address');
+
+  for (const [what, r, status] of [
+    ['signed out', await send('/city/save', undefined, { body: form() }), 401], ['no nickname', await send('/city/save', none, { body: form() }), 409], ['from another site', await send('/city/save', mina, { body: form(), origin: 'https://evil.example' }), 403], ['without saying from where', await send('/city/save', mina, { body: form(), origin: '' }), 403],
+    ['no file', await send('/city/save', mina, { body: form({ file: null }) }), 400], ['a file as text', await send('/city/save', mina, { body: form({ file: 'SKYCITY' }) }), 400], ['a web page as the file', await send('/city/save', mina, { body: form({ file: new TextEncoder().encode('<script>') }) }), 400], ['a web page as the picture', await send('/city/save', mina, { body: form({ picture: new TextEncoder().encode('<svg onload=x>') }) }), 400],
+    ['no name', await send('/city/save', mina, { body: form({ name: ' ' }) }), 400], ['a file too large', await send('/city/save', mina, { body: form({ file: Buffer.concat([file, Buffer.alloc(CITY.file)]) }) }), 413], ['a picture too large', await send('/city/save', mina, { body: form({ picture: Buffer.concat([jpg, Buffer.alloc(CITY.picture)]) }) }), 413], ['a size that says too much', await send('/city/save', mina, { body: form(), length: '99999999' }), 413],
+    ['a new file for someone else\'s city', await send('/city/save', joon, { body: form({ id }) }), 404], ['someone else\'s name', await send('/city/rename', joon, { body: J({ id, name: 'x' }) }), 404], ['deleting someone else\'s', await send('/city/delete', joon, { body: J({ id }) }), 404], ['settling reports', await send('/city/settle', joon, { body: J({ id }) }), 404],
+    ['a made-up link', await send(`/city/of/${newId()}`), 404], ['a made-up file', await send(`/city/file/${newRev()}`), 404], ['a path in a file name', await send('/city/file/..%2Fpicture'), 404], ['deleting by link', await send('/city/delete', mina), 405], ['nothing', await send('/city/nothing'), 404], ['a built-in name', await send('/city/constructor'), 404],
+    ['switched off', await send(`/city/of/${id}`, undefined, {}, { CITIES: undefined }), 503], ['no accounts', await send(`/city/of/${id}`, undefined, {}, { GOOGLE_CLIENT_ID: undefined }), 503], ['a flood', await send(`/city/of/${id}`, undefined, {}, { ACCOUNT_LIMIT: { limit: async () => ({ success: false }) } }), 429],
+  ] as [string, Response, number][]) ok(r.status === status, `${what}: ${r.status}, expected ${status}`);
+
+  // the page
+  const evil = `"><script>alert(1)</script> $& 'x'`;
+  ok((await send('/city/rename', mina, { body: J({ id, name: evil }) })).status === 200, 'renamed');
+  const page = await send(`/c/${id}`), text = await page.text(), scripts = (s: string) => s.match(/<script/g)!.length;
+  ok(page.status === 200 && scripts(text) === scripts(html) && !text.includes(evil) && text.includes('&#60;script&#62;alert(1)&#60;/script&#62; $&#38; &#39;x&#39; · Skyline Map</title>'), 'a hostile name stays text in the page');
+  ok(text.includes(`content="${base}/city/picture/${info.rev}"`) && text.includes(`content="${base}/c/${id}"`) && text.includes('noindex') && !text.includes('rel="canonical"'), 'previews show the city; search engines leave it out');
+  const csp = page.headers.get('Content-Security-Policy')!; ok(/script-src 'self' [^;]*;/.test(csp) && !/script-src[^;]*unsafe-inline|script-src[^;]*'unsafe-eval'/.test(csp), 'only the site\'s own scripts run there');
+  ok(/form-action 'none'/.test(csp) && page.headers.get('Referrer-Policy') === 'strict-origin', 'no forms, and the link itself isn\'t told to other sites');
+  ok(cityPage(html, base, null).includes('noindex') && (await send(`/c/${newId()}`)).status === 404 && (await send('/c/x')).status === 404 && await (await send(`/c/${id}`, undefined, {}, { CITIES: undefined })).text() === 'no such page', 'an unknown link says so');
+
+  // renewing, reports, whoever runs the site
+  const again = await send('/city/save', mina, { body: form({ id, name: 'Renewed', picture: null }) }), info2 = (await (await send(`/city/of/${id}`)).json()) as { rev: string; name: string; picture: boolean };
+  await store.alarm();
+  ok(again.status === 200 && info2.name === 'Renewed' && !info2.picture && info2.rev !== info.rev && !r2.has(`file/${info.rev}`) && !r2.has(`picture/${info.rev}`) && r2.has(`file/${info2.rev}`), 'a newer file behind the same link; the old one is erased');
+  ok((await send('/city/report', undefined, { body: J({ id, reason: 'x' }) })).status === 200 && (await send('/city/report', undefined, { body: J({ id, reason: ' ' }) })).status === 400 && (await send('/city/report', undefined, { body: J({ id, reason: 'x'.repeat(9000) }) })).status === 400, 'anyone can report a city');
+  const mine = async (w: { cookie: string }) => (await (await send('/city/mine', w)).json()) as { cities: { id: string }[]; reports?: { city: string; n: number }[] };
+  ok((await mine(mina)).cities[0].id === id && !(await mine(mina)).reports && !(await mine(joon)).cities.length, 'everyone sees their own cities, and no reports');
+  env.ADMIN = joon.id;
+  ok((await mine(joon)).reports![0].city === id && (await send('/city/settle', joon, { body: J({ id }) })).status === 200 && !(await mine(joon)).reports!.length, 'whoever runs the site sees reports and settles them');
+  const log = console.error; let logged = 0; console.error = (...x) => { if (x[0] === 'city' || x[0] === 'city files') logged++; else log(...x); };
+  r2Down = true; ok((await send('/city/save', mina, { body: form() })).status === 503 && (await mine(mina)).cities.length === 1, 'the file store is down: nothing half-shared');
+  ok((await send('/city/delete', joon, { body: J({ id }) })).status === 200 && (await send(`/city/of/${id}`)).status === 404 && !(await throws(() => store.alarm())) && alarm > Date.now() + 50_000 && r2.size > 0, 'taken down at once, even then; the file is tried again in a minute');
+  r2Down = false; console.error = log; ok(logged === 2, 'the trouble is logged');
+  await store.alarm(); ok(!r2.size && alarm > Date.now(), 'and the file goes as soon as it can; what the broken upload left is looked at later');
+  await send('/city/save', mina, { body: form() }); ok(r2.size === 2, 'shared again');
+  await store.remove(mina.key); await store.alarm();
+  ok(!r2.size && !sql('SELECT * FROM city').length, 'an account goes with its cities and their files');
+}
+
+if (!process.exitCode) console.log('city checks passed');

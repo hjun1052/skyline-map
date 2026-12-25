@@ -60,7 +60,7 @@ const TYPES: Record<string, { new (b: ArrayBuffer): TA; BYTES_PER_ELEMENT: numbe
 };
 const tag = (a: TA) => Object.keys(TYPES).find((k) => a instanceof TYPES[k])!;
 
-function pack(x: unknown, bin: Uint8Array[], at: { n: number }): unknown {
+export function pack(x: unknown, bin: Uint8Array[], at: { n: number }): unknown {
   if (x === null || typeof x === 'string' || typeof x === 'boolean') return x;
   if (typeof x === 'number') return Number.isFinite(x) ? x : { $n: String(x) };
   if (ArrayBuffer.isView(x) && !(x instanceof DataView)) {
@@ -81,7 +81,7 @@ function pack(x: unknown, bin: Uint8Array[], at: { n: number }): unknown {
 
 /** `budget.left`: bytes of typed arrays still allowed. The encoder writes each array's bytes once, so together they can't
  *  be more than the data section; without this, many references to one region would each allocate a copy. */
-function unpack(x: unknown, bin: Uint8Array, budget: { left: number }, depth = 0): unknown {
+export function unpack(x: unknown, bin: Uint8Array, budget: { left: number }, depth = 0): unknown {
   if (depth > 32) throw new Error('too deep');
   if (x === null || typeof x !== 'object') return x;
   if (Array.isArray(x)) return x.map((v) => unpack(v, bin, budget, depth + 1));
@@ -103,12 +103,12 @@ function unpack(x: unknown, bin: Uint8Array, budget: { left: number }, depth = 0
   return out;
 }
 
-async function gzip(parts: Uint8Array[]): Promise<Uint8Array> {
+export async function gzip(parts: Uint8Array[]): Promise<Uint8Array> {
   const s = new Blob(parts as BlobPart[]).stream().pipeThrough(new CompressionStream('gzip'));
   return new Uint8Array(await new Response(s).arrayBuffer());
 }
 /** gunzip, refusing to grow past `max` bytes (a small file can't unpack into gigabytes) */
-async function gunzip(b: Uint8Array, max: number): Promise<Uint8Array> {
+export async function gunzip(b: Uint8Array, max: number): Promise<Uint8Array> {
   const r = new Blob([b as BlobPart]).stream().pipeThrough(new DecompressionStream('gzip')).getReader();
   const chunks: Uint8Array[] = []; let n = 0;
   for (;;) {

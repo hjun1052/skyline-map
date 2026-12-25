@@ -7,6 +7,11 @@ interface DurableObjectStub { fetch(req: Request): Promise<Response> }
 type Rpc<T> = { [K in Exclude<keyof T, keyof DurableObjectStub> as T[K] extends (...a: never[]) => unknown ? K : never]: T[K] extends (...a: infer A) => infer R ? (...a: A) => Promise<Awaited<R>> : never };
 interface DurableObjectNamespace<T = unknown> { idFromName(name: string): DurableObjectId; get(id: DurableObjectId): DurableObjectStub & Rpc<T> }
 interface Fetcher { fetch(req: Request): Promise<Response> }
+interface R2Bucket {
+  get(key: string): Promise<{ body: ReadableStream; size: number } | null>;
+  put(key: string, value: ArrayBuffer): Promise<unknown>;
+  delete(keys: string[]): Promise<void>;
+}
 interface RateLimit { limit(o: { key: string }): Promise<{ success: boolean }> }
 
 interface DurableObjectStorage {

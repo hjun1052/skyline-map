@@ -6,11 +6,16 @@
 import { DurableObject } from 'cloudflare:workers';
 import { clientOf } from './room-core';
 import { AccountStore, GOOGLE, SESSION_MS, TOKEN_RE, cookie, hash, random, signInUrl, verifyIdToken, type Jwk, type NameResult } from './account-core';
+import { CityStore, type City, type Report, type StartResult } from './city-core';
 
 export interface AccountEnv {
   ACCOUNTS: DurableObjectNamespace<Accounts>;
   /** the public client id of the Google project; without it accounts are switched off and every request here is refused */
   GOOGLE_CLIENT_ID?: string;
+  /** the files of shared cities; without it nothing can be shared (city.ts) */
+  CITIES?: R2Bucket;
+  /** the account id of whoever runs the site: sees reports and may take cities down */
+  ADMIN?: string;
   ACCOUNT_LIMIT?: RateLimit;
   /** test-only: a stand-in for Google (tools/account-check.ts); unset in production */
   GOOGLE_AUTH?: string; GOOGLE_KEYS?: string;
@@ -23,13 +28,63 @@ export class Accounts extends DurableObject<AccountEnv> {
   who(session: string) { return this.store.who(session, Date.now()); }
   rename(session: string, name: unknown): NameResult { return this.store.rename(session, name, Date.now()); }
   signOut(session: string) { this.store.signOut(session); }
-  remove(session: string) { return this.store.remove(session, Date.now()); }
+  /** the account goes, and its cities with it */
+  async remove(session: string) {
+    const me = this.who(session);
+    if (!me) return false;
+    this.cities.removeAll(me.id, Date.now());
+    this.store.remove(session, Date.now());
+    await this.sweepSoon();
+    return true;
+  }
+
+  // shared cities (city.ts)
+  private cities = new CityStore((q, ...v) => this.ctx.storage.sql.exec(q, ...v).toArray());
+  city(id: string): City | null { return this.cities.get(id); }
+  mine(session: string): { cities: City[]; reports?: Report[] } | null {
+    const me = this.who(session);
+    return me && { cities: this.cities.of(me.id), ...(me.id === this.env.ADMIN && { reports: this.cities.reports() }) };
+  }
+  async startCity(session: string, id: string | null): Promise<StartResult | { ok: false; error: 'signed-out' }> {
+    const me = this.who(session);
+    if (!me) return { ok: false, error: 'signed-out' };
+    const r = this.cities.start(me, id, Date.now());
+    if (r.ok) await this.sweepSoon();
+    return r;
+  }
+  async finishCity(session: string, id: string, rev: string, fresh: boolean, name: string, size: number, picture: boolean) {
+    const me = this.who(session), ok = !!me && this.cities.finish(me.id, id, rev, fresh, name, size, picture, Date.now());
+    await this.sweepSoon();
+    return ok;
+  }
+  renameCity(session: string, id: string, name: string) { const me = this.who(session); return !me ? 'signed-out' : this.cities.rename(me.id, id, name) ? 'ok' : 'not-found'; }
+  async removeCity(session: string, id: string) {
+    const me = this.who(session);
+    if (!me) return 'signed-out';
+    const ok = this.cities.remove(me.id === this.env.ADMIN ? null : me.id, id, Date.now());
+    await this.sweepSoon();
+    return ok ? 'ok' : 'not-found';
+  }
+  report(id: string, reason: string) { return this.cities.report(id, reason, Date.now()); }
+  settle(session: string, id: string) { const me = this.who(session); if (!me) return 'signed-out'; if (me.id !== this.env.ADMIN) return 'not-found'; this.cities.settle(id); return 'ok'; }
+
+  /** files nobody can reach any more are deleted by the alarm; when that fails, it tries again every minute */
+  private async sweepSoon() { const at = this.cities.nextDue(); if (at !== null) await this.ctx.storage.setAlarm(Math.max(at, Date.now())); }
+  async alarm() {
+    const revs = this.cities.due(Date.now());
+    if (!this.env.CITIES) return;
+    try { if (revs.length) await this.env.CITIES.delete(revs.flatMap((r) => [`file/${r}`, `picture/${r}`])); }
+    catch (e) { console.error('city files', e); return this.ctx.storage.setAlarm(Date.now() + 60_000); }
+    this.cities.gone(revs);
+    await this.sweepSoon();
+  }
 }
 
-const LOGIN = '__Host-login', SESSION = '__Host-session';
+export const SESSION = '__Host-session';
+const LOGIN = '__Host-login';
 const set = (name: string, value: string, seconds: number, site: 'Lax' | 'None') => `${name}=${value}; Path=/; Max-Age=${seconds}; Secure; HttpOnly; SameSite=${site}`;
-const json = (body: object, status = 200, headers: HeadersInit = {}) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers } });
-const fail = (status: number, error: string) => json({ error }, status);
+export const json = (body: object, status = 200, headers: HeadersInit = {}) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers } });
+export const fail = (status: number, error: string) => json({ error }, status);
 
 /** Google's signing keys, kept as long as Google says; asked again for a key we don't know, at most once a minute */
 let cached: { keys: Jwk[]; until: number; at: number } | null = null;

@@ -41,6 +41,8 @@ jobs:
         run: npm run check:phone
       - name: Accounts (sign-in, nicknames, sessions)
         run: npm run check:account
+      - name: Shared cities (packed file, limits, requests)
+        run: npm run check:city
       - name: .skysave (format, refusals, checks)
         run: npm run check:skysave
       - name: Trips through stops

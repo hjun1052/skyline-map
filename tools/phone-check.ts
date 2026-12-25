@@ -224,7 +224,7 @@ async function unit() {
     await tick(); await tick();
     ok(sent.length === 0, 'a hello with an unusable public key is ignored');
     await s.receive(await seal(key, Dir.ToDesktop, jsonMsg(T.Hello, { offset: 0, pub: id })));
-    await tick(); await tick();
+    for (let i = 0; i < 300 && sent.length < 2; i++) await tick(); // the encryption takes longer on a busy computer
     ok(sent.length >= 2, 'a hello from the phone starts the transfer');
   }
   // the desktop sends only to the phone the user confirmed
@@ -300,7 +300,7 @@ async function unit() {
   const jsonc = (f: string) => JSON.parse(readFileSync(f, 'utf8').replace(/("(?:[^"\\]|\\.)*")|\/\/[^\n]*/g, (m, str) => str ?? ''));
   const prod = jsonc('wrangler.jsonc'), rel = jsonc('wrangler.relay.jsonc');
   ok(!prod.main && !prod.durable_objects && !prod.migrations && !prod.ratelimits && !prod.assets.run_worker_first, 'wrangler.jsonc (the off switch) is static assets only');
-  ok(rel.main === 'worker/index.ts' && rel.assets.run_worker_first?.join() === '/relay/*,/account/*', 'the relay configuration runs the worker for /relay/* and /account/* only');
+  ok(rel.main === 'worker/index.ts' && rel.assets.run_worker_first?.join() === '/relay/*,/account/*,/city/*,/c/*', 'the relay configuration runs the worker for /relay/*, /account/*, /city/* and /c/* only');
   for (const k of ['name', 'compatibility_date', 'routes']) ok(JSON.stringify(prod[k]) === JSON.stringify(rel[k]), `wrangler.relay.jsonc matches wrangler.jsonc: ${k}`);
   ok(prod.assets.directory === rel.assets.directory && prod.assets.not_found_handling === rel.assets.not_found_handling, 'wrangler.relay.jsonc serves the same assets the same way');
 

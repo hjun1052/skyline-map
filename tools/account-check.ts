@@ -86,8 +86,8 @@ console.log('the switch');
 {
   // the build, the worker and the privacy page have to be opened together
   const deploy = readFileSync('.github/workflows/deploy.yml', 'utf8'), config = readFileSync('wrangler.relay.jsonc', 'utf8'), privacy = readFileSync('privacy.html', 'utf8');
-  const on = [/VITE_ACCOUNTS: '1'/.test(deploy), /VITE_ACCOUNTS=1/.test(readFileSync('package.json', 'utf8').match(/"deploy":.*/)![0]), /^\s*"vars": \{ "GOOGLE_CLIENT_ID"/m.test(config), privacy.includes('__Host-session')];
-  ok(on.every((x) => x === on[0]), `accounts are opened everywhere or nowhere (deploy workflow, npm run deploy, worker, privacy page: ${on.join(', ')})`);
+  const on = [/VITE_ACCOUNTS: '1'/.test(deploy), /VITE_ACCOUNTS=1/.test(readFileSync('package.json', 'utf8').match(/"deploy":.*/)![0]), /^\s*"vars": \{ "GOOGLE_CLIENT_ID"/m.test(config), privacy.includes('__Host-session'), /^\s*"r2_buckets"/m.test(config)];
+  ok(on.every((x) => x === on[0]), `accounts are opened everywhere or nowhere (deploy workflow, npm run deploy, worker, privacy page, file store: ${on.join(', ')})`);
   ok(!/GOOGLE_AUTH|GOOGLE_KEYS/.test(config), 'the stand-in for Google is never configured in production');
 }
 
@@ -143,7 +143,7 @@ try {
   const { account, Accounts } = (await import(file)) as { account: (req: Request, env: object, url: URL) => Promise<Response>; Accounts: new (ctx: object, env: object) => object };
   const db = new DatabaseSync(':memory:');
   const exec = (q: string, ...v: (string | number | null)[]) => { const rows = db.prepare(q).all(...v); return { toArray: () => rows }; };
-  const store = new Accounts({ storage: { sql: { exec } } }, {});
+  const store = new Accounts({ storage: { sql: { exec }, setAlarm: async () => {} } }, {});
   const env = { GOOGLE_CLIENT_ID: CLIENT, GOOGLE_KEYS: `http://127.0.0.1:${PORT}/`, ACCOUNTS: { idFromName: () => '', get: () => store } };
   // a browser always says how long its body is
   const worker = (more: object = {}) => ((url: string, init: RequestInit) => {
