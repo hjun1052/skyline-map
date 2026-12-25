@@ -388,6 +388,7 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
     ok(a === b && asked === 1 && a.startsWith('private') && /public, max-age=60/.test([...kept.values()][0].headers.get('Cache-Control')!), 'the start page asks the database once a minute, not once a visitor');
     await get('/5'); await get('/5'); ok(asked === 3 && kept.size === 1, 'later pages aren\'t kept');
     const mineNow = (await mine(mina)).cities[0].id; await send('/city/rename', mina, { body: J({ id: mineNow, name: 'New name' }) }); ok((await get()).includes('New name') && asked === 4, 'a change shows at once');
+    await send('/city/save', mina, { body: form({ id: mineNow, name: 'Newer file' }) }); ok((await get()).includes('Newer file') && asked === 5, 'so does an upload');
     store.gallery = real; if (was) Object.defineProperty(g, 'caches', was); else delete g.caches;
   }
   const troll = await person('9', 'Troll'), bad = ((await (await send('/city/save', troll, { body: form() })).json()) as { id: string }).id;

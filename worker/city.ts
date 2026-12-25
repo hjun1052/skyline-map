@@ -22,6 +22,8 @@ const store = (env: AccountEnv) => env.ACCOUNTS.get(env.ACCOUNTS.idFromName('acc
 const client = (req: Request, env: AccountEnv) => signedClient(req.headers.get('CF-Connecting-IP') ?? 'unknown', env.RELAY_SECRET ?? 'none');
 /** the first page of the gallery is what every visitor of the start page asks for: from Cloudflare's cache for a minute, so that they don't all ask the one database */
 const shelf = (): Cache | undefined => (globalThis as { caches?: { default?: Cache } }).caches?.default;
+/** after a change: here at once, in Cloudflare's other places within the minute */
+const emptyShelf = (req: Request) => shelf()?.delete(new URL('/city/gallery', req.url).href);
 /** sharing works only with accounts and a place for the files */
 const open = (env: AccountEnv): env is AccountEnv & { CITIES: R2Bucket } => !!env.GOOGLE_CLIENT_ID && !!env.CITIES;
 
@@ -88,7 +90,7 @@ async function answer(req: Request, env: CityEnv, url: URL): Promise<Response> {
   if (what === 'say') return said(await s.say(key, id, b!.text as string, b!.places as Place[] | undefined, b!.note === true, await client(req, env)));
   if (what === 'like') return said(await s.like(key, id, on));
   const r = await (what === 'rename' ? s.renameCity(key, id, name!) : what === 'list' ? s.list(key, id, on) : what === 'comments' ? s.setTalk(key, id, on) : what === 'delete' ? s.removeCity(key, id) : what === 'approve' ? s.approve(key, id) : what === 'block' ? s.block(key, id) : s.settle(key, id));
-  if (r === 'ok') await shelf()?.delete(`${url.origin}/city/gallery`); // here at once; elsewhere within the minute
+  if (r === 'ok') await emptyShelf(req);
   return said(r);
 }
 const said = (r: string) => (r === 'ok' ? json({}) : fail({ 'signed-out': 401, 'no-name': 409, off: 409, blocked: 403, today: 429, busy: 429, reports: 429, invalid: 400 }[r] ?? 404, r));
@@ -113,7 +115,9 @@ async function save(req: Request, env: AccountEnv & { CITIES: R2Bucket }, key: s
   await Promise.all([env.CITIES.put(`file/${s.rev}`, file), picture && env.CITIES.put(`picture/${s.rev}`, picture)]);
   const figure = (k: string) => { const v = form!.get(k); return typeof v === 'string' && /^\d{1,8}$/.test(v) ? +v : null; };
   const about = { listed: true, buildings: figure('buildings'), population: figure('population') };
-  return (await store(env).finishCity(key, s.id, s.rev, id === null, name, file.size, !!picture, about)) ? json({ id: s.id }) : fail(409, 'gone');
+  if (!(await store(env).finishCity(key, s.id, s.rev, id === null, name, file.size, !!picture, about))) return fail(409, 'gone');
+  await emptyShelf(req);
+  return json({ id: s.id });
 }
 
 // ------------------------------------------------------------------ the page of a link
