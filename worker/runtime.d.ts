@@ -3,7 +3,9 @@
 
 interface DurableObjectId { toString(): string }
 interface DurableObjectStub { fetch(req: Request): Promise<Response> }
-interface DurableObjectNamespace { idFromName(name: string): DurableObjectId; get(id: DurableObjectId): DurableObjectStub }
+/** calling a method of the object's class from the worker (RPC) */
+type Rpc<T> = { [K in Exclude<keyof T, keyof DurableObjectStub> as T[K] extends (...a: never[]) => unknown ? K : never]: T[K] extends (...a: infer A) => infer R ? (...a: A) => Promise<Awaited<R>> : never };
+interface DurableObjectNamespace<T = unknown> { idFromName(name: string): DurableObjectId; get(id: DurableObjectId): DurableObjectStub & Rpc<T> }
 interface Fetcher { fetch(req: Request): Promise<Response> }
 interface RateLimit { limit(o: { key: string }): Promise<{ success: boolean }> }
 
@@ -13,6 +15,7 @@ interface DurableObjectStorage {
   deleteAll(): Promise<void>;
   setAlarm(at: number): Promise<void>;
   deleteAlarm(): Promise<void>;
+  sql: { exec(query: string, ...values: (string | number | null)[]): { toArray(): Record<string, unknown>[] } };
 }
 interface DurableObjectState {
   storage: DurableObjectStorage;

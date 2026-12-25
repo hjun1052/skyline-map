@@ -48,6 +48,8 @@ async function adoptContext(raw: unknown): Promise<void> {
 // Send to Phone is built in only when VITE_SEND_TO_PHONE=1 (it needs the relay of wrangler.relay.jsonc); otherwise the
 // menu item stays hidden and pairing links are ignored
 const SEND_TO_PHONE = import.meta.env.VITE_SEND_TO_PHONE === '1';
+// accounts (worker/account.ts) are built in only when VITE_ACCOUNTS=1; otherwise the menu item stays hidden
+const ACCOUNTS = import.meta.env.VITE_ACCOUNTS === '1';
 // a Send to Phone pairing link (#phone=…), read before the map takes over the URL hash for its position
 const pairingHash = SEND_TO_PHONE && location.hash.startsWith('#phone=') ? location.hash : '';
 if (pairingHash) history.replaceState(null, '', location.pathname + location.search);
@@ -464,8 +466,27 @@ $('lineList').addEventListener('click', (e) => {
   closeDrawer();
   selectLine(id, true);
 });
-const openDrawer = () => { $('drawer').hidden = false; $('scrim').hidden = false; };
+const openDrawer = () => { $('drawer').hidden = false; $('scrim').hidden = false; showAccount(); };
 const closeDrawer = () => { $('drawer').hidden = true; $('scrim').hidden = true; };
+// who is signed in is asked for once, the first time the menu is opened: opening the map alone asks the server nothing
+type Me = import('./account').Me;
+let me: Me | null = null, meAsked = false;
+const accountUi = () => (ACCOUNTS ? import('./account') : Promise.reject(new Error('Accounts are not built in')));
+const accountLabel = (now: Me | null) => { me = now; $('accountName').textContent = me?.signedIn ? me.name ?? t('Your account') : t('Sign in'); };
+function showAccount() {
+  if (!ACCOUNTS) return;
+  accountLabel(me);
+  if (meAsked) return;
+  meAsked = true;
+  accountUi().then((m) => m.whoAmI()).then(accountLabel).catch(() => { meAsked = false; });
+}
+$('accountSection').hidden = !ACCOUNTS;
+$('accountBtn').onclick = () => {
+  // an account belongs to the main address: Google sends people back there only. A new tab keeps the open city
+  if (location.hostname === 'skyline.codz.me') { window.open('https://skylinemap.app/', '_blank', 'noopener'); return; }
+  closeDrawer();
+  void accountUi().then((m) => m.openAccount(accountLabel));
+};
 $('menuBtn').onclick = openDrawer; $('drawerClose').onclick = closeDrawer; $('scrim').onclick = closeDrawer;
 $('sendPhone').hidden = !SEND_TO_PHONE;
 $('sendPhone').onclick = () => {

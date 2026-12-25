@@ -1311,6 +1311,19 @@ body.nav-on .dir-pin-b { pointer-events: none; }
 .rp-note { color: var(--muted); font-size: 13px; }
 .rp-warn { color: #b06000; font-size: 13px; }
 
+/* the account dialog. The Google button's colours, border, sizes and spaces are Google's (developers.google.com/identity/branding-guidelines) */
+.account .google { display: flex; align-items: center; justify-content: center; gap: 10px; height: 40px; padding: 0 12px; margin: 0 0 12px; border: 1px solid #747775; border-radius: 20px; background: #fff; color: #1f1f1f; font: 500 14px/20px 'Google Sans', Roboto, Pretendard, sans-serif; }
+.account .google svg { width: 20px; height: 20px; }
+:root[data-theme='dark'] .account .google { background: #131314; color: #e3e3e3; border-color: #8e918f; }
+.account form { display: grid; grid-template-columns: 1fr auto; gap: 6px 8px; margin: 0 0 8px; }
+.account label { grid-column: 1 / -1; font-size: 13px; color: var(--muted); }
+.account input { min-width: 0; height: 34px; box-sizing: border-box; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); font-size: 16px; }
+.account:focus { outline: 0; }
+.account a { color: var(--accent); }
+.account :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.account .sp-actions [data-ac='ask'] { margin-right: auto; }
+#accountName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 /* departure board: a station's next vehicles, full screen */
 .board { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: #0b0d10; color: #ffc14d; }
 .board::backdrop { background: #0b0d10; }
