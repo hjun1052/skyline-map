@@ -97,11 +97,11 @@ export function talk(d: TalkDeps) {
       const box = $<HTMLTextAreaElement>('textarea'), send = $<HTMLButtonElement>('form button');
       if (!box.value.trim()) return;
       void during(async (id, here) => {
-        send.disabled = true;
+        send.disabled = box.readOnly = true; // what is typed meanwhile would be cleared with it
         try {
           await ask('say', { id, text: box.value }); box.value = '';
           const r = await ask<Talk>(`talk/${id}`); if (here()) { now = r; draw(); }
-        } finally { send.disabled = false; }
+        } finally { send.disabled = box.readOnly = false; }
       });
     });
     el.addEventListener('keydown', (e) => {
