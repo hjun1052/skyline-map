@@ -2,9 +2,10 @@
 //   GET  /c/<id>             the map's page, with the city's name and picture for link previews
 //   GET  /city/of/<id>       { name, by, rev, size, … }
 //   GET  /city/file/<rev>, /city/picture/<rev>
-//   GET  /city/mine          the signed-in person's cities (and the reports, for whoever runs the site)
-//   POST /city/save          a form: name, file, picture, and id to replace a city's file
-//   POST /city/rename, /city/delete, /city/settle, /city/block, /city/report   { id, … }
+//   GET  /city/gallery[/<n>] { cities, more }: a page of the gallery, `more` is the next one's <n>
+//   GET  /city/mine          the signed-in person's cities (for whoever runs the site also the reports, and what waits for the gallery)
+//   POST /city/save          a form: name, file, picture, gallery, buildings, population, and id to replace a city's file
+//   POST /city/rename, /city/list, /city/delete, /city/approve, /city/settle, /city/block, /city/report   { id, … }
 import { clientKey, utcDay } from './room-core';
 import { TOKEN_RE, cookie, hash } from './account-core';
 import { SESSION, allowed, fail, json, type AccountEnv } from './account';
@@ -17,7 +18,7 @@ const ip = (req: Request) => req.headers.get('CF-Connecting-IP') ?? 'unknown';
 /** sharing works only with accounts and a place for the files */
 const open = (env: AccountEnv): env is AccountEnv & { CITIES: R2Bucket } => !!env.GOOGLE_CLIENT_ID && !!env.CITIES;
 
-const METHOD = new Map([['of', 'GET'], ['file', 'GET'], ['picture', 'GET'], ['mine', 'GET'], ['save', 'POST'], ['rename', 'POST'], ['delete', 'POST'], ['settle', 'POST'], ['block', 'POST'], ['report', 'POST']]);
+const METHOD = new Map([['of', 'GET'], ['file', 'GET'], ['picture', 'GET'], ['gallery', 'GET'], ['mine', 'GET'], ['save', 'POST'], ['list', 'POST'], ['approve', 'POST'], ['rename', 'POST'], ['delete', 'POST'], ['settle', 'POST'], ['block', 'POST'], ['report', 'POST']]);
 
 export async function city(req: Request, env: CityEnv, url: URL): Promise<Response> {
   try { return await answer(req, env, url); } catch (e) { console.error('city', e); return fail(503, 'busy'); }
@@ -48,6 +49,10 @@ async function answer(req: Request, env: CityEnv, url: URL): Promise<Response> {
     const c = CITY.id.test(arg ?? '') ? await store(env).city(arg) : null;
     return c ? json(c) : fail(404, 'not-found');
   }
+  if (what === 'gallery') {
+    if (arg !== undefined && !/^\d{1,15}$/.test(arg)) return fail(404, 'not-found');
+    return json(await store(env).gallery(arg === undefined ? null : +arg), 200, { 'Cache-Control': 'private, max-age=60' });
+  }
   if (what === 'report') {
     const b = await body(req), reason = typeof b?.reason === 'string' ? b.reason.trim().slice(0, CITY.reason) : '';
     if (!CITY.id.test(String(b?.id)) || !reason) return fail(400, 'invalid');
@@ -59,12 +64,13 @@ async function answer(req: Request, env: CityEnv, url: URL): Promise<Response> {
   if (what === 'mine') { const m = await store(env).mine(key); return m ? json(m) : fail(401, 'signed-out'); }
   if (what === 'save') return save(req, env, key);
   const b = await body(req), id = String(b?.id), name = cityName(b?.name);
-  if (!CITY.id.test(id) || (what === 'rename' && !name)) return fail(400, 'invalid');
-  const r = what === 'rename' ? await store(env).renameCity(key, id, name!) : what === 'delete' ? await store(env).removeCity(key, id) : what === 'block' ? await store(env).block(key, id) : await store(env).settle(key, id);
+  if (!CITY.id.test(id) || (what === 'rename' && !name) || (what === 'list' && typeof b?.on !== 'boolean')) return fail(400, 'invalid');
+  const s = store(env);
+  const r = await (what === 'rename' ? s.renameCity(key, id, name!) : what === 'list' ? s.list(key, id, b!.on as boolean) : what === 'delete' ? s.removeCity(key, id) : what === 'approve' ? s.approve(key, id) : what === 'block' ? s.block(key, id) : s.settle(key, id));
   return r === 'ok' ? json({}) : fail(r === 'signed-out' ? 401 : 404, r);
 }
 
-const body = async (req: Request) => (Number(req.headers.get('Content-Length') ?? Infinity) > 8192 ? null : ((await req.json().catch(() => null)) as { id?: unknown; name?: unknown; reason?: unknown } | null));
+const body = async (req: Request) => (Number(req.headers.get('Content-Length') ?? Infinity) > 8192 ? null : ((await req.json().catch(() => null)) as { id?: unknown; name?: unknown; reason?: unknown; on?: unknown } | null));
 
 async function save(req: Request, env: AccountEnv & { CITIES: R2Bucket }, key: string): Promise<Response> {
   if (Number(req.headers.get('Content-Length') ?? Infinity) > CITY.file + CITY.picture + 8192) return fail(413, 'too-large');
@@ -77,7 +83,9 @@ async function save(req: Request, env: AccountEnv & { CITIES: R2Bucket }, key: s
   const s = await store(env).startCity(key, id as string | null, await clientKey(ip(req), utcDay(Date.now())));
   if (!s.ok) return fail({ 'signed-out': 401, 'not-found': 404, 'no-name': 409, full: 409, today: 429, busy: 429, blocked: 403 }[s.error], s.error);
   await Promise.all([env.CITIES.put(`file/${s.rev}`, file), picture && env.CITIES.put(`picture/${s.rev}`, picture)]);
-  return (await store(env).finishCity(key, s.id, s.rev, id === null, name, file.size, !!picture)) ? json({ id: s.id }) : fail(409, 'gone');
+  const figure = (k: string) => { const v = form!.get(k); return typeof v === 'string' && /^\d{1,8}$/.test(v) ? +v : null; };
+  const about = { listed: form!.get('gallery') === '1', buildings: figure('buildings'), population: figure('population') };
+  return (await store(env).finishCity(key, s.id, s.rev, id === null, name, file.size, !!picture, about)) ? json({ id: s.id }) : fail(409, 'gone');
 }
 
 // ------------------------------------------------------------------ the page of a link

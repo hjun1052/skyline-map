@@ -2,7 +2,7 @@
 // Loaded only when the menu is opened, and only in a build with VITE_ACCOUNTS=1.
 import { t } from './i18n';
 
-export type Me = { signedIn: false } | { signedIn: true; name: string | null };
+export type Me = { signedIn: false } | { signedIn: true; name: string | null; /** what waits for whoever runs the site */ todo?: number };
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
 export async function whoAmI(): Promise<Me> {
@@ -69,7 +69,7 @@ export function openAccount(changed: (me: Me) => void, closed?: () => void) {
   dlg.addEventListener('click', (e) => {
     const act = (e.target as HTMLElement).closest<HTMLElement>('[data-ac]')?.dataset.ac;
     if (act === 'close') dlg.close();
-    else if (act === 'cities') { closed = undefined; dlg.close(); void import('./share-ui').then((m) => m.openMine()); }
+    else if (act === 'cities') { closed = undefined; dlg.close(); void import('./share-ui').then((m) => m.openMine(() => void whoAmI().then(changed, () => {}))); }
     // a window of its own keeps the open city; where windows are blocked, this tab goes to Google and comes back to the start page
     else if (act === 'google') { say(''); if (!window.open('/account/login', 'account', 'popup,width=480,height=680')) location.assign('/account/login'); }
     else if (act === 'logout') void send('logout');

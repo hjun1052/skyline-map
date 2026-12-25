@@ -20,13 +20,14 @@ Room to grow: with 200,000 accounts and 400,000 sessions every query uses an ind
 
 ## Shared cities
 
-"Share this city" in the menu packs the open city in the browser (`src/skycity.ts`), uploads it and gives a link, `/c/<id>`. Whoever opens it needs no account. Nothing is listed; the id has 60 random bits.
+"Share this city" in the menu packs the open city in the browser (`src/skycity.ts`), uploads it and gives a link, `/c/<id>`. Whoever opens it needs no account. The id has 60 random bits, and nothing is listed unless its owner wants it to be (see "The gallery").
 
 - **The file.** A .cslmap is 20 MB of XML; packed it is about 2 MB, over half of it terrain. Positions are kept to the centimetre, everything else exactly (widths and speeds to four decimals). A .vellummap or .cmm is packed the same way, from what the app reads out of it, so nothing else in those files goes along. What the save adds goes along as a .skysave, made for the packed map. If ticked, 64 pictures of the whole city from above go along too (`whole` in `street/satellite.ts`: 512 pixels for 2.4 km each, one time of day, about 4 MB), so that visitors without the game have a satellite map; they are only shown when each is a WebP of 512 by 512. Models are never uploaded. `unpackMap` refuses a file that doesn't add up, or says what the game can't make (a road of 20,000 km in a few bytes would fill the memory of whoever opens it, thousands of roads on one spot, or lines with tens of thousands of stops, would keep their browser busy for minutes).
 - **Where it is.** Files are in R2 (`file/<rev>`, `picture/<rev>`), the list of cities in the `Accounts` object. A `rev` names one uploaded file; every one is either a city's or in the `trash` table, which an alarm empties. A new upload starts in the trash (due in an hour) and leaves it when it is complete, so nothing broken stays behind.
 - **Limits** (`CITY` in `worker/city-core.ts`): 12 MB a file, 20 cities and 10 uploads a day per person, 20 uploads a day from one internet address, 200 a day and 100 GB in all. Uploads are counted by Google's id, so deleting the account and signing in again gives no new ones; that id and a hash of the address are kept for a day. Files, pictures and the other requests are limited to 60 a minute per address each (an IPv6 /64), and 600 per IPv6 /48.
 - **Strangers' files.** They are served as downloads with `nosniff` and a `sandbox` policy, never as a page, and browsers get them only for the map's own page (`Sec-Fetch-Site`), so other sites can't use this as a place to host files or pictures. The page of a link gets a Content-Security-Policy that runs the site's own scripts only; Google Analytics isn't loaded there. Names are escaped where they are drawn.
-- **Reports.** Anyone can report a city. The first ten and the newest ten reports of each are kept, the city reported last is on top. Nothing tells you of a new one: look now and then. Whoever's account id is in the `ADMIN` variable sees them under "Your cities" and can take cities down, or block the person: that deletes all their cities and keeps Google's id for them in `blocked`, so a new account doesn't help. To lift a block, delete the row there. The id: Cloudflare dashboard, the Worker, Durable Objects, `Accounts`, Data Studio, `SELECT id FROM account WHERE name = '…'`.
+- **The gallery** (`src/gallery.ts`) is a part of the start page, "Cities people shared", hidden while it is empty. A city is in it when its owner ticks "Show it on the start page" (`city.listed`) and the owner is in `trusted`. Whoever runs the site puts them there by approving one of their cities under "Your cities": a stranger's picture never appears on the start page unseen. What an approved person adds or changes later shows at once; "Block" ends that too. "Decline" takes one city out, its link still works. The newest city is first, by when it was first shared, so nobody gets to the top by switching it off and on. The population and the number of buildings are what the browser said and aren't checked.
+- **Reports.** Anyone can report a city. The first ten and the newest ten reports of each are kept, the city reported last is on top. The report is in the menu, in the corner of a shared city's map and under each city of the gallery. How many reports and cities wait is shown behind your nickname in the menu; nothing else tells you, so look now and then. Whoever's account id is in the `ADMIN` variable sees them under "Your cities" and can take cities down, or block the person: that deletes all their cities and keeps Google's id for them in `blocked`, so a new account doesn't help. To lift a block, delete the row there. The id: Cloudflare dashboard, the Worker, Durable Objects, `Accounts`, Data Studio, `SELECT id FROM account WHERE name = '…'`.
 
 | File | What it does |
 |---|---|
@@ -69,12 +70,12 @@ R2 prices from [Cloudflare's page](https://developers.cloudflare.com/r2/pricing/
 
 The `v2` migration adds a Durable Object class. Cloudflare refuses to roll back to a version from before such a change, even with accounts switched off: to undo something, deploy a new version with the change taken out.
 
-## Before likes or a gallery build on this
+## Before likes or comments build on this
 
 - **Never serve an uploaded file as a page of this address.** Requests that change an account are trusted when they come from our own pages, so an uploaded HTML or SVG file shown here could act for whoever opens it.
 - `Accounts.remove` has to delete everything that belongs to the account, also in other storage.
-- Link things to the account's `id`, never to the nickname: a deleted account's nickname is free again at once. Once nicknames are public, keep released ones back for a while.
-- `CREATE TABLE IF NOT EXISTS` doesn't change a table that exists: the first new column needs an `ALTER TABLE`.
+- Link things to the account's `id`, never to the nickname: a deleted account's nickname is free again at once. Someone else can take it, but gets none of its cities, and has to be approved for the gallery anew.
+- `CREATE TABLE IF NOT EXISTS` doesn't change a table that exists: a new column also needs an `ALTER TABLE`, as for the gallery in `CityStore`.
 - If the one object gets busy, let the signed session cookie carry the account id, or split sessions over several objects by their hash.
 
 ## Trying it locally
