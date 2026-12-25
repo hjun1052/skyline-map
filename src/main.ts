@@ -189,7 +189,13 @@ let loadT0 = 0;
 worker.onmessage = (e) => {
   const m = e.data;
   if (m.type === 'progress') { $('loadingStep').textContent = t(m.step) + '…'; $('loadingBar').style.width = m.pct + '%'; }
-  else if (m.type === 'error') { const lost = !!arriving; parsing = false; pending = null; arriving = null; for (const no of packed.values()) no(null); packed.clear(); $('loading').hidden = true; toast(t('Could not open map: {err}', { err: m.key ? t(m.key, m.params) : m.message })); if (lost) stay(); else if (!state.city) startPage(); goOn(); }
+  else if (m.type === 'error') {
+    const lost = !!arriving; parsing = false; pending = null; arriving = null; for (const no of packed.values()) no(null); packed.clear(); $('loading').hidden = true;
+    if (!after) document.body.classList.remove('g-opening');
+    if (atGallery()) return; // its reader went back to the gallery meanwhile
+    toast(t('Could not open map: {err}', { err: m.key ? t(m.key, m.params) : m.message }));
+    if (after) goOn(); else if (lost) stay(); else if (!state.city) startPage();
+  }
   else if (m.type === 'city') { parsing = false; showCity(m.city as BuiltCity); goOn(); }
   else if (m.type === 'route') { if (!schem.onRoute(m)) dir.onResult(m); }
   else if (m.type === 'schematic') schem.onMessage(m);
@@ -257,6 +263,8 @@ async function openSample() {
 let parsing = false, fetching: AbortController | null = null, target: string | null = null, after: SharedCity | string | null = null;
 /** a city chosen while another was being read: that one is finished first, so that the page and the worker have the same one */
 function goOn() { const c = after; after = null; if (c) void openShared(c, true); }
+/** its reader went elsewhere. One that is being read already still becomes the open map, behind the gallery */
+function giveUp() { if (!target) return; fetching?.abort(); target = null; after = null; document.body.classList.remove('g-opening'); $('loading').hidden = true; }
 /** a shared city couldn't be opened: the one before stays */
 function stay() {
   target = null; document.body.classList.remove('g-opening');
@@ -268,9 +276,10 @@ async function openShared(c: SharedCity | string, waited = false) {
   target = id;
   // one that waited has its panel already, or its reader went on to the list
   if (typeof c !== 'string' && !waited) { document.body.classList.add('g-opening'); void galleryUi().then((g) => { if (target === id) g.about(c, true, 'peek'); }); }
+  $('welcome').hidden = true; $('loading').hidden = false; $('loadingTitle').textContent = t('Shared city');
   if (parsing) { after = c; return; }
   fetching?.abort(); const { signal } = fetching = new AbortController();
-  $('welcome').hidden = true; $('loading').hidden = false; $('loadingTitle').textContent = t('Shared city'); $('loadingStep').textContent = t('Downloading…'); $('loadingBar').style.width = '1%';
+  $('loadingStep').textContent = t('Downloading…'); $('loadingBar').style.width = '1%';
   try {
     const { city, map: file, save, above } = await shareUi().then((m) => m.fetchShared(id, signal));
     if (signal.aborted || LINK.exec(location.pathname)?.[1] !== id) return; // another map was opened meanwhile
@@ -291,7 +300,7 @@ async function openLocal(file: string) {
 }
 
 function showCity(city: BuiltCity) {
-  shared = arriving; arriving = null; target = null; document.body.classList.remove('g-opening');
+  shared = arriving; arriving = null; if (!after) { target = null; document.body.classList.remove('g-opening'); }
   if (shared) city.meta.name = shared.city.name; // it may have been renamed since
   if (nav.isActive()) nav.stop();
   if (reach.isActive()) reach.close();
@@ -327,7 +336,7 @@ function showCity(city: BuiltCity) {
   if (!hashOk) map.fitBounds([sw, ne], { padding: beside ? { top: 70, bottom: 40, left: 60, right: 456 } : 40, duration: document.body.dataset.loadedOnce ? 800 : 0 });
   document.body.dataset.loadedOnce = '1';
 
-  $('welcome').hidden = true; $('loading').hidden = true;
+  $('welcome').hidden = !atGallery(); $('startBack').hidden = false; $('loading').hidden = true;
   for (const id of ['topbar', 'layerSwitch', 'controls', 'dirFab']) $(id).hidden = false;
   $('cityChip').textContent = city.meta.name;
   cityTexts(city);
@@ -339,7 +348,7 @@ function showCity(city: BuiltCity) {
   void pricing.attach(city);
   schem.reset();
   $('galleryChip').hidden = !shared;
-  if (shared) { const c = shared.city; void galleryUi().then((g) => { if (shared?.city === c) g.opened(c); }); } else closeCity();
+  if (shared) { const c = shared.city; void galleryUi().then((g) => { if (shared?.city === c && !target) g.opened(c); }); } else closeCity();
   if (!shared || !$('panel').hidden) closePanel();
   state.recentId = null;
   if (pending) {
@@ -356,7 +365,7 @@ function showCity(city: BuiltCity) {
 
 function cityTexts(city: BuiltCity) {
   ($('search') as HTMLInputElement).placeholder = t('Search {city}', { city: city.meta.name });
-  document.title = `${city.meta.name} · Skyline Map`;
+  if (!atGallery()) document.title = `${city.meta.name} · Skyline Map`;
 }
 
 // ------------------------------------------------------------------ welcome screen
@@ -576,7 +585,7 @@ function startPage() {
   if (atGallery()) document.title = `${t('Cities people shared')} · Skyline Map`;
   if (ACCOUNTS) showGallery().catch(() => {});
 }
-function goGallery() { if (!atGallery()) history.pushState(null, '', '/gallery'); openStart(); }
+function goGallery() { giveUp(); if (!atGallery()) history.pushState(null, '', '/gallery'); openStart(); }
 /** from the start page back to the open map */
 function closeStart() {
   $('welcome').hidden = true;
@@ -585,9 +594,12 @@ function closeStart() {
 }
 if (GUARDED) window.addEventListener('popstate', () => {
   const id = LINK.exec(location.pathname)?.[1];
-  if (atGallery()) openStart();
-  else if (id && id !== (target ?? shared?.city.id)) void openShared(cities?.find(id) ?? id);
-  else if (state.city) closeStart();
+  if (id && id === target) return;
+  const here = !!shared && !parsing && id === shared.city.id;
+  if (id && !here) { void openShared(cities?.find(id) ?? id); return; }
+  if (target && here) cities?.opened(shared!.city);
+  giveUp();
+  if (atGallery() || !state.city) openStart(); else closeStart();
 });
 $('galleryChip').onclick = () => { if (!$('cityPanel').hidden) closeCity(); else if (shared) cities?.about(shared.city, false, 'half'); };
 if (!$('welcome').hidden) startPage();
