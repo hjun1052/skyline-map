@@ -125,7 +125,9 @@ console.log('the list');
 for (const [raw, want] of [['  Seorang \n City ', 'Seorang City'], ['서랑시 🏙️', '서랑시 🏙️'], ['a\u202eb', 'ab'], ['', null], ['   ', null], ['...', null], ['x'.repeat(61), null], [7, null], [['a'], null], ['<b>', '<b>']] as const) ok(cityName(raw) === want, `city name ${JSON.stringify(raw)}`);
 const sqlOf = (db: DatabaseSync) => (q: string, ...v: (string | number | null)[]) => db.prepare(q).all(...v) as Record<string, unknown>[];
 {
-  const sql = sqlOf(new DatabaseSync(':memory:')), t = 1_800_000_000_000, a = new AccountStore(sql), s = new CityStore(sql);
+  const sql = sqlOf(new DatabaseSync(':memory:'));
+  sql('CREATE TABLE upload (account TEXT NOT NULL, at INTEGER NOT NULL)'); sql('CREATE INDEX upload_at ON upload (at)'); // as an earlier version left it: uploads work all the same
+  const t = 1_800_000_000_000, a = new AccountStore(sql), s = new CityStore(sql);
   const person = (g: string, name: string | null, at = t) => { a.signIn(g, 's' + g, at); if (name) a.rename('s' + g, name, at); return a.who('s' + g, at)!; };
   const mina = person('1', 'Mina'), joon = person('2', 'Joon'), none = person('3', null);
   /** each person from an address of their own, unless said otherwise */
@@ -169,7 +171,7 @@ const sqlOf = (db: DatabaseSync) => (q: string, ...v: (string | number | null)[]
     ok(done === CITY.perAccountDay, 'the same person under a new account has no more uploads that day');
     let same = 0; for (let i = 0; i < 5; i++) { const q = person(`q${i}`, `Q${i}`, day4); for (let k = 0; k < CITY.perAccountDay; k++) same += +start(q, null, day4, 'one address').ok; }
     ok(same === CITY.perClientDay, 'nor do many accounts at one address');
-    s.gone(s.due(Infinity)); ok(s.nextDue() === day4 + 86_400_000, 'what is kept to count uploads is cleared away after a day'); s.forget(day4 + 86_400_000); ok(!sql('SELECT * FROM upload').length && s.nextDue() === null, 'all of it');
+    s.gone(s.due(Infinity)); ok(s.nextDue() === day4 + 86_400_000, 'what is kept to count uploads is cleared away after a day'); s.forget(day4 + 86_400_000); ok(!sql('SELECT * FROM sent').length && s.nextDue() === null, 'all of it');
     const bad = person('6', 'Bad', day4), b1 = up(bad, null, day4)!, b2 = up(bad, null, day4)!;
     ok(!s.block(b1.id, day4, bad.id) && !s.block(newId(), day4) && s.get(b1.id), 'whoever runs the site can\'t block themselves');
     ok(s.block(b1.id, day4) && !s.get(b1.id) && !s.get(b2.id) && s.due(day4).length === 2, 'a blocked person loses all their cities');

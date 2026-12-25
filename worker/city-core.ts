@@ -36,8 +36,9 @@ export class CityStore {
     sql('CREATE TABLE IF NOT EXISTS trash (rev TEXT PRIMARY KEY, due INTEGER NOT NULL)');
     sql('CREATE INDEX IF NOT EXISTS trash_due ON trash (due)');
     // by Google's id, which stays the same when someone deletes the account and signs in again; `client` is a hash of the address
-    sql('CREATE TABLE IF NOT EXISTS upload (google TEXT NOT NULL, client TEXT NOT NULL, at INTEGER NOT NULL)');
-    sql('CREATE INDEX IF NOT EXISTS upload_at ON upload (at)');
+    sql('DROP TABLE IF EXISTS upload'); // the same by account id, before 2026-12-25: a day's counts at most
+    sql('CREATE TABLE IF NOT EXISTS sent (google TEXT NOT NULL, client TEXT NOT NULL, at INTEGER NOT NULL)');
+    sql('CREATE INDEX IF NOT EXISTS sent_at ON sent (at)');
     sql('CREATE TABLE IF NOT EXISTS blocked (google TEXT PRIMARY KEY, at INTEGER NOT NULL)');
     sql('CREATE TABLE IF NOT EXISTS report (city TEXT NOT NULL, reason TEXT NOT NULL, at INTEGER NOT NULL)');
     sql('CREATE INDEX IF NOT EXISTS report_city ON report (city)');
@@ -56,10 +57,10 @@ export class CityStore {
     if (id !== null && !this.own(account.id, id)) return no('not-found');
     if (id === null && this.count('SELECT COUNT(*) AS n FROM city WHERE account = ?', account.id) >= CITY.perAccount) return no('full');
     this.forget(now);
-    if (this.count('SELECT COUNT(*) AS n FROM upload WHERE google = ?', google) >= CITY.perAccountDay || this.count('SELECT COUNT(*) AS n FROM upload WHERE client = ?', client) >= CITY.perClientDay) return no('today');
-    if (this.count('SELECT COUNT(*) AS n FROM upload') >= CITY.perDay || this.count('SELECT COALESCE(SUM(size), 0) AS n FROM city') >= CITY.total) return no('busy');
+    if (this.count('SELECT COUNT(*) AS n FROM sent WHERE google = ?', google) >= CITY.perAccountDay || this.count('SELECT COUNT(*) AS n FROM sent WHERE client = ?', client) >= CITY.perClientDay) return no('today');
+    if (this.count('SELECT COUNT(*) AS n FROM sent') >= CITY.perDay || this.count('SELECT COALESCE(SUM(size), 0) AS n FROM city') >= CITY.total) return no('busy');
     const rev = newRev();
-    this.sql('INSERT INTO upload (google, client, at) VALUES (?, ?, ?)', google, client, now);
+    this.sql('INSERT INTO sent (google, client, at) VALUES (?, ?, ?)', google, client, now);
     this.sql('INSERT INTO trash (rev, due) VALUES (?, ?)', rev, now + HOUR);
     return { ok: true, id: id ?? newId(), rev };
   }
@@ -131,7 +132,7 @@ export class CityStore {
   due = (now: number): string[] => this.sql('SELECT rev FROM trash WHERE due <= ? ORDER BY due LIMIT 400', now).map((r) => r.rev as string);
   gone(revs: string[]) { for (const r of revs) this.sql('DELETE FROM trash WHERE rev = ?', r); }
   /** uploads count for a day */
-  forget(now: number) { this.sql('DELETE FROM upload WHERE at <= ?', now - DAY); }
+  forget(now: number) { this.sql('DELETE FROM sent WHERE at <= ?', now - DAY); }
   /** when there is something to clear away next */
-  nextDue = (): number | null => (this.sql('SELECT MIN(n) AS n FROM (SELECT MIN(due) AS n FROM trash UNION ALL SELECT MIN(at) + ? FROM upload)', DAY)[0].n as number | null);
+  nextDue = (): number | null => (this.sql('SELECT MIN(n) AS n FROM (SELECT MIN(due) AS n FROM trash UNION ALL SELECT MIN(at) + ? FROM sent)', DAY)[0].n as number | null);
 }
