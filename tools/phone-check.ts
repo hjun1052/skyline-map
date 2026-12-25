@@ -224,7 +224,7 @@ async function unit() {
     await tick(); await tick();
     ok(sent.length === 0, 'a hello with an unusable public key is ignored');
     await s.receive(await seal(key, Dir.ToDesktop, jsonMsg(T.Hello, { offset: 0, pub: id })));
-    await tick(); await tick();
+    for (let i = 0; i < 300 && sent.length < 2; i++) await tick(); // the encryption takes longer on a busy computer
     ok(sent.length >= 2, 'a hello from the phone starts the transfer');
   }
   // the desktop sends only to the phone the user confirmed

@@ -79,7 +79,11 @@ for (const f of ['tools/fixtures/seorang.vellummap', 'tools/fixtures/local/match
   const there = { x: -8000, y: 0, z: 0 }, back = { x: 8000, y: 0, z: 0 }, type = { ...[...c.segTypes.values()][0] };
   const wild: Record<string, Partial<CityData>> = {
     'a node off the map': { nodes: new Map([node(1, 1e6)]) }, 'a node in the sky': { nodes: new Map([node(1, 0, 9000)]) }, 'a road off the map': roads(1, [there, { x: 1e7, y: 0, z: 0 }]), 'a road without end': roads(1, Array.from({ length: 3000 }, (_, i) => (i % 2 ? there : back))),
-    'a node with 100 roads': roads(100, [there, back]), 'a mountain of 9 km': { height: new Float32Array([9000]) }, 'water below nothing': { water: new Float32Array([-5]) }, 'a sea in the sky': { seaLevel: 9000 },
+    'a node with 100 roads': roads(100, [there, back]),
+    // each on its own two nodes, all on the same 20 metres: every road would be compared with every other
+    'thousands of roads on one spot': { nodes: new Map(Array.from({ length: 12_000 }, (_, i) => node(i + 1, (i % 2) * 20))), segs: Array.from({ length: 6000 }, (_, i) => ({ ...seg, id: i + 1, sn: 2 * i + 1, en: 2 * i + 2, pts: [{ x: 0, y: 0, z: 0 }, { x: 20, y: 0, z: 0 }] })) },
+    'bent roads with one middle': { segs: Array.from({ length: 6000 }, (_, i) => { const x = i - 3000; return { ...seg, id: i + 1, sn: 2 * i + 1, en: 2 * i + 2, pts: [{ x, y: 0, z: x }, { x: x * 2, y: 0, z: 3000 }, { x: -x, y: 0, z: -x }] }; }) },
+    'thousands of buildings on one spot': { buildings: Array.from({ length: 6000 }, (_, i) => ({ ...c.buildings[0], id: i + 1 })) }, '2,000 lines': { transports: Array(2000).fill(c.transports[0]) }, 'a mountain of 9 km': { height: new Float32Array([9000]) }, 'water below nothing': { water: new Float32Array([-5]) }, 'a sea in the sky': { seaLevel: 9000 },
     'more buildings than any game': { buildings: Array.from({ length: 262_145 }, (_, i) => ({ ...c.buildings[0], id: i + 1, pts: [] })) }, 'a road of 1,000 lanes': { segTypes: new Map([[type.name, { ...type, lanes: Array(1000).fill(type.lanes[0]) }]]) },
   };
   ok((await unpackMap(await packMap({ ...tiny, ...roads(60, [there, back]) }))).segs.length === 60, 'a plain city of long roads works');

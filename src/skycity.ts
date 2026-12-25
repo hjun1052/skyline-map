@@ -106,18 +106,31 @@ const MAX_SIDE = 2048;
 
 /** What the game could never make is refused: a few bytes that say "a road of 20,000 km" would fill the memory of whoever
  *  opens the link. The map is 17 km wide and up to 1 km high; a large city has 2,500 km of roads, up to 6 of them at a node.
- *  The game itself stops at 32,768 nodes, 36,864 roads and 49,152 buildings; mods raise that a few times. */
-const FAR = 12_000, LOW = -1200, HIGH = 2500, ROADS = 20_000_000, AT_NODE = 64, THINGS = 262_144, LANES = 128;
+ *  The game itself stops at 32,768 nodes, 36,864 roads and 49,152 buildings; mods raise that a few times.
+ *  Neighbours are looked for all over the app, so thousands of things on one spot would take minutes: what is limited is the
+ *  number of pairs in the same square of 64 m, over the whole map. A large city has under 1 million. */
+const FAR = 12_000, LOW = -1200, HIGH = 2500, ROADS = 20_000_000, AT_NODE = 64, THINGS = 262_144, LANES = 128, LISTED = 1024, CELL = 64, PAIRS = 4_000_000;
 function plausible(c: CityData): CityData {
   const at = (p: Vec3) => { if (!(Math.abs(p.x) <= FAR && Math.abs(p.z) <= FAR && p.y >= LOW && p.y <= HIGH)) throw new Error('off the map'); };
-  if (Math.max(c.nodes.size, c.segs.length, c.buildings.length, c.transports.length, c.segTypes.size) > THINGS || [...c.segTypes.values()].some((s) => s.lanes.length > LANES)) throw new Error('too many');
+  if (Math.max(c.nodes.size, c.segs.length, c.buildings.length, c.segTypes.size) > THINGS || Math.max(c.transports.length, c.districts.length, c.parks.length) > LISTED || [...c.segTypes.values()].some((s) => s.lanes.length > LANES)) throw new Error('too many');
   c.nodes.forEach(at); c.districts.forEach(at); c.parks.forEach(at); for (const b of c.buildings) b.pts.forEach(at);
+  const crowd = () => { const n = new Map<number, number>(); let pairs = 0; return (x: number, z: number) => { const k = Math.floor(x / CELL) * 1024 + Math.floor(z / CELL), m = (n.get(k) ?? 0) + 1; if ((pairs += m) > PAIRS) throw new Error('too crowded'); n.set(k, m); }; };
+  const built = crowd(), joined = crowd(), road = crowd(), middle = crowd();
+  for (const b of c.buildings) if (b.pts.length) built(b.pts[0].x, b.pts[0].z);
+  c.nodes.forEach((n) => joined(n.x, n.z));
   let length = 0; const ends = new Map<number, number>();
   for (const s of c.segs) {
-    s.pts.forEach((p, i) => { at(p); if (i) length += Math.hypot(p.x - s.pts[i - 1].x, p.z - s.pts[i - 1].z); });
+    s.pts.forEach((p, i) => {
+      at(p); if (!i) return;
+      const a = s.pts[i - 1], d = Math.hypot(p.x - a.x, p.z - a.z), n = Math.ceil(d / CELL) || 1;
+      if ((length += d) > ROADS) throw new Error('too long');
+      for (let k = 0; k < n; k++) road(a.x + (p.x - a.x) * (k + 0.5) / n, a.z + (p.z - a.z) * (k + 0.5) / n);
+    });
+    // halfway between its ends, which a bent road needn't pass
+    if (s.pts.length) { const a = s.pts[0], b = s.pts[s.pts.length - 1]; middle((a.x + b.x) / 2, (a.z + b.z) / 2); }
     for (const n of [s.sn, s.en]) { const k = (ends.get(n) ?? 0) + 1; if (k > AT_NODE) throw new Error('too many roads at a node'); ends.set(n, k); }
   }
-  if (length > ROADS || !(Math.abs(c.seaLevel) <= HIGH) || !c.height.every((v) => v >= LOW && v <= HIGH) || !c.water.every((v) => v >= 0 && v <= HIGH)) throw new Error('not a city of this game');
+  if (!(Math.abs(c.seaLevel) <= HIGH) || !c.height.every((v) => v >= LOW && v <= HIGH) || !c.water.every((v) => v >= 0 && v <= HIGH)) throw new Error('not a city of this game');
   return c;
 }
 
