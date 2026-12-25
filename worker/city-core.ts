@@ -135,9 +135,10 @@ export class CityStore {
     return this.sql(`${CityStore.ROW} WHERE city.listed = 1 AND city.account NOT IN (SELECT account FROM trusted) ORDER BY city.rowid LIMIT 50`).map(this.city);
   }
   /** this city was looked at: it and what its owner adds later are shown */
+  trust(account: string) { this.sql('INSERT OR IGNORE INTO trusted (account) VALUES (?)', account); }
   approve(id: string): boolean {
     const account = this.sql('SELECT account FROM city WHERE id = ? AND listed = 1', id)[0]?.account as string | undefined;
-    if (account) this.sql('INSERT OR IGNORE INTO trusted (account) VALUES (?)', account);
+    if (account) this.trust(account);
     return !!account;
   }
   /** `account` null: whoever runs the site takes it down */

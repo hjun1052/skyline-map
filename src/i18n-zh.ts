@@ -1444,4 +1444,7 @@ export const ZH: Record<string, string> = {
   "People can comment on it": "允许评论",
   "Nobody sees the comments any more. They come back when you switch this on again.": "现在没有人能看到评论。重新开启后会恢复显示。",
   "All cities and comments of this person are deleted, and they can't share, like or comment again, even after deleting the account. This can't be undone here.": "此人的所有城市和评论都会被删除，即使注销账号也不能再分享、点赞或评论。此处无法撤销。",
+  "This city is shared": "此城市已分享",
+  "Update it with this map": "用当前地图更新",
+  "Make another link": "另建一个链接",
 };

@@ -1436,4 +1436,7 @@ export const RU: Record<string, string> = {
   "People can comment on it": "Разрешить комментарии",
   "Nobody sees the comments any more. They come back when you switch this on again.": "Комментарии больше никто не видит. Они вернутся, если включить их снова.",
   "All cities and comments of this person are deleted, and they can't share, like or comment again, even after deleting the account. This can't be undone here.": "Все города и комментарии этого человека будут удалены, и он больше не сможет делиться, ставить отметки и писать комментарии, даже удалив аккаунт. Здесь это нельзя отменить.",
+  "This city is shared": "Этот город уже опубликован",
+  "Update it with this map": "Обновить этой картой",
+  "Make another link": "Создать ещё одну ссылку",
 };

@@ -251,7 +251,8 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
   const CITIES = { get: async (k: string) => (r2.has(k) ? { body: r2.get(k), size: r2.get(k)!.length } : null), put: async (k: string, v: Blob) => { if (r2Down) throw new Error('R2 is down'); r2.set(k, new Uint8Array(await v.arrayBuffer())); }, delete: async (ks: string[]) => { if (r2Down) throw new Error('R2 is down'); ks.forEach((k) => r2.delete(k)); } };
   const sql = sqlOf(new DatabaseSync(':memory:')), people = new AccountStore(sql), html = readFileSync('index.html', 'utf8'), base = 'http://localhost';
   const env: Record<string, unknown> = { GOOGLE_CLIENT_ID: 'x', CITIES, ACCOUNTS: { idFromName: () => '', get: () => store }, ASSETS: { fetch: async (r: Request) => (new URL(r.url).pathname === '/' ? new Response(html) : new Response('no such page', { status: 404 })) } };
-  const store = new Accounts({ storage: { sql: { exec: (q: string, ...v: []) => { const rows = sql(q, ...v); return { toArray: () => rows }; } }, setAlarm: async (t: number) => { alarm = t; } } }, env);
+  const restart = () => new Accounts({ storage: { sql: { exec: (q: string, ...v: []) => { const rows = sql(q, ...v); return { toArray: () => rows }; } }, setAlarm: async (t: number) => { alarm = t; } } }, env);
+  const store = restart();
   const person = async (g: string, name?: string) => { const s = random(), k = await hash('session', s); people.signIn(g, k, Date.now()); if (name) people.rename(k, name, Date.now()); return { cookie: `__Host-session=${s}`, key: k, id: people.who(k, Date.now())!.id }; };
   const send = async (path: string, who?: { cookie: string }, init: { body?: BodyInit; origin?: string; method?: string; length?: string; site?: string; ip?: string } = {}, more: object = {}): Promise<Response> => {
     const body = init.body === undefined ? undefined : new Response(init.body), type = body?.headers.get('Content-Type'), bytes = body && new Uint8Array(await body.arrayBuffer()), url = new URL(base + path);
@@ -298,6 +299,7 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
       ['switching comments off', await post('comments', mina, { id, on: false }), 200], ['writing then', await post('say', joon, { id, text: 'x' }), 409], ['and on', await post('comments', mina, { id, on: true }), 200], ['reporting one, signed out', await post('report', undefined, { comment: c, reason: 'x' }), 200], ['one that isn\'t there', await post('report', undefined, { comment: 999, reason: 'x' }), 404],
     ] as [string, Response, number][]) ok(r.status === status, `${what}: ${r.status}, expected ${status}`);
     env.ADMIN = none.id;
+    { const s = new CityStore(sql); ok(!s.isTrusted(none.id), 'not trusted yet'); restart(); ok(s.isTrusted(none.id) && !s.isTrusted(joon.id), 'whoever runs the site needs no look at their own cities'); }
     const all = (await (await send('/city/mine', none)).json()) as { comments: { comment: number }[] }; ok(all.comments[0].comment === c && !('comments' in (await (await send('/city/mine', mina)).json())) && store.me(none.key)!.todo === 1, 'whoever runs the site sees reported comments, nobody else');
     ok((await post('settle', none, { comment: c })).status === 200 && store.me(none.key)!.todo === 0 && (await post('delete', mina, { comment: c })).status === 200 && !(await talk()).comments.length, 'settled; and whoever shared the city deletes it'); delete env.ADMIN;
     await post('say', joon, { id, text: 'x' });

@@ -1436,4 +1436,7 @@ export const KO: Record<string, string> = {
   "People can comment on it": "댓글 받기",
   "Nobody sees the comments any more. They come back when you switch this on again.": "이제 아무에게도 댓글이 보이지 않아요. 다시 켜면 돌아와요.",
   "All cities and comments of this person are deleted, and they can't share, like or comment again, even after deleting the account. This can't be undone here.": "이 사람이 공유한 도시와 댓글이 모두 삭제되고, 계정을 지웠다 다시 만들어도 공유, 좋아요, 댓글을 할 수 없어요. 여기서는 되돌릴 수 없어요.",
+  "This city is shared": "이 도시는 공유 중이에요",
+  "Update it with this map": "지금 지도로 바꾸기",
+  "Make another link": "새 링크 만들기",
 };

@@ -225,7 +225,7 @@ page = head(title, desc, url, SITE + '/og-image.jpg', ld, 'website') + '''
       <p>The site is delivered by Cloudflare, which also counts page views and measures how fast pages load, whatever you chose above. Its small script sets no cookies and stores nothing in your browser. It shows us totals only: which pages were opened, from which site and country, and with what kind of device, browser and operating system. See <a href="https://www.cloudflare.com/web-analytics/" rel="noopener">Cloudflare Web Analytics</a>.</p>
 ''' + ACCOUNTS_EN + '''
       <h2>Other things kept in your browser</h2>
-      <p>Your language, map options, the prices you set for tolls and fares, and your cookie choice are saved in your browser's own storage so they are there next time. They stay on your device and are never sent to us.</p>
+      <p>Your language, map options, the prices you set for tolls and fares, which link you made for which city, and your cookie choice are saved in your browser's own storage so they are there next time. They stay on your device and are never sent to us.</p>
 
       <h2>Change your choice</h2>
       <p>You can change your mind at any time. Declining after accepting turns analytics off and deletes its cookies.</p>

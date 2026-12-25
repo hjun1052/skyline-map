@@ -43,6 +43,8 @@ export class Accounts extends DurableObject<AccountEnv> {
 
   // shared cities (city.ts)
   private cities = new CityStore((q, ...v) => this.ctx.storage.sql.exec(q, ...v).toArray());
+  // whoever runs the site doesn't wait for their own look
+  constructor(ctx: DurableObjectState, env: AccountEnv) { super(ctx, env); if (env.ADMIN) this.cities.trust(env.ADMIN); }
   city(id: string): City | null { return this.cities.get(id); }
   /** who is signed in; for whoever runs the site also how much waits for them */
   me(session: string): { name: string | null; todo?: number } | null {
