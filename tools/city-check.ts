@@ -14,6 +14,7 @@ import { packCity, packMap, SQUARE_PX, SQUARES, unpackCity, unpackMap } from '..
 import { WHOLE } from '../src/street/satellite';
 import { AccountStore, hash, random } from '../worker/account-core';
 import { CITY, CityStore, cityName, newId, newRev } from '../worker/city-core';
+import { TALK, commentText } from '../worker/talk-core';
 
 const ok = (c: unknown, what: string) => { if (!c) { console.error(`✗ ${what}`); process.exitCode = 1; } };
 const throws = async (f: () => Promise<unknown>) => { try { await f(); return false; } catch { return true; } };
@@ -130,7 +131,7 @@ const sqlOf = (db: DatabaseSync) => (q: string, ...v: (string | number | null)[]
   sql('CREATE TABLE city (id TEXT PRIMARY KEY, account TEXT NOT NULL, name TEXT NOT NULL, rev TEXT NOT NULL, size INTEGER NOT NULL, picture INTEGER NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL)'); // so are cities shared before there was a gallery
   sql("INSERT INTO city VALUES ('0123456789', 'gone', 'Old', 'r', 1, 1, 1, 1)");
   const t = 1_800_000_000_000, a = new AccountStore(sql), s = new CityStore(sql); new CityStore(sql);
-  { const [o] = sql('SELECT * FROM city'); ok(o.name === 'Old' && o.listed === 0 && o.population === null, 'a city from before the gallery is kept, and not in it'); sql('DELETE FROM city'); }
+  { const [o] = sql('SELECT * FROM city'); ok(o.name === 'Old' && o.listed === 0 && o.population === null && o.talk === 1, 'a city from before the gallery is kept, and not in it; people can comment on it'); sql('DELETE FROM city'); }
   const person = (g: string, name: string | null, at = t) => { a.signIn(g, 's' + g, at); if (name) a.rename('s' + g, name, at); return a.who('s' + g, at)!; };
   const mina = person('1', 'Mina'), joon = person('2', 'Joon'), none = person('3', null);
   /** each person from an address of their own, unless said otherwise */
@@ -199,10 +200,47 @@ const sqlOf = (db: DatabaseSync) => (q: string, ...v: (string | number | null)[]
     for (let p = s.gallery(null); ; p = s.gallery(p.more)) { names.push(...p.cities.map((c) => c.name)); if (p.more === null) break; }
     ok(names.join() === Array.from({ length: 15 }, (_, i) => `M${14 - i}`).join() && s.gallery(null).cities.length === CITY.page, 'page after page, each city once'); s.removeAll(many.id, day5);
   }
+  {
+    const day6 = day3 + 60 * 86_400_000, ann = person('t1', 'Anna', day6), bob = person('t2', 'Bobby', day6), cat = person('t3', 'Cate', day6), shy = person('t4', null, day6);
+    const put = (who: typeof ann) => { const r = start(who, null, day6); if (!r.ok) throw new Error(r.error); s.finish(who.id, r.id, r.rev, true, 'Talk', 9, true, day6, { listed: true, buildings: null, population: null }); return r.id; };
+    const id = put(ann), other = put(ann), read = (who: typeof ann | null, city = id) => s.talk.read(city, who?.id ?? null, null)!, say = (who: typeof ann, text: unknown, at = day6, client = who.id, city = id) => s.say(who, city, text, client, at);
+    ok(s.like(bob.id, id, true) === 'ok' && s.like(bob.id, id, true) === 'ok' && s.like(shy.id, id, true) === 'ok' && read(bob).likes === 2 && read(bob).liked && !read(cat).liked && !read(null).liked && s.get(id)!.likes === 2, 'one like for each person, a nickname isn\'t needed');
+    ok(s.like(bob.id, id, false) === 'ok' && read(bob).likes === 1 && !read(bob).liked && s.like(bob.id, newId(), true) === 'not-found', 'taken back; none for a city that isn\'t there');
+    ok(say(bob, ' Nice\u202e metro \r\n\n\n\nreally ') === 'ok' && read(null).comments[0].text === 'Nice metro\n\nreally' && read(null).comments[0].by === 'Bobby' && s.get(id)!.comments === 1, 'a comment, tidied up');
+    ok(say(shy, 'x') === 'no-name' && say(bob, ' \n ') === 'invalid' && say(bob, 5) === 'invalid' && say(bob, 'x'.repeat(TALK.text + 1)) === 'invalid' && say(bob, 'x', day6, 'c', newId()) === 'not-found', 'not without a nickname or a text, nor too long, nor nowhere');
+    say(ann, 'Thanks'); const [hers, his] = read(bob).comments;
+    ok(hers.host && !hers.mine && his.mine && !his.host && !JSON.stringify(read(bob)).includes(bob.id) && !JSON.stringify(read(bob)).includes(ann.id), 'the newest first, whose it is, and no account ids');
+    ok(!s.talk.unsay(cat.id, his.id) && !s.talk.unsay(bob.id, hers.id) && s.talk.unsay(bob.id, his.id) && read(null).n === 1, 'nobody deletes someone else\'s comment, everyone their own');
+    say(bob, 'rude'); ok(s.talk.unsay(ann.id, read(null).comments[0].id) && read(null).n === 1, 'whoever shared the city deletes any');
+    say(bob, 'rude'); ok(s.talk.unsay(null, read(null).comments[0].id) && read(null).n === 1, 'so does whoever runs the site');
+    ok(!s.setTalk(bob.id, id, false) && s.setTalk(ann.id, id, false) && !read(ann).on && !read(ann).comments.length && !read(ann).n && !s.get(id)!.comments && say(bob, 'x') === 'off' && read(ann).likes === 1, 'switched off by the owner only: none shown, none taken');
+    ok(s.setTalk(ann.id, id, true) && read(null).n === 1, 'they come back');
+    for (let i = 0; i < 25; i++) say(cat, 'c' + i); const p1 = read(null), p2 = s.talk.read(id, null, p1.more)!;
+    ok(p1.comments.length === TALK.page && p1.n === 26 && [...p1.comments, ...p2.comments].map((c) => c.text).join() === [...Array.from({ length: 25 }, (_, i) => 'c' + (24 - i)), 'Thanks'].join() && p2.more === null, 'page after page, each once');
+    let more = 0; for (let i = 0; i < TALK.perAccountDay; i++) more += +(say(cat, 'd') === 'ok');
+    ok(more === TALK.perAccountDay - 25 && say(cat, 'd') === 'today' && say(cat, 'd', day6 + 86_400_000) === 'ok', 'so many comments a day for one person');
+    s.removeAll(cat.id, day6); a.remove('st3', day6); ok(read(null).n === 1, 'with an account go its comments');
+    { const cat2 = person('t3', 'Cate', day6); for (let i = 0; i < TALK.perAccountDay; i++) say(cat2, 'e', day6 + 86_400_000); ok(say(cat2, 'e', day6 + 86_400_000) === 'today', 'a new account gives no new ones for the day'); s.removeAll(cat2.id, day6); }
+    { const d7 = day6 + 9 * 86_400_000; let same = 0, all = 0; for (let i = 0; i < 3; i++) { const u = person(`u${i}`, `U${i}`, d7); for (let k = 0; k < TALK.perAccountDay; k++) same += +(say(u, 'f', d7, 'one address') === 'ok'); }
+      ok(same === TALK.perClientDay, 'nor do many accounts at one address'); for (let i = 3; i < 45; i++) { const u = person(`u${i}`, `U${i}`, d7); for (let k = 0; k < TALK.perAccountDay; k++) all += +(say(u, 'g', d7) === 'ok'); }
+      ok(same + all === TALK.perDay && say(bob, 'x', d7) === 'busy', 'so many comments a day in all'); for (let i = 0; i < 45; i++) { const u = a.who(`su${i}`, d7); if (u) s.removeAll(u.id, d7); }
+      ok(read(null).n === 1 && s.nextDue() !== null, 'gone again'); s.forget(d7 + 86_400_000); ok(!sql('SELECT * FROM said').length, 'what is kept to count comments is cleared away after a day'); }
+    say(bob, 'spam'); say(bob, 'spam', day6, 'b', other); const spam = read(null).comments[0].id; for (let i = 0; i < 30; i++) s.talk.report(spam, 'r' + i, day6 + i);
+    const [r] = s.talk.reports(); ok(s.talk.reported() === 1 && r.comment === spam && r.text === 'spam' && r.by === 'Bobby' && r.city === id && r.n === TALK.reports && r.reasons.startsWith('r0\n') && r.reasons.endsWith('\nr29') && !s.talk.report(9e9, 'x', day6), 'comments are reported like cities');
+    s.talk.settle(spam); ok(!s.talk.reports().length && read(null).n === 2, 'found harmless: it stays'); s.talk.report(spam, 'x', day6);
+    ok(!s.block(spam, day6, bob.id) && !s.block(9e9, day6) && s.block(spam, day6) && read(null).n === 1 && !read(null, other).n && !s.talk.reported() && say(bob, 'x') === 'blocked' && s.like(bob.id, id, true) === 'blocked' && !start(bob, null, day6).ok, 'someone blocked for a comment loses all of them and can\'t come back');
+    s.like(ann.id, other, true); say(ann, 'mine', day6, 'a', other); s.talk.report(read(null, other).comments[0].id, 'x', day6);
+    ok(s.remove(ann.id, other, day6) && !sql('SELECT 1 FROM comment WHERE city = ?', other).length && !sql('SELECT 1 FROM liked WHERE city = ?', other).length && !s.talk.reported() && !s.talk.read(other, null, null), 'with a city go its likes, comments and reports');
+    s.removeAll(ann.id, day6); s.removeAll(shy.id, day6); ok(['comment', 'liked', 'comment_report'].every((x) => !sql(`SELECT * FROM ${x}`).length), 'nothing is left over'); s.forget(Infinity);
+  }
   s.gone(s.due(Infinity)); s.removeAll(full.id, t); a.remove('s4', day2);
   ok(!s.get(one) && !s.reports().length && s.due(t).length === CITY.perAccount, 'with an account go its cities, their files and what was said about them');
 }
 
+{
+  const flood = 'a' + '\u0301'.repeat(50);
+  ok(commentText('👍🏽 1️⃣ ก็ดี') === '👍🏽 1️⃣ ก็ดี'.normalize('NFC') && commentText(flood)!.length <= 6 && commentText('\u200b\u0301') === null && commentText('a\tb\u0000c') === 'a b c' && [...commentText('🏙'.repeat(TALK.text))!].length === TALK.text, 'emoji and other scripts stay, piles of marks and hidden characters don\'t');
+}
 console.log('requests');
 registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'data:text/javascript,export class DurableObject { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }', shortCircuit: true } : next(s, x)) });
 {
@@ -244,6 +282,26 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
     ['a flood of downloads', await send(`/city/file/${info.rev}`, undefined, {}, { ACCOUNT_LIMIT: { limit: async () => ({ success: false }) } }), 429],
     ['switched off', await send(`/city/of/${id}`, undefined, {}, { CITIES: undefined }), 503], ['no accounts', await send(`/city/of/${id}`, undefined, {}, { GOOGLE_CLIENT_ID: undefined }), 503], ['a flood', await send(`/city/of/${id}`, undefined, {}, { ACCOUNT_LIMIT: { limit: async () => ({ success: false }) } }), 429],
   ] as [string, Response, number][]) ok(r.status === status, `${what}: ${r.status}, expected ${status}`);
+
+  // likes and comments
+  {
+    const post = (path: string, who: { cookie: string } | undefined, b: object, init = {}) => send(`/city/${path}`, who, { body: J(b), ...init }), talk = async (who?: { cookie: string }) => (await (await send(`/city/talk/${id}`, who)).json()) as { likes: number; liked: boolean; me: { name: string | null } | null; host: boolean; comments: { id: number; text: string; mine: boolean }[] };
+    ok(J(await talk()) === J({ on: true, likes: 0, liked: false, n: 0, comments: [], more: null, me: null, host: false }), 'anyone reads them');
+    ok((await post('like', joon, { id, on: true })).status === 200 && (await post('say', joon, { id, text: '<img src=x onerror=alert(1)>' })).status === 200, 'signed in, people like and write');
+    const j = await talk(joon), m = await talk(mina), c = j.comments[0].id;
+    ok(j.liked && j.likes === 1 && j.me!.name === 'Joon' && !j.host && j.comments[0].mine && m.host && !m.liked && !m.comments[0].mine && (await talk(none)).me!.name === null && !J([j, m]).includes(joon.id), 'everyone sees what is theirs');
+    for (const [what, r, status] of [
+      ['liking, signed out', await post('like', undefined, { id, on: true }), 401], ['writing, signed out', await post('say', undefined, { id, text: 'x' }), 401], ['writing without a nickname', await post('say', none, { id, text: 'x' }), 409], ['from another site', await post('say', joon, { id, text: 'x' }, { origin: 'https://evil.example' }), 403],
+      ['a like that is neither', await post('like', joon, { id }), 400], ['no text', await post('say', joon, { id }), 400], ['an empty text', await post('say', joon, { id, text: ' ' }), 400], ['a text too large', await post('say', joon, { id, text: 'x'.repeat(9000) }), 400], ['on a city that isn\'t there', await post('say', joon, { id: newId(), text: 'x' }), 404],
+      ['deleting someone else\'s comment', await post('delete', none, { comment: c }), 404], ['a comment and a city at once', await post('delete', joon, { id, comment: 'x' }), 400], ['a comment\'s number as text', await post('delete', joon, { comment: String(c) }), 400], ['renaming a comment', await post('rename', joon, { comment: c, name: 'x' }), 400],
+      ['blocking its writer', await post('block', mina, { comment: c }), 404], ['settling its reports', await post('settle', mina, { comment: c }), 404], ['switching comments off for someone else', await post('comments', joon, { id, on: false }), 404], ['a made-up page', await send(`/city/talk/${id}/x`), 404], ['a page of something else', await send(`/city/of/${id}/1`), 404], ['a made-up city', await send(`/city/talk/${newId()}`), 404],
+      ['switching comments off', await post('comments', mina, { id, on: false }), 200], ['writing then', await post('say', joon, { id, text: 'x' }), 409], ['and on', await post('comments', mina, { id, on: true }), 200], ['reporting one, signed out', await post('report', undefined, { comment: c, reason: 'x' }), 200], ['one that isn\'t there', await post('report', undefined, { comment: 999, reason: 'x' }), 404],
+    ] as [string, Response, number][]) ok(r.status === status, `${what}: ${r.status}, expected ${status}`);
+    env.ADMIN = none.id;
+    const all = (await (await send('/city/mine', none)).json()) as { comments: { comment: number }[] }; ok(all.comments[0].comment === c && !('comments' in (await (await send('/city/mine', mina)).json())) && store.me(none.key)!.todo === 1, 'whoever runs the site sees reported comments, nobody else');
+    ok((await post('settle', none, { comment: c })).status === 200 && store.me(none.key)!.todo === 0 && (await post('delete', mina, { comment: c })).status === 200 && !(await talk()).comments.length, 'settled; and whoever shared the city deletes it'); delete env.ADMIN;
+    await post('say', joon, { id, text: 'x' });
+  }
 
   // the page
   const evil = `"><script>alert(1)</script> $& 'x'`;
