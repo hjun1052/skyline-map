@@ -62,6 +62,8 @@ near(over(30, null), 20, 1e-3, 'under a bridge'); near(over(30, 21), 21 - 0.58, 
 { // where roads lie on top of each other the lowest wins, in whichever order they come and however wide the other is; it is well below both where they are level
   const wide = { ...type, halfWidth: 24 } as Net, strips = (y: number) => [{ info: wide, line: [[0, y, 4], [80, y, 4]] as V3[] }, { info: type, line: [[0, 15, 0], [80, 15, 0]] as V3[] }], on = (l: { info: Net; line: V3[] }[], z: number) => levelled(ground, 0, -100, 200, 100, [], l)[((z + 100) / 2) * 101 + 20];
   for (const l of [strips(26), strips(26).reverse()]) { near(on(l, 0), 15 - 0.58, 0.02, 'a road through a canal'); near(on(l, 18), 26 - 0.58, 0.02, 'the canal beside it'); }
+  const climb = [{ info: wide, line: [[0, 19, 0], [80, 19, 0]] as V3[] }, { info: { ...type, halfWidth: 8 } as Net, line: [[0, 0, 0], [35, 17.5, 0], [45, 22.5, 0], [80, 40, 0]] as V3[] }];
+  for (const l of [climb, [...climb].reverse()]) near(on(l, 0), 19 - 0.58, 0.02, 'a road that climbs past the other');
   const edge = type.halfWidth - (type.halfWidth % 2 || 2); for (const l of [strips(15), strips(15).reverse()]) near(on(l, edge), 15 - 0.58, 0.02, 'both at one height');
 }
 const wet = 540 * size + 540; for (const k of [wet, wet + 1, wet + size, wet + size + 1]) ground.water[k] = 5;

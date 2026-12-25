@@ -75,10 +75,10 @@ export function levelled(t: Terrain, x0: number, z0: number, size: number, n: nu
   // The nearest road wins beside them, with a slope back to the terrain, and where they lie on top of each other the lowest, as in the game: a road
   // through a wide canal stays open. What only lowers the ground
   // (`lower` without `flatten`: bridges, elevated roads) cuts through a hill in its way and leaves what lies below it alone
-  const near = new Float32Array(w * w).fill(Infinity), level = new Float32Array(w * w), sunk = new Uint8Array(w * w), from = new Int32Array(w * w), own = new Float32Array(w * w), cut = new Float32Array(w * w).fill(Infinity), most = cut.slice();
-  for (const [s, { info, line, edges }] of strips.entries()) {
+  const near = new Float32Array(w * w).fill(Infinity), level = new Float32Array(w * w), sunk = new Uint8Array(w * w), own = near.slice(), high = new Float32Array(w * w), cut = new Float32Array(w * w).fill(Infinity), most = cut.slice();
+  for (const { info, line, edges } of strips) {
     if (!info.flatten && !info.lower) continue;
-    const hw = info.halfWidth, r = hw + SLOPE, covered = info.segments.length > 0;
+    const touched: number[] = [], hw = info.halfWidth, r = hw + SLOPE, covered = info.segments.length > 0;
     for (let i = 0; i + 1 < line.length; i++) {
       const a = line[i], b = line[i + 1], ex = b[0] - a[0], ez = b[2] - a[2], len = ex * ex + ez * ez || 1e-6, far = r * r;
       each(Math.min(a[0], b[0]) - r, Math.min(a[2], b[2]) - r, Math.max(a[0], b[0]) + r, Math.max(a[2], b[2]) + r, (k, x, z) => {
@@ -86,12 +86,16 @@ export function levelled(t: Terrain, x0: number, z0: number, size: number, n: nu
         if (dx * dx + dz * dz >= far) return;
         const d = Math.hypot(dx, dz) - hw;
         if (!info.flatten) { const y = a[1] + (b[1] - a[1]) * u - 0.03 - (covered ? UNDER * smooth(-d / 1.5) : 0); if (d <= 0) most[k] = Math.min(most[k], y); else if (out[k] > y) cut[k] = Math.min(cut[k], y + (out[k] - y) * smooth(d / SLOPE)); return; }
-        const both = d < 0 && near[k] < 0;
-        if (!both && d >= near[k]) return;
-        const y = edges && i && i + 2 < line.length ? across(edges, x, z) : a[1] + (b[1] - a[1]) * u, wins = !both || (from[k] === s ? d < own[k] : y < level[k]);
-        near[k] = Math.min(near[k], d); sunk[k] = covered || both && sunk[k] ? 1 : 0;
-        if (wins) { own[k] = d; level[k] = y; from[k] = s; }
+        if (d >= own[k]) return;
+        if (own[k] === Infinity) touched.push(k);
+        own[k] = d; high[k] = edges && i && i + 2 < line.length ? across(edges, x, z) : a[1] + (b[1] - a[1]) * u;
       });
+    }
+    for (const k of touched) { // only now is it known how high this one is there
+      const d = own[k], both = d < 0 && near[k] < 0; own[k] = Infinity;
+      if (!both && d >= near[k]) continue;
+      if (!both || high[k] < level[k]) level[k] = high[k];
+      sunk[k] = covered || both && sunk[k] ? 1 : 0; near[k] = Math.min(near[k], d);
     }
   }
   for (let k = 0; k < out.length; k++) {
