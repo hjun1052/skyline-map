@@ -509,7 +509,7 @@ function renderDrawer(city: BuiltCity) {
   const n = (v: number | undefined) => (v ?? 0).toLocaleString(locale());
   $('cityInfo').innerHTML = `
     <div class="city-title">${esc(city.meta.name)}</div>
-    ${shared ? `<div class="city-meta">${esc(t('Shared by {name}', { name: shared.city.by }))} <button type="button" class="recent-models" data-report>${esc(t('Report this city'))}</button></div>` : ''}
+    ${shared ? `<div class="city-meta">${esc(t('Shared by {name}', { name: shared.city.by }))} <button type="button" class="recent-models" data-report>${esc(cities?.own() === shared.city.id ? t('Manage') : t('Report this city'))}</button></div>` : ''}
     <div class="city-meta">${t('Saved {date}', { date: esc(fmtGenerated(city.meta.generated)) })}${state.currentFile ? ' · ' + esc(state.currentFile) : ''}</div>
     ${city.meta.source ? `<div class="city-source">${esc(city.meta.source.format === 'cmm' ? t('Opened from {producer} (.cmm)', { producer: city.meta.source.producer }) : t('Opened from {producer} (.vellummap)', { producer: city.meta.source.producer || 'Vellum' }))}${city.meta.source.format === 'cmm' ? ` <span class="exp-tag">${esc(t('Experimental'))}</span>` : ''}${city.meta.source.lanes ? '' : ` <button class="link-btn" data-why-no-route>${esc(!city.meta.source.approxRoutes ? t('Directions are off for this map') : sim.savedLanes() !== null ? t('Directions use lanes from your save') : t('Directions on this map are approximate'))}</button>`}</div>` : ''}
     <div class="stats">
@@ -556,8 +556,11 @@ $('accountBtn').onclick = () => {
 // in the menu, and in the corner of the map
 document.addEventListener('click', (e) => {
   if (!shared || !(e.target as HTMLElement).closest(`#cityInfo [data-report], .maplibregl-ctrl-attrib [href="${REPORT}"]`)) return;
-  e.preventDefault(); const { city } = shared; closeDrawer(); void shareUi().then((m) => m.openReport(city));
+  e.preventDefault(); const { city } = shared; closeDrawer();
+  if ((e.target as HTMLElement).closest('[data-report]') && cities?.own() === city.id) manage(city); else void shareUi().then((m) => m.openReport(city));
 });
+/** the reader's own city, in the dialog that also lists the others */
+const manage = (c: SharedCity) => void Promise.all([shareUi(), accountUi()]).then(([s, a]) => s.openMine(() => void a.whoAmI().then(accountChanged, () => {}), c.id));
 /** the account dialogs were used: someone may have signed in, or deleted a comment there */
 const accountChanged = (now: Me) => { accountLabel(now); talks?.again(); };
 /** the places that comments name, on the map as long as the panel beside it is open */
@@ -595,13 +598,18 @@ async function talkUi() {
       else void accountUi().then((m) => m.openAccount(accountChanged));
     },
     report: (c) => void shareUi().then((m) => m.openReport(c)),
-    counted: (id, likes, comments) => cities?.counted(id, likes, comments),
+    counted: (id, likes, comments, own) => {
+      const was = cities?.own(); cities?.counted(id, likes, comments, own);
+      if (state.city && was !== cities?.own()) renderDrawer(state.city);
+    },
     resized: () => citySheet.refresh(),
     pins: setPins,
     go: (p, n) => {
       markPin(n); citySheet.to('peek');
       if (isPhone()) $('cityPanel').scrollTop = 0; // its title is what shows there
-      map.flyTo({ center: toLngLat(p.x, p.z), zoom: Math.max(map.getZoom(), 15.5), speed: 1.6 });
+      // into the middle of what the panel leaves free; as `padding` it would stay for every later movement
+      const beside = isPhone() ? 0 : innerWidth - $('cityPanel').getBoundingClientRect().left;
+      map.flyTo({ center: toLngLat(p.x, p.z), zoom: Math.max(map.getZoom(), 15.5), speed: 1.6, offset: [-beside / 2, 0] });
     },
     point: (on) => {
       if (on) { before = citySheet.snap; toast(t('Choose a place on the map')); } else $('toast').hidden = true;
@@ -616,15 +624,17 @@ async function galleryUi() {
   return (cities ??= gallery({
     section: $('gallery'), body: $('cityPanelBody'), inPlace: GUARDED, all: goGallery, isAll: atGallery, toast,
     open: (c) => {
+      if (atGallery()) galleryTop = $('welcome').scrollTop;
       if (c.id === (target ?? shared?.city.id)) { closeStart(); if (!target) cities!.about(c, false, 'half'); return; }
       history.pushState(null, '', `/c/${c.id}`); void openShared(c);
     },
-    report: (c) => void shareUi().then((m) => m.openReport(c)),
+    report: (c) => void shareUi().then((m) => m.openReport(c)), manage,
     talk: (host, c) => { if (talks) talks.mount(host, c); else void talkUi().then((x) => { if (host.isConnected) x.mount(host, c); }); },
     panel: (html, refresh, snap) => {
       if (narrow() && !$('panel').hidden) closePanel();
       const wasOpen = !$('cityPanel').hidden;
       $('cityPanelBody').innerHTML = html; $('cityPanel').hidden = false; cityRefresh = refresh;
+      if (!$('cityPanelBody').querySelector('[data-g=talk]')) talks?.stop(); // the list: nothing is being written there
       if (!wasOpen) citySheet.show(snap); else if (snap) citySheet.to(snap); else citySheet.refresh();
     },
     current: () => shared?.city ?? null,
@@ -635,14 +645,16 @@ const showGallery = async () => (await galleryUi()).show();
 /** the start page with the gallery, if there is one, or the gallery alone at its own address */
 function startPage() {
   $('welcome').hidden = false; $('welcome').classList.toggle('only-gallery', atGallery());
-  if (atGallery()) document.title = `${t('Cities people shared')} · Skyline Map`;
+  if (atGallery()) document.title = `${t('Gallery')} · Skyline Map`;
   if (ACCOUNTS) showGallery().catch(() => {});
 }
 function goGallery() { giveUp(); if (!atGallery()) history.pushState(null, '', '/gallery'); openStart(); }
+/** how far the gallery was read before a city was opened from it */
+let galleryTop = 0;
 /** from the start page back to the open map */
 function closeStart() {
   $('welcome').hidden = true;
-  if (atGallery()) history.pushState(null, '', shared ? `/c/${shared.city.id}` : '/');
+  if (atGallery() || (shared && location.pathname === '/')) history.pushState(null, '', shared ? `/c/${shared.city.id}` : '/');
   if (state.city) cityTexts(state.city);
 }
 if (GUARDED) window.addEventListener('popstate', () => {
@@ -652,7 +664,8 @@ if (GUARDED) window.addEventListener('popstate', () => {
   if (id && !here) { void openShared(cities?.find(id) ?? id); return; }
   if (target && here) cities?.opened(shared!.city);
   giveUp();
-  if (atGallery() || !state.city) openStart(); else closeStart();
+  // "/" with a shared city open: that was the start page
+  if (!here && (shared || atGallery() || !state.city)) openStart(atGallery() ? galleryTop : 0); else closeStart();
 });
 $('galleryChip').onclick = () => { if (!$('cityPanel').hidden) closeCity(); else if (shared) cities?.about(shared.city, false, 'half'); };
 if (!$('welcome').hidden) startPage();
@@ -700,8 +713,8 @@ $('sendPhone').onclick = () => {
     skysave: () => sim.skysave(false),
   }));
 };
-const openStart = () => { closeDrawer(); void renderRecent(); $('startBack').hidden = !state.city; startPage(); $('welcome').scrollTop = 0; if (state.city) $('startBack').focus(); };
-$('openOther').onclick = openStart;
+const openStart = (at = 0) => { closeDrawer(); void renderRecent(); $('startBack').hidden = !state.city; startPage(); if (state.city) $('startBack').focus({ preventScroll: true }); $('welcome').scrollTop = at; };
+$('openOther').onclick = () => openStart();
 // reopened over a map: a way back to it (button or Esc)
 $('startBack').onclick = closeStart;
 $('fitCity').onclick = () => { closeDrawer(); if (state.city) map.fitBounds(state.city.meta.bounds, { padding: 40, bearing: 0, pitch: 0 }); };

@@ -1,6 +1,7 @@
 // Likes and comments on shared cities: what is kept, and who may do what with it. A part of CityStore (city-core.ts), in the
 // same database, so that a city or an account and what belongs to it go in one step. No Cloudflare types here either.
 import type { Sql } from './account-core';
+import { placesIn } from '../src/places';
 
 export const TALK = { text: 500, places: 10, placeName: 80, notes: 30, page: 20, perAccountDay: 50, perClientDay: 100, perDay: 2000, reports: 20 };
 const DAY = 86_400_000;
@@ -23,9 +24,9 @@ export function commentPlaces(raw: unknown, text: string): Place[] | null {
   for (const p of raw as (Partial<Place> | null)[]) {
     const name = commentText(p?.name);
     if (!name || name.includes('\n') || [...name].length > TALK.placeName || !at(p!.x) || !at(p!.z)) return null;
-    if (text.includes('📍' + name) && !out.some((q) => q.name === name)) out.push({ name, x: p!.x, z: p!.z });
+    if (!out.some((q) => q.name === name)) out.push({ name, x: p!.x, z: p!.z });
   }
-  return out;
+  return placesIn(text, out);
 }
 
 /** `mine`: the reader wrote it; `host`: whoever shared the city did */

@@ -213,6 +213,8 @@ const sqlOf = (db: DatabaseSync) => (q: string, ...v: (string | number | null)[]
       const at = (places: unknown, text = 'See 📍Main St and 📍서랑역에서') => { const r = say(bob, text, day6, 'p', id, places); const c = read(null).comments[0]; if (r === 'ok') s.talk.unsay(bob.id, c.id); return r === 'ok' ? c.places : r; };
       const st = { name: 'Main St', x: -120, z: 8640 };
       ok(JSON.stringify(at([st, { name: '서랑역', x: 1, z: 2, more: 'x' }, { name: 'Gone', x: 1, z: 2 }, { ...st, x: 5 }])) === JSON.stringify([st, { name: '서랑역', x: 1, z: 2 }]) && !(at(undefined) as unknown[]).length && !(at([]) as unknown[]).length, 'the places a text names stay with it, once each and nothing else');
+      const pins = [{ name: 'Pin', x: 1, z: 1 }, { name: 'Pin (2)', x: 900, z: 1 }];
+      ok(JSON.stringify(at(pins, 'See 📍Pin (2)')) === JSON.stringify([pins[1]]) && (at(pins, '📍Pin and 📍Pin (2)') as unknown[]).length === 2, 'a name that begins another one is not named by it');
       for (const bad of ['x', {}, null, [null], [{ ...st, x: '1' }], [{ ...st, x: 0.5 }], [{ ...st, z: 1e9 }], [{ x: 1, z: 1 }], [{ ...st, name: 'a\nb' }], [{ ...st, name: 'a'.repeat(81) }], Array(11).fill(st)]) ok(at(bad) === 'invalid', `no place: ${JSON.stringify(bad).slice(0, 60)}`);
     }
     {
@@ -331,7 +333,7 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
   ok(/form-action 'none'/.test(csp) && page.headers.get('Referrer-Policy') === 'strict-origin', 'no forms, and the link itself isn\'t told to other sites');
   ok(cityPage(html, base, null).includes('noindex') && (await send(`/c/${newId()}`)).status === 404 && (await send('/c/x')).status === 404 && await (await send(`/c/${id}`, undefined, {}, { CITIES: undefined })).text() === 'no such page', 'an unknown link says so');
   { const g = await send('/gallery'), html2 = await g.text();
-    ok(g.status === 200 && html2.includes('<title>Cities people shared · Skyline Map</title>') && html2.includes(`rel="canonical" href="${base}/gallery"`) && !html2.includes('noindex') && scripts(html2) === scripts(html), 'the gallery has a page of its own');
+    ok(g.status === 200 && html2.includes('<title>Gallery of Cities: Skylines cities · Skyline Map</title>') && html2.includes(`rel="canonical" href="${base}/gallery"`) && !html2.includes('noindex') && scripts(html2) === scripts(html), 'the gallery has a page of its own');
     ok(['Content-Security-Policy', 'Referrer-Policy', 'X-Content-Type-Options'].every((h) => g.headers.get(h) === page.headers.get(h)), 'cities open in it, so it has the rules of their pages');
     ok(await (await send('/gallery', undefined, {}, { CITIES: undefined })).text() === 'no such page', 'none where cities can\'t be shared'); }
 

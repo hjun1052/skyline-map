@@ -1413,7 +1413,6 @@ export const ZH: Record<string, string> = {
   "Approve": "批准",
   "Decline": "拒绝",
   "Only people with the link see it.": "只有拿到链接的人才能看到。",
-  "Cities people shared": "大家分享的城市",
   "Show more": "显示更多",
   "Shared": "分享于",
   "Updated": "更新于",
@@ -1458,4 +1457,6 @@ export const ZH: Record<string, string> = {
   "Write a note": "写说明",
   "Add the place it is about first.": "请先添加要说明的地点。",
   "A city can have 30 notes at most.": "每个城市最多可有 30 条说明。",
+  "Manage": "管理",
+  "Posted. It will be here once the comments load again.": "已发布。评论重新加载后会显示在这里。",
 };

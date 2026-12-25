@@ -274,7 +274,8 @@ label.start-btn { position: relative; }
 .shared-cities b { display: block; margin-top: 10px; font-size: 16px; font-weight: 650; overflow-wrap: anywhere; }
 .shared-cities a:hover b { text-decoration: underline; }
 .shared-cities p { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; margin: 2px 0 0; font-size: 13px; color: var(--s-muted); overflow-wrap: anywhere; }
-.shared-cities p button { margin-left: auto; }
+.shared-cities li div { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.shared-cities li div button { flex: none; padding: 0 4px; min-height: 24px; font-size: 13px; color: var(--s-muted); }
 #gallery .g-only, .only-gallery .g-all, .only-gallery main > :not(#gallery) { display: none; }
 .only-gallery #gallery .g-only { display: block; margin-bottom: 28px; }
 .g-only a { color: var(--s-accent); }
@@ -284,14 +285,16 @@ label.start-btn { position: relative; }
 #cityPanel { position: absolute; right: 12px; top: 72px; width: 372px; max-width: calc(100vw - 24px); max-height: calc(100vh - 84px); overflow: auto; z-index: 5; animation: slide .18s ease-out; }
 #cityPanel .close { position: absolute; right: 8px; top: 8px; z-index: 1; }
 body.g-opening #cityPanel { z-index: 31; }
+body.g-opening #loading { padding-right: 396px; } /* in the middle of what the panel leaves free */
 @media (min-width: 901px) { /* what stands on the right makes room */
   body:has(#cityPanel:not([hidden])) #controls { right: 396px; }
   body:has(#cityPanel:not([hidden])) .maplibregl-ctrl-bottom-right { right: 448px; }
 }
-.g-back { display: flex; align-items: center; gap: 6px; margin: 14px 56px 0 18px; }
+.g-back { display: flex; align-items: center; gap: 6px; min-height: 28px; margin: 12px 56px 0 18px; }
 .g-back svg { width: 18px; height: 18px; fill: currentColor; }
 .g-back + .p-head { padding-top: 10px; }
 .g-view > .shared-shot { margin: 10px 22px 0; }
+.g-view .p-title { margin: 0; }
 .g-view .p-title:focus { outline: none; }
 .g-count { display: inline-flex; align-items: center; gap: 3px; }
 .g-count svg { width: 12px; height: 12px; fill: currentColor; }
@@ -328,9 +331,10 @@ body.street-on .t-pin { display: none; }
 .t-by { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: 13px; }
 .t-by b { font-weight: 600; overflow-wrap: anywhere; }
 .t-by time { color: var(--muted); font-size: 12px; }
-.t-host { padding: 1px 7px; border-radius: 9px; background: var(--accent-soft); color: var(--accent); font-size: 11.5px; }
+.t-host { padding: 1px 7px; border-radius: 9px; background: var(--accent-soft); color: var(--fg); font-size: 11.5px; }
 .g-talk .t-text { margin: 4px 0 2px; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
 .t-do { display: flex; gap: 8px; font-size: 12px; color: var(--muted); }
+.t-do button { min-height: 24px; }
 .g-list { list-style: none; margin: 10px 0 14px; padding: 0; }
 .g-list li { position: relative; display: grid; grid-template-columns: 112px 1fr; column-gap: 14px; padding: 8px 22px; }
 .g-list li:hover, .g-list li:has([aria-current]) { background: var(--hover); }
@@ -975,6 +979,7 @@ button.arr-row:hover { background: var(--hover); }
   #panel.sheet.sheet-full, #cityPanel.sheet.sheet-full { overflow: auto !important; touch-action: pan-y; }
   #panel .p-hero { height: 6px; border-radius: 0; }
   #panel .p-head, #cityPanel .p-head { padding-top: 22px; }
+  body.g-opening #loading { padding: 0; }
   #cityPanel .g-back { margin-top: 24px; }
   #cityPanel .g-back + .p-head { padding-top: 8px; }
   #panel .close, #cityPanel .close { top: 14px; right: 10px; background: var(--hover); width: 34px; height: 34px; }
@@ -1408,11 +1413,12 @@ body.nav-on .dir-pin-b { pointer-events: none; }
 .share textarea { resize: vertical; }
 .account .share-check { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; color: var(--fg); }
 .account .share-check input { width: 18px; height: 18px; flex: none; margin: 1px 0 0; }
-.share-form .pill { justify-self: end; }
-.share-link { display: flex; gap: 8px; margin: 0 0 10px; }
-.share-link input { flex: 1; }
+.share-link { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
+.share-link input { flex: 1 1 140px; }
+.share-link a { text-decoration: none; }
 .share-list { list-style: none; margin: 0 0 10px; padding: 0; max-height: 45vh; overflow-y: auto; }
-.share-list [data-city] { display: flex; flex-direction: column; gap: 2px; width: 100%; min-height: 44px; padding: 8px 10px; border: 0; border-radius: 8px; background: none; color: var(--fg); font: inherit; font-size: 14px; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
+.share-list [data-city] { position: relative; display: flex; flex-direction: column; gap: 2px; width: 100%; min-height: 44px; padding: 8px 32px 8px 10px; border: 0; border-radius: 8px; background: none; color: var(--fg); font: inherit; font-size: 14px; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
+.share-list [data-city]::after { content: '›'; position: absolute; right: 12px; top: 50%; transform: translateY(-55%); font-size: 22px; line-height: 1; color: var(--muted); }
 .share-list [data-city]:hover { background: var(--hover, rgba(128,128,128,.14)); }
 .share-list span { font-size: 12px; color: var(--muted); }
 .share-report p, .share blockquote { white-space: pre-line; }

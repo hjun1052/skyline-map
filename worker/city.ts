@@ -152,5 +152,5 @@ const guarded = (html: string, status: number) => new Response(html, { status, h
 export async function galleryPage(req: Request, env: CityEnv, url: URL): Promise<Response> {
   if (!open(env) || req.method !== 'GET') return env.ASSETS.fetch(req);
   const at = `${url.origin}/gallery`;
-  return guarded(pageAbout(await index(env, url), 'Cities people shared · Skyline Map', 'Cities: Skylines cities by their mayors, on interactive maps in your browser.', at).replace(/(<link rel="canonical" href=")[^"]*/, (_, a: string) => a + at), 200);
+  return guarded(pageAbout(await index(env, url), 'Gallery of Cities: Skylines cities · Skyline Map', 'Cities: Skylines cities by their mayors, on interactive maps in your browser.', at).replace(/(<link rel="canonical" href=")[^"]*/, (_, a: string) => a + at), 200);
 }

@@ -19,6 +19,8 @@ export interface GalleryDeps {
   /** go to /gallery, and whether it is what is shown */
   all: () => void; isAll: () => boolean;
   report: (c: SharedCity) => void;
+  /** the reader's own city: rename, comments on or off, delete */
+  manage: (c: SharedCity) => void;
   /** `snap`: how high it stands on a phone; left out, it stays where it is */
   panel: (html: string, refresh: () => void, snap?: 'peek' | 'half') => void;
   current: () => SharedCity | null;
@@ -32,12 +34,15 @@ export interface GalleryDeps {
 export function gallery(d: GalleryDeps) {
   const list = d.section.querySelector('ul')!, more = d.section.querySelector<HTMLButtonElement>('[data-more]')!, note = d.section.querySelector<HTMLElement>('.g-empty')!;
   let cities: SharedCity[] = [], next: number | null = null, trouble = false, scroll = 0;
+  /** the city that the reader shared, once the server has said so */
+  let own = '';
   const empty = () => (trouble ? t('Couldn\'t reach the server. Check your connection and try again.') : t('Nobody has put a city here yet. When you share yours, you can be the first.'));
   const count = (icon: string, v: number, text: string) => (v ? `<span class="g-count" role="img" aria-label="${esc(text)}">${icon}${n(v)}</span>` : '');
   const item = (c: SharedCity, report: boolean) => {
     const size = c.population !== null ? t('Population {n}', { n: n(c.population) }) : c.buildings !== null ? t('Buildings: {n}', { n: n(c.buildings) }) : '';
+    const facts = `<p><span>${esc(t('Shared by {name}', { name: c.by }))}</span>${size && `<span>${esc(size)}</span>`}${count(HEART, c.likes, t('Likes: {n}', { n: n(c.likes) }))}${count(BUBBLE, c.comments, t('Comments: {n}', { n: n(c.comments) }))}</p>`;
     return `<li><a href="/c/${esc(c.id)}"${c.id === d.current()?.id ? ' aria-current="true"' : ''}><span class="shared-shot">${c.picture ? `<img src="/city/picture/${esc(c.rev)}" width="1200" height="630" alt="" loading="lazy" decoding="async">` : ''}</span><b>${esc(c.name)}</b></a>
-      <p><span>${esc(t('Shared by {name}', { name: c.by }))}</span>${size && `<span>${esc(size)}</span>`}${count(HEART, c.likes, t('Likes: {n}', { n: n(c.likes) }))}${count(BUBBLE, c.comments, t('Comments: {n}', { n: n(c.comments) }))}${report ? `<button type="button" class="recent-models" data-report="${esc(c.id)}" aria-label="${esc(t('Report {city}', { city: c.name }))}">${esc(t('Report'))}</button>` : ''}</p></li>`;
+      ${report ? `<div>${facts}<button type="button" class="recent-models" data-report="${esc(c.id)}" aria-label="${esc(t('Report {city}', { city: c.name }))}">${esc(t('Report'))}</button></div>` : facts}</li>`;
   };
   const draw = () => {
     const all = d.isAll();
@@ -50,7 +55,9 @@ export function gallery(d: GalleryDeps) {
       const r = await fetch('/city/gallery' + (from === null ? '' : `/${from}`));
       if (!r.ok) throw new Error(String(r.status));
       const page = (await r.json()) as { cities: SharedCity[]; more: number | null };
-      cities = from === null ? page.cities : [...cities, ...page.cities]; next = page.more; trouble = false;
+      // read anew, the pages loaded before stay behind the first: whoever comes back finds the place again
+      const seen = from === null && page.more !== null ? cities.findIndex((c) => c.id === page.cities.at(-1)?.id) + 1 : 0, rest = seen ? cities.slice(seen) : [];
+      cities = from === null ? [...page.cities, ...rest] : [...cities, ...page.cities]; if (!rest.length) next = page.more; trouble = false;
     } catch (e) { trouble = true; throw e; } finally { draw(); }
   };
   /** the next page; the keyboard goes on where the new ones begin */
@@ -69,20 +76,20 @@ export function gallery(d: GalleryDeps) {
     if (listed()) scroll = at;
     const f = opening ? { buildings: null, population: null } : d.figures(), row = (k: string, v: string | null) => (v ? `<div class="p-row"><span>${esc(k)}</span><span>${esc(v)}</span></div>` : '');
     const population = c.population ?? f.population, buildings = c.buildings ?? f.buildings;
-    d.panel(`<div class="g-view"><button type="button" class="link-btn g-back" data-g="list"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/></svg>${esc(t('Cities people shared'))}</button>
-      <div class="p-head"><div><div class="p-title">${esc(c.name)}</div><div class="p-sub">${esc(t('Shared by {name}', { name: c.by }))}</div></div></div>
+    d.panel(`<div class="g-view"><button type="button" class="link-btn g-back" data-g="list"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/></svg>${esc(t('Gallery'))}</button>
+      <div class="p-head"><div><h2 class="p-title">${esc(c.name)}</h2><div class="p-sub">${esc(t('Shared by {name}', { name: c.by }))}</div></div></div>
       ${opening && c.picture ? `<span class="shared-shot"><img src="/city/picture/${esc(c.rev)}" width="1200" height="630" alt=""></span>` : ''}
       <div class="p-rows">${row(t('Population'), population === null ? null : n(population))}${row(t('Buildings'), buildings === null ? null : n(buildings))}${row(t('Shared'), day(c.created))}${c.updated > c.created ? row(t('Updated'), day(c.updated)) : ''}</div>
-      <div class="p-actions"><button type="button" class="pill" data-g="copy">${esc(t('Copy link'))}</button><button type="button" class="pill" data-g="report">${esc(t('Report this city'))}</button></div><div data-g="talk"></div></div>`, () => about(c, opening), snap);
+      <div class="p-actions"><button type="button" class="pill" data-g="copy">${esc(t('Copy link'))}</button><button type="button" class="pill" data-g="report">${esc(own === c.id ? t('Manage') : t('Report this city'))}</button></div><div data-g="talk"></div></div>`, () => about(c, opening), snap);
     d.talk(d.body.querySelector<HTMLElement>('[data-g=talk]')!, c);
     // drawn anew where it was, not opened: whoever reads or writes there goes on
     if (!snap) { box.scrollTop = at; if (writing?.contains(held)) held!.focus({ preventScroll: true }); }
     d.body.querySelector<HTMLElement>('[data-g=copy]')!.onclick = () => void navigator.clipboard.writeText(`${location.origin}/c/${c.id}`).then(() => d.toast(t('Link copied')), () => {});
-    d.body.querySelector<HTMLElement>('[data-g=report]')!.onclick = () => d.report(c);
+    d.body.querySelector<HTMLElement>('[data-g=report]')!.onclick = () => (own === c.id ? d.manage(c) : d.report(c));
     d.body.querySelector<HTMLElement>('[data-g=list]')!.onclick = () => void browse();
   };
   const drawList = (snap?: 'half') => {
-    d.panel(`<div class="g-view"><div class="p-head"><div><div class="p-title" tabindex="-1">${esc(t('Cities people shared'))}</div></div></div>
+    d.panel(`<div class="g-view"><div class="p-head"><div><h2 class="p-title" tabindex="-1">${esc(t('Gallery'))}</h2></div></div>
       ${cities.length ? `<ul class="g-list">${cities.map((c) => item(c, false)).join('')}</ul>` : `<p class="p-note">${esc(empty())}</p><ul class="g-list"></ul>`}
       ${next === null ? '' : `<div class="p-actions"><button type="button" class="pill" data-g="more">${esc(t('Show more'))}</button></div>`}</div>`, () => drawList(), snap);
     const b = d.body.querySelector<HTMLButtonElement>('[data-g=more]');
@@ -109,7 +116,12 @@ export function gallery(d: GalleryDeps) {
     show: async () => { await load(null); return cities.length; },
     relang: draw,
     find: (id: string) => cities.find((c) => c.id === id),
-    counted: (id: string, likes: number, comments: number) => { const c = cities.find((x) => x.id === id); if (c) { c.likes = likes; c.comments = comments; } },
+    counted: (id: string, likes: number, comments: number, mine: boolean) => {
+      const c = cities.find((x) => x.id === id); if (c) { c.likes = likes; c.comments = comments; }
+      if (mine !== (own === id)) own = mine ? id : '';
+      const b = d.body.querySelector('[data-g=report]'); if (b && d.current()?.id === id) b.textContent = mine ? t('Manage') : t('Report this city');
+    },
+    own: () => own,
     about, browse: () => void browse(),
     /** its map is there. Whoever went on looking at the list keeps it */
     opened: (c: SharedCity) => { if (listed() && !d.body.parentElement!.hidden) drawList(); else about(c, false, 'peek'); },

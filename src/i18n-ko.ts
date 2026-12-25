@@ -1405,7 +1405,6 @@ export const KO: Record<string, string> = {
   "Approve": "승인",
   "Decline": "거절",
   "Only people with the link see it.": "링크를 받은 사람만 볼 수 있어요.",
-  "Cities people shared": "사람들이 공유한 도시",
   "Show more": "더 보기",
   "Shared": "공유한 날",
   "Updated": "업데이트",
@@ -1450,4 +1449,6 @@ export const KO: Record<string, string> = {
   "Write a note": "설명 쓰기",
   "Add the place it is about first.": "먼저 장소를 넣으세요.",
   "A city can have 30 notes at most.": "설명은 도시마다 30개까지 남길 수 있어요.",
+  "Manage": "관리",
+  "Posted. It will be here once the comments load again.": "올렸어요. 댓글을 다시 불러오면 여기에 보여요.",
 };

@@ -1405,7 +1405,6 @@ export const RU: Record<string, string> = {
   "Approve": "Одобрить",
   "Decline": "Отклонить",
   "Only people with the link see it.": "Город видят только те, у кого есть ссылка.",
-  "Cities people shared": "Города, которыми поделились",
   "Show more": "Показать ещё",
   "Shared": "Опубликован",
   "Updated": "Обновлён",
@@ -1450,4 +1449,6 @@ export const RU: Record<string, string> = {
   "Write a note": "Написать заметку",
   "Add the place it is about first.": "Сначала добавьте место, о котором заметка.",
   "A city can have 30 notes at most.": "У города может быть не больше 30 заметок.",
+  "Manage": "Управление",
+  "Posted. It will be here once the comments load again.": "Опубликовано. Появится здесь, когда комментарии загрузятся снова.",
 };
