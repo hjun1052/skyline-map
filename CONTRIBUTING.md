@@ -57,7 +57,7 @@ For UI changes, check the result in the browser in both English and Korean, on a
 - New pushes after an approval need a fresh approval, and all review conversations must be resolved before merging.
 - Pull requests are squash-merged into `main`, so the history stays one commit per change.
 - For pull requests from forks, a maintainer has to approve before CI runs. That's a GitHub safety setting, not a judgement on your code.
-- A merge to `main` doesn't go live straight away: the deploy to skyline.codz.me waits for a maintainer to approve it.
+- A merge to `main` doesn't go live straight away: the deploy to skylinemap.app waits for a maintainer to approve it.
 
 ## Code of conduct
 

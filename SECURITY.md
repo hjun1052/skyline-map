@@ -16,4 +16,4 @@ Skyline Map is a static site: map and save files are parsed in the visitor's bro
 - cross-site scripting through city, road, station or building names;
 - anything that sends a visitor's files or data somewhere without their knowledge.
 
-Only the latest version, deployed at https://skyline.codz.me, is supported.
+Only the latest version, deployed at https://skylinemap.app, is supported.

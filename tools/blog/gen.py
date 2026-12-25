@@ -4,7 +4,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 from posts import POSTS, DATE, DATE_H
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..') + '/'
-SITE = 'https://skyline.codz.me'
+SITE = 'https://skylinemap.app'
 MAN = json.load(open(ROOT + 'public/showcase/manifest.json'))
 os.makedirs(ROOT + 'blog', exist_ok=True)
 e = html.escape
@@ -154,12 +154,12 @@ open(ROOT + 'public/blog/feed.xml', 'w').write(f'''<?xml version="1.0" encoding=
 ''')
 
 # sitemap
-urls = [(SITE + '/', '1.0', ['og-image.jpg']), (SITE + '/showcase', '0.8', ['showcase/d-hero-2400.webp', 'showcase/d-3d-buildings-2400.webp', 'showcase/d-schem-2400.webp', 'showcase/d-transit-2400.webp', 'showcase/d-terrain-3d-2400.webp']),
+urls = [(SITE + '/', '1.0', ['og-image.jpg']), (SITE + '/showcase', '0.8', ['showcase/d-hero-2400.webp', 'showcase/d-follow-2400.webp', 'showcase/d-3d-buildings-2400.webp', 'showcase/d-schem-2400.webp', 'showcase/d-transit-2400.webp', 'showcase/d-terrain-3d-2400.webp']),
         (SITE + '/blog/', '0.7', [])] + [(f"{SITE}/blog/{p['slug']}", '0.7', [img_url(p['shot'])[len(SITE) + 1:]]) for p in POSTS]
 body = ''.join(f'''
   <url>
     <loc>{u}</loc>
-    <lastmod>{DATE}</lastmod>
+    <lastmod>{'2026-12-22' if u.endswith('/showcase') else DATE}</lastmod>
     <priority>{pr}</priority>{''.join(f"{chr(10)}    <image:image><image:loc>{SITE}/{im}</image:loc></image:image>" for im in ims)}
   </url>''' for u, pr, ims in urls)
 open(ROOT + 'public/sitemap.xml', 'w').write(f'''<?xml version="1.0" encoding="UTF-8"?>
@@ -180,6 +180,7 @@ page = head(title, desc, url, SITE + '/og-image.jpg', ld, 'website') + '''
     <div class="prose">
       <h2>Your map files stay on your computer</h2>
       <p>When you open a <code>.cslmap</code> file, it is read and drawn inside your browser. It is never uploaded, and nothing about your city (names, roads, routes you plan) is sent anywhere, with or without analytics.</p>
+      <p>The same goes for the game folder you can drop for street view and satellite pictures: the models are read from it inside your browser, and no file or file name is sent anywhere. The models your city needs, and the satellite pictures made from them, are kept in your browser's own storage so that you don't have to choose the folder again; the start screen has a button that removes them.</p>
 
       <h2>If you click "Sure"</h2>
       <p>Google Analytics loads and sets two cookies, <code>_ga</code> and <code>_ga_123XJYCYYP</code>, which last up to two years. They let us tell new visitors from returning ones. With them, we see:</p>
