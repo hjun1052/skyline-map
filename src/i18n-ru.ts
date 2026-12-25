@@ -1349,7 +1349,6 @@ export const RU: Record<string, string> = {
   "Your cities": "Ваши города",
   "Your account, your nickname and every city you shared are deleted right away, and their links stop working. This can't be undone.": "Аккаунт, псевдоним и все города, которыми вы поделились, удаляются сразу, а их ссылки перестают работать. Это нельзя отменить.",
   "Shared city": "Общий город",
-  "{city}, shared by {name}": "{city}, автор: {name}",
   "Shared by {name}": "Автор: {name}",
   "Report this city": "Пожаловаться на город",
   "You have shared as many cities as an account can. Delete one, or replace one with this city.": "Вы поделились максимальным числом городов. Удалите один или замените его этим.",
@@ -1410,4 +1409,10 @@ export const RU: Record<string, string> = {
   "Only people with the link see it.": "Город видят только те, у кого есть ссылка.",
   "Cities people shared": "Города, которыми поделились",
   "Show more": "Показать ещё",
+  "Shared": "Опубликован",
+  "Updated": "Обновлён",
+  "Gallery": "Галерея",
+  "Open your own city and share it from the menu to show it here.": "Откройте свой город и поделитесь им через меню, чтобы показать его здесь.",
+  "Open a city": "Открыть город",
+  "See all": "Показать все",
 };

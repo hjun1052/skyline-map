@@ -53,6 +53,10 @@ const SEND_TO_PHONE = import.meta.env.VITE_SEND_TO_PHONE === '1';
 const ACCOUNTS = import.meta.env.VITE_ACCOUNTS === '1';
 /** the address of a shared city */
 const LINK = /^\/c\/([A-Za-z0-9_-]{10})$/;
+/** The server sends /c/* and /gallery with rules that keep a stranger's upload from running scripts, and without analytics
+ *  (worker/city.ts, consent.ts). Only a page that came with them opens one shared city after another in place. */
+const GUARDED = ACCOUNTS && /^\/(c\/|gallery$)/.test(location.pathname);
+const atGallery = () => GUARDED && location.pathname === '/gallery';
 type SharedCity = import('./share-ui').SharedCity;
 const shareUi = () => (ACCOUNTS ? import('./share-ui') : Promise.reject(new Error('Sharing is not built in')));
 /** cities being packed for a link, waiting for the worker */
@@ -185,8 +189,8 @@ let loadT0 = 0;
 worker.onmessage = (e) => {
   const m = e.data;
   if (m.type === 'progress') { $('loadingStep').textContent = t(m.step) + '…'; $('loadingBar').style.width = m.pct + '%'; }
-  else if (m.type === 'error') { pending = null; arriving = null; for (const no of packed.values()) no(null); packed.clear(); $('loading').hidden = true; toast(t('Could not open map: {err}', { err: m.key ? t(m.key, m.params) : m.message })); if (!state.city) startPage(); }
-  else if (m.type === 'city') showCity(m.city as BuiltCity);
+  else if (m.type === 'error') { const lost = !!arriving; parsing = false; pending = null; arriving = null; for (const no of packed.values()) no(null); packed.clear(); $('loading').hidden = true; toast(t('Could not open map: {err}', { err: m.key ? t(m.key, m.params) : m.message })); if (lost) stay(); else if (!state.city) startPage(); goOn(); }
+  else if (m.type === 'city') { parsing = false; showCity(m.city as BuiltCity); goOn(); }
   else if (m.type === 'route') { if (!schem.onRoute(m)) dir.onResult(m); }
   else if (m.type === 'schematic') schem.onMessage(m);
   else if (m.type === 'reach') reach.onResult(m);
@@ -200,7 +204,7 @@ function requestContours() { state.contoursLoaded = true; worker.postMessage({ t
 
 async function openBuffer(buf: ArrayBuffer, label: string) {
   $('loading').hidden = false; $('loadingTitle').textContent = label; $('loadingBar').style.width = '2%'; $('loadingStep').textContent = t('Reading file…');
-  loadT0 = performance.now();
+  loadT0 = performance.now(); parsing = true;
   worker.postMessage({ type: 'load', buffer: buf }, [buf]);
 }
 /** a map opened from a file (or a remembered one): kept in the browser once it opens */
@@ -209,7 +213,7 @@ let pending: { blob: Blob; file: string; save?: Recent['save'] } | null = null;
 type Shared = { city: SharedCity; save?: Uint8Array; above?: import('./skycity').FromAbove };
 let shared: Shared | null = null, arriving: Shared | null = null;
 /** opening another map: a reload must not bring the sample or a link's city back */
-const dropSample = () => { arriving = null; const u = new URL(location.href); u.searchParams.delete('sample'); if (LINK.test(u.pathname)) u.pathname = '/'; if (u.href !== location.href) history.replaceState(null, '', u); };
+const dropSample = () => { arriving = null; after = null; const u = new URL(location.href); u.searchParams.delete('sample'); if (LINK.test(u.pathname) || atGallery()) u.pathname = '/'; if (u.href !== location.href) history.replaceState(null, '', u); };
 // first time a .vellummap is opened: what it carries compared with a .cslmap (unless turned off)
 const VELLUM_NOTICE_OFF = 'atlas:vellumNoticeOff';
 /** Ask before opening a .vellummap; resolves false when cancelled. Other files open straight away. */
@@ -250,14 +254,29 @@ async function openSample() {
   } catch (err) { $('loading').hidden = true; toast(t('Failed to load {file}: {err}', { file: t('Sample city'), err: (err as Error).message })); }
 }
 /** the city of a link: nothing of it is kept in this browser's recent cities */
-async function openShared(id: string) {
+let parsing = false, fetching: AbortController | null = null, target: string | null = null, after: SharedCity | string | null = null;
+/** a city chosen while another was being read: that one is finished first, so that the page and the worker have the same one */
+function goOn() { const c = after; after = null; if (c) void openShared(c, true); }
+/** a shared city couldn't be opened: the one before stays */
+function stay() {
+  target = null; document.body.classList.remove('g-opening');
+  if (shared) { history.replaceState(null, '', `/c/${shared.city.id}`); const { city } = shared; void galleryUi().then((g) => g.opened(city)); }
+  else { dropSample(); if (!state.city) startPage(); }
+}
+async function openShared(c: SharedCity | string, waited = false) {
+  const id = typeof c === 'string' ? c : c.id;
+  target = id;
+  // one that waited has its panel already, or its reader went on to the list
+  if (typeof c !== 'string' && !waited) { document.body.classList.add('g-opening'); void galleryUi().then((g) => { if (target === id) g.about(c, true, 'peek'); }); }
+  if (parsing) { after = c; return; }
+  fetching?.abort(); const { signal } = fetching = new AbortController();
   $('welcome').hidden = true; $('loading').hidden = false; $('loadingTitle').textContent = t('Shared city'); $('loadingStep').textContent = t('Downloading…'); $('loadingBar').style.width = '1%';
   try {
-    const { city, map: file, save, above } = await shareUi().then((m) => m.fetchShared(id));
-    if (LINK.exec(location.pathname)?.[1] !== id) return; // another map was opened meanwhile
+    const { city, map: file, save, above } = await shareUi().then((m) => m.fetchShared(id, signal));
+    if (signal.aborted || LINK.exec(location.pathname)?.[1] !== id) return; // another map was opened meanwhile
     pending = null; arriving = { city, save, above }; state.currentFile = '';
     await openBuffer(file.buffer as ArrayBuffer, city.name);
-  } catch (err) { if (LINK.exec(location.pathname)?.[1] !== id) return; dropSample(); $('loading').hidden = true; if (!state.city) startPage(); toast(t('Could not open map: {err}', { err: (err as Error).message })); }
+  } catch (err) { if (signal.aborted || LINK.exec(location.pathname)?.[1] !== id) return; $('loading').hidden = true; stay(); toast(t('Could not open map: {err}', { err: (err as Error).message })); }
 }
 async function openLocal(file: string) {
   $('loading').hidden = false; $('loadingTitle').textContent = file; $('loadingStep').textContent = t('Downloading…'); $('loadingBar').style.width = '1%';
@@ -272,7 +291,7 @@ async function openLocal(file: string) {
 }
 
 function showCity(city: BuiltCity) {
-  shared = arriving; arriving = null;
+  shared = arriving; arriving = null; target = null; document.body.classList.remove('g-opening');
   if (shared) city.meta.name = shared.city.name; // it may have been renamed since
   if (nav.isActive()) nav.stop();
   if (reach.isActive()) reach.close();
@@ -301,10 +320,11 @@ function showCity(city: BuiltCity) {
   styleReady.then(apply);
 
   const [sw, ne] = city.meta.bounds;
-  const pad = 0.02;
-  map.setMaxBounds([[sw[0] - pad, sw[1] - pad], [ne[0] + pad, ne[1] + pad]]);
+  // a shared city opens beside its panel: that needs room on the right
+  const pad = 0.02, beside = !!shared && innerWidth > 900;
+  map.setMaxBounds([[sw[0] - pad, sw[1] - pad], [ne[0] + (beside ? (ne[0] - sw[0]) * 0.75 : pad), ne[1] + pad]]);
   const hashOk = /^#\d/.test(initialHash) && !document.body.dataset.loadedOnce;
-  if (!hashOk) map.fitBounds([sw, ne], { padding: 40, duration: document.body.dataset.loadedOnce ? 800 : 0 });
+  if (!hashOk) map.fitBounds([sw, ne], { padding: beside ? { top: 70, bottom: 40, left: 60, right: 456 } : 40, duration: document.body.dataset.loadedOnce ? 800 : 0 });
   document.body.dataset.loadedOnce = '1';
 
   $('welcome').hidden = true; $('loading').hidden = true;
@@ -318,7 +338,9 @@ function showCity(city: BuiltCity) {
   renderDrawer(city);
   void pricing.attach(city);
   schem.reset();
-  closePanel();
+  $('galleryChip').hidden = !shared;
+  if (shared) { const c = shared.city; void galleryUi().then((g) => { if (shared?.city === c) g.opened(c); }); } else closeCity();
+  if (!shared || !$('panel').hidden) closePanel();
   state.recentId = null;
   if (pending) {
     const p = pending; pending = null;
@@ -327,10 +349,7 @@ function showCity(city: BuiltCity) {
     void rememberMap(format, city.meta.name, p.file, city.meta.generated, p.blob);
     if (p.save) void sim.load(new File([p.save.blob], p.save.file));
   }
-  if (shared) {
-    if (shared.save) void sim.load(new File([shared.save as BlobPart], 'shared.skysave'));
-    toast(t('{city}, shared by {name}', { city: shared.city.name, name: shared.city.by }));
-  }
+  if (shared?.save) void sim.load(new File([shared.save as BlobPart], 'shared.skysave'));
   finding = findSave();
   console.info(`[atlas] ${city.meta.name} ready in ${Math.round(performance.now() - loadT0)} ms`, city.meta.stats);
 }
@@ -529,14 +548,52 @@ document.addEventListener('click', (e) => {
   if (!shared || !(e.target as HTMLElement).closest(`#cityInfo [data-report], .maplibregl-ctrl-attrib [href="${REPORT}"]`)) return;
   e.preventDefault(); const { city } = shared; closeDrawer(); void shareUi().then((m) => m.openReport(city));
 });
-// the cities people shared, on the start page
+// the cities people shared: on the start page, at /gallery, and beside the map
 let cities: ReturnType<typeof import('./gallery').gallery> | null = null;
-const showGallery = async () => { cities ??= (await import('./gallery')).gallery($('gallery'), (c) => void shareUi().then((m) => m.openReport(c))); return cities.show(); };
-/** the start page, with the gallery unless it is there already; without it the page is what it always was */
-function startPage() { $('welcome').hidden = false; if (ACCOUNTS && $('gallery').hidden) showGallery().catch(() => {}); }
+async function galleryUi() {
+  const { gallery } = await import('./gallery');
+  return (cities ??= gallery({
+    section: $('gallery'), body: $('cityPanelBody'), inPlace: GUARDED, all: goGallery, isAll: atGallery, toast,
+    open: (c) => {
+      if (c.id === (target ?? shared?.city.id)) { closeStart(); if (!target) cities!.about(c, false, 'half'); return; }
+      history.pushState(null, '', `/c/${c.id}`); void openShared(c);
+    },
+    report: (c) => void shareUi().then((m) => m.openReport(c)),
+    panel: (html, refresh, snap) => {
+      if (narrow() && !$('panel').hidden) closePanel();
+      const wasOpen = !$('cityPanel').hidden;
+      $('cityPanelBody').innerHTML = html; $('cityPanel').hidden = false; cityRefresh = refresh;
+      if (!wasOpen) citySheet.show(snap); else if (snap) citySheet.to(snap); else citySheet.refresh();
+    },
+    current: () => shared?.city ?? null,
+    figures: () => ({ buildings: state.city?.meta.stats.buildings ?? null, population: sim.population() }),
+  }));
+}
+const showGallery = async () => (await galleryUi()).show();
+/** the start page with the gallery, if there is one, or the gallery alone at its own address */
+function startPage() {
+  $('welcome').hidden = false; $('welcome').classList.toggle('only-gallery', atGallery());
+  if (atGallery()) document.title = `${t('Cities people shared')} · Skyline Map`;
+  if (ACCOUNTS) showGallery().catch(() => {});
+}
+function goGallery() { if (!atGallery()) history.pushState(null, '', '/gallery'); openStart(); }
+/** from the start page back to the open map */
+function closeStart() {
+  $('welcome').hidden = true;
+  if (atGallery()) history.pushState(null, '', shared ? `/c/${shared.city.id}` : '/');
+  if (state.city) cityTexts(state.city);
+}
+if (GUARDED) window.addEventListener('popstate', () => {
+  const id = LINK.exec(location.pathname)?.[1];
+  if (atGallery()) openStart();
+  else if (id && id !== (target ?? shared?.city.id)) void openShared(cities?.find(id) ?? id);
+  else if (state.city) closeStart();
+});
+$('galleryChip').onclick = () => { if (!$('cityPanel').hidden) closeCity(); else if (shared) cities?.about(shared.city, false, 'half'); };
 if (!$('welcome').hidden) startPage();
 $('galleryBtn').onclick = async () => {
   closeDrawer();
+  if (GUARDED) return shared ? cities?.browse() : goGallery();
   const n = await showGallery().catch(() => null);
   if (!n) return toast(n === 0 ? t('Nobody has put a city here yet. When you share yours, you can be the first.') : t('Couldn\'t reach the server. Check your connection and try again.'));
   openStart(); $('gallery').scrollIntoView();
@@ -581,7 +638,7 @@ $('sendPhone').onclick = () => {
 const openStart = () => { closeDrawer(); void renderRecent(); $('startBack').hidden = !state.city; startPage(); $('welcome').scrollTop = 0; if (state.city) $('startBack').focus(); };
 $('openOther').onclick = openStart;
 // reopened over a map: a way back to it (button or Esc)
-$('startBack').onclick = () => { $('welcome').hidden = true; };
+$('startBack').onclick = closeStart;
 $('fitCity').onclick = () => { closeDrawer(); if (state.city) map.fitBounds(state.city.meta.bounds, { padding: 40, bearing: 0, pitch: 0 }); };
 $('exportPng').onclick = () => {
   closeDrawer();
@@ -634,13 +691,14 @@ function panel(html: string, accent?: string) {
       <button class="q-btn" data-dir="from"><span><svg viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm9 3h-2.1A7 7 0 0 0 13 5.1V3h-2v2.1A7 7 0 0 0 5.1 11H3v2h2.1a7 7 0 0 0 5.9 5.9V21h2v-2.1a7 7 0 0 0 5.9-5.9H21v-2zm-9 6a5 5 0 1 1 0-10 5 5 0 0 1 0 10z"/></svg></span>${t('Start here')}</button>
     </div>`);
   }
+  if (narrow()) closeCity();
   const wasOpen = !$('panel').hidden;
   $('panel').hidden = false;
   if (wasOpen) panelSheet.refresh(); else panelSheet.show(isPhone() && innerHeight < 700 ? 'peek' : 'half');
 }
 /** re-renders the open panel when prices change */
 let panelRefresh: (() => void) | null = null;
-function closePanel() { $('panel').hidden = true; panelSheet.hide(); setSelection([]); panelRefresh = null; sim.hideCommute(); }
+function closePanel() { if (narrow() && $('panel').hidden) closeCity(); $('panel').hidden = true; panelSheet.hide(); setSelection([]); panelRefresh = null; sim.hideCommute(); }
 // phones: the info panel is a draggable sheet that peeks with the title and actions
 const panelSheet = bottomSheet($('panel'), {
   scroll: $('panel'), snaps: ['peek', 'half', 'full'], publish: true,
@@ -648,6 +706,16 @@ const panelSheet = bottomSheet($('panel'), {
   top: () => 0,
 });
 $('panelClose').onclick = closePanel;
+// the open shared city and the gallery stand on the right, so that a place can be open on the left at the same time. Where
+// there is no room for both, one takes the other's place
+const narrow = () => innerWidth <= 1100;
+let cityRefresh: (() => void) | null = null;
+function closeCity() { if ($('cityPanel').hidden) return; $('cityPanel').hidden = true; citySheet.hide(); cityRefresh = null; }
+const citySheet = bottomSheet($('cityPanel'), {
+  scroll: $('cityPanel'), snaps: ['peek', 'half', 'full'], publish: true,
+  peek: () => { const q = $('cityPanel').querySelector<HTMLElement>('.p-head'); return q ? q.offsetTop + q.offsetHeight + 16 : 140; },
+});
+$('cityPanelClose').onclick = closeCity;
 const row = (k: string, v: string | number | undefined | null) => (v === undefined || v === null || v === '' ? '' : `<div class="p-row"><span>${esc(t(k))}</span><span>${typeof v === 'number' ? v.toLocaleString(locale()) : esc(String(v))}</span></div>`);
 const head = (title: string, sub: string, icon?: string) => `<div class="p-head">${icon ? `<img src="${icon}" alt="">` : ''}<div><div class="p-title">${esc(title)}</div><div class="p-sub">${esc(sub)}</div></div></div>`;
 
@@ -938,7 +1006,7 @@ const sim = createSim(map, {
   worker, toast, city: () => state.city,
   onRules: () => dir.rulesChanged(),
   // a save was loaded, replaced or cleared: panels, the cycling chip and layer follow it
-  onData: () => { street.newSave(); void setReal(false); satellite.reset(); leaveSatellite(); syncUi(); if (state.city) renderDrawer(state.city); if (!$('panel').hidden) panelRefresh?.(); },
+  onData: () => { street.newSave(); void setReal(false); satellite.reset(); leaveSatellite(); syncUi(); if (state.city) renderDrawer(state.city); if (!$('panel').hidden) panelRefresh?.(); cityRefresh?.(); },
   onLoaded: (f) => { if (state.recentId) void rememberSave(state.recentId, f.name, f); }, // the entry of the map it was loaded on
   context: async () => (state.city ? loadContext(state.city.meta.name) : null),
   onTrafficStyle: (s) => setTrafficStyle(s),
@@ -1152,7 +1220,8 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (document.querySelector('dialog[open]')) return; // it closes itself, and only itself
     // the start screen reopened over a map: Esc goes back to it (not while a map is loading)
-    if (!$('welcome').hidden && state.city && $('loading').hidden) { $('welcome').hidden = true; return; }
+    if (!$('welcome').hidden && state.city && $('loading').hidden) { closeStart(); return; }
+    if ($('panel').hidden) closeCity();
     closePanel(); closeDrawer(); hideCtx(); $('layerPop').hidden = true;
     // tool panels close too when focus is on the map (their own Esc handling covers focus inside them); not while
     // navigating (nav has its own Esc) or typing
@@ -1324,7 +1393,7 @@ onLang(() => {
   worker.postMessage({ type: 'lang', lang: getLang() });
   applyStatic(); renderLangSwitches(); renderUnitSwitches(); applyStyle();
   if (state.city) { renderDrawer(state.city); cityTexts(state.city); credit(state.city); }
-  cities?.relang();
+  cities?.relang(); cityRefresh?.();
   if (!$('panel').hidden) { if (panelRefresh) panelRefresh(); else closePanel(); }
   dir.relang(); nav.relang(); sim.relang(); measure.refresh(); pricingEd.refresh(); schem.relang(); discoveries.refresh(); closure.refresh();
   if (!$('welcome').hidden) { if (steamMaps.length) showSteamMaps(); else loadLocalList(); void renderRecent(); }

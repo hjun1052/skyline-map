@@ -1349,7 +1349,6 @@ export const KO: Record<string, string> = {
   "Your cities": "내 도시",
   "Your account, your nickname and every city you shared are deleted right away, and their links stop working. This can't be undone.": "계정과 닉네임, 공유한 도시가 모두 바로 삭제되고 링크도 더 이상 열리지 않아요. 되돌릴 수 없어요.",
   "Shared city": "공유된 도시",
-  "{city}, shared by {name}": "{city} · {name} 님이 공유",
   "Shared by {name}": "{name} 님이 공유",
   "Report this city": "이 도시 신고",
   "You have shared as many cities as an account can. Delete one, or replace one with this city.": "한 계정에서 공유할 수 있는 만큼 모두 공유했어요. 하나를 삭제하거나 이 도시로 바꿔 주세요.",
@@ -1410,4 +1409,10 @@ export const KO: Record<string, string> = {
   "Only people with the link see it.": "링크를 받은 사람만 볼 수 있어요.",
   "Cities people shared": "사람들이 공유한 도시",
   "Show more": "더 보기",
+  "Shared": "공유한 날",
+  "Updated": "업데이트",
+  "Gallery": "갤러리",
+  "Open your own city and share it from the menu to show it here.": "내 도시를 열고 메뉴에서 공유하면 여기에 올릴 수 있어요.",
+  "Open a city": "도시 열기",
+  "See all": "모두 보기",
 };

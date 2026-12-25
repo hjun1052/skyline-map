@@ -2,6 +2,7 @@
 //   GET  /c/<id>             the map's page, with the city's name and picture for link previews
 //   GET  /city/of/<id>       { name, by, rev, size, … }
 //   GET  /city/file/<rev>, /city/picture/<rev>
+//   GET  /gallery            the same page, with the gallery alone
 //   GET  /city/gallery[/<n>] { cities, more }: a page of the gallery, `more` is the next one's <n>
 //   GET  /city/mine          the signed-in person's cities (for whoever runs the site also the reports, and what waits for the gallery)
 //   POST /city/save          a form: name, file, picture, gallery, buildings, population, and id to replace a city's file
@@ -95,17 +96,20 @@ const attr = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`
  *  running: only the site's own scripts do. Cloudflare's visitor count is the one from elsewhere. */
 const CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://static.cloudflareinsights.com; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' data: blob: https://cloudflareinsights.com; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
-/** index.html with the city's own title, text and picture where link previews look for them */
+const setMeta = (html: string, name: string, value: string) => html.replace(new RegExp(`(<meta (?:name|property)="${name}" content=")[^"]*`), (_, a: string) => a + attr(value));
+/** index.html with another title, text and address, where link previews look for them */
+function pageAbout(html: string, title: string, about: string, at: string): string {
+  html = html.replace(/<title>[^<]*/, () => `<title>${attr(title)}`);
+  for (const p of ['og:title', 'twitter:title']) html = setMeta(html, p, title);
+  for (const p of ['description', 'og:description', 'twitter:description']) html = setMeta(html, p, about);
+  return setMeta(html, 'og:url', at);
+}
+/** the page of a city, with its picture */
 export function cityPage(html: string, origin: string, c: City | null): string {
-  const meta = (name: string, value: string) => { html = html.replace(new RegExp(`(<meta (?:name|property)="${name}" content=")[^"]*`), (_, a: string) => a + attr(value)); };
   html = html.replace(/<link rel="canonical"[^>]*>/, '<meta name="robots" content="noindex">'); // whoever has the link; search engines don't
   if (!c) return html;
-  const title = `${c.name} · Skyline Map`, about = `A Cities: Skylines city by ${c.by}, on an interactive map.`;
-  html = html.replace(/<title>[^<]*/, () => `<title>${attr(title)}`);
-  for (const p of ['og:title', 'twitter:title']) meta(p, title);
-  for (const p of ['description', 'og:description', 'twitter:description']) meta(p, about);
-  meta('og:url', `${origin}/c/${c.id}`); meta('og:image:alt', c.name);
-  if (c.picture) for (const p of ['og:image', 'twitter:image']) meta(p, `${origin}/city/picture/${c.rev}`);
+  html = setMeta(pageAbout(html, `${c.name} · Skyline Map`, `A Cities: Skylines city by ${c.by}, on an interactive map.`, `${origin}/c/${c.id}`), 'og:image:alt', c.name);
+  if (c.picture) for (const p of ['og:image', 'twitter:image']) html = setMeta(html, p, `${origin}/city/picture/${c.rev}`);
   return html;
 }
 
@@ -118,6 +122,15 @@ export async function cityLink(req: Request, env: CityEnv, url: URL): Promise<Re
     // the page asks again itself: a slow database costs the preview, not the map
     try { if (await allowed(req, env, 'view:')) { c = await store(env).city(id); status = c ? 200 : 404; } else status = 200; } catch (e) { console.error('city page', e); status = 200; }
   }
-  const page = await env.ASSETS.fetch(new Request(new URL('/', url)));
-  return new Response(cityPage(await page.text(), url.origin, c), { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin', 'Content-Security-Policy': CSP } });
+  return guarded(cityPage(await index(env, url), url.origin, c), status);
+}
+
+const index = async (env: CityEnv, url: URL) => (await env.ASSETS.fetch(new Request(new URL('/', url)))).text();
+const guarded = (html: string, status: number) => new Response(html, { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin', 'Content-Security-Policy': CSP } });
+
+/** The gallery on a page of its own. From here cities open in place, so it comes with the same rules as they do. */
+export async function galleryPage(req: Request, env: CityEnv, url: URL): Promise<Response> {
+  if (!open(env) || req.method !== 'GET') return env.ASSETS.fetch(req);
+  const at = `${url.origin}/gallery`;
+  return guarded(pageAbout(await index(env, url), 'Cities people shared · Skyline Map', 'Cities: Skylines cities by their mayors, on interactive maps in your browser.', at).replace(/(<link rel="canonical" href=")[^"]*/, (_, a: string) => a + at), 200);
 }

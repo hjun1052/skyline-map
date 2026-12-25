@@ -5,7 +5,7 @@ const GA_ID = 'G-123XJYCYYP';
 const KEY = 'atlas:consent';
 const LIVE = ['skylinemap.app', 'skyline.codz.me'].includes(location.hostname);
 /** a shared city's page: its address is for whoever was given it, so Google never hears of it (and the page lets no script from elsewhere in, worker/city.ts) */
-const SHARED = location.pathname.startsWith('/c/');
+const SHARED = /^\/(c\/|gallery$)/.test(location.pathname);
 
 type Choice = 'granted' | 'denied';
 const read = (): Choice | null => { try { const v = localStorage.getItem(KEY); return v === 'granted' || v === 'denied' ? v : null; } catch { return null; } };

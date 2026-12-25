@@ -208,7 +208,7 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
 {
   // by names TypeScript doesn't follow: the worker has a type check of its own (npx tsc -p worker)
   const files = ['../worker/account', '../worker/city'];
-  const [{ Accounts }, { city, cityLink, cityPage }] = await Promise.all(files.map((f) => import(f))) as [any, any];
+  const [{ Accounts }, { city, cityLink, cityPage, galleryPage }] = await Promise.all(files.map((f) => import(f))) as [any, any];
   const r2 = new Map<string, Uint8Array>(); let r2Down = false, alarm = 0;
   const CITIES = { get: async (k: string) => (r2.has(k) ? { body: r2.get(k), size: r2.get(k)!.length } : null), put: async (k: string, v: Blob) => { if (r2Down) throw new Error('R2 is down'); r2.set(k, new Uint8Array(await v.arrayBuffer())); }, delete: async (ks: string[]) => { if (r2Down) throw new Error('R2 is down'); ks.forEach((k) => r2.delete(k)); } };
   const sql = sqlOf(new DatabaseSync(':memory:')), people = new AccountStore(sql), html = readFileSync('index.html', 'utf8'), base = 'http://localhost';
@@ -218,7 +218,7 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
   const send = async (path: string, who?: { cookie: string }, init: { body?: BodyInit; origin?: string; method?: string; length?: string; site?: string; ip?: string } = {}, more: object = {}): Promise<Response> => {
     const body = init.body === undefined ? undefined : new Response(init.body), type = body?.headers.get('Content-Type'), bytes = body && new Uint8Array(await body.arrayBuffer()), url = new URL(base + path);
     const headers: Record<string, string> = { ...(who && { Cookie: who.cookie }), ...(init.origin !== '' && { Origin: init.origin ?? base }), ...(type && { 'Content-Type': type }), ...(bytes && { 'Content-Length': init.length ?? String(bytes.length) }), ...(init.site && { 'Sec-Fetch-Site': init.site }), ...(init.ip && { 'CF-Connecting-IP': init.ip }) };
-    return (path.startsWith('/c/') ? cityLink : city)(new Request(url, { method: init.method ?? (bytes ? 'POST' : 'GET'), headers, body: bytes }), { ...env, ...more }, url);
+    return (path.startsWith('/c/') ? cityLink : path === '/gallery' ? galleryPage : city)(new Request(url, { method: init.method ?? (bytes ? 'POST' : 'GET'), headers, body: bytes }), { ...env, ...more }, url);
   };
   const file = await packCity({ map: new Uint8Array(10) }), jpg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1]);
   const form = (f: Record<string, string | Uint8Array | null> = {}) => { const d = new FormData(); for (const [k, v] of Object.entries({ name: 'Seorang', file, picture: jpg, ...f })) if (v !== null) d.set(k, typeof v === 'string' ? v : new Blob([v as BlobPart])); return d; };
@@ -254,6 +254,10 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
   const csp = page.headers.get('Content-Security-Policy')!; ok(/script-src 'self' [^;]*;/.test(csp) && !/script-src[^;]*unsafe-inline|script-src[^;]*'unsafe-eval'/.test(csp), 'only the site\'s own scripts run there');
   ok(/form-action 'none'/.test(csp) && page.headers.get('Referrer-Policy') === 'strict-origin', 'no forms, and the link itself isn\'t told to other sites');
   ok(cityPage(html, base, null).includes('noindex') && (await send(`/c/${newId()}`)).status === 404 && (await send('/c/x')).status === 404 && await (await send(`/c/${id}`, undefined, {}, { CITIES: undefined })).text() === 'no such page', 'an unknown link says so');
+  { const g = await send('/gallery'), html2 = await g.text();
+    ok(g.status === 200 && html2.includes('<title>Cities people shared · Skyline Map</title>') && html2.includes(`rel="canonical" href="${base}/gallery"`) && !html2.includes('noindex') && scripts(html2) === scripts(html), 'the gallery has a page of its own');
+    ok(['Content-Security-Policy', 'Referrer-Policy', 'X-Content-Type-Options'].every((h) => g.headers.get(h) === page.headers.get(h)), 'cities open in it, so it has the rules of their pages');
+    ok(await (await send('/gallery', undefined, {}, { CITIES: undefined })).text() === 'no such page', 'none where cities can\'t be shared'); }
 
   // renewing, reports, whoever runs the site
   const again = await send('/city/save', mina, { body: form({ id, name: 'Renewed', picture: null }) }), info2 = (await (await send(`/city/of/${id}`)).json()) as { rev: string; name: string; picture: boolean };

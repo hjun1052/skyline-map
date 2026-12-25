@@ -1,11 +1,11 @@
 // Skyline Atlas worker: serves the static app as before, and runs the Send to Phone relay at /relay/<room>.
 // Deployed only with wrangler.relay.jsonc (the default wrangler.jsonc is static assets only, so the relay stays off in
-// production until it is deliberately switched on). Only /relay/*, /account/* (account.ts), /city/* and /c/* (city.ts) reach this code (`run_worker_first`); every other
+// production until it is deliberately switched on). Only /relay/*, /account/* (account.ts), /city/*, /c/* and /gallery (city.ts) reach this code (`run_worker_first`); every other
 // request is a static asset, which is free and never invokes the worker. The relay forwards end-to-end encrypted messages between a desktop and a phone
 // and stores nothing but a room's timestamps and byte count (see room-core.ts and docs/send-to-phone-feasibility.md).
 import { DurableObject } from 'cloudflare:workers';
 import { account } from './account';
-import { city, cityLink, type CityEnv } from './city';
+import { city, cityLink, galleryPage, type CityEnv } from './city';
 import { CLOSE, join, message, nextCheck, expired, other, restore, spend, checkTicket, issueTicket, clientKey, clientOf, utcDay, b64, LIMITS, BUDGET, type Budget, type BudgetState, type Role, type RoomError, type RoomLimits, type RoomState } from './room-core';
 
 export { Accounts } from './account';
@@ -42,6 +42,7 @@ export default {
     if (url.pathname.startsWith('/account/')) return account(req, env, url);
     if (url.pathname.startsWith('/city/')) return city(req, env, url);
     if (url.pathname.startsWith('/c/')) return cityLink(req, env, url);
+    if (url.pathname === '/gallery') return galleryPage(req, env, url);
     const isNew = url.pathname === '/relay/new', m = ROOM_PATH.exec(url.pathname);
     if (!isNew && !m) return env.ASSETS.fetch(req);
     if (isNew ? req.method !== 'POST' : req.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return new Response(isNew ? 'Expected POST' : 'Expected a WebSocket', { status: isNew ? 405 : 426 });
