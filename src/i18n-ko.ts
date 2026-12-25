@@ -1389,4 +1389,6 @@ export const KO: Record<string, string> = {
   "Thank you. It will be looked at.": "고마워요. 확인할게요.",
   "The file is damaged.": "파일이 손상됐어요.",
   "Couldn't pack the city. Open it again and try once more.": "도시를 압축하지 못했어요. 도시를 다시 열고 한 번 더 시도해 주세요.",
+  "Include satellite pictures of the whole city at {time}": "도시 전체 위성 사진도 포함 ({time} 모습)",
+  "Include satellite pictures (open the satellite map once, then share)": "위성 사진도 포함 (위성 지도를 한 번 연 다음 공유하면 됨)",
 };

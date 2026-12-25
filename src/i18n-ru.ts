@@ -1389,4 +1389,6 @@ export const RU: Record<string, string> = {
   "Thank you. It will be looked at.": "Спасибо. Мы это проверим.",
   "The file is damaged.": "Файл повреждён.",
   "Couldn't pack the city. Open it again and try once more.": "Не удалось упаковать город. Откройте его снова и попробуйте ещё раз.",
+  "Include satellite pictures of the whole city at {time}": "Добавить спутниковые снимки всего города на {time}",
+  "Include satellite pictures (open the satellite map once, then share)": "Добавить спутниковые снимки (сначала один раз откройте спутниковую карту)",
 };

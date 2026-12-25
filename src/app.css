@@ -1393,6 +1393,7 @@ body.nav-on .dir-pin-b { pointer-events: none; }
 body.sat-on #toast { bottom: 116px; }
 /* the pictures have their own buildings and roads */
 body.sat-on #chips [data-opt='buildings3d'], body.sat-on #layerPop .switch-row:has(#optNeutral) { display: none; }
+#satBar label:has(input[hidden]) { width: auto; }
 #satBar output { min-width: 56px; text-align: right; white-space: nowrap; }
 
 /* ---------- street view (street/ui.ts): always light on dark, whatever the map's theme ---------- */

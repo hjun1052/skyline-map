@@ -1,4 +1,4 @@
-// The file behind a share link: a city's map packed small, with (if wanted) what its save adds as a .skysave.
+// The file behind a share link: a city's map packed small, with (if wanted) what its save adds as a .skysave, and pictures of it from above.
 //
 // A .cslmap is 10-25 MB of XML. The app reads numbers and names out of it (parse.ts); this keeps exactly those, sorted into
 // columns (all node ids, then all x …), each number as its difference from the one a reader would guess, which gzip then
@@ -226,14 +226,41 @@ function readExtras(x: any): CityExtras {
 
 // ------------------------------------------------------------------ the shared file
 
+/** The whole city from above at one time of day: WebP pictures of 512 by 512, in the order of `WHOLE` (street/satellite.ts) */
+export interface FromAbove { hour: number; tiles: Uint8Array[] }
 /** what a link holds: `map` is a packed map, `save` a .skysave made for exactly that map */
-export interface Shared { map: Uint8Array; save?: Uint8Array }
-export const packCity = (s: Shared) => wrap(CITY, { v: SKYCITY_VERSION, map: s.map, ...(s.save && { save: s.save }) });
+export interface Shared { map: Uint8Array; save?: Uint8Array; above?: FromAbove }
+export const packCity = (s: Shared) => wrap(CITY, { v: SKYCITY_VERSION, map: s.map, ...(s.save && { save: s.save }), ...(s.above && { above: { hour: s.above.hour, sizes: planes(s.above.tiles.map((t) => t.length)), tiles: joined(s.above.tiles) } }) });
+function joined(l: Uint8Array[]): Uint8Array { const out = new Uint8Array(l.reduce((n, b) => n + b.length, 0)); let at = 0; for (const b of l) { out.set(b, at); at += b.length; } return out; }
+
+/** how many squares the map is photographed in, and how wide their pictures are */
+export const SQUARES = 64, SQUARE_PX = 512;
+/** a WebP picture's width and height as its header has them; a browser refuses one whose content says otherwise */
+function webpSize(b: Uint8Array): [number, number] | null {
+  const is = (at: number, s: string) => [...s].every((c, i) => b[at + i] === c.charCodeAt(0)), n = (at: number) => b[at] | (b[at + 1] << 8);
+  if (b.length < 30 || !is(0, 'RIFF') || !is(8, 'WEBP')) return null;
+  if (is(12, 'VP8 ')) return [n(26) & 0x3fff, n(28) & 0x3fff];
+  if (is(12, 'VP8L')) return [(n(21) & 0x3fff) + 1, ((n(22) >> 6 | b[24] << 10) & 0x3fff) + 1];
+  return is(12, 'VP8X') ? [(n(24) | b[26] << 16) + 1, (n(27) | b[29] << 16) + 1] : null;
+}
+function readAbove(x: any): FromAbove {
+  const sizes = whole(x.sizes, SQUARES), all = x.tiles, tiles: Uint8Array[] = [];
+  if (!Number.isInteger(x.hour) || x.hour < 0 || x.hour > 23 || !(all instanceof Uint8Array)) throw new Error('bad pictures');
+  let at = 0;
+  for (const n of sizes) {
+    const t = all.subarray(at, at += Math.max(0, n)), size = webpSize(t);
+    // a few bytes can say 16,000 by 16,000, which would take a gigabyte to show
+    if (t.length !== n || size?.[0] !== SQUARE_PX || size[1] !== SQUARE_PX) throw new Error('bad picture');
+    tiles.push(t);
+  }
+  if (at !== all.length) throw new Error('bad pictures');
+  return { hour: x.hour, tiles };
+}
 export async function unpackCity(file: Uint8Array): Promise<Shared> {
   const f = await unwrap(file, CITY, 24 * MiB, 4096);
   // only a packed map and a .skysave: a link must not be a way to feed someone the readers of whole exports and saves
   if (!(f.map instanceof Uint8Array) || !isPackedMap(f.map) || (f.save !== undefined && !(f.save instanceof Uint8Array && isSkysave(f.save)))) throw new Error('bad city');
-  return { map: f.map, save: f.save };
+  return { map: f.map, save: f.save, ...(f.above && { above: readAbove(f.above) }) };
 }
 
 /** magic, version, then gzip of the header's length, the header and the arrays, as in a .skysave */

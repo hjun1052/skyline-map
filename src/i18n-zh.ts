@@ -1397,4 +1397,6 @@ export const ZH: Record<string, string> = {
   "Thank you. It will be looked at.": "谢谢。我们会查看。",
   "The file is damaged.": "文件已损坏。",
   "Couldn't pack the city. Open it again and try once more.": "无法打包城市。请重新打开城市后再试。",
+  "Include satellite pictures of the whole city at {time}": "附上整座城市在{time}的卫星图片",
+  "Include satellite pictures (open the satellite map once, then share)": "附上卫星图片（先打开一次卫星地图，再分享）",
 };

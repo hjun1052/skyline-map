@@ -10,7 +10,8 @@ import { readVellummap, vellumToCity } from '../src/vellummap';
 import catalog from '../src/lane-catalog.json' with { type: 'json' };
 import type { LaneCatalog } from '../src/lane-infer';
 import { buildingGroups } from '../src/build';
-import { packCity, packMap, unpackCity, unpackMap } from '../src/skycity';
+import { packCity, packMap, SQUARE_PX, SQUARES, unpackCity, unpackMap } from '../src/skycity';
+import { WHOLE } from '../src/street/satellite';
 import { AccountStore, hash, random } from '../worker/account-core';
 import { CITY, CityStore, cityName, newId, newRev } from '../worker/city-core';
 
@@ -45,6 +46,23 @@ const xml = gunzipSync(readFileSync('public/samples/seorang.cslmap.gz')).toStrin
   const save = new TextEncoder().encode('SKYSAVE1 and so on');
   const s = await unpackCity(await packCity({ map, save }));
   ok(Buffer.compare(s.map, map) === 0 && Buffer.compare(s.save!, save) === 0 && (await unpackCity(await packCity({ map }))).save === undefined, 'a map travels with or without its save');
+}
+{
+  // pictures from above: only headers matter here, a browser refuses a picture whose content says otherwise
+  const webp = (kind: string, w: number, h: number, more = 20) => {
+    const b = Buffer.alloc(30 + more); b.write('RIFF'); b.write('WEBP', 8); b.write(kind, 12);
+    if (kind === 'VP8 ') { b.writeUInt16LE(w, 26); b.writeUInt16LE(h, 28); } else if (kind === 'VP8L') { b[20] = 0x2f; b.writeUInt32LE((w - 1) | ((h - 1) << 14), 21); } else { b.writeUIntLE(w - 1, 24, 3); b.writeUIntLE(h - 1, 27, 3); }
+    return new Uint8Array(b);
+  };
+  const px = SQUARE_PX, kinds = ['VP8 ', 'VP8L', 'VP8X'], tiles = Array.from({ length: SQUARES }, (_, i) => webp(kinds[i % 3], px, px, i)), swap = (t: Uint8Array) => tiles.map((x, i) => (i === 7 ? t : x));
+  ok(WHOLE.length === SQUARES && new Set(WHOLE.map((a) => `${a.x}/${a.y}`)).size === SQUARES, 'the squares cover the map');
+  const s = await unpackCity(await packCity({ map, above: { hour: 11, tiles } }));
+  ok(s.above?.hour === 11 && s.above.tiles.length === SQUARES && s.above.tiles.every((t, i) => Buffer.compare(t, tiles[i]) === 0), 'pictures from above travel along');
+  const bad: Record<string, object> = {
+    'a picture too few': { hour: 11, tiles: tiles.slice(1) }, 'one too many': { hour: 11, tiles: [...tiles, tiles[0]] }, 'an hour that is a text': { hour: '<b>', tiles }, 'hour 24': { hour: 24, tiles }, 'an empty picture': { hour: 11, tiles: swap(new Uint8Array(0)) },
+    'another kind of picture': { hour: 11, tiles: swap(new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"></svg>')) }, ...Object.fromEntries(kinds.flatMap((k) => [[`a huge ${k}`, { hour: 11, tiles: swap(webp(k, 16000, px)) }], [`a tall ${k}`, { hour: 11, tiles: swap(webp(k, px, 16000)) }]])),
+  };
+  for (const [what, above] of Object.entries(bad)) { const f = await packCity({ map, above: above as never }); ok(await throws(() => unpackCity(f)), `refused: ${what}`); }
 }
 {
   // files from strangers: anything that doesn't add up is refused, nothing hangs
