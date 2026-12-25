@@ -15,14 +15,16 @@
   // that caps what the relay may use per UTC day (rooms opened, bytes forwarded); one Accounts holds accounts, sessions and the list of shared cities
   "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "TransferRoom" }, { "name": "BUDGET", "class_name": "RelayBudget" }, { "name": "ACCOUNTS", "class_name": "Accounts" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TransferRoom", "RelayBudget"] }, { "tag": "v2", "new_sqlite_classes": ["Accounts"] }],
-  // accounts are switched off (every /account/ request is refused) until this line is put in, together with VITE_ACCOUNTS=1 in
+  // accounts: without this line every /account/ and /city/ request is refused. It belongs together with VITE_ACCOUNTS=1 in
   // the build and ACCOUNTS_OPEN in tools/blog/gen.py (privacy page). The id is public; there is no secret (docs/accounts.md)
-  // "vars": { "GOOGLE_CLIENT_ID": "916340267946-h7l00n994c7trshlcorqdmc26tmrg3gg.apps.googleusercontent.com" },
-  // the files of shared cities (worker/city.ts). The bucket has to exist before a deploy with this line, or the deploy fails:
+  "vars": { "GOOGLE_CLIENT_ID": "916340267946-h7l00n994c7trshlcorqdmc26tmrg3gg.apps.googleusercontent.com" },
+  // the files of shared cities (worker/city.ts). The bucket has to exist, or the deploy fails:
   // see "Opening" in docs/accounts.md. Without it nothing can be shared and /city/* refuses everything
-  // "r2_buckets": [{ "binding": "CITIES", "bucket_name": "skyline-map-cities" }],
+  "r2_buckets": [{ "binding": "CITIES", "bucket_name": "skyline-map-cities" }],
   // per-IP (per-/64) relay and account requests, checked in the worker before any Durable Object request (approximate, per location)
-  "ratelimits": [{ "name": "RELAY_LIMIT", "namespace_id": "73001", "simple": { "limit": 30, "period": 60 } }, { "name": "ACCOUNT_LIMIT", "namespace_id": "73002", "simple": { "limit": 60, "period": 60 } }],
+  "ratelimits": [{ "name": "RELAY_LIMIT", "namespace_id": "73001", "simple": { "limit": 30, "period": 60 } }, { "name": "ACCOUNT_LIMIT", "namespace_id": "73002", "simple": { "limit": 60, "period": 60 } },
+    // a whole IPv6 /48, of which one customer can have all 65,536 /64
+    { "name": "NETWORK_LIMIT", "namespace_id": "73003", "simple": { "limit": 600, "period": 60 } }],
   // the old address stays: links to it are out there, and what a browser keeps (recent cities, models, pictures) belongs to one address
   "routes": [{ "pattern": "skylinemap.app", "custom_domain": true }, { "pattern": "skyline.codz.me", "custom_domain": true }]
 }

@@ -111,7 +111,7 @@ for i, p in enumerate(POSTS):
     </article>
     <aside class="cta" aria-labelledby="cta-h">
       <h2 id="cta-h">Open your city as a map.</h2>
-      <p>Free, in your browser. Your file is read on your computer and never uploaded.</p>
+      <p>Free, in your browser. Your file is read on your computer. Nothing is uploaded unless you share your city.</p>
       <a class="btn btn-primary" href="/" target="_blank" rel="noopener">Open your export</a>
     </aside>
     <aside class="related" aria-labelledby="rel-h">
@@ -170,25 +170,26 @@ print('ok', len(POSTS))
 
 # privacy page (/privacy): what analytics collects, in plain words
 # the accounts section appears when accounts are opened to everyone (docs/accounts.md)
-ACCOUNTS_OPEN = False
+ACCOUNTS_OPEN = True
 ACCOUNTS_EN = '''
       <h2>If you make an account</h2>
       <p>You need an account only to put something of yours online. You sign in with Google, and we ask Google for nothing but proof that it is you: we don't get your name, email address or picture.</p>
       <ul>
         <li><b>What we keep:</b> an ID number that Google gives us for you, the nickname you choose, and when the account was made. For each browser you are signed in on, a scrambled copy of its cookie and when it runs out. Everyone can see the nickname.</li>
         <li><b>Cookies:</b> <code>__Host-session</code> keeps you signed in for up to 90 days, and <code>__Host-login</code> lasts up to ten minutes while you sign in. Neither is used for anything else.</li>
+        <li><b>Against abuse:</b> for a day after you share something, the ID number and a scrambled form of your internet address, so that the daily limits hold even if the account is deleted in between. If we have to block someone from sharing, we keep their ID number for as long as the block lasts.</li>
         <li><b>Where:</b> in Cloudflare's database. We don't sell it or share it with anyone else.</li>
         <li><b>Deleting it:</b> menu, your nickname, "Delete account". Your account and every city you shared are deleted right away. Cloudflare's backups of the database are kept for up to 30 days.</li>
       </ul>
 
       <h2>If you share a city</h2>
-      <p>Only when you press "Share" is the open city uploaded to Cloudflare's storage: the map (roads, buildings, lines, terrain, the names in it, and when it was exported), a picture of the map as you see it, the name you give it and, if you leave that ticked, what the save adds (traffic, passengers, land value, city figures). If you tick it, pictures of the whole city from above go along, taken in your browser with your game's models; the models themselves are never uploaded. Your nickname is shown with it.</p>
+      <p>Only when you press "Share" is the open city uploaded to Cloudflare's storage: the map (roads, buildings, lines, terrain, the names in it, and when it was exported), a picture of the map as you see it, the name you give it and, if you leave that ticked, what the save adds (traffic, passengers, land value, city figures, and when it was saved). If you tick it, pictures of the whole city from above go along, taken in your browser with your game's models; the models themselves are never uploaded. Your nickname is shown with it.</p>
       <p>Anyone who has the link can open the city and pass the link on. We don't list it anywhere and ask search engines to leave it out. Google Analytics never runs on the page of a shared city. When you delete a city, or your account, the link stops working and the files are erased from storage within minutes.</p>
       <p>Anyone can report a shared city. We keep the text of the report until it is dealt with, and not who sent it. We take down cities that break the law or someone's rights.</p>
 ''' if ACCOUNTS_OPEN else ''
 ACCOUNTS_KO = '''
-        <p>계정은 내 것을 온라인에 올릴 때만 필요합니다. Google 계정으로 로그인하지만 이름, 이메일, 사진은 받지 않으며, Google이 알려 주는 고유 번호와 직접 정한 닉네임, 만든 시각, 로그인한 브라우저마다 쿠키를 알아볼 수 없게 바꾼 값과 만료 시각만 저장합니다. 닉네임은 누구나 볼 수 있습니다. 로그인 유지용 쿠키는 최대 90일, 로그인하는 동안 쓰는 쿠키는 최대 10분 갑니다. 메뉴에서 계정을 삭제하면 공유한 도시와 함께 바로 지워지고, 데이터베이스 백업에서는 최대 30일 안에 사라집니다.</p>
-        <p>"공유"를 누르면 열려 있는 도시(도로, 건물, 노선, 지형, 그 안의 이름), 지금 보이는 지도 사진, 도시 이름, 선택했다면 세이브에서 읽은 정보와 위에서 찍은 도시 사진이 Cloudflare 저장소에 올라가고 닉네임이 함께 표시됩니다. 링크가 있으면 누구나 볼 수 있지만 목록에 공개하거나 검색에 노출하지 않으며, 공유된 도시 페이지에서는 Google 애널리틱스를 쓰지 않습니다. 도시를 삭제하면 링크가 바로 닫히고 파일은 몇 분 안에 지워집니다. 신고 내용은 처리할 때까지만 보관하며 누가 보냈는지는 저장하지 않습니다.</p>''' if ACCOUNTS_OPEN else ''
+        <p>계정은 내 것을 온라인에 올릴 때만 필요합니다. Google 계정으로 로그인하지만 이름, 이메일, 사진은 받지 않으며, Google이 알려 주는 고유 번호와 직접 정한 닉네임, 만든 시각, 로그인한 브라우저마다 쿠키를 알아볼 수 없게 바꾼 값과 만료 시각만 저장합니다. 닉네임은 누구나 볼 수 있습니다. 로그인 유지용 쿠키는 최대 90일, 로그인하는 동안 쓰는 쿠키는 최대 10분 갑니다. 메뉴에서 계정을 삭제하면 공유한 도시와 함께 바로 지워지고, 데이터베이스 백업에서는 최대 30일 안에 사라집니다. 남용을 막기 위해, 공유한 뒤 하루 동안은 고유 번호와 알아볼 수 없게 바꾼 인터넷 주소를 보관하며 이 사이 계정을 삭제해도 남습니다. 공유를 차단한 사람의 고유 번호는 차단이 풀릴 때까지 보관합니다.</p>
+        <p>"공유"를 누르면 열려 있는 도시(도로, 건물, 노선, 지형, 그 안의 이름), 지금 보이는 지도 사진, 도시 이름, 선택했다면 세이브에서 읽은 정보(저장한 시각 포함)와 위에서 찍은 도시 사진이 Cloudflare 저장소에 올라가고 닉네임이 함께 표시됩니다. 링크가 있으면 누구나 볼 수 있지만 목록에 공개하거나 검색에 노출하지 않으며, 공유된 도시 페이지에서는 Google 애널리틱스를 쓰지 않습니다. 도시를 삭제하면 링크가 바로 닫히고 파일은 몇 분 안에 지워집니다. 신고 내용은 처리할 때까지만 보관하며 누가 보냈는지는 저장하지 않습니다.</p>''' if ACCOUNTS_OPEN else ''
 url = SITE + '/privacy'
 title = 'Privacy: what Skyline Map collects'
 desc = 'What Skyline Map collects when you allow analytics cookies, what it never collects, and how to change your choice.'

@@ -7,7 +7,9 @@ export const CITY = {
   /** a link's id: 60 bits, so links can't be guessed */
   id: /^[A-Za-z0-9_-]{10}$/, rev: /^[A-Za-z0-9_-]{22}$/,
   file: 12 * 1024 * 1024, picture: 400 * 1024,
-  perAccount: 20, perAccountDay: 10, perDay: 200,
+  perAccount: 20, perAccountDay: 10, perClientDay: 20, perDay: 200,
+  /** all files together, which caps what storage can cost */
+  total: 100e9,
   reports: 20, reason: 500,
 };
 const DAY = 86_400_000, HOUR = 3_600_000;
@@ -24,7 +26,7 @@ export function cityName(raw: unknown): string | null {
 
 export interface City { id: string; name: string; by: string; rev: string; size: number; picture: boolean; created: number; updated: number }
 export interface Report { city: string; name: string; by: string; reasons: string; n: number; at: number }
-export type StartResult = { ok: true; id: string; rev: string } | { ok: false; error: 'not-found' | 'no-name' | 'full' | 'today' | 'busy' };
+export type StartResult = { ok: true; id: string; rev: string } | { ok: false; error: 'not-found' | 'no-name' | 'full' | 'today' | 'busy' | 'blocked' };
 
 /** `rev` names one uploaded file. Every file in R2 is either a city's `rev` or in `trash`, whatever goes wrong halfway. */
 export class CityStore {
@@ -33,30 +35,38 @@ export class CityStore {
     sql('CREATE INDEX IF NOT EXISTS city_account ON city (account, updated)');
     sql('CREATE TABLE IF NOT EXISTS trash (rev TEXT PRIMARY KEY, due INTEGER NOT NULL)');
     sql('CREATE INDEX IF NOT EXISTS trash_due ON trash (due)');
-    sql('CREATE TABLE IF NOT EXISTS upload (account TEXT NOT NULL, at INTEGER NOT NULL)');
-    sql('CREATE INDEX IF NOT EXISTS upload_at ON upload (at, account)');
+    // by Google's id, which stays the same when someone deletes the account and signs in again; `client` is a hash of the address
+    sql('DROP TABLE IF EXISTS upload'); // the same by account id, before 2026-12-25: a day's counts at most
+    sql('CREATE TABLE IF NOT EXISTS sent (google TEXT NOT NULL, client TEXT NOT NULL, at INTEGER NOT NULL)');
+    sql('CREATE INDEX IF NOT EXISTS sent_at ON sent (at)');
+    sql('CREATE TABLE IF NOT EXISTS blocked (google TEXT PRIMARY KEY, at INTEGER NOT NULL)');
     sql('CREATE TABLE IF NOT EXISTS report (city TEXT NOT NULL, reason TEXT NOT NULL, at INTEGER NOT NULL)');
     sql('CREATE INDEX IF NOT EXISTS report_city ON report (city)');
   }
   private count = (q: string, ...v: (string | number)[]) => Number(this.sql(q, ...v)[0].n);
+  private googleOf = (account: string) => this.sql('SELECT google FROM account WHERE id = ?', account)[0]?.google as string | undefined;
+  private isBlocked = (google?: string) => !!google && !!this.sql('SELECT 1 FROM blocked WHERE google = ?', google).length;
   private own = (account: string, id: string) => this.sql('SELECT rev FROM city WHERE id = ? AND account = ?', id, account)[0]?.rev as string | undefined;
 
   /** may this account upload now? The new file counts as trash until `finish`, so a broken upload clears itself away. */
-  start(account: { id: string; name: string | null }, id: string | null, now: number): StartResult {
+  start(account: { id: string; name: string | null }, id: string | null, client: string, now: number): StartResult {
     const no = (error: Exclude<StartResult, { ok: true }>['error']) => ({ ok: false as const, error });
-    if (!account.name) return no('no-name');
+    const google = this.googleOf(account.id);
+    if (!account.name || !google) return no('no-name');
+    if (this.isBlocked(google)) return no('blocked');
     if (id !== null && !this.own(account.id, id)) return no('not-found');
     if (id === null && this.count('SELECT COUNT(*) AS n FROM city WHERE account = ?', account.id) >= CITY.perAccount) return no('full');
-    this.sql('DELETE FROM upload WHERE at <= ?', now - DAY);
-    if (this.count('SELECT COUNT(*) AS n FROM upload WHERE account = ?', account.id) >= CITY.perAccountDay) return no('today');
-    if (this.count('SELECT COUNT(*) AS n FROM upload') >= CITY.perDay) return no('busy');
+    this.forget(now);
+    if (this.count('SELECT COUNT(*) AS n FROM sent WHERE google = ?', google) >= CITY.perAccountDay || this.count('SELECT COUNT(*) AS n FROM sent WHERE client = ?', client) >= CITY.perClientDay) return no('today');
+    if (this.count('SELECT COUNT(*) AS n FROM sent') >= CITY.perDay || this.count('SELECT COALESCE(SUM(size), 0) AS n FROM city') >= CITY.total) return no('busy');
     const rev = newRev();
-    this.sql('INSERT INTO upload (account, at) VALUES (?, ?)', account.id, now);
+    this.sql('INSERT INTO sent (google, client, at) VALUES (?, ?, ?)', google, client, now);
     this.sql('INSERT INTO trash (rev, due) VALUES (?, ?)', rev, now + HOUR);
     return { ok: true, id: id ?? newId(), rev };
   }
   /** the file is stored: from here on the link shows it */
   finish(account: string, id: string, rev: string, fresh: boolean, name: string, size: number, picture: boolean, now: number): boolean {
+    if (this.isBlocked(this.googleOf(account))) return false; // meanwhile
     if (!this.sql('SELECT 1 FROM trash WHERE rev = ? AND due > ?', rev, now).length || !this.sql('SELECT 1 FROM account WHERE id = ?', account).length) return false;
     if (fresh) {
       if (this.count('SELECT COUNT(*) AS n FROM city WHERE account = ?', account) >= CITY.perAccount) return false;
@@ -92,25 +102,37 @@ export class CityStore {
     this.sql('DELETE FROM city WHERE id = ?', id);
     return true;
   }
-  /** everything of an account that goes away */
+  /** everything of an account that goes away. Its uploads still count for the day, and a block stays. */
   removeAll(account: string, now: number) {
     for (const c of this.sql('SELECT id FROM city WHERE account = ?', account)) this.remove(account, c.id as string, now);
-    // the uploads still count for the day, or deleting accounts would get around the limit for everyone together
-    this.sql("UPDATE upload SET account = '' WHERE account = ?", account);
+  }
+  /** whoever shared this city loses all of theirs and can't share again, with a new account neither */
+  block(id: string, now: number, spare?: string): boolean {
+    const account = this.sql('SELECT account FROM city WHERE id = ?', id)[0]?.account as string | undefined, google = account && this.googleOf(account);
+    if (!google || account === spare) return false;
+    this.sql('INSERT OR IGNORE INTO blocked (google, at) VALUES (?, ?)', google, now);
+    this.removeAll(account, now);
+    return true;
   }
   report(id: string, reason: string, now: number): boolean {
     if (!this.sql('SELECT 1 FROM city WHERE id = ?', id).length) return false;
-    if (this.count('SELECT COUNT(*) AS n FROM report WHERE city = ?', id) < CITY.reports) this.sql('INSERT INTO report (city, reason, at) VALUES (?, ?, ?)', id, reason, now);
+    // the first half and the newest half stay: neither early nor late nonsense can push everything else out
+    if (this.count('SELECT COUNT(*) AS n FROM report WHERE city = ?', id) >= CITY.reports) this.sql('DELETE FROM report WHERE rowid = (SELECT rowid FROM report WHERE city = ? ORDER BY rowid LIMIT 1 OFFSET ?)', id, CITY.reports / 2);
+    this.sql('INSERT INTO report (city, reason, at) VALUES (?, ?, ?)', id, reason, now);
     return true;
   }
+  reported = (): number => this.count('SELECT COUNT(DISTINCT city) AS n FROM report');
   reports(): Report[] {
-    // a line per city, so that many reports of one can't push another out of sight
-    return this.sql("SELECT report.city, group_concat(report.reason, char(10)) AS reasons, COUNT(*) AS n, MIN(report.at) AS at, city.name, account.name AS by FROM report JOIN city ON city.id = report.city JOIN account ON account.id = city.account GROUP BY report.city ORDER BY at LIMIT 200") as unknown as Report[];
+    // a line per city, so that many reports of one can't push another out of sight; the newest first
+    return this.sql("SELECT report.city, group_concat(report.reason, char(10)) AS reasons, COUNT(*) AS n, MAX(report.at) AS at, city.name, account.name AS by FROM report JOIN city ON city.id = report.city JOIN account ON account.id = city.account GROUP BY report.city ORDER BY at DESC LIMIT 200") as unknown as Report[];
   }
   /** reports looked at and found harmless */
   settle(id: string) { this.sql('DELETE FROM report WHERE city = ?', id); }
 
   due = (now: number): string[] => this.sql('SELECT rev FROM trash WHERE due <= ? ORDER BY due LIMIT 400', now).map((r) => r.rev as string);
   gone(revs: string[]) { for (const r of revs) this.sql('DELETE FROM trash WHERE rev = ?', r); }
-  nextDue = (): number | null => (this.sql('SELECT MIN(due) AS n FROM trash')[0].n as number | null);
+  /** uploads count for a day */
+  forget(now: number) { this.sql('DELETE FROM sent WHERE at <= ?', now - DAY); }
+  /** when there is something to clear away next */
+  nextDue = (): number | null => (this.sql('SELECT MIN(n) AS n FROM (SELECT MIN(due) AS n FROM trash UNION ALL SELECT MIN(at) + ? FROM sent)', DAY)[0].n as number | null);
 }

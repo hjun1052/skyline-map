@@ -9,7 +9,7 @@ interface DurableObjectNamespace<T = unknown> { idFromName(name: string): Durabl
 interface Fetcher { fetch(req: Request): Promise<Response> }
 interface R2Bucket {
   get(key: string): Promise<{ body: ReadableStream; size: number } | null>;
-  put(key: string, value: ArrayBuffer): Promise<unknown>;
+  put(key: string, value: ArrayBuffer | Blob): Promise<unknown>;
   delete(keys: string[]): Promise<void>;
 }
 interface RateLimit { limit(o: { key: string }): Promise<{ success: boolean }> }
