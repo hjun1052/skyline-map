@@ -57,13 +57,14 @@ export class Accounts extends DurableObject<AccountEnv> {
 
   // likes and comments (talk-core.ts)
   /** `me` null: nobody is signed in; `host`: may delete every comment here */
-  talk(session: string, id: string, before: number | null): (Talk & { me: { name: string | null } | null; host: boolean }) | null {
+  talk(session: string, id: string, before: number | null): (Talk & { me: { name: string | null } | null; host: boolean; owner: boolean }) | null {
     const me = session ? this.who(session) : null, r = this.cities.talk.read(id, me?.id ?? null, before);
-    return r && { ...r, me: me && { name: me.name }, host: !!me && (me.id === this.env.ADMIN || this.cities.owns(me.id, id)) };
+    const owner = !!me && this.cities.owns(me.id, id);
+    return r && { ...r, me: me && { name: me.name }, host: owner || (!!me && me.id === this.env.ADMIN), owner };
   }
   like(session: string, id: string, on: boolean) { const me = this.who(session); return !me ? 'signed-out' : this.cities.like(me.id, id, on); }
-  async say(session: string, id: string, text: string, places: Place[] | undefined, client: string): Promise<SayResult | 'signed-out'> {
-    const me = this.who(session), r = me ? this.cities.say(me, id, text, places, client, Date.now()) : 'signed-out';
+  async say(session: string, id: string, text: string, places: Place[] | undefined, note: boolean, client: string): Promise<SayResult | 'signed-out'> {
+    const me = this.who(session), r = me ? this.cities.say(me, id, text, places, note, client, Date.now()) : 'signed-out';
     if (r === 'ok') await this.sweepSoon();
     return r;
   }

@@ -98,7 +98,7 @@ export class CityStore {
     return true;
   }
   /** a city's row with its owner's nickname and the numbers under it */
-  private static ROW = "SELECT city.*, city.rowid AS n, account.name AS by, (SELECT COUNT(*) FROM liked WHERE liked.city = city.id) AS likes, (SELECT COUNT(*) FROM comment WHERE comment.city = city.id AND city.talk = 1) AS comments FROM city JOIN account ON account.id = city.account";
+  private static ROW = "SELECT city.*, city.rowid AS n, account.name AS by, (SELECT COUNT(*) FROM liked WHERE liked.city = city.id) AS likes, (SELECT COUNT(*) FROM comment WHERE comment.city = city.id AND comment.note = 0 AND city.talk = 1) AS comments FROM city JOIN account ON account.id = city.account";
   private city = (r: Record<string, unknown>): City => ({ id: r.id as string, name: r.name as string, by: r.by as string, rev: r.rev as string, size: r.size as number, picture: !!r.picture, created: r.created as number, updated: r.updated as number, listed: !!r.listed, buildings: r.buildings as number | null, population: r.population as number | null, talk: !!r.talk, likes: r.likes as number, comments: r.comments as number });
   get(id: string): City | null {
     const r = this.sql(`${CityStore.ROW} WHERE city.id = ?`, id)[0];
@@ -122,9 +122,9 @@ export class CityStore {
     return !!this.sql('UPDATE city SET talk = ? WHERE id = ? AND account = ? RETURNING id', +on, id, account).length;
   }
   like(account: string, id: string, on: boolean): 'ok' | 'not-found' | 'blocked' { return this.isBlocked(this.googleOf(account)) ? 'blocked' : this.talk.like(account, id, on); }
-  say(account: { id: string; name: string | null }, id: string, text: unknown, places: unknown, client: string, now: number): SayResult {
+  say(account: { id: string; name: string | null }, id: string, text: unknown, places: unknown, note: boolean, client: string, now: number): SayResult {
     const google = this.googleOf(account.id);
-    return !account.name || !google ? 'no-name' : this.isBlocked(google) ? 'blocked' : this.talk.say(account.id, google, id, text, places, client, now);
+    return !account.name || !google ? 'no-name' : this.isBlocked(google) ? 'blocked' : this.talk.say(account.id, google, id, text, places, note, client, now);
   }
   /** the newest first; `more` is where the next page begins */
   gallery(before: number | null): { cities: City[]; more: number | null } {

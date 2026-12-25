@@ -79,7 +79,7 @@ async function answer(req: Request, env: CityEnv, url: URL): Promise<Response> {
   }
   if (about === null || (what === 'rename' && !name) || ((what === 'list' || what === 'like' || what === 'comments') && typeof b?.on !== 'boolean') || (what === 'say' && typeof b?.text !== 'string')) return fail(400, 'invalid');
   const id = about;
-  if (what === 'say') return said(await s.say(key, id, b!.text as string, b!.places as Place[] | undefined, await clientKey(ip(req), utcDay(Date.now()))));
+  if (what === 'say') return said(await s.say(key, id, b!.text as string, b!.places as Place[] | undefined, b!.note === true, await clientKey(ip(req), utcDay(Date.now()))));
   if (what === 'like') return said(await s.like(key, id, on));
   const r = await (what === 'rename' ? s.renameCity(key, id, name!) : what === 'list' ? s.list(key, id, on) : what === 'comments' ? s.setTalk(key, id, on) : what === 'delete' ? s.removeCity(key, id) : what === 'approve' ? s.approve(key, id) : what === 'block' ? s.block(key, id) : s.settle(key, id));
   return said(r);
@@ -88,7 +88,7 @@ const said = (r: string) => (r === 'ok' ? json({}) : fail({ 'signed-out': 401, '
 /** what a request is about: a comment by its number, or a city by its id */
 const aim = (b: Ask | null): number | string | null => (Number.isSafeInteger(b?.comment) && (b!.comment as number) > 0 ? (b!.comment as number) : b?.comment === undefined && CITY.id.test(String(b?.id)) ? String(b!.id) : null);
 
-interface Ask { id?: unknown; name?: unknown; reason?: unknown; on?: unknown; text?: unknown; places?: unknown; comment?: unknown }
+interface Ask { id?: unknown; name?: unknown; reason?: unknown; on?: unknown; text?: unknown; places?: unknown; note?: unknown; comment?: unknown }
 const body = async (req: Request) => (Number(req.headers.get('Content-Length') ?? Infinity) > 8192 ? null : ((await req.json().catch(() => null)) as Ask | null));
 
 async function save(req: Request, env: AccountEnv & { CITIES: R2Bucket }, key: string): Promise<Response> {

@@ -348,7 +348,7 @@ function showCity(city: BuiltCity) {
   void pricing.attach(city);
   schem.reset();
   $('galleryChip').hidden = !shared;
-  mentioned.remove();
+  setPins([]);
   if (shared) { const c = shared.city; void galleryUi().then((g) => { if (shared?.city === c && !target) g.opened(c); }); } else closeCity();
   if (!shared || !$('panel').hidden) closePanel();
   state.recentId = null;
@@ -560,8 +560,30 @@ document.addEventListener('click', (e) => {
 });
 /** the account dialogs were used: someone may have signed in, or deleted a comment there */
 const accountChanged = (now: Me) => { accountLabel(now); talks?.again(); };
-/** where a place named in a comment is, until the next click on the map */
-const mentioned = new maplibregl.Marker({ element: Object.assign(document.createElement('div'), { className: 'dir-pin-b mentioned' }), anchor: 'bottom' });
+/** the places that comments name, on the map as long as the panel beside it is open */
+let pins: maplibregl.Marker[] = [];
+function setPins(list: import('./talk').Pin[]) {
+  const on = pins.find((m) => m.getElement().classList.contains('on'))?.getLngLat().toString(); // its number may change
+  for (const m of pins) m.remove();
+  pins = ($('cityPanel').hidden ? [] : list).map(({ n, place, note }) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = `t-pin${note ? ' note' : ''}${n ? '' : ' draft'}`; b.textContent = n ? String(n) : ''; b.dataset.n = String(n);
+    b.title = place.name; b.setAttribute('aria-label', n ? `${n}: ${place.name}` : place.name);
+    b.onclick = (e) => { e.stopPropagation(); if (talks!.pointing() || (caret && talks!.begun())) talks!.put(place); else if (n) openPin(n); };
+    return new maplibregl.Marker({ element: b, anchor: 'bottom', offset: [0, -6] }).setLngLat(toLngLat(place.x, place.z)).addTo(map);
+  });
+  pins.find((m) => m.getLngLat().toString() === on)?.getElement().classList.add('on');
+}
+/** the pin that was pressed; 0: none */
+function markPin(n: number) { for (const m of pins) m.getElement().classList.toggle('on', !!n && m.getElement().dataset.n === String(n)); }
+/** a pin on the map was pressed: the comments about it */
+function openPin(n: number) {
+  markPin(n);
+  if (!$('cityPanelBody').querySelector('.g-talk')) cities?.about(shared!.city, false, 'half'); // the list of cities is there
+  citySheet.to('full'); // on a phone: only there it scrolls
+  const li = talks!.find(n), box = $('cityPanel');
+  if (li) box.scrollTop += li.getBoundingClientRect().top - box.getBoundingClientRect().top - 90;
+}
 /** likes and comments under the shared city that is open */
 let talks: ReturnType<typeof import('./talk').talk> | null = null;
 async function talkUi() {
@@ -575,13 +597,14 @@ async function talkUi() {
     report: (c) => void shareUi().then((m) => m.openReport(c)),
     counted: (id, likes, comments) => cities?.counted(id, likes, comments),
     resized: () => citySheet.refresh(),
-    go: (p) => {
-      const ll = toLngLat(p.x, p.z);
-      mentioned.setLngLat(ll).addTo(map); citySheet.to('peek');
-      map.flyTo({ center: ll, zoom: Math.max(map.getZoom(), 15.5), speed: 1.6 });
+    pins: setPins,
+    go: (p, n) => {
+      markPin(n); citySheet.to('peek');
+      if (isPhone()) $('cityPanel').scrollTop = 0; // its title is what shows there
+      map.flyTo({ center: toLngLat(p.x, p.z), zoom: Math.max(map.getZoom(), 15.5), speed: 1.6 });
     },
     point: (on) => {
-      if (on) { before = citySheet.snap; toast(t('Choose a station, road or building on the map')); } else $('toast').hidden = true;
+      if (on) { before = citySheet.snap; toast(t('Choose a place on the map')); } else $('toast').hidden = true;
       citySheet.to(on ? 'peek' : before === 'peek' ? 'half' : before); map.getCanvas().style.cursor = on ? 'crosshair' : '';
     },
   }));
@@ -752,7 +775,7 @@ $('panelClose').onclick = closePanel;
 // there is no room for both, one takes the other's place
 const narrow = () => innerWidth <= 1100;
 let cityRefresh: (() => void) | null = null;
-function closeCity() { if ($('cityPanel').hidden) return; $('cityPanel').hidden = true; citySheet.hide(); cityRefresh = null; talks?.stop(); mentioned.remove(); }
+function closeCity() { if ($('cityPanel').hidden) return; $('cityPanel').hidden = true; citySheet.hide(); cityRefresh = null; talks?.stop(); setPins([]); }
 const citySheet = bottomSheet($('cityPanel'), {
   scroll: $('cityPanel'), snaps: ['peek', 'half', 'full'], publish: true,
   peek: () => { const q = $('cityPanel').querySelector<HTMLElement>('.p-head'); return q ? q.offsetTop + q.offsetHeight + 16 : 140; },
@@ -947,7 +970,10 @@ function featureAt(e: maplibregl.MapMouseEvent): MapGeoJSONFeature | undefined {
 /** the same for a comment: its name, and where it is; a road or line where it was clicked */
 function placeAt(e: maplibregl.MapMouseEvent): import('./talk').Place | null {
   const f = featureAt(e), p = f?.properties as any, g = f?.geometry as any, layer = f?.layer.id ?? '';
-  if (!f) return null;
+  if (!f) { // bare ground gets a pin of its own, but only with "Add a place"
+    const [x, z] = fromLngLat(e.lngLat.lng, e.lngLat.lat);
+    return talks!.pointing() && Math.max(Math.abs(x), Math.abs(z)) <= 8640 ? { name: t('Pin'), x, z } : null;
+  }
   const lot = /^(building|lots)/.test(layer) && state.city!.sources.lots.features.find((x) => x.properties.id === p.id);
   const [x, z] = fromLngLat(...(lot ? middle(lot) : g.type === 'Point' ? g.coordinates as [number, number] : [e.lngLat.lng, e.lngLat.lat] as [number, number]));
   return { name: (layer === 'transit-line' && state.city!.meta.lines.find((l) => l.id === p.line)?.name) || labelOf(p, layer), x, z };
@@ -957,7 +983,7 @@ let caret = false;
 map.getCanvasContainer().addEventListener('pointerdown', () => { caret = !isPhone() && !!talks?.typing(); }, true);
 map.on('click', (e) => {
   if (!state.city || nav.isActive()) return;
-  hideCtx(); mentioned.remove();
+  hideCtx(); markPin(0);
   if (street.click(e)) return;
   if (talks && (caret || talks.pointing())) { const p = placeAt(e); if (p) talks.put(p); if (p || talks.pointing()) return; }
   if (measure.isActive()) { measure.click(e); return; }

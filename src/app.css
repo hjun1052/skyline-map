@@ -307,8 +307,17 @@ body.g-opening #cityPanel { z-index: 31; }
 .t-row [aria-pressed='true'] { background: var(--accent-soft); border-color: transparent; }
 .t-place { display: inline; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; text-align: start; cursor: pointer; }
 .t-place:hover { text-decoration: underline; }
-.g-talk .t-place svg { width: 13px; height: 13px; margin: 0 2px 0 1px; vertical-align: -2px; }
-.mentioned { cursor: default; pointer-events: none; }
+.t-num { display: inline-block; min-width: 16px; height: 16px; margin-right: 3px; padding: 0 3px; box-sizing: border-box; border: 1.5px solid currentColor; border-radius: 8px; font: 700 10px/13px Pretendard, sans-serif; text-align: center; vertical-align: 1px; }
+.t-num.note { border-color: var(--accent); background: var(--accent); color: var(--bg); }
+.t-note { display: flex; align-items: center; gap: 7px; justify-self: start; font-size: 13px; }
+.g-talk li.on { margin: 0 -10px; padding-inline: 10px; border-radius: 8px; background: var(--accent-soft); }
+.t-pin { min-width: 26px; height: 26px; padding: 0 5px; box-sizing: border-box; border: 2px solid var(--accent); border-radius: 13px; background: var(--bg); color: var(--accent); font: 700 12px/1 Pretendard, sans-serif; box-shadow: 0 1px 4px rgba(0,0,0,.35); cursor: pointer; }
+.t-pin::after { content: ''; position: absolute; left: 50%; bottom: -8px; margin-left: -5px; border: solid transparent; border-width: 7px 5px 0; border-top-color: var(--accent); }
+.t-pin.note { background: var(--accent); color: var(--bg); z-index: 1; }
+.t-pin.on, .t-pin.draft { border-color: #c5221f; background: #ea4335; color: #fff; z-index: 2; }
+.t-pin.on::after, .t-pin.draft::after { border-top-color: #c5221f; }
+.t-pin:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+body.street-on .t-pin { display: none; }
 .t-say { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
 .t-say:empty { display: none; }
 .t-none { margin: 10px 0 0; color: var(--muted); }
