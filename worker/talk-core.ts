@@ -2,7 +2,7 @@
 // same database, so that a city or an account and what belongs to it go in one step. No Cloudflare types here either.
 import type { Sql } from './account-core';
 
-export const TALK = { text: 500, page: 20, perAccountDay: 50, perClientDay: 100, perDay: 2000, reports: 20 };
+export const TALK = { text: 500, places: 10, placeName: 80, page: 20, perAccountDay: 50, perClientDay: 100, perDay: 2000, reports: 20 };
 const DAY = 86_400_000;
 
 /** what people may write: line breaks, but nothing that turns the text around it or piles up marks; 500 characters at most */
@@ -13,8 +13,23 @@ export function commentText(raw: unknown): string | null {
   return /[\p{L}\p{N}\p{P}\p{S}]/u.test(s) && [...s].length <= TALK.text ? s : null;
 }
 
+/** a place a comment names: 📍 and its name stand in the text; where it is, in the game's metres from the middle of the map */
+export interface Place { name: string; x: number; z: number }
+/** those that the text really names; null: something that isn't a list of places */
+export function commentPlaces(raw: unknown, text: string): Place[] | null {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw) || raw.length > TALK.places) return null;
+  const at = (v: unknown): v is number => Number.isInteger(v) && Math.abs(v as number) <= 10_000, out: Place[] = [];
+  for (const p of raw as (Partial<Place> | null)[]) {
+    const name = commentText(p?.name);
+    if (!name || name.includes('\n') || [...name].length > TALK.placeName || !at(p!.x) || !at(p!.z)) return null;
+    if (text.includes('📍' + name) && !out.some((q) => q.name === name)) out.push({ name, x: p!.x, z: p!.z });
+  }
+  return out;
+}
+
 /** `mine`: the reader wrote it; `host`: whoever shared the city did */
-export interface Comment { id: number; by: string; text: string; at: number; mine: boolean; host: boolean }
+export interface Comment { id: number; by: string; text: string; places: Place[]; at: number; mine: boolean; host: boolean }
 export interface Talk { on: boolean; likes: number; liked: boolean; n: number; comments: Comment[]; more: number | null }
 export interface CommentReport { comment: number; text: string; by: string; city: string; name: string; reasons: string; n: number; at: number }
 export type SayResult = 'ok' | 'invalid' | 'not-found' | 'off' | 'no-name' | 'blocked' | 'today' | 'busy';
@@ -25,6 +40,7 @@ export class TalkStore {
     sql('CREATE INDEX IF NOT EXISTS liked_account ON liked (account)');
     // a number is never used again, so a report can't end up on another comment
     sql('CREATE TABLE IF NOT EXISTS comment (id INTEGER PRIMARY KEY AUTOINCREMENT, city TEXT NOT NULL, account TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL)');
+    if (!sql('PRAGMA table_info(comment)').some((c) => c.name === 'places')) sql('ALTER TABLE comment ADD COLUMN places TEXT'); // JSON, or NULL for none
     sql('CREATE INDEX IF NOT EXISTS comment_city ON comment (city, id)');
     sql('CREATE INDEX IF NOT EXISTS comment_account ON comment (account)');
     sql('CREATE TABLE IF NOT EXISTS comment_report (comment INTEGER NOT NULL, reason TEXT NOT NULL, at INTEGER NOT NULL)');
@@ -40,11 +56,11 @@ export class TalkStore {
   read(city: string, reader: string | null, before: number | null): Talk | null {
     const c = this.sql('SELECT account, talk FROM city WHERE id = ?', city)[0];
     if (!c) return null;
-    const r = c.talk ? this.sql('SELECT comment.id, comment.text, comment.at, comment.account, account.name AS by FROM comment JOIN account ON account.id = comment.account WHERE comment.city = ? AND comment.id < ? ORDER BY comment.id DESC LIMIT ?', city, before ?? Number.MAX_SAFE_INTEGER, TALK.page + 1) : [];
+    const r = c.talk ? this.sql('SELECT comment.id, comment.text, comment.places, comment.at, comment.account, account.name AS by FROM comment JOIN account ON account.id = comment.account WHERE comment.city = ? AND comment.id < ? ORDER BY comment.id DESC LIMIT ?', city, before ?? Number.MAX_SAFE_INTEGER, TALK.page + 1) : [];
     return {
       on: !!c.talk, likes: this.count('SELECT COUNT(*) AS n FROM liked WHERE city = ?', city), liked: !!reader && !!this.sql('SELECT 1 FROM liked WHERE city = ? AND account = ?', city, reader).length,
       n: c.talk ? this.count('SELECT COUNT(*) AS n FROM comment WHERE city = ?', city) : 0,
-      comments: r.slice(0, TALK.page).map((x) => ({ id: x.id as number, by: x.by as string, text: x.text as string, at: x.at as number, mine: x.account === reader, host: x.account === c.account })),
+      comments: r.slice(0, TALK.page).map((x) => ({ id: x.id as number, by: x.by as string, text: x.text as string, places: x.places ? JSON.parse(x.places as string) as Place[] : [], at: x.at as number, mine: x.account === reader, host: x.account === c.account })),
       more: r.length > TALK.page ? (r[TALK.page - 1].id as number) : null,
     };
   }
@@ -54,16 +70,16 @@ export class TalkStore {
     return 'ok';
   }
   /** `google`: as for uploads, a new account gives no new comments for the day */
-  say(account: string, google: string, city: string, raw: unknown, client: string, now: number): SayResult {
-    const c = this.sql('SELECT talk FROM city WHERE id = ?', city)[0], text = commentText(raw);
+  say(account: string, google: string, city: string, raw: unknown, named: unknown, client: string, now: number): SayResult {
+    const c = this.sql('SELECT talk FROM city WHERE id = ?', city)[0], text = commentText(raw), places = text ? commentPlaces(named, text) : null;
     if (!c) return 'not-found';
     if (!c.talk) return 'off';
-    if (!text) return 'invalid';
+    if (!text || !places) return 'invalid';
     this.forget(now);
     if (this.count('SELECT COUNT(*) AS n FROM said WHERE google = ?', google) >= TALK.perAccountDay || this.count('SELECT COUNT(*) AS n FROM said WHERE client = ?', client) >= TALK.perClientDay) return 'today';
     if (this.count('SELECT COUNT(*) AS n FROM said') >= TALK.perDay) return 'busy';
     this.sql('INSERT INTO said (google, client, at) VALUES (?, ?, ?)', google, client, now);
-    this.sql('INSERT INTO comment (city, account, text, at) VALUES (?, ?, ?, ?)', city, account, text, now);
+    this.sql('INSERT INTO comment (city, account, text, places, at) VALUES (?, ?, ?, ?, ?)', city, account, text, places.length ? JSON.stringify(places) : null, now);
     return 'ok';
   }
   writer = (id: number) => this.sql('SELECT account FROM comment WHERE id = ?', id)[0]?.account as string | undefined;

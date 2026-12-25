@@ -1440,4 +1440,8 @@ export const RU: Record<string, string> = {
   "Make another link": "Создать ещё одну ссылку",
   "Uploads the map: roads, buildings, lines, terrain, and the names you gave them. You can delete it at any time.": "Загружается карта: дороги, здания, линии, рельеф и данные вами названия. Удалить её можно в любой момент.",
   "Everyone can see it: shared cities are on the start page, with your nickname.": "Город увидят все: опубликованные города показаны на стартовой странице вместе с вашим ником.",
+  "Add a place": "Добавить место",
+  "Choose a station, road or building on the map": "Выберите на карте станцию, дорогу или здание",
+  "A comment can name ten places at most.": "В комментарии можно указать не больше десяти мест.",
+  "The comment is too long for another place.": "Комментарий слишком длинный, ещё одно место не поместится.",
 };

@@ -1440,4 +1440,8 @@ export const KO: Record<string, string> = {
   "Make another link": "새 링크 만들기",
   "Uploads the map: roads, buildings, lines, terrain, and the names you gave them. You can delete it at any time.": "도로, 건물, 노선, 지형, 직접 붙인 이름이 담긴 지도를 올려요. 언제든 삭제할 수 있어요.",
   "Everyone can see it: shared cities are on the start page, with your nickname.": "누구나 볼 수 있어요. 공유한 도시는 닉네임과 함께 시작 화면에 나와요.",
+  "Add a place": "장소 넣기",
+  "Choose a station, road or building on the map": "지도에서 역, 도로, 건물을 고르세요",
+  "A comment can name ten places at most.": "댓글 하나에 장소는 10개까지 넣을 수 있어요.",
+  "The comment is too long for another place.": "댓글이 길어서 장소를 더 넣을 수 없어요.",
 };

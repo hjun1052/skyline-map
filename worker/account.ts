@@ -7,7 +7,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { clientOf, networkOf } from './room-core';
 import { AccountStore, GOOGLE, SESSION_MS, TOKEN_RE, cookie, hash, random, signInUrl, verifyIdToken, type Jwk, type NameResult } from './account-core';
 import { CityStore, type About, type City, type Report, type StartResult } from './city-core';
-import type { CommentReport, SayResult, Talk } from './talk-core';
+import type { CommentReport, Place, SayResult, Talk } from './talk-core';
 
 export interface AccountEnv {
   ACCOUNTS: DurableObjectNamespace<Accounts>;
@@ -62,8 +62,8 @@ export class Accounts extends DurableObject<AccountEnv> {
     return r && { ...r, me: me && { name: me.name }, host: !!me && (me.id === this.env.ADMIN || this.cities.owns(me.id, id)) };
   }
   like(session: string, id: string, on: boolean) { const me = this.who(session); return !me ? 'signed-out' : this.cities.like(me.id, id, on); }
-  async say(session: string, id: string, text: string, client: string): Promise<SayResult | 'signed-out'> {
-    const me = this.who(session), r = me ? this.cities.say(me, id, text, client, Date.now()) : 'signed-out';
+  async say(session: string, id: string, text: string, places: Place[] | undefined, client: string): Promise<SayResult | 'signed-out'> {
+    const me = this.who(session), r = me ? this.cities.say(me, id, text, places, client, Date.now()) : 'signed-out';
     if (r === 'ok') await this.sweepSoon();
     return r;
   }
