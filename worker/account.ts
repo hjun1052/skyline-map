@@ -50,11 +50,11 @@ export class Accounts extends DurableObject<AccountEnv> {
   /** who is signed in; for whoever runs the site also how much waits for them */
   me(session: string): { name: string | null; todo?: number } | null {
     const me = this.who(session);
-    return me && { name: me.name, ...(me.id === this.env.ADMIN && { todo: this.cities.reported() + this.cities.talk.reported() + this.cities.waiting().length }) };
+    return me && { name: me.name, ...(me.id === this.env.ADMIN && { todo: this.cities.reported() + this.cities.talk.reported() }) };
   }
-  mine(session: string): { cities: City[]; trusted: boolean; reports?: Report[]; reported?: number; waiting?: City[]; comments?: CommentReport[]; reportedComments?: number } | null {
+  mine(session: string): { cities: City[]; reports?: Report[]; reported?: number; comments?: CommentReport[]; reportedComments?: number } | null {
     const me = this.who(session);
-    return me && { cities: this.cities.of(me.id), trusted: this.cities.isTrusted(me.id), ...(me.id === this.env.ADMIN && { reports: this.cities.reports(), reported: this.cities.reported(), waiting: this.cities.waiting(), comments: this.cities.talk.reports(), reportedComments: this.cities.talk.reported() }) };
+    return me && { cities: this.cities.of(me.id), ...(me.id === this.env.ADMIN && { reports: this.cities.reports(), reported: this.cities.reported(), comments: this.cities.talk.reports(), reportedComments: this.cities.talk.reported() }) };
   }
 
   // likes and comments (talk-core.ts)
@@ -78,7 +78,6 @@ export class Accounts extends DurableObject<AccountEnv> {
     const me = this.who(session);
     return !me ? 'signed-out' : this.cities.list(me.id === this.env.ADMIN && !on ? null : me.id, id, on) ? 'ok' : 'not-found';
   }
-  approve(session: string, id: string) { const me = this.who(session); return !me ? 'signed-out' : me.id === this.env.ADMIN && this.cities.approve(id) ? 'ok' : 'not-found'; }
   async startCity(session: string, id: string | null, client: string): Promise<StartResult | { ok: false; error: 'signed-out' }> {
     const me = this.who(session);
     if (!me) return { ok: false, error: 'signed-out' };

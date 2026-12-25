@@ -7,7 +7,7 @@
 //   GET  /city/mine          the signed-in person's cities (for whoever runs the site also the reports, and what waits for the gallery)
 //   POST /city/save          a form: name, file, picture, gallery, buildings, population, and id to replace a city's file
 //   GET  /city/talk/<id>[/<n>]  likes and comments (talk-core.ts); `more` is the next page's <n>
-//   POST /city/rename, /city/list, /city/approve, /city/like, /city/say, /city/comments   { id, … }
+//   POST /city/rename, /city/list, /city/like, /city/say, /city/comments   { id, … }
 //   POST /city/delete, /city/settle, /city/block, /city/report   { id, … } for a city, { comment, … } for a comment
 import { signedClient } from './room-core';
 import { TOKEN_RE, cookie, hash } from './account-core';
@@ -27,7 +27,7 @@ const emptyShelf = (req: Request) => shelf()?.delete(new URL('/city/gallery', re
 /** sharing works only with accounts and a place for the files */
 const open = (env: AccountEnv): env is AccountEnv & { CITIES: R2Bucket } => !!env.GOOGLE_CLIENT_ID && !!env.CITIES;
 
-const METHOD = new Map([['of', 'GET'], ['file', 'GET'], ['picture', 'GET'], ['gallery', 'GET'], ['mine', 'GET'], ['talk', 'GET'], ['like', 'POST'], ['say', 'POST'], ['comments', 'POST'], ['save', 'POST'], ['list', 'POST'], ['approve', 'POST'], ['rename', 'POST'], ['delete', 'POST'], ['settle', 'POST'], ['block', 'POST'], ['report', 'POST']]);
+const METHOD = new Map([['of', 'GET'], ['file', 'GET'], ['picture', 'GET'], ['gallery', 'GET'], ['mine', 'GET'], ['talk', 'GET'], ['like', 'POST'], ['say', 'POST'], ['comments', 'POST'], ['save', 'POST'], ['list', 'POST'], ['rename', 'POST'], ['delete', 'POST'], ['settle', 'POST'], ['block', 'POST'], ['report', 'POST']]);
 
 export async function city(req: Request, env: CityEnv, url: URL): Promise<Response> {
   try { return await answer(req, env, url); } catch (e) { console.error('city', e); return fail(503, 'busy'); }
@@ -89,7 +89,7 @@ async function answer(req: Request, env: CityEnv, url: URL): Promise<Response> {
   const id = about;
   if (what === 'say') return said(await s.say(key, id, b!.text as string, b!.places as Place[] | undefined, b!.note === true, await client(req, env)));
   if (what === 'like') return said(await s.like(key, id, on));
-  const r = await (what === 'rename' ? s.renameCity(key, id, name!) : what === 'list' ? s.list(key, id, on) : what === 'comments' ? s.setTalk(key, id, on) : what === 'delete' ? s.removeCity(key, id) : what === 'approve' ? s.approve(key, id) : what === 'block' ? s.block(key, id) : s.settle(key, id));
+  const r = await (what === 'rename' ? s.renameCity(key, id, name!) : what === 'list' ? s.list(key, id, on) : what === 'comments' ? s.setTalk(key, id, on) : what === 'delete' ? s.removeCity(key, id) : what === 'block' ? s.block(key, id) : s.settle(key, id));
   if (r === 'ok') await emptyShelf(req);
   return said(r);
 }
