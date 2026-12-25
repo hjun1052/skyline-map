@@ -84,8 +84,11 @@ export function talk(d: TalkDeps) {
       const off = `<p class="t-none">${esc(t('Comments are off for this city.'))}</p>`, label = esc(kind === 'notes' ? t('Write a note') : t('Write a comment'));
       slot.innerHTML = kind === 'off' ? off
         : kind !== 'write' && kind !== 'notes' ? `<button type="button" class="pill" data-t="account">${esc(kind === 'out' ? t('Sign in to write a comment') : t('Choose a nickname to write a comment'))}</button>`
-        : `${kind === 'notes' ? off : ''}<form><textarea rows="2" maxlength="500" required aria-label="${label}" placeholder="${label}"></textarea>${now.owner ? `<label class="t-note"><input type="checkbox"${kind === 'notes' ? ' checked disabled' : ''}> ${esc(t('Put it on the map as my note'))}</label>` : ''}<div class="t-row"><button type="button" class="pill" data-t="place" aria-pressed="false">${PIN}${esc(t('Add a place'))}</button><button class="pill primary">${esc(t('Post'))}</button></div></form>`;
+        : `${kind === 'notes' ? off : ''}<form><textarea rows="2" maxlength="500" required aria-label="${label}" placeholder="${label}"></textarea><label class="t-note"><input type="checkbox"${kind === 'notes' ? ' checked disabled' : ''}> ${esc(t('Put it on the map as my note'))}</label><div class="t-row"><button type="button" class="pill" data-t="place" aria-pressed="false">${PIN}${esc(t('Add a place'))}</button><button class="pill primary">${esc(t('Post'))}</button></div></form>`;
     }
+    // another account may have signed in while the form stayed
+    const note = slot.querySelector<HTMLLabelElement>('.t-note');
+    if (note) { note.hidden = !now.owner; if (!now.owner) note.querySelector('input')!.checked = false; }
     $('.t-list').innerHTML = now.comments.map(item).join('');
     $('.t-notes').hidden = !now.notes?.length; $('.t-notes ol').innerHTML = (now.notes ?? []).map(item).join('');
     $('.t-first').hidden = !now.on || !!now.comments.length;
