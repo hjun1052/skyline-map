@@ -219,7 +219,7 @@ self.onmessage = async (e: MessageEvent) => {
       if (!city) { self.postMessage({ type: 'share', id: msg.id, buffer: null }); return; }
       // reading it back also makes sure that it opens: better no link than a dead one
       const sim = msg.save && lastSim?.city === lastCity ? lastSim!.sim : null, map = await packMap(city), back = await unpackMap(map);
-      const bytes = await packCity({ map, save: sim ? await makeSkysave({ ...sim, save: { ...sim.save, city: city.name } }, back) : undefined });
+      const bytes = await packCity({ map, save: sim ? await makeSkysave({ ...sim, save: { ...sim.save, city: city.name } }, back) : undefined, above: msg.above ?? undefined });
       self.postMessage({ type: 'share', id: msg.id, buffer: bytes.buffer }, { transfer: [bytes.buffer as ArrayBuffer] });
     } else if (msg.type === 'commute') {
       // one matched building's commute view (sim/people.ts commuteOf); null: no save loaded for this map, or a bad id

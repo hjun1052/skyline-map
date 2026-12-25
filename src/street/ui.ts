@@ -58,6 +58,12 @@ export function createStreet(map: GlMap, button: HTMLElement, deps: StreetDeps) 
     const s = await scene(), lack = s && await lacking(s);
     return lack === 0 ? useKept(true) : askFolder(title, lack ?? 0);
   }
+  /** would `able` say yes without asking for anything? */
+  async function atHand(): Promise<boolean> {
+    await deps.saved();
+    const s = deps.saveDate() === null ? null : await scene();
+    return !!s && (!!await modelInfo() || await lacking(s) === 0);
+  }
   let keeping = 0;
   /** other files: what is being kept of the ones before starts again with these */
   const read = (found: Found) => { keeping++; return addFiles(found); };
@@ -264,7 +270,7 @@ export function createStreet(map: GlMap, button: HTMLElement, deps: StreetDeps) 
   window.addEventListener('keydown', (e) => { if (picking && e.key === 'Escape') pick(false); });
 
   return {
-    enter, close, able, scene, explain, dropped, askFolder,
+    enter, close, able, atHand, scene, explain, dropped, askFolder,
     /** another save: what was kept may not be enough for it, and what it needs is kept from the folder that is open */
     newSave() { void useKept(false); void keep(); },
     isOpen: () => !!root,

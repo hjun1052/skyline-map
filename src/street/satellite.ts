@@ -24,6 +24,10 @@ const kids = ({ z, x, y }: Tile): Tile[] => [0, 1, 2, 3].map((i) => ({ z: z + 1,
 /** a tile's south-west corner and width, metres on the map */
 export const square = ({ z, x, y }: Tile): [number, number, number] => { const size = EARTH / 2 ** z; return [x * size - EARTH / 2, EARTH / 2 - (y + 1) * size, size]; };
 const onMap = (a: Tile) => { const [x, z, size] = square(a); return x < HALF && z < HALF && x + size > -HALF && z + size > -HALF; };
+/** the widest photographs of the whole map, row by row from the north-west: what a shared link can carry (skycity.ts) */
+export const WHOLE: Tile[] = Array.from({ length: 256 }, (_, i) => ({ z: PHOTO, x: 2 ** (PHOTO - 1) - 8 + i % 16, y: 2 ** (PHOTO - 1) - 8 + (i >> 4) })).filter(onMap);
+/** `WHOLE` in one time of day, 512 pixels wide each */
+export interface Pictures { hour: number; tiles: Blob[] }
 export const within = (a: Tile, b: Tile) => a.z >= b.z && id(up(a, a.z - b.z)) === id(b);
 
 /** What to do next so that every tile in `seen` (nearest first) has its picture: one to photograph or to put together. Null when there is nothing left */
@@ -71,6 +75,10 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export function createSatellite(map: GlMap, deps: { able: () => Promise<boolean>; scene: () => Promise<CityScene | null>; /** the street view is open: the graphics card is its own */ busy: () => boolean; /** another time of day was chosen */ onHour: () => void; toast: (s: string) => void }) {
   let above: Above | null = null, on = false, working = false, hour = 11 /* bright, with shadows that are short but still slant; real satellites pass at about this time too */, turn = 0, cache: Cache | null = null;
+  /** all of `WHOLE` is wanted, whether the satellite map is on or not */
+  let all = false;
+  /** the pictures that came with a shared city: nothing is photographed then */
+  let given: Pictures | null = null;
   const px = devicePixelRatio > 1 ? 1024 : 512, own = new Map<string, Blob>();
   let have = new Set<string>(), packing = new Set<string>(), packed: Promise<unknown> = Promise.resolve();
   /** pictures shown before they are stored: half-finished ones, and those still being packed */
@@ -145,7 +153,7 @@ export function createSatellite(map: GlMap, deps: { able: () => Promise<boolean>
     return map.coveringTiles({ tileSize: 512, minzoom: WIDE, maxzoom: CLOSE, roundZoom: true }).map((q) => q.canonical as Tile).filter(onMap).sort((a, b) => far(a) - far(b));
   }
   const count = () => { let n = 0; const seek = (a: Tile) => { if (has(a) || !onMap(a)) return; if (a.z < PHOTO) kids(a).forEach(seek); else n++; }; seen().forEach(seek); return n; };
-  function say() { const n = on ? count() : 0; note.textContent = n ? t('Taking pictures, {n} to go', { n }) : ''; note.hidden = !n; }
+  function say() { const n = on && above ? count() : 0; note.textContent = n ? t('Taking pictures, {n} to go', { n }) : ''; note.hidden = !n; }
 
   /** takes pictures until everything on screen has one, and then of what is around it */
   async function work() {
@@ -153,8 +161,8 @@ export function createSatellite(map: GlMap, deps: { able: () => Promise<boolean>
     working = true;
     let failed = 0;
     try {
-      while (on && above) {
-        const mine = turn, then = hour, under = ghosts, still = () => on && turn === mine && hour === then && ghosts === under;
+      while ((on || all) && above) {
+        const mine = turn, then = hour, under = ghosts, still = () => (on || all) && turn === mine && hour === then && ghosts === under;
         let h = '';
         const done = async (k: Tile, b: Promise<Blob>) => {
           packing.add(`${h}/${id(k)}`);
@@ -165,7 +173,7 @@ export function createSatellite(map: GlMap, deps: { able: () => Promise<boolean>
         const again = (l: Tile[]) => { if (!still() || !map.getSource(SRC)) return; const near = seen().filter((v) => l.some((k) => id(k) === id(v) || !has(v) && (within(k, v) || within(v, k)))); if (near.length) map.refreshTiles(SRC, near); };
         const taken = (q: Tile) => has(q) || packing.has(key(q));
         try {
-          const now = seen(), list = [...now, ...around(now)], a = next(list, taken);
+          const onScreen = () => on ? seen() : [], now = onScreen(), list = [...now, ...all ? WHOLE : [], ...around(now)], a = next(list, taken);
           say();
           if (!a && !packing.size) break;
           if (!a || a.z < PHOTO) { const p = packed; packed = Promise.resolve(); await p; }
@@ -181,8 +189,8 @@ export function createSatellite(map: GlMap, deps: { able: () => Promise<boolean>
               await new Promise(requestAnimationFrame);
               while (still() && (map.isMoving() || deps.busy())) await sleep(80);
               if (!still()) return false;
-              const now = seen();
-              return shown(now) || !next(now, taken) && around(now).some(part); // what is on screen goes first
+              const now = onScreen();
+              return shown(now) || !next(now, taken) && [...all ? WHOLE : [], ...around(now)].some(part); // what is on screen goes first
             };
             const after = next(list, (q) => taken(q) || within(q, four)), [x, z] = after && after.z === a.z ? square(up(after)) : [];
             // a wider picture that is there already says more than a draft would
@@ -218,23 +226,48 @@ export function createSatellite(map: GlMap, deps: { able: () => Promise<boolean>
     if (turn === mine) reload();
     return turn === mine;
   }
+  /** takes over the pictures of a shared city, as if they had been taken here */
+  function unpack(p: Pictures) { turn++; cache = null; own.clear(); drafts.clear(); p.tiles.forEach((b, i) => own.set(`${p.hour}/${id(WHOLE[i])}`, b)); have = new Set(own.keys()); reload(); }
   function off() { asked++; on = false; bar.hidden = true; document.body.classList.remove('sat-on'); }
   return {
     get hour() { return hour; },
     /** gets everything ready; false when it can't be shown here (the reason was said), or something else was chosen in the meantime */
     async enter(): Promise<boolean> {
       const mine = ++asked;
-      if (!await deps.able() || mine !== asked) return false;
-      const got = ready ??= prepare();
+      if (given) unpack(given);
+      else if (!await deps.able() || mine !== asked) return false;
+      const got = given ? Promise.resolve(true) : ready ??= prepare();
       let ok = false;
       try { ok = await got; } catch (e) { console.error(e); deps.toast(t('The satellite pictures could not be taken')); }
       if (!ok && ready === got) ready = null;
       if (!ok || mine !== asked) return false;
-      on = true; slider.value = String(hour); slider.setAttribute('aria-label', t('Time of day')); out.textContent = clock(hour); bar.hidden = false; document.body.classList.add('sat-on');
+      on = true; slider.hidden = !!given; // there is only the one time of day
+      slider.value = String(hour); slider.setAttribute('aria-label', t('Time of day')); out.textContent = clock(hour); bar.hidden = false; document.body.classList.add('sat-on');
       say(); void work();
       return true;
     },
     off,
+    /** The whole city for a shared link. `go` hears how many are still to be taken, and says whether to go on. Null when it was stopped or can't be done */
+    async whole(go: (left: number) => boolean): Promise<Pictures | null> {
+      if (given) return given;
+      if (!await deps.able()) return null;
+      const got = ready ??= prepare(), ok = await got.catch((e) => { console.error(e); return false; });
+      if (!ok) { if (ready === got) ready = null; return null; }
+      const mine = turn, then = hour;
+      try {
+        all = true;
+        for (let left: number; (left = WHOLE.filter((a) => !has(a)).length);) { if (!above || turn !== mine || hour !== then || !go(left)) return null; void work(); await sleep(150); }
+        const tiles = await Promise.all(WHOLE.map(async (a) => {
+          const b = await load(`${then}/${id(a)}`); if (!b) throw new Error('a picture is gone');
+          const g = sheet(512); g.drawImage(b, 0, 0, 512, 512); b.close();
+          const p = await g.canvas.convertToBlob({ type: 'image/webp', quality: 0.9 }); if (p.type !== 'image/webp') throw new Error('this browser writes no WebP'); // and a PNG is ten times as large
+          return p;
+        }));
+        return { hour: then, tiles };
+      } catch (e) { console.error(e); return null; } finally { all = false; }
+    },
+    /** the pictures a shared city came with; null with any other city */
+    give(p: Pictures | null) { if (p) hour = p.hour; else if (given) hour = 11; given = p; },
     /** models stand on the pictures from now on, or none do */
     stand(l: OnTop | null) { if (l === ghosts) return; ghosts = l; reload(); if (on) { say(); void work(); } },
     /** another city or save: nothing of this one is of use */

@@ -3,7 +3,7 @@
 // Nothing is sent before "Share" is pressed.
 import { locale, t } from './i18n';
 import { openAccount, whoAmI, type Me } from './account';
-import { unpackCity } from './skycity';
+import { unpackCity, type FromAbove } from './skycity';
 
 export interface SharedCity { id: string; name: string; by: string; rev: string; size: number; picture: boolean; created: number; updated: number }
 interface Report { city: string; name: string; by: string; reasons: string; n: number; at: number }
@@ -11,8 +11,12 @@ export interface ShareDeps {
   city: string;
   /** a save is loaded over the map */
   hasSave: boolean;
+  /** the models of the player's game are at hand, for pictures from above; and what time of day those show */
+  canPhotograph: () => Promise<boolean>; time: string;
+  /** takes the pictures. `go` hears how many are to go, and says whether to go on */
+  photograph: (go: (left: number) => boolean) => Promise<FromAbove | null>;
   /** the open city as one file */
-  pack: (save: boolean, name: string) => Promise<ArrayBuffer>;
+  pack: (save: boolean, name: string, above: FromAbove | null) => Promise<ArrayBuffer>;
   /** the map as it is on screen */
   picture: () => Promise<Blob | null>;
   changed: (me: Me) => void;
@@ -36,6 +40,7 @@ const why = (e: unknown): string => {
   if (code === 'gone' || status === 404) return t('This city isn\'t shared any more.');
   if (code === 'invalid') return t('That name can\'t be used.');
   if (code === 'pack') return t('Couldn\'t pack the city. Open it again and try once more.');
+  if (code === 'pictures') return t('The satellite pictures could not be taken');
   if (status === 401) return t('You have been signed out. Sign in again.');
   return status === 429 ? t('Too many attempts. Wait a minute and try again.') : t('Couldn\'t reach the server. Check your connection and try again.');
 };
@@ -78,23 +83,27 @@ export async function openShare(deps: ShareDeps) {
   await during(async () => {
     const me = await whoAmI(); deps.changed(me);
     if (!me.signedIn || !me.name) return signIn(me.signedIn ? t('Choose a nickname first: it is shown with your city.') : t('Sign in to share a city. Whoever opens the link needs no account.'));
-    const [{ cities }, shot] = await Promise.all([ask<{ cities: SharedCity[] }>('mine'), deps.picture().catch(() => null)]);
+    const [{ cities }, shot, able] = await Promise.all([ask<{ cities: SharedCity[] }>('mine'), deps.picture().catch(() => null), deps.canPhotograph().catch(() => false)]);
     picture = shot; if (shot) url = URL.createObjectURL(shot);
     show(t('Share this city'), `<form class="share-form">
         ${url ? `<img src="${url}" alt="${esc(t('The picture shown with the link'))}">` : ''}
         <label for="shName">${esc(t('Name'))}</label><input id="shName" required maxlength="60" autocomplete="off" value="${esc([...deps.city].slice(0, 60).join(''))}">
         ${cities.length ? `<label for="shAs">${esc(t('Link'))}</label><select id="shAs"><option value="">${esc(t('A new link'))}</option>${cities.map((c) => `<option value="${esc(c.id)}">${esc(t('Replace {city}', { city: c.name }))}</option>`).join('')}</select>` : ''}
         ${deps.hasSave ? `<label class="share-check"><input type="checkbox" id="shSave" checked> ${esc(t('Include what the save adds: traffic, passengers, land value, city figures'))}</label>` : ''}
+        <label class="share-check"><input type="checkbox" id="shAbove"${able ? '' : ' disabled'}> ${esc(able ? t('Include satellite pictures of the whole city at {time}', { time: deps.time }) : t('Include satellite pictures (open the satellite map once, then share)'))}</label>
         <p class="rp-note">${esc(t('Uploads the map: roads, buildings, lines, terrain, and the names you gave them. Anyone with the link can open it. It isn\'t listed anywhere, and you can delete it at any time.'))} <a href="/privacy" target="_blank" rel="noopener">${esc(t('Privacy'))}</a></p>
         <button class="pill primary">${esc(t('Share'))}</button></form>`);
     dlg.querySelector<HTMLInputElement>('#shName')!.focus();
   });
   dlg.addEventListener('submit', (e) => {
     e.preventDefault();
-    const $ = <T extends HTMLElement>(id: string) => dlg.querySelector<T>('#' + id), name = $<HTMLInputElement>('shName')!.value, as = $<HTMLSelectElement>('shAs')?.value ?? '', save = !!$<HTMLInputElement>('shSave')?.checked;
+    const $ = <T extends HTMLElement>(id: string) => dlg.querySelector<T>('#' + id), name = $<HTMLInputElement>('shName')!.value, as = $<HTMLSelectElement>('shAs')?.value ?? '', save = !!$<HTMLInputElement>('shSave')?.checked, above = $<HTMLInputElement>('shAbove')!.checked;
     void during(async () => {
+      const seen = above ? await deps.photograph((n) => { say(t('Taking pictures, {n} to go', { n })); return dlg.open; }) : null;
+      if (!dlg.open) return; // closed meanwhile: nothing is sent
+      if (above && !seen) throw new Refused(0, 'pictures');
       say(t('Packing the city…'));
-      const file = new Blob([await deps.pack(save, name).catch(() => { throw new Refused(0, 'pack'); })]), form = new FormData();
+      const file = new Blob([await deps.pack(save, name, seen).catch(() => { throw new Refused(0, 'pack'); })]), form = new FormData();
       form.set('name', name); form.set('file', file); if (picture) form.set('picture', picture); if (as) form.set('id', as);
       say(t('Uploading {size} MB…', { size: (file.size / 1e6).toFixed(1) }));
       const { id } = await ask<{ id: string }>('save', form);
@@ -144,8 +153,8 @@ export function openReport(c: SharedCity) {
   });
 }
 
-/** the city behind a link: what is known about it, its map, and the save's part if there is one */
-export async function fetchShared(id: string): Promise<{ city: SharedCity; map: Uint8Array; save?: Uint8Array }> {
+/** the city behind a link: what is known about it, its map, and the save's part and the pictures from above if there are any */
+export async function fetchShared(id: string): Promise<{ city: SharedCity; map: Uint8Array; save?: Uint8Array; above?: FromAbove }> {
   try {
     const city = await ask<SharedCity>(`of/${id}`), r = await fetch(`/city/file/${city.rev}`);
     if (!r.ok) throw new Refused(r.status, '');

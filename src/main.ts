@@ -203,7 +203,7 @@ async function openBuffer(buf: ArrayBuffer, label: string) {
 /** a map opened from a file (or a remembered one): kept in the browser once it opens */
 let pending: { blob: Blob; file: string; save?: Recent['save'] } | null = null;
 /** the city of a link (/c/<id>) that is open, and the one on its way */
-type Shared = { city: SharedCity; save?: Uint8Array };
+type Shared = { city: SharedCity; save?: Uint8Array; above?: import('./skycity').FromAbove };
 let shared: Shared | null = null, arriving: Shared | null = null;
 /** opening another map: a reload must not bring the sample or a link's city back */
 const dropSample = () => { arriving = null; const u = new URL(location.href); u.searchParams.delete('sample'); if (LINK.test(u.pathname)) u.pathname = '/'; if (u.href !== location.href) history.replaceState(null, '', u); };
@@ -250,9 +250,9 @@ async function openSample() {
 async function openShared(id: string) {
   $('welcome').hidden = true; $('loading').hidden = false; $('loadingTitle').textContent = t('Shared city'); $('loadingStep').textContent = t('Downloading…'); $('loadingBar').style.width = '1%';
   try {
-    const { city, map: file, save } = await shareUi().then((m) => m.fetchShared(id));
+    const { city, map: file, save, above } = await shareUi().then((m) => m.fetchShared(id));
     if (LINK.exec(location.pathname)?.[1] !== id) return; // another map was opened meanwhile
-    pending = null; arriving = { city, save }; state.currentFile = '';
+    pending = null; arriving = { city, save, above }; state.currentFile = '';
     await openBuffer(file.buffer as ArrayBuffer, city.name);
   } catch (err) { if (LINK.exec(location.pathname)?.[1] !== id) return; dropSample(); $('loading').hidden = true; $('welcome').hidden = !!state.city; toast(t('Could not open map: {err}', { err: (err as Error).message })); }
 }
@@ -275,6 +275,7 @@ function showCity(city: BuiltCity) {
   if (reach.isActive()) reach.close();
   timelapse.reset();
   void setReal(false); satellite.reset(); leaveSatellite(); // it needs the save of this one
+  satellite.give(shared?.above ? { hour: shared.above.hour, tiles: shared.above.tiles.map((b) => new Blob([b as BlobPart], { type: 'image/webp' })) } : null);
   discoveries.set(city.discoveries ?? null);
   closure.reset();
   sim.reset();
@@ -527,9 +528,11 @@ $('shareCity').onclick = () => {
   const city = state.city!;
   void shareUi().then((m) => m.openShare({
     city: city.meta.name, hasSave: sim.hasSave(), changed: accountLabel,
-    pack: async (save, name) => {
+    canPhotograph: street.atHand, time: new Date(2000, 0, 1, satellite.hour).toLocaleTimeString(locale(), { hour: 'numeric' }),
+    photograph: async (go) => { const p = await satellite.whole(go); return p && { hour: p.hour, tiles: await Promise.all(p.tiles.map(async (b) => new Uint8Array(await b.arrayBuffer()))) }; },
+    pack: async (save, name, above) => {
       if (state.city !== city) throw new Error('another map was opened');
-      const id = ++packId, b = await new Promise<ArrayBuffer | null>((done) => { packed.set(id, done); worker.postMessage({ type: 'share', id, save, name }); });
+      const id = ++packId, b = await new Promise<ArrayBuffer | null>((done) => { packed.set(id, done); worker.postMessage({ type: 'share', id, save, name, above }); });
       if (!b) throw new Error('could not pack');
       return b;
     },

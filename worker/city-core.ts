@@ -6,7 +6,7 @@ import type { Sql } from './account-core';
 export const CITY = {
   /** a link's id: 60 bits, so links can't be guessed */
   id: /^[A-Za-z0-9_-]{10}$/, rev: /^[A-Za-z0-9_-]{22}$/,
-  file: 8 * 1024 * 1024, picture: 400 * 1024,
+  file: 12 * 1024 * 1024, picture: 400 * 1024,
   perAccount: 20, perAccountDay: 10, perDay: 200,
   reports: 20, reason: 500,
 };
