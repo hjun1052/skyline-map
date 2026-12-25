@@ -195,7 +195,7 @@ export function createFlow(map: MLMap, deps: {
     const set = SETS[s.of];
     s.run.restart(); s.jumped = true; s.playing = true;
     try {
-      video = recordMap(map, city, { title: [city, date].filter(Boolean).join(' · '), note: `${t(set.video)} · skyline.codz.me`, legend: COLOR[s.of].map((c, k) => [c, t(set.label[k])]) },
+      video = recordMap(map, city, { title: [city, date].filter(Boolean).join(' · '), note: `${t(set.video)} · skylinemap.app`, legend: COLOR[s.of].map((c, k) => [c, t(set.label[k])]) },
         () => !!map.getLayer(DOTS) && !!cur?.playing, (ok, broke) => { video = null; if (cur) button(cur); deps.toast(ok ? broke ? t('The recording broke off; what there was is saved') : t('Video saved') : t('Your browser couldn\'t record the video')); });
     } catch { deps.toast(t('Your browser couldn\'t record the video')); }
   }

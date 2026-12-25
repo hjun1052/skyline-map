@@ -17,5 +17,6 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TransferRoom", "RelayBudget"] }],
   // per-IP (per-/64) relay requests, checked in the worker before any Durable Object request (approximate, per location)
   "ratelimits": [{ "name": "RELAY_LIMIT", "namespace_id": "73001", "simple": { "limit": 30, "period": 60 } }],
-  "routes": [{ "pattern": "skyline.codz.me", "custom_domain": true }]
+  // the old address stays: links to it are out there, and what a browser keeps (recent cities, models, pictures) belongs to one address
+  "routes": [{ "pattern": "skylinemap.app", "custom_domain": true }, { "pattern": "skyline.codz.me", "custom_domain": true }]
 }

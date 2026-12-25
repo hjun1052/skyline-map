@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://skyline.codz.me/sitemap.xml
+Sitemap: https://skylinemap.app/sitemap.xml

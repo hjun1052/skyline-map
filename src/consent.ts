@@ -3,7 +3,7 @@
 import { type Lang, LANG_EVENT, isLang, pickLang, savedLang, browserLangs } from './lang';
 const GA_ID = 'G-123XJYCYYP';
 const KEY = 'atlas:consent';
-const LIVE = location.hostname === 'skyline.codz.me';
+const LIVE = ['skylinemap.app', 'skyline.codz.me'].includes(location.hostname);
 
 type Choice = 'granted' | 'denied';
 const read = (): Choice | null => { try { const v = localStorage.getItem(KEY); return v === 'granted' || v === 'denied' ? v : null; } catch { return null; } };

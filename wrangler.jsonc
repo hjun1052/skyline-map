@@ -4,5 +4,6 @@
   "name": "skyline-atlas",
   "compatibility_date": "2026-10-01",
   "assets": { "directory": "./dist", "not_found_handling": "404-page" },
-  "routes": [{ "pattern": "skyline.codz.me", "custom_domain": true }]
+  // the old address stays: links to it are out there, and what a browser keeps (recent cities, models, pictures) belongs to one address
+  "routes": [{ "pattern": "skylinemap.app", "custom_domain": true }, { "pattern": "skyline.codz.me", "custom_domain": true }]
 }

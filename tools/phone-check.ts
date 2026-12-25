@@ -56,7 +56,7 @@ async function unit() {
   ok(/^[A-Za-z0-9_-]{22}$/.test(room) && keyText.length === 43, 'room id 22 chars (128 bits), key 43 chars (256 bits)');
   ok(newRoom() !== room && newKeyText() !== keyText, 'room ids and keys are random');
   const ticket = await issueTicket('test-secret', room, 'recv', Math.floor(Date.UTC(2026, 10, 15, 10) / 1000));
-  const url = pairingUrl('https://skyline.codz.me', room, keyText, ticket), p = parsePairing(new URL(url).hash);
+  const url = pairingUrl('https://skylinemap.app', room, keyText, ticket), p = parsePairing(new URL(url).hash);
   ok(!!p && p.room === room && p.key === keyText && p.ticket === ticket, 'pairing link round trip (room, key, ticket)');
   ok(!parsePairing('#phone=short.key') && !parsePairing('#other=' + room + '.' + keyText + '.' + ticket) && !parsePairing('#phone=' + room + '.' + keyText), 'malformed or ticketless pairing links are ignored');
   ok(url.length < 200, `pairing link stays short enough for a small QR code (${url.length} chars)`);

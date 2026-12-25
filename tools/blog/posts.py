@@ -1,4 +1,4 @@
-"""Blog posts for skyline.codz.me/blog. Run gen.py to write blog/*.html in the project."""
+"""Blog posts for skylinemap.app/blog. Run gen.py to write blog/*.html in the project."""
 
 DATE = '2026-11-09'
 DATE_H = 'November 9, 2026'
@@ -49,7 +49,7 @@ body=f'''
         <p>The file is named after your city, for example <code>Sarrant-20261107-234707.cslmap</code> when timestamps are on, or <code>.cslmap.gz</code> when compression is on. If your Steam library lives somewhere else, see <a href="/blog/where-cslmapview-saves-files">where CSLMapView saves your files</a> for a quick way to get there.</p>
 
         <h2>Step 3: open it in Skyline Map</h2>
-        <p>Go to <a href="/">skyline.codz.me</a> and drop the file anywhere on the page, or click <b>Choose a .cslmap file</b> and pick it. The start screen also shows the folder for your system with a button to copy the path, and the shortcut that jumps straight to it in the file picker.</p>
+        <p>Go to <a href="/">skylinemap.app</a> and drop the file anywhere on the page, or click <b>Choose a .cslmap file</b> and pick it. The start screen also shows the folder for your system with a button to copy the path, and the shortcut that jumps straight to it in the file picker.</p>
         {fig('e-welcome', 'The Skyline Map start screen with its Choose a .cslmap file button', 'The start screen. Drop a .cslmap or .cslmap.gz file.', '(min-width: 50rem) 560px, 100vw')}
         <p class="note">The file is read inside your browser. It isn't uploaded anywhere, so it works the same for a city you'd rather keep to yourself.</p>
         <p>Large cities take a few seconds to build: the map draws roads, lots, buildings, water, forests and terrain from the raw data, then the transit network on top.</p>
@@ -152,7 +152,7 @@ body=f'''
         <h2>How to make one</h2>
         <ol>
           <li>Export your city with the CSLMapView mod (see <a href="/blog/cities-skylines-city-map">the full walkthrough</a>).</li>
-          <li>Open the file at <a href="/">skyline.codz.me</a>.</li>
+          <li>Open the file at <a href="/">skylinemap.app</a>.</li>
           <li>Click the <b>Transit map</b> chip at the top, or choose Transit map from the menu.</li>
         </ol>
         <p>The diagram opens over the map. Drag to pan and scroll or pinch to zoom.</p>
@@ -204,7 +204,7 @@ shot='d-drive',
 body=f'''
         <h2>Getting directions</h2>
         <ol>
-          <li>Open your export at <a href="/">skyline.codz.me</a>.</li>
+          <li>Open your export at <a href="/">skylinemap.app</a>.</li>
           <li>Click <b>Directions</b>, or right-click the map and choose <b>Directions from here</b> or <b>Directions to here</b>.</li>
           <li>Pick a start and an end. You can type a station, road or landmark, or click the map.</li>
           <li>Choose driving, transit, walking or cycling.</li>
@@ -261,7 +261,7 @@ body=f"""
 
         <h2>Make one</h2>
         <ol>
-          <li>Open your export at <a href="/">skyline.codz.me</a> (see <a href="/blog/cities-skylines-city-map">the walkthrough</a> if you haven't yet).</li>
+          <li>Open your export at <a href="/">skylinemap.app</a> (see <a href="/blog/cities-skylines-city-map">the walkthrough</a> if you haven't yet).</li>
           <li>Right-click the spot you care about and choose <b>How far can I get from here?</b> On a phone, use the menu: it starts from the middle of the screen.</li>
           <li>Pick <b>Driving</b>, <b>Transit</b>, <b>Walking</b> or <b>Cycling</b>, and a limit of 15, 30, 45 or 60 minutes.</li>
         </ol>
@@ -313,7 +313,7 @@ body=f"""
 
         <h2>Make the time-lapse</h2>
         <ol>
-          <li>Open your <b>newest</b> export at <a href="/">skyline.codz.me</a>.</li>
+          <li>Open your <b>newest</b> export at <a href="/">skylinemap.app</a>.</li>
           <li>Open the menu and choose <b>City time-lapse</b>, then <b>Choose older exports</b>.</li>
           <li>In the file picker, select your older exports. Selecting the whole folder is fine: files from other cities, and exports newer than the open one, are skipped.</li>
           <li>Drag the slider, or press <b>Play</b>.</li>
@@ -345,7 +345,7 @@ shot='d-discover',
 body=f"""
         <h2>Open City discoveries</h2>
         <ol>
-          <li>Open your export at <a href="/">skyline.codz.me</a>.</li>
+          <li>Open your export at <a href="/">skylinemap.app</a>.</li>
           <li>Press the gold sparkle button in the map controls, or choose <b>City discoveries</b> in the menu.</li>
           <li>Pick a record. The map moves to it, draws it in gold and shows its number on a badge.</li>
         </ol>
@@ -398,7 +398,7 @@ shot='d-closure',
 body=f"""
         <h2>Close something</h2>
         <ol>
-          <li>Open your export at <a href="/">skyline.codz.me</a>.</li>
+          <li>Open your export at <a href="/">skylinemap.app</a>.</li>
           <li>Choose <b>What if it closes?</b> in the menu, or press the button of the same name on any road, railway or station's info panel.</li>
           <li>Tap a road, bridge, tunnel, railway or station on the map.</li>
         </ol>
