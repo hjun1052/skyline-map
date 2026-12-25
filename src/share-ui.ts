@@ -75,7 +75,7 @@ const listButton = (c: { id: string; listed: boolean }) => (c.listed ? '' : `<bu
 /** which link was made for which map in this browser: a city may be shared under another name than its map has */
 const LINKS = 'atlas:shared';
 const links = (): Record<string, string> => { try { return JSON.parse(localStorage.getItem(LINKS) ?? '{}') ?? {}; } catch { return {}; } };
-const linkField = (id: string) => `<div class="share-link"><input readonly aria-label="${esc(t('Link'))}" value="${esc(linkOf(id))}"><button type="button" class="pill" data-copy="${esc(linkOf(id))}">${esc(t('Copy link'))}</button></div>`;
+const linkField = (id: string) => `<div class="share-link"><input readonly aria-label="${esc(t('Link'))}" value="${esc(linkOf(id))}"><button type="button" class="pill" data-copy="${esc(linkOf(id))}">${esc(t('Copy link'))}</button><a class="pill" href="${esc(linkOf(id))}" target="_blank" rel="noopener">${esc(t('Open'))}</a></div>`;
 /** copies, or where that isn't allowed selects the link so that it can be copied by hand */
 async function copy(b: HTMLElement, say: (s: string) => void) {
   try { await navigator.clipboard.writeText(b.dataset.copy!); say(t('Link copied')); } catch { b.parentElement!.querySelector('input')?.select(); }
@@ -106,15 +106,14 @@ export async function openShare(deps: ShareDeps) {
   /** `as`: the city that gets a newer file, or '' for a new link */
   const form = (as: string) => {
     shared = null; const to = cities.find((c) => c.id === as);
-    show(t('Share this city'), `<form class="share-form">
+    show(t('Share this city'), `<form class="share-form" id="shForm">
         ${url ? `<img src="${url}" alt="${esc(t('The picture shown with the link'))}">` : ''}
         <label for="shName">${esc(t('Name'))}</label><input id="shName" required maxlength="60" autocomplete="off" value="${esc(to?.name ?? [...deps.city].slice(0, 60).join(''))}">
         ${cities.length ? `<label for="shAs">${esc(t('Link'))}</label><select id="shAs"><option value="">${esc(t('A new link'))}</option>${cities.map((c) => `<option value="${esc(c.id)}"${c === to ? ' selected' : ''}>${esc(t('Replace {city}', { city: c.name }))}</option>`).join('')}</select>` : ''}
         ${deps.hasSave ? `<label class="share-check"><input type="checkbox" id="shSave" checked> ${esc(t('Include what the save adds: traffic, passengers, land value, city figures'))}</label>` : ''}
         <label class="share-check"><input type="checkbox" id="shAbove"${able ? '' : ' disabled'}> ${esc(able ? t('Include satellite pictures of the whole city at {time}', { time: deps.time }) : t('Include satellite pictures (open the satellite map once, then share)'))}</label>
         <p id="shWho">${esc(who(as))}</p>
-        <p class="rp-note">${esc(t('Uploads the map: roads, buildings, lines, terrain, and the names you gave them. You can delete it at any time.'))} <a href="/privacy" target="_blank" rel="noopener">${esc(t('Privacy'))}</a></p>
-        <button class="pill primary">${esc(t('Share'))}</button></form>`);
+        <p class="rp-note">${esc(t('Uploads the map: roads, buildings, lines, terrain, and the names you gave them. You can delete it at any time.'))} <a href="/privacy" target="_blank" rel="noopener">${esc(t('Privacy'))}</a></p></form>`, `<button class="pill primary" form="shForm">${esc(t('Share'))}</button>`);
     dlg.querySelector<HTMLInputElement>('#shName')!.focus();
   };
   await during(async () => {
@@ -148,8 +147,8 @@ export async function openShare(deps: ShareDeps) {
 }
 
 /** one's own cities: open, copy the link, rename, delete. Whoever runs the site also sees what was reported. */
-/** `closed`: what waited for whoever runs the site may be dealt with */
-export async function openMine(closed: () => void) {
+/** `closed`: what waited for whoever runs the site may be dealt with; `at`: the city to show first */
+export async function openMine(closed: () => void, at?: string) {
   const { dlg, show, say, during } = dialog(t('Your cities'));
   dlg.addEventListener('close', closed);
   let cities: SharedCity[] = [], open: SharedCity | null = null, trusted = false;
@@ -161,18 +160,19 @@ export async function openMine(closed: () => void) {
       + (m.reports?.length ? `<h3>${esc(t('Reports'))} (${m.reported})</h3><ul class="share-list">${m.reports.map((r) => `<li class="share-report"><a href="${esc(linkOf(r.city))}" target="_blank" rel="noopener">${esc(r.name)}</a> (${esc(r.by)}, ${esc(day(r.at))}, ${r.n})<p>${esc(r.reasons)}</p><button type="button" class="pill danger" data-down="${esc(r.city)}">${esc(t('Take down'))}</button> <button type="button" class="pill danger" data-block="${esc(r.city)}" data-by="${esc(r.by)}">${esc(t('Block'))}</button> <button type="button" class="pill" data-fine="${esc(r.city)}">${esc(t('Dismiss'))}</button></li>`).join('')}</ul>` : '')
       + (m.comments?.length ? `<h3>${esc(t('Reported comments'))} (${m.comments.length})</h3><ul class="share-list">${m.comments.map((r) => `<li class="share-report"><b>${esc(r.by)}</b> (<a href="${esc(linkOf(r.city))}" target="_blank" rel="noopener">${esc(r.name)}</a>, ${esc(day(r.at))}, ${r.n})<blockquote>${esc(r.text)}</blockquote><p>${esc(r.reasons)}</p><button type="button" class="pill danger" data-down="c:${r.comment}">${esc(t('Delete'))}</button> <button type="button" class="pill danger" data-block="c:${r.comment}" data-by="${esc(r.by)}">${esc(t('Block'))}</button> <button type="button" class="pill" data-fine="c:${r.comment}">${esc(t('Dismiss'))}</button></li>`).join('')}</ul>` : ''));
   };
+  const one = (c: SharedCity) => {
+    open = c;
+    show(c.name, `<form><label for="shName">${esc(t('Name'))}</label><input id="shName" required maxlength="60" autocomplete="off" value="${esc(c.name)}"><button class="pill primary">${esc(t('Save'))}</button></form>${linkField(c.id)}
+        ${listButton(c)}
+        <label class="share-check"><input type="checkbox" id="shTalk"${c.talk ? ' checked' : ''}> ${esc(t('People can comment on it'))}</label>`, `<button type="button" class="pill danger" data-ac="ask">${esc(t('Delete'))}</button><button type="button" class="pill" data-ac="back">${esc(t('Back'))}</button>`);
+    say(whoSees(c.listed, trusted));
+  };
   /** a city's id, or `c:` and a comment's number */
   const what = (v: string) => (v.startsWith('c:') ? { comment: +v.slice(2) } : { id: v });
   dlg.addEventListener('click', (e) => {
     const el = e.target as HTMLElement, d = (el.closest<HTMLElement>('[data-city],[data-copy],[data-list],[data-down],[data-block],[data-fine],[data-approve],[data-decline],[data-ac]') ?? el).dataset;
-    if (d.city) {
-      open = cities.find((c) => c.id === d.city)!;
-      show(open.name, `<form><label for="shName">${esc(t('Name'))}</label><input id="shName" required maxlength="60" autocomplete="off" value="${esc(open.name)}"><button class="pill primary">${esc(t('Save'))}</button></form>${linkField(open.id)}
-        ${listButton(open)}
-        <label class="share-check"><input type="checkbox" id="shTalk"${open.talk ? ' checked' : ''}> ${esc(t('People can comment on it'))}</label>
-        <p><a href="${esc(linkOf(open.id))}" target="_blank" rel="noopener">${esc(t('Open'))}</a></p>`, `<button type="button" class="pill danger" data-ac="ask">${esc(t('Delete'))}</button><button type="button" class="pill" data-ac="back">${esc(t('Back'))}</button>`);
-      say(whoSees(open.listed, trusted));
-    } else if (d.copy) void copy(el.closest<HTMLElement>('[data-copy]')!, say);
+    if (d.city) one(cities.find((c) => c.id === d.city)!);
+    else if (d.copy) void copy(el.closest<HTMLElement>('[data-copy]')!, say);
     else if (d.list && open) { const c = open, b = el; void during(async () => { await ask('list', { id: c.id, on: true }); c.listed = true; b.remove(); say(inGallery(trusted)); }); }
     else if (d.ac === 'back') void during(list);
     else if (d.ac === 'ask' && open) show(t('Delete {city}?', { city: open.name }), `<p>${esc(t('The link stops working right away, for everyone. This can\'t be undone.'))}</p>`, `<button type="button" class="pill danger" data-ac="delete">${esc(t('Delete'))}</button><button type="button" class="pill" data-ac="back">${esc(t('Back'))}</button>`);
@@ -194,14 +194,14 @@ export async function openMine(closed: () => void) {
     const box = e.target as HTMLInputElement, c = open, on = box.checked;
     if (box.id === 'shTalk' && c) void during(async () => { try { await ask('comments', { id: c.id, on }); c.talk = on; say(on ? t('Saved') : t('Nobody sees the comments any more. They come back when you switch this on again.')); } catch (err) { box.checked = !on; throw err; } });
   });
-  await during(list);
+  await during(async () => { await list(); const c = cities.find((x) => x.id === at); if (c) one(c); });
 }
 
 /** a city, or a comment under one */
 export function openReport(c: SharedCity | Comment) {
   const what = 'text' in c ? { comment: c.id } : { id: c.id }, title = 'text' in c ? t('Report this comment') : t('Report this city');
   const { dlg, show, say, during } = dialog(title);
-  show(title, ('text' in c ? `<blockquote>${esc(c.text)}</blockquote>` : '') + `<form class="share-form"><label for="shWhy">${esc(t('What is wrong with it?'))}</label><textarea id="shWhy" required maxlength="500" rows="4"></textarea><p class="rp-note">${esc(t('Only whoever runs this site reads it. Your name isn\'t sent.'))}</p><button class="pill primary">${esc(t('Send'))}</button></form>`);
+  show(title, ('text' in c ? `<blockquote>${esc(c.text)}</blockquote>` : '') + `<form class="share-form" id="shForm"><label for="shWhy">${esc(t('What is wrong with it?'))}</label><textarea id="shWhy" required maxlength="500" rows="4"></textarea><p class="rp-note">${esc(t('Only whoever runs this site reads it. Your name isn\'t sent.'))}</p></form>`, `<button class="pill primary" form="shForm">${esc(t('Send'))}</button>`);
   dlg.addEventListener('submit', (e) => {
     e.preventDefault();
     void during(async () => { await ask('report', { ...what, reason: dlg.querySelector('textarea')!.value }); show(title, `<p>${esc(t('Thank you. It will be looked at.'))}</p>`); say(''); });
