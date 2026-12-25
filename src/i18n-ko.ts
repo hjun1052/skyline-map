@@ -1372,7 +1372,6 @@ export const KO: Record<string, string> = {
   "A new link": "새 링크",
   "Replace {city}": "{city} 바꾸기",
   "Include what the save adds: traffic, passengers, land value, city figures": "세이브에서 읽은 정보도 포함: 교통량, 승객 수, 땅값, 도시 통계",
-  "Uploads the map: roads, buildings, lines, terrain, and the names you gave them. Only people with the link can open it, unless you show it on the start page. You can delete it at any time.": "지도가 업로드돼요. 도로, 건물, 노선, 지형과 직접 붙인 이름이 들어가요. 시작 화면에 올리지 않으면 링크를 받은 사람만 열 수 있어요. 언제든 삭제할 수 있어요.",
   "Share": "공유",
   "Packing the city…": "도시를 압축하는 중…",
   "Uploading {size} MB…": "{size}MB 업로드 중…",
@@ -1436,4 +1435,9 @@ export const KO: Record<string, string> = {
   "People can comment on it": "댓글 받기",
   "Nobody sees the comments any more. They come back when you switch this on again.": "이제 아무에게도 댓글이 보이지 않아요. 다시 켜면 돌아와요.",
   "All cities and comments of this person are deleted, and they can't share, like or comment again, even after deleting the account. This can't be undone here.": "이 사람이 공유한 도시와 댓글이 모두 삭제되고, 계정을 지웠다 다시 만들어도 공유, 좋아요, 댓글을 할 수 없어요. 여기서는 되돌릴 수 없어요.",
+  "This city is shared": "이 도시는 공유 중이에요",
+  "Update it with this map": "지금 지도로 바꾸기",
+  "Make another link": "새 링크 만들기",
+  "Uploads the map: roads, buildings, lines, terrain, and the names you gave them. You can delete it at any time.": "도로, 건물, 노선, 지형, 직접 붙인 이름이 담긴 지도를 올려요. 언제든 삭제할 수 있어요.",
+  "Everyone can see it: shared cities are on the start page, with your nickname.": "누구나 볼 수 있어요. 공유한 도시는 닉네임과 함께 시작 화면에 나와요.",
 };

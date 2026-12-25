@@ -1372,7 +1372,6 @@ export const RU: Record<string, string> = {
   "A new link": "Новая ссылка",
   "Replace {city}": "Заменить «{city}»",
   "Include what the save adds: traffic, passengers, land value, city figures": "Добавить данные из сохранения: трафик, пассажиры, стоимость земли, показатели города",
-  "Uploads the map: roads, buildings, lines, terrain, and the names you gave them. Only people with the link can open it, unless you show it on the start page. You can delete it at any time.": "Загружается карта: дороги, здания, маршруты, рельеф и названия, которые вы им дали. Открыть её могут только те, у кого есть ссылка, если вы не покажете город на стартовой странице. Удалить его можно в любой момент.",
   "Share": "Поделиться",
   "Packing the city…": "Упаковка города…",
   "Uploading {size} MB…": "Загрузка {size} МБ…",
@@ -1436,4 +1435,9 @@ export const RU: Record<string, string> = {
   "People can comment on it": "Разрешить комментарии",
   "Nobody sees the comments any more. They come back when you switch this on again.": "Комментарии больше никто не видит. Они вернутся, если включить их снова.",
   "All cities and comments of this person are deleted, and they can't share, like or comment again, even after deleting the account. This can't be undone here.": "Все города и комментарии этого человека будут удалены, и он больше не сможет делиться, ставить отметки и писать комментарии, даже удалив аккаунт. Здесь это нельзя отменить.",
+  "This city is shared": "Этот город уже опубликован",
+  "Update it with this map": "Обновить этой картой",
+  "Make another link": "Создать ещё одну ссылку",
+  "Uploads the map: roads, buildings, lines, terrain, and the names you gave them. You can delete it at any time.": "Загружается карта: дороги, здания, линии, рельеф и данные вами названия. Удалить её можно в любой момент.",
+  "Everyone can see it: shared cities are on the start page, with your nickname.": "Город увидят все: опубликованные города показаны на стартовой странице вместе с вашим ником.",
 };

@@ -98,11 +98,13 @@ async function save(req: Request, env: AccountEnv & { CITIES: R2Bucket }, key: s
   if (file.size > CITY.file || (picture?.size ?? 0) > CITY.picture) return fail(413, 'too-large');
   const head = async (b: Blob, n: number) => String.fromCharCode(...new Uint8Array(await b.slice(0, n).arrayBuffer()));
   if ((await head(file, 7)) !== 'SKYCITY' || (picture && (await head(picture, 3)) !== '\xff\xd8\xff')) return fail(400, 'invalid');
+  // a page from before every new city was in the gallery still promises that only people with the link see it
+  if (id === null && form!.get('gallery') !== '1') return fail(409, 'reload');
   const s = await store(env).startCity(key, id as string | null, await clientKey(ip(req), utcDay(Date.now())));
   if (!s.ok) return fail({ 'signed-out': 401, 'not-found': 404, 'no-name': 409, full: 409, today: 429, busy: 429, blocked: 403 }[s.error], s.error);
   await Promise.all([env.CITIES.put(`file/${s.rev}`, file), picture && env.CITIES.put(`picture/${s.rev}`, picture)]);
   const figure = (k: string) => { const v = form!.get(k); return typeof v === 'string' && /^\d{1,8}$/.test(v) ? +v : null; };
-  const about = { listed: form!.get('gallery') === '1', buildings: figure('buildings'), population: figure('population') };
+  const about = { listed: true, buildings: figure('buildings'), population: figure('population') };
   return (await store(env).finishCity(key, s.id, s.rev, id === null, name, file.size, !!picture, about)) ? json({ id: s.id }) : fail(409, 'gone');
 }
 

@@ -27,7 +27,8 @@ export function cityName(raw: unknown): string | null {
   return s && /[\p{L}\p{N}\p{S}]/u.test(s) && [...s].length <= 60 ? s : null;
 }
 
-/** `listed`: its owner wants it in the gallery. The figures are what the browser said when it was shared; null is unknown.
+/** `listed`: in the gallery, like every city shared since 2026-12-26. Not so: those shared before, for people with the link only,
+ *  until their owner puts them in, and those that whoever runs the site took out. The figures are what the browser said when it was shared; null is unknown.
  *  `talk`: people may comment on it. */
 export interface City { id: string; name: string; by: string; rev: string; size: number; picture: boolean; created: number; updated: number; listed: boolean; buildings: number | null; population: number | null; talk: boolean; likes: number; comments: number }
 export type About = Pick<City, 'listed' | 'buildings' | 'population'>;
@@ -90,7 +91,7 @@ export class CityStore {
     } else {
       const old = this.own(account, id);
       if (!old) return false; // deleted while the file was on its way
-      this.sql('UPDATE city SET name = ?, rev = ?, size = ?, picture = ?, updated = ?, listed = ?, buildings = ?, population = ? WHERE id = ?', name, rev, size, +picture, now, +about.listed, about.buildings, about.population, id);
+      this.sql('UPDATE city SET name = ?, rev = ?, size = ?, picture = ?, updated = ?, buildings = ?, population = ? WHERE id = ?', name, rev, size, +picture, now, about.buildings, about.population, id);
       this.sql('INSERT INTO trash (rev, due) VALUES (?, ?)', old, now);
     }
     this.sql('DELETE FROM trash WHERE rev = ?', rev);
@@ -111,8 +112,9 @@ export class CityStore {
     this.sql('UPDATE city SET name = ? WHERE id = ?', name, id);
     return true;
   }
-  /** in the gallery or not; `account` null: whoever runs the site takes it out */
+  /** its owner puts it in the gallery; only whoever runs the site (`account` null) takes one out */
   list(account: string | null, id: string, on: boolean): boolean {
+    if (account !== null && !on) return false;
     return !!this.sql('UPDATE city SET listed = ? WHERE id = ? AND (? IS NULL OR account = ?) RETURNING id', +on, id, account, account).length;
   }
   /** comments on or off. Switched off they are kept, and come back when it is switched on */
@@ -135,9 +137,12 @@ export class CityStore {
     return this.sql(`${CityStore.ROW} WHERE city.listed = 1 AND city.account NOT IN (SELECT account FROM trusted) ORDER BY city.rowid LIMIT 50`).map(this.city);
   }
   /** this city was looked at: it and what its owner adds later are shown */
+  trust(account: string) { this.sql('INSERT OR IGNORE INTO trusted (account) VALUES (?)', account); }
+  /** whoever runs the site: no look needed, and all their cities are in the gallery */
+  host(account: string) { this.trust(account); this.sql('UPDATE city SET listed = 1 WHERE account = ?', account); }
   approve(id: string): boolean {
     const account = this.sql('SELECT account FROM city WHERE id = ? AND listed = 1', id)[0]?.account as string | undefined;
-    if (account) this.sql('INSERT OR IGNORE INTO trusted (account) VALUES (?)', account);
+    if (account) this.trust(account);
     return !!account;
   }
   /** `account` null: whoever runs the site takes it down */

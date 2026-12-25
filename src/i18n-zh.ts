@@ -1380,7 +1380,6 @@ export const ZH: Record<string, string> = {
   "A new link": "新链接",
   "Replace {city}": "替换“{city}”",
   "Include what the save adds: traffic, passengers, land value, city figures": "包含存档补充的信息：交通、乘客、地价、城市数据",
-  "Uploads the map: roads, buildings, lines, terrain, and the names you gave them. Only people with the link can open it, unless you show it on the start page. You can delete it at any time.": "将上传地图：道路、建筑、线路、地形以及您起的名称。除非您在首页展示，否则只有拿到链接的人才能打开。您可以随时删除。",
   "Share": "分享",
   "Packing the city…": "正在打包城市…",
   "Uploading {size} MB…": "正在上传 {size} MB…",
@@ -1444,4 +1443,9 @@ export const ZH: Record<string, string> = {
   "People can comment on it": "允许评论",
   "Nobody sees the comments any more. They come back when you switch this on again.": "现在没有人能看到评论。重新开启后会恢复显示。",
   "All cities and comments of this person are deleted, and they can't share, like or comment again, even after deleting the account. This can't be undone here.": "此人的所有城市和评论都会被删除，即使注销账号也不能再分享、点赞或评论。此处无法撤销。",
+  "This city is shared": "此城市已分享",
+  "Update it with this map": "用当前地图更新",
+  "Make another link": "另建一个链接",
+  "Uploads the map: roads, buildings, lines, terrain, and the names you gave them. You can delete it at any time.": "将上传地图：道路、建筑、线路、地形以及您起的名称。您可以随时删除。",
+  "Everyone can see it: shared cities are on the start page, with your nickname.": "所有人都能看到：分享的城市会连同您的昵称显示在首页。",
 };

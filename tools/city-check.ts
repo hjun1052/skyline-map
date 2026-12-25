@@ -190,9 +190,10 @@ const sqlOf = (db: DatabaseSync) => (q: string, ...v: (string | number | null)[]
     ok(seen() === '' && s.waiting().map((c) => c.name).join() === 'A1,B1', 'nobody\'s city is in the gallery before it was looked at');
     ok(!s.approve(newId()) && s.approve(a1) && seen() === 'A1' && s.waiting().map((c) => c.name).join() === 'B1', 'an approved one is');
     const a3 = put(ann, 'A3'); ok(seen() === 'A3,A1' && s.gallery(null).cities[0].buildings === 12 && s.gallery(null).cities[0].population === null, 'so are later ones of the same person, the newest first; one kept to its link isn\'t');
-    ok(!s.list(bob.id, a3, false) && s.list(ann.id, a3, false) && seen() === 'A1' && s.get(a3)!.name === 'A3', 'its owner takes it out, nobody else; the link still works');
-    ok(s.list(ann.id, a3, true) && s.list(ann.id, a1, false) && s.list(ann.id, a1, true) && seen() === 'A3,A1', 'in again, at the same place');
-    ok(s.list(null, a3, false) && seen() === 'A1', 'whoever runs the site takes one out');
+    ok(!s.list(bob.id, a3, false) && !s.list(ann.id, a3, false) && seen() === 'A3,A1', 'nobody takes theirs out');
+    ok(s.list(null, a1, false) && seen() === 'A3' && s.get(a1)!.name === 'A1', 'but whoever runs the site; the link still works');
+    { const r = start(ann, a1, day5); ok(r.ok && s.finish(ann.id, a1, r.rev, false, 'A1', 9, true, day5, { listed: true, buildings: 12, population: null }) && seen() === 'A3', 'a newer file doesn\'t bring it back'); }
+    ok(!s.list(bob.id, a1, true) && s.list(ann.id, a1, true) && seen() === 'A3,A1' && s.list(null, a3, false) && seen() === 'A1', 'its owner puts it in, at the same place');
     ok(!JSON.stringify([s.gallery(null), s.waiting()]).includes(ann.id), 'no account ids');
     s.block(a1, day5); ok(seen() === '' && !s.isTrusted(ann.id), 'with a block, all of them go');
     s.approve(b1); s.removeAll(bob.id, day5); ok(!s.isTrusted(bob.id), 'and with an account');
@@ -251,7 +252,8 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
   const CITIES = { get: async (k: string) => (r2.has(k) ? { body: r2.get(k), size: r2.get(k)!.length } : null), put: async (k: string, v: Blob) => { if (r2Down) throw new Error('R2 is down'); r2.set(k, new Uint8Array(await v.arrayBuffer())); }, delete: async (ks: string[]) => { if (r2Down) throw new Error('R2 is down'); ks.forEach((k) => r2.delete(k)); } };
   const sql = sqlOf(new DatabaseSync(':memory:')), people = new AccountStore(sql), html = readFileSync('index.html', 'utf8'), base = 'http://localhost';
   const env: Record<string, unknown> = { GOOGLE_CLIENT_ID: 'x', CITIES, ACCOUNTS: { idFromName: () => '', get: () => store }, ASSETS: { fetch: async (r: Request) => (new URL(r.url).pathname === '/' ? new Response(html) : new Response('no such page', { status: 404 })) } };
-  const store = new Accounts({ storage: { sql: { exec: (q: string, ...v: []) => { const rows = sql(q, ...v); return { toArray: () => rows }; } }, setAlarm: async (t: number) => { alarm = t; } } }, env);
+  const restart = () => new Accounts({ storage: { sql: { exec: (q: string, ...v: []) => { const rows = sql(q, ...v); return { toArray: () => rows }; } }, setAlarm: async (t: number) => { alarm = t; } } }, env);
+  const store = restart();
   const person = async (g: string, name?: string) => { const s = random(), k = await hash('session', s); people.signIn(g, k, Date.now()); if (name) people.rename(k, name, Date.now()); return { cookie: `__Host-session=${s}`, key: k, id: people.who(k, Date.now())!.id }; };
   const send = async (path: string, who?: { cookie: string }, init: { body?: BodyInit; origin?: string; method?: string; length?: string; site?: string; ip?: string } = {}, more: object = {}): Promise<Response> => {
     const body = init.body === undefined ? undefined : new Response(init.body), type = body?.headers.get('Content-Type'), bytes = body && new Uint8Array(await body.arrayBuffer()), url = new URL(base + path);
@@ -259,7 +261,7 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
     return (path.startsWith('/c/') ? cityLink : path === '/gallery' ? galleryPage : city)(new Request(url, { method: init.method ?? (bytes ? 'POST' : 'GET'), headers, body: bytes }), { ...env, ...more }, url);
   };
   const file = await packCity({ map: new Uint8Array(10) }), jpg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1]);
-  const form = (f: Record<string, string | Uint8Array | null> = {}) => { const d = new FormData(); for (const [k, v] of Object.entries({ name: 'Seorang', file, picture: jpg, ...f })) if (v !== null) d.set(k, typeof v === 'string' ? v : new Blob([v as BlobPart])); return d; };
+  const form = (f: Record<string, string | Uint8Array | null> = {}) => { const d = new FormData(); for (const [k, v] of Object.entries({ name: 'Seorang', file, picture: jpg, gallery: '1', ...f })) if (v !== null) d.set(k, typeof v === 'string' ? v : new Blob([v as BlobPart])); return d; };
   const J = JSON.stringify, mina = await person('1', 'Mina'), joon = await person('2', 'Joon'), none = await person('3');
 
   const up = await send('/city/save', mina, { body: form() }), id = ((await up.clone().json()) as { id: string }).id;
@@ -273,7 +275,7 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
   for (const [what, r, status] of [
     ['signed out', await send('/city/save', undefined, { body: form() }), 401], ['no nickname', await send('/city/save', none, { body: form() }), 409], ['from another site', await send('/city/save', mina, { body: form(), origin: 'https://evil.example' }), 403], ['without saying from where', await send('/city/save', mina, { body: form(), origin: '' }), 403],
     ['no file', await send('/city/save', mina, { body: form({ file: null }) }), 400], ['a file as text', await send('/city/save', mina, { body: form({ file: 'SKYCITY' }) }), 400], ['a web page as the file', await send('/city/save', mina, { body: form({ file: new TextEncoder().encode('<script>') }) }), 400], ['a web page as the picture', await send('/city/save', mina, { body: form({ picture: new TextEncoder().encode('<svg onload=x>') }) }), 400],
-    ['no name', await send('/city/save', mina, { body: form({ name: ' ' }) }), 400], ['a file too large', await send('/city/save', mina, { body: form({ file: Buffer.concat([file, Buffer.alloc(CITY.file)]) }) }), 413], ['a picture too large', await send('/city/save', mina, { body: form({ picture: Buffer.concat([jpg, Buffer.alloc(CITY.picture)]) }) }), 413], ['a size that says too much', await send('/city/save', mina, { body: form(), length: '99999999' }), 413],
+    ['a page that still promises only people with the link see it', await send('/city/save', mina, { body: form({ gallery: null }) }), 409], ['no name', await send('/city/save', mina, { body: form({ name: ' ' }) }), 400], ['a file too large', await send('/city/save', mina, { body: form({ file: Buffer.concat([file, Buffer.alloc(CITY.file)]) }) }), 413], ['a picture too large', await send('/city/save', mina, { body: form({ picture: Buffer.concat([jpg, Buffer.alloc(CITY.picture)]) }) }), 413], ['a size that says too much', await send('/city/save', mina, { body: form(), length: '99999999' }), 413],
     ['a new file for someone else\'s city', await send('/city/save', joon, { body: form({ id }) }), 404], ['someone else\'s name', await send('/city/rename', joon, { body: J({ id, name: 'x' }) }), 404], ['deleting someone else\'s', await send('/city/delete', joon, { body: J({ id }) }), 404], ['settling reports', await send('/city/settle', joon, { body: J({ id }) }), 404],
     ['a made-up link', await send(`/city/of/${newId()}`), 404], ['a made-up file', await send(`/city/file/${newRev()}`), 404], ['a path in a file name', await send('/city/file/..%2Fpicture'), 404], ['deleting by link', await send('/city/delete', mina), 405], ['nothing', await send('/city/nothing'), 404], ['a built-in name', await send('/city/constructor'), 404],
     ['blocking someone', await send('/city/block', joon, { body: J({ id }) }), 404], ['blocking, signed out', await send('/city/block', undefined, { body: J({ id }) }), 401],
@@ -298,8 +300,9 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
       ['switching comments off', await post('comments', mina, { id, on: false }), 200], ['writing then', await post('say', joon, { id, text: 'x' }), 409], ['and on', await post('comments', mina, { id, on: true }), 200], ['reporting one, signed out', await post('report', undefined, { comment: c, reason: 'x' }), 200], ['one that isn\'t there', await post('report', undefined, { comment: 999, reason: 'x' }), 404],
     ] as [string, Response, number][]) ok(r.status === status, `${what}: ${r.status}, expected ${status}`);
     env.ADMIN = none.id;
-    const all = (await (await send('/city/mine', none)).json()) as { comments: { comment: number }[] }; ok(all.comments[0].comment === c && !('comments' in (await (await send('/city/mine', mina)).json())) && store.me(none.key)!.todo === 1, 'whoever runs the site sees reported comments, nobody else');
-    ok((await post('settle', none, { comment: c })).status === 200 && store.me(none.key)!.todo === 0 && (await post('delete', mina, { comment: c })).status === 200 && !(await talk()).comments.length, 'settled; and whoever shared the city deletes it'); delete env.ADMIN;
+    { const s = new CityStore(sql); ok(!s.isTrusted(none.id), 'not trusted yet'); sql('UPDATE city SET listed = 0'); restart(); ok(s.isTrusted(none.id) && !s.isTrusted(mina.id) && !s.get(id)!.listed, 'whoever runs the site needs no look at their own cities; nobody else\'s are shown for that'); sql('UPDATE city SET account = ?', none.id); restart(); ok(s.get(id)!.listed, 'and theirs are in the gallery'); sql('UPDATE city SET account = ?', mina.id); }
+    const all = (await (await send('/city/mine', none)).json()) as { comments: { comment: number }[] }; ok(all.comments[0].comment === c && !('comments' in (await (await send('/city/mine', mina)).json())) && store.me(none.key)!.todo === 2, 'whoever runs the site sees reported comments, nobody else');
+    ok((await post('settle', none, { comment: c })).status === 200 && store.me(none.key)!.todo === 1 && (await post('delete', mina, { comment: c })).status === 200 && !(await talk()).comments.length, 'settled; and whoever shared the city deletes it'); delete env.ADMIN;
     await post('say', joon, { id, text: 'x' });
   }
 
@@ -339,14 +342,14 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
   {
     const shown = async () => ((await (await send('/city/gallery')).json()) as { cities: { name: string; population: number | null; buildings: number | null }[] }).cities, me = async (w: { key: string }) => store.me(w.key);
     const g = ((await (await send('/city/save', mina, { body: form({ name: 'Shown', gallery: '1', buildings: '6247', population: '-5' }) })).json()) as { id: string }).id;
-    ok(!(await shown()).length && (await me(joon)).todo === 1 && !('todo' in (await me(mina))) && !(await mine(mina)).trusted && (await mine(joon)).waiting![0].name === 'Shown' && !(await mine(mina)).waiting, 'only whoever runs the site hears that a city waits');
+    ok(!(await shown()).length && (await me(joon)).todo === 2 && !('todo' in (await me(mina))) && !(await mine(mina)).trusted && (await mine(joon)).waiting!.map((c) => c.name).join() === 'Seorang,Shown' && !(await mine(mina)).waiting, 'every new city waits for a look, and only whoever runs the site hears of it');
     for (const [what, r, status] of [
       ['approving one\'s own', await send('/city/approve', mina, { body: J({ id: g }) }), 404], ['approving, signed out', await send('/city/approve', undefined, { body: J({ id: g }) }), 401], ['listing someone else\'s', await send('/city/list', troll0, { body: J({ id: g, on: false }) }), 404],
       ['listing without saying which way', await send('/city/list', mina, { body: J({ id: g }) }), 400], ['listing from another site', await send('/city/list', mina, { body: J({ id: g, on: false }), origin: 'https://evil.example' }), 403], ['a made-up page', await send('/city/gallery/x'), 404], ['the page before the first', await send('/city/gallery/0'), 200],
       ['whoever runs the site can\'t put in what its owner didn\'t', await send('/city/list', joon, { body: J({ id: g, on: true }) }), 404], ['approving', await send('/city/approve', joon, { body: J({ id: g }) }), 200],
     ] as [string, Response, number][]) ok(r.status === status, `${what}: ${r.status}, expected ${status}`);
     const [c] = await shown(); ok(c.name === 'Shown' && c.buildings === 6247 && c.population === null && (await me(joon)).todo === 0, 'in the gallery; a figure that can\'t be is unknown');
-    ok((await send('/city/list', joon, { body: J({ id: g, on: false }) })).status === 200 && !(await shown()).length && (await send(`/city/of/${g}`)).status === 200, 'taken out, the link works');
+    ok((await send('/city/list', joon, { body: J({ id: g, on: false }) })).status === 200 && (await shown()).map((c) => c.name).join() === 'Seorang' && (await send(`/city/of/${g}`)).status === 200, 'taken out, the link works');
     await send('/city/delete', mina, { body: J({ id: g }) });
   }
   const troll = await person('9', 'Troll'), bad = ((await (await send('/city/save', troll, { body: form() })).json()) as { id: string }).id;
