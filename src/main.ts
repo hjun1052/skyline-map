@@ -130,9 +130,11 @@ void ["Rendered from a Vellum Bridge export. Map data © the city's mayor. Fonts
 // end i18n-keys
 /** the map corner credits the mod that exported the open map (CSLMapView before one is open) */
 let attribution: maplibregl.AttributionControl | null = null;
-function creditExporter(exporter: 'CSLMapView' | 'Vellum Bridge' | 'CSLModernMap') {
+const REPORT = '#report';
+/** `by`: who shared the open city. Reporting it is offered here too, where maps have their "report a problem" */
+function creditExporter(exporter: 'CSLMapView' | 'Vellum Bridge' | 'CSLModernMap', by?: string) {
   if (attribution) map.removeControl(attribution);
-  attribution = new maplibregl.AttributionControl({ compact: true, customAttribution: `Cities: Skylines · ${exporter}` });
+  attribution = new maplibregl.AttributionControl({ compact: true, customAttribution: `Cities: Skylines · ${exporter}${by ? ` · ${esc(t('Shared by {name}', { name: by }))} · <a href="${REPORT}">${esc(t('Report this city'))}</a>` : ''}` });
   map.addControl(attribution, 'bottom-right');
   const about = document.querySelector<HTMLElement>('#about [data-i18n]')!;
   about.dataset.i18n = about.dataset.i18nSrc = exporter === 'CSLMapView' ? "Rendered from CSLMapView exports. Map data © the city's mayor. Fonts: Pretendard (OFL)."
@@ -140,6 +142,7 @@ function creditExporter(exporter: 'CSLMapView' | 'Vellum Bridge' | 'CSLModernMap
   about.textContent = t(about.dataset.i18n);
 }
 creditExporter('CSLMapView');
+const credit = (city: BuiltCity) => creditExporter(city.meta.source?.format === 'cmm' ? 'CSLModernMap' : city.meta.source ? 'Vellum Bridge' : 'CSLMapView', shared?.city.by);
 map.touchZoomRotate.enableRotation();
 document.documentElement.dataset.theme = state.mode === 'night' ? 'dark' : 'light';
 
@@ -182,7 +185,7 @@ let loadT0 = 0;
 worker.onmessage = (e) => {
   const m = e.data;
   if (m.type === 'progress') { $('loadingStep').textContent = t(m.step) + '…'; $('loadingBar').style.width = m.pct + '%'; }
-  else if (m.type === 'error') { pending = null; arriving = null; for (const no of packed.values()) no(null); packed.clear(); $('loading').hidden = true; toast(t('Could not open map: {err}', { err: m.key ? t(m.key, m.params) : m.message })); if (!state.city) $('welcome').hidden = false; }
+  else if (m.type === 'error') { pending = null; arriving = null; for (const no of packed.values()) no(null); packed.clear(); $('loading').hidden = true; toast(t('Could not open map: {err}', { err: m.key ? t(m.key, m.params) : m.message })); if (!state.city) startPage(); }
   else if (m.type === 'city') showCity(m.city as BuiltCity);
   else if (m.type === 'route') { if (!schem.onRoute(m)) dir.onResult(m); }
   else if (m.type === 'schematic') schem.onMessage(m);
@@ -254,7 +257,7 @@ async function openShared(id: string) {
     if (LINK.exec(location.pathname)?.[1] !== id) return; // another map was opened meanwhile
     pending = null; arriving = { city, save, above }; state.currentFile = '';
     await openBuffer(file.buffer as ArrayBuffer, city.name);
-  } catch (err) { if (LINK.exec(location.pathname)?.[1] !== id) return; dropSample(); $('loading').hidden = true; $('welcome').hidden = !!state.city; toast(t('Could not open map: {err}', { err: (err as Error).message })); }
+  } catch (err) { if (LINK.exec(location.pathname)?.[1] !== id) return; dropSample(); $('loading').hidden = true; if (!state.city) startPage(); toast(t('Could not open map: {err}', { err: (err as Error).message })); }
 }
 async function openLocal(file: string) {
   $('loading').hidden = false; $('loadingTitle').textContent = file; $('loadingStep').textContent = t('Downloading…'); $('loadingBar').style.width = '1%';
@@ -308,7 +311,7 @@ function showCity(city: BuiltCity) {
   for (const id of ['topbar', 'layerSwitch', 'controls', 'dirFab']) $(id).hidden = false;
   $('cityChip').textContent = city.meta.name;
   cityTexts(city);
-  creditExporter(city.meta.source?.format === 'cmm' ? 'CSLModernMap' : city.meta.source ? 'Vellum Bridge' : 'CSLMapView');
+  credit(city);
   syncUi(); applyStyle(); // bike lanes from the file or from a save (bikeFromSave)
   for (const id of ['dirFab', 'dirBtn', 'reachBtn', 'closureMenu']) { $(id).classList.toggle('off', !canRoute()); $(id).setAttribute('aria-disabled', String(!canRoute())); }
   if (!hasLanes()) toast(canRoute() ? t('Directions on this map are approximate') : t('Directions are off for this map'));
@@ -504,7 +507,7 @@ const closeDrawer = () => { $('drawer').hidden = true; $('scrim').hidden = true;
 type Me = import('./account').Me;
 let me: Me | null = null, meAsked = false;
 const accountUi = () => (ACCOUNTS ? import('./account') : Promise.reject(new Error('Accounts are not built in')));
-const accountLabel = (now: Me | null) => { me = now; $('accountName').textContent = me?.signedIn ? me.name ?? t('Your account') : t('Sign in'); };
+const accountLabel = (now: Me | null) => { me = now; $('accountName').textContent = me?.signedIn ? (me.name ?? t('Your account')) + (me.todo ? ` (${me.todo})` : '') : t('Sign in'); };
 function showAccount() {
   if (!ACCOUNTS) return;
   // someone else's city, or the sample, isn't yours to share
@@ -521,13 +524,29 @@ $('accountBtn').onclick = () => {
   closeDrawer();
   void accountUi().then((m) => m.openAccount(accountLabel));
 };
-$('cityInfo').addEventListener('click', (e) => { if (shared && (e.target as HTMLElement).closest('[data-report]')) { const { city } = shared; closeDrawer(); void shareUi().then((m) => m.openReport(city)); } });
+// in the menu, and in the corner of the map
+document.addEventListener('click', (e) => {
+  if (!shared || !(e.target as HTMLElement).closest(`#cityInfo [data-report], .maplibregl-ctrl-attrib [href="${REPORT}"]`)) return;
+  e.preventDefault(); const { city } = shared; closeDrawer(); void shareUi().then((m) => m.openReport(city));
+});
+// the cities people shared, on the start page
+let cities: ReturnType<typeof import('./gallery').gallery> | null = null;
+const showGallery = async () => { cities ??= (await import('./gallery')).gallery($('gallery'), (c) => void shareUi().then((m) => m.openReport(c))); return cities.show(); };
+/** the start page, with the gallery unless it is there already; without it the page is what it always was */
+function startPage() { $('welcome').hidden = false; if (ACCOUNTS && $('gallery').hidden) showGallery().catch(() => {}); }
+if (!$('welcome').hidden) startPage();
+$('galleryBtn').onclick = async () => {
+  closeDrawer();
+  const n = await showGallery().catch(() => null);
+  if (!n) return toast(n === 0 ? t('Nobody has put a city here yet. When you share yours, you can be the first.') : t('Couldn\'t reach the server. Check your connection and try again.'));
+  openStart(); $('gallery').scrollIntoView();
+};
 $('shareCity').onclick = () => {
   if (location.hostname === 'skyline.codz.me') { window.open('https://skylinemap.app/', '_blank', 'noopener'); return; }
   closeDrawer();
   const city = state.city!;
   void shareUi().then((m) => m.openShare({
-    city: city.meta.name, hasSave: sim.hasSave(), changed: accountLabel,
+    city: city.meta.name, hasSave: sim.hasSave(), buildings: city.meta.stats.buildings ?? null, population: sim.population(), changed: accountLabel,
     canPhotograph: street.atHand, time: new Date(2000, 0, 1, satellite.hour).toLocaleTimeString(locale(), { hour: 'numeric' }),
     photograph: async (go) => { const p = await satellite.whole(go); return p && { hour: p.hour, tiles: await Promise.all(p.tiles.map(async (b) => new Uint8Array(await b.arrayBuffer()))) }; },
     pack: async (save, name, above) => {
@@ -559,7 +578,8 @@ $('sendPhone').onclick = () => {
     skysave: () => sim.skysave(false),
   }));
 };
-$('openOther').onclick = () => { closeDrawer(); void renderRecent(); $('startBack').hidden = !state.city; $('welcome').hidden = false; $('welcome').scrollTop = 0; if (state.city) $('startBack').focus(); };
+const openStart = () => { closeDrawer(); void renderRecent(); $('startBack').hidden = !state.city; startPage(); $('welcome').scrollTop = 0; if (state.city) $('startBack').focus(); };
+$('openOther').onclick = openStart;
 // reopened over a map: a way back to it (button or Esc)
 $('startBack').onclick = () => { $('welcome').hidden = true; };
 $('fitCity').onclick = () => { closeDrawer(); if (state.city) map.fitBounds(state.city.meta.bounds, { padding: 40, bearing: 0, pitch: 0 }); };
@@ -1303,7 +1323,8 @@ worker.postMessage({ type: 'lang', lang: getLang() });
 onLang(() => {
   worker.postMessage({ type: 'lang', lang: getLang() });
   applyStatic(); renderLangSwitches(); renderUnitSwitches(); applyStyle();
-  if (state.city) { renderDrawer(state.city); cityTexts(state.city); }
+  if (state.city) { renderDrawer(state.city); cityTexts(state.city); credit(state.city); }
+  cities?.relang();
   if (!$('panel').hidden) { if (panelRefresh) panelRefresh(); else closePanel(); }
   dir.relang(); nav.relang(); sim.relang(); measure.refresh(); pricingEd.refresh(); schem.relang(); discoveries.refresh(); closure.refresh();
   if (!$('welcome').hidden) { if (steamMaps.length) showSteamMaps(); else loadLocalList(); void renderRecent(); }

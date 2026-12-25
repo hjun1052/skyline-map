@@ -995,6 +995,7 @@ export function createSim(map: MLMap, deps: {
     pick: () => { open(); input.click(); },
     /** a save is loaded over the open map */
     hasSave: () => !!st.data,
+    population: () => st.data?.city?.population ?? null,
     /** a save is being read */
     busy: () => st.busy,
     /** resolves once no save is being read */

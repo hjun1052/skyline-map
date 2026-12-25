@@ -1,12 +1,12 @@
 // Accounts at /account/*: sign in with Google, a nickname, sign out, delete. What is checked and kept is in account-core.ts.
 //   GET  /account/login    to Google, with a short-lived cookie that ties the answer to this browser
 //   POST /account/return   Google's answer, posted by the browser; starts a session
-//   GET  /account/me       { signedIn, name }
+//   GET  /account/me       { signedIn, name }, for whoever runs the site also `todo`
 //   POST /account/name, /account/logout, /account/delete   only from our own pages
 import { DurableObject } from 'cloudflare:workers';
 import { clientOf, networkOf } from './room-core';
 import { AccountStore, GOOGLE, SESSION_MS, TOKEN_RE, cookie, hash, random, signInUrl, verifyIdToken, type Jwk, type NameResult } from './account-core';
-import { CityStore, type City, type Report, type StartResult } from './city-core';
+import { CityStore, type About, type City, type Report, type StartResult } from './city-core';
 
 export interface AccountEnv {
   ACCOUNTS: DurableObjectNamespace<Accounts>;
@@ -43,10 +43,21 @@ export class Accounts extends DurableObject<AccountEnv> {
   // shared cities (city.ts)
   private cities = new CityStore((q, ...v) => this.ctx.storage.sql.exec(q, ...v).toArray());
   city(id: string): City | null { return this.cities.get(id); }
-  mine(session: string): { cities: City[]; reports?: Report[]; reported?: number } | null {
+  /** who is signed in; for whoever runs the site also how much waits for them */
+  me(session: string): { name: string | null; todo?: number } | null {
     const me = this.who(session);
-    return me && { cities: this.cities.of(me.id), ...(me.id === this.env.ADMIN && { reports: this.cities.reports(), reported: this.cities.reported() }) };
+    return me && { name: me.name, ...(me.id === this.env.ADMIN && { todo: this.cities.reported() + this.cities.waiting().length }) };
   }
+  mine(session: string): { cities: City[]; trusted: boolean; reports?: Report[]; reported?: number; waiting?: City[] } | null {
+    const me = this.who(session);
+    return me && { cities: this.cities.of(me.id), trusted: this.cities.isTrusted(me.id), ...(me.id === this.env.ADMIN && { reports: this.cities.reports(), reported: this.cities.reported(), waiting: this.cities.waiting() }) };
+  }
+  gallery(before: number | null) { return this.cities.gallery(before); }
+  list(session: string, id: string, on: boolean) {
+    const me = this.who(session);
+    return !me ? 'signed-out' : this.cities.list(me.id === this.env.ADMIN && !on ? null : me.id, id, on) ? 'ok' : 'not-found';
+  }
+  approve(session: string, id: string) { const me = this.who(session); return !me ? 'signed-out' : me.id === this.env.ADMIN && this.cities.approve(id) ? 'ok' : 'not-found'; }
   async startCity(session: string, id: string | null, client: string): Promise<StartResult | { ok: false; error: 'signed-out' }> {
     const me = this.who(session);
     if (!me) return { ok: false, error: 'signed-out' };
@@ -54,8 +65,8 @@ export class Accounts extends DurableObject<AccountEnv> {
     if (r.ok) await this.sweepSoon();
     return r;
   }
-  async finishCity(session: string, id: string, rev: string, fresh: boolean, name: string, size: number, picture: boolean) {
-    const me = this.who(session), ok = !!me && this.cities.finish(me.id, id, rev, fresh, name, size, picture, Date.now());
+  async finishCity(session: string, id: string, rev: string, fresh: boolean, name: string, size: number, picture: boolean, about: About) {
+    const me = this.who(session), ok = !!me && this.cities.finish(me.id, id, rev, fresh, name, size, picture, Date.now(), about);
     await this.sweepSoon();
     return ok;
   }
@@ -181,6 +192,6 @@ async function answer(req: Request, env: AccountEnv, url: URL): Promise<Response
     const r = await store.rename(key, body?.name);
     if (r !== 'ok') return fail({ 'signed-out': 401, taken: 409, invalid: 400 }[r], r);
   }
-  const me = await store.who(key);
-  return me ? json({ signedIn: true, name: me.name }) : json({ signedIn: false }, 200, { 'Set-Cookie': drop });
+  const me = await store.me(key);
+  return me ? json({ signedIn: true, ...me }) : json({ signedIn: false }, 200, { 'Set-Cookie': drop });
 }
