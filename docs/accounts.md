@@ -47,7 +47,7 @@ Room to grow: with 200,000 accounts and 400,000 sessions every query uses an ind
 
 ## Opening
 
-First, in the Cloudflare account: switch R2 on (it asks for the plan's terms) and make a bucket called `skyline-map-cities`, without public access. A deploy whose bucket doesn't exist fails. Should the deploy be refused for the token, give the token "Workers R2 Storage: Edit".
+The files need an R2 bucket called `skyline-map-cities`, without public access. It exists since 2026-12-25, in western Europe (a bucket's place can't be changed). A deploy whose bucket doesn't exist fails. Should the deploy be refused for the token, give the token "Workers R2 Storage: Edit".
 
 These belong together (`check:account` fails when only some are in):
 
@@ -63,7 +63,7 @@ And in the Google Cloud project (`skyline-map-518802`, Google Auth Platform, Aud
 
 ### What it can cost
 
-R2 prices from [Cloudflare's page](https://developers.cloudflare.com/r2/pricing/), read on 2026-12-25: 10 GB, 1 million writes and 10 million reads a month are free, downloads always. Beyond that $0.015 per GB and month, $0.0185 from 2027 (accounts that switched R2 on before 2027 keep the old price until 15 March 2027). 10 GB hold about 1,600 cities of 6 MB. At the limit of 200 uploads of 12 MB every day, a year's files would come to about 880 GB, or $16 a month by the end of it. The account's $5 Workers Paid plan covers the rest at this size.
+R2 prices from [Cloudflare's page](https://developers.cloudflare.com/r2/pricing/), read on 2026-12-25: 10 GB, 1 million writes and 10 million reads a month are free for all buckets of the account together, downloads always. Beyond that $0.015 per GB and month, $0.0185 from 2027 (accounts that switched R2 on before 2027 keep the old price until 15 March 2027). 10 GB hold about 1,600 cities of 6 MB. At the limit of 200 uploads of 12 MB every day, a year's files would come to about 880 GB, or $16 a month by the end of it. The account's $5 Workers Paid plan covers the rest at this size.
 
 ## Deploying and rolling back
 
