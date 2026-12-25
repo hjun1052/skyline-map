@@ -7,7 +7,7 @@ import { ask, Refused, why, type SharedCity } from './share-ui';
 
 /** a place on the map that a comment names, as 📍 and its name; x and z in the game's metres */
 export interface Place { name: string; x: number; z: number }
-export interface Comment { id: number; by: string; text: string; places: Place[]; at: number; mine: boolean; host: boolean }
+export interface Comment { id: number; by: string; text: string; places: Place[]; at: number; mine: boolean; host: boolean; staff?: boolean }
 /** `notes`: from whoever shared the city, for its map; `owner`: the reader did; `host`: may delete, also as whoever runs the site */
 interface Talk { on: boolean; likes: number; liked: boolean; n: number; notes?: Comment[]; comments: Comment[]; more: number | null; me: { name: string | null } | null; host: boolean; owner?: boolean }
 /** a place on the map with its number, the same as in the text; 0: in what is being written */
@@ -68,7 +68,7 @@ export function talk(d: TalkDeps) {
   const $ = <T extends HTMLElement>(s: string) => el.querySelector<T>(s)!;
   const say = (text: string) => { $('.t-say').textContent = text; d.resized(); };
 
-  const item = (c: Comment) => `<li data-comment="${c.id}"><p class="t-by"><b>${esc(c.by)}</b>${c.host && !now!.notes?.includes(c) ? `<span class="t-host">${esc(t('Mayor'))}</span>` : ''}<time datetime="${new Date(c.at).toISOString()}" title="${esc(new Date(c.at).toLocaleString(locale()))}">${esc(new Date(c.at).toLocaleDateString(locale(), { dateStyle: 'medium' }))}</time></p>
+  const item = (c: Comment) => `<li data-comment="${c.id}"><p class="t-by"><b>${esc(c.by)}</b>${c.host && !now!.notes?.includes(c) ? `<span class="t-host">${esc(t('Mayor'))}</span>` : ''}${c.staff ? `<span class="t-host">${esc(t('Site admin'))}</span>` : ''}<time datetime="${new Date(c.at).toISOString()}" title="${esc(new Date(c.at).toLocaleString(locale()))}">${esc(new Date(c.at).toLocaleDateString(locale(), { dateStyle: 'medium' }))}</time></p>
     <p class="t-text">${textOf(c, pinAt)}</p><p class="t-do">${c.mine || now!.host ? `<button type="button" class="recent-models" data-t="delete">${esc(t('Delete'))}</button>` : ''}${c.mine ? '' : `<button type="button" class="recent-models" data-t="report">${esc(t('Report'))}</button>`}</p></li>`;
   /** everything but what is being written: that field stays as it is */
   const draw = () => {

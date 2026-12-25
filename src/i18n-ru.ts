@@ -1451,4 +1451,7 @@ export const RU: Record<string, string> = {
   "A city can have 30 notes at most.": "У города может быть не больше 30 заметок.",
   "Manage": "Управление",
   "Posted. It will be here once the comments load again.": "Опубликовано. Появится здесь, когда комментарии загрузятся снова.",
+  "Too many reports today. Try again tomorrow.": "Сегодня слишком много жалоб. Попробуйте завтра.",
+  "Whoever runs this site took it out of the gallery. Only people with the link see it.": "Администратор сайта убрал город из галереи. Его видят только те, у кого есть ссылка.",
+  "Site admin": "Администратор сайта",
 };

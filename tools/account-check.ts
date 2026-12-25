@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
-import { AccountStore, SESSIONS, SESSION_MS, cookie, hash, nickname, random, signInUrl, verifyIdToken, type Jwk } from '../worker/account-core';
+import { AccountStore, SESSIONS, SESSION_MS, cookie, hash, looks, nickname, random, signInUrl, verifyIdToken, type Jwk } from '../worker/account-core';
 import { b64 } from '../worker/room-core';
 
 let failures = 0;
@@ -57,6 +57,15 @@ for (const [raw, name] of [['  Mina   Kim ', 'Mina Kim'], ['서울시장', '서�
 for (const raw of ['', 'a', ' a ', 'a'.repeat(21), '..', '- -', '<b>x</b>', 'a\nb', 'a\u202eb', 'a\u200bb', 'x😀', 'Admin', 'a.d.m.i.n', 'Skyline Map', 'Skyline Map Support', 'Google Security', 'Admin 1', 'Official', '운영자', null, 42, { a: 1 }, 'e\u0316\u0317\u0318\u0319', 'Mina\ufe0f', 'admin\ufe0f', 'Mi\u034fna', '\u3164\u3164', '\u115f\u1160', 'Mina\u{e0100}', 'x'.repeat(5000)]) ok(!nickname(raw), `refused: ${JSON.stringify(raw)?.slice(0, 30)}`);
 ok(nickname('Mina Kim')!.key === nickname('MINA_KIM')!.key, 'letter case, spaces and punctuation don\'t make a name different');
 
+for (const raw of ['Admin Team', 'The Mods', 'SkyIine Map', 'Skyl1ne Map', 'Аdmin', 'Ádmin', 'Mayor', '시장', '시장님', 'Owner', 'Skyline Team', 'Site Admin 2', 'M0derator', 'ΑDΜΙΝ', 'Gооgle', 'Adrnin', 'Мэр']) ok(!nickname(raw), `claims to be someone: ${raw}`);
+for (const raw of ['Modesta', 'Steam Fan', 'Mina 10', 'Skyline Fan', 'Hostel', 'Владимир', '서울시장', 'Modern City', 'Badminton', 'Teamwork', 'Mayor Kim', 'たかし', 'สมชาย']) ok(nickname(raw), `an honest name: ${raw}`);
+ok(looks('Mina') === looks('Мinа') && looks('hjun1O52') === looks('hjunl052') && looks('각') !== looks('가') && looks('が') !== looks('か') && looks('สม') !== looks('สิม'), 'look-alikes are one name; other scripts keep their marks');
+{ // a database from before names were compared by their looks
+  const db = new DatabaseSync(':memory:'), sql = (q: string, ...v: (string | number | null)[]) => db.prepare(q).all(...v) as Record<string, unknown>[];
+  db.exec("CREATE TABLE account (id TEXT PRIMARY KEY, google TEXT NOT NULL UNIQUE, name TEXT, name_key TEXT UNIQUE, created INTEGER NOT NULL); INSERT INTO account VALUES ('a', 'g', 'Mina', 'mina', 1), ('b', 'h', NULL, NULL, 1)");
+  new AccountStore(sql); const s = new AccountStore(sql); s.signIn('h', 'x', 2);
+  ok(s.rename('x', 'Міna', 3) === 'taken' && s.rename('x', 'Joon', 3) === 'ok' && sql('SELECT looks FROM account WHERE id = ?', 'a')[0].looks === looks('Mina'), 'names given before count too');
+}
 console.log('accounts and sessions');
 {
   const db = new DatabaseSync(':memory:');
@@ -68,6 +77,8 @@ console.log('accounts and sessions');
   ok(!JSON.stringify(s.who('s1', t)).includes('g1'), 'Google\'s id is not handed out');
   ok(s.rename('s1', 'Mina Kim', t) === 'ok' && s.who('s2', t)!.name === 'Mina Kim', 'a nickname belongs to the account, not the session');
   ok(s.rename('s3', 'mina-kim', t) === 'taken' && s.who('s3', t)!.name === null, 'a taken nickname is refused');
+  ok(s.rename('s3', 'Mіnа Kіm', t) === 'taken' && s.rename('s3', 'M1na K1m', t) === 'taken', 'nor one that looks the same');
+ 
   ok(s.rename('s1', 'MINA KIM', t) === 'ok', 'one\'s own nickname can be written differently');
   ok(s.rename('s1', '<x>', t) === 'invalid' && s.rename('nope', 'Someone', t) === 'signed-out', 'bad names and strangers are refused');
   s.signOut('s1');

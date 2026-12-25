@@ -3,15 +3,23 @@
 import type { Sql } from './account-core';
 import { placesIn } from '../src/places';
 
-export const TALK = { text: 500, places: 10, placeName: 80, notes: 30, page: 20, perAccountDay: 50, perClientDay: 100, perDay: 2000, reports: 20 };
+export const TALK = { text: 500, places: 10, placeName: 80, notes: 30, page: 20, perAccountDay: 50, perClientDay: 100, perDay: 2000, reports: 20, lines: 30 };
 const DAY = 86_400_000;
 
-/** what people may write: line breaks, but nothing that turns the text around it or piles up marks; 500 characters at most */
+/** text of people without what shows nothing, turns the text around it or piles up marks. A joiner stays between two visible
+ *  characters (emoji families, Persian). '' when nothing visible is left; line breaks stay as they are */
+export function visible(raw: string): string {
+  const s = raw.normalize('NFC').replace(/\r\n?|[\u2028\u2029]/g, '\n').replace(/[^\P{Cc}\n]|\p{Cs}/gu, ' ')
+    .replace(/[^\P{Cf}\u200c\u200d]|[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\uffa0]|[\u{e0100}-\u{e01ef}]/gu, '')
+    .replace(/(?<![\p{L}\p{M}\p{S}])[\u200c\u200d]+|[\u200c\u200d]+(?![\p{L}\p{S}])/gu, '').replace(/(\p{M}{4})\p{M}+/gu, '$1').trim();
+  return /[\p{L}\p{N}\p{P}\p{S}]/u.test(s) ? s : '';
+}
+/** what people may write: 500 characters at most; what comes after 30 lines goes on in the last one */
 export function commentText(raw: unknown): string | null {
   if (typeof raw !== 'string' || raw.length > 4 * TALK.text) return null;
-  const s = raw.normalize('NFC').replace(/\r\n?|[\u2028\u2029]/g, '\n').replace(/[^\P{Cc}\n]|\p{Cs}/gu, ' ').replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
-    .replace(/(\p{M}{4})\p{M}+/gu, '$1').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
-  return /[\p{L}\p{N}\p{P}\p{S}]/u.test(s) && [...s].length <= TALK.text ? s : null;
+  const lines = visible(raw).replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').split('\n');
+  const s = [...lines.slice(0, TALK.lines - 1), lines.slice(TALK.lines - 1).join(' ')].join('\n').trim();
+  return s && [...s].length <= TALK.text ? s : null;
 }
 
 /** a place a comment names: 📍 and its name stand in the text; where it is, in the game's metres from the middle of the map */
@@ -29,8 +37,8 @@ export function commentPlaces(raw: unknown, text: string): Place[] | null {
   return placesIn(text, out);
 }
 
-/** `mine`: the reader wrote it; `host`: whoever shared the city did */
-export interface Comment { id: number; by: string; text: string; places: Place[]; at: number; mine: boolean; host: boolean }
+/** `mine`: the reader wrote it; `host`: whoever shared the city did; `staff`: whoever runs the site did */
+export interface Comment { id: number; by: string; text: string; places: Place[]; at: number; mine: boolean; host: boolean; staff: boolean }
 /** `notes`: what whoever shared the city put on its map, all of them on the first page, also with the comments off; `n` counts the comments */
 export interface Talk { on: boolean; likes: number; liked: boolean; n: number; notes: Comment[]; comments: Comment[]; more: number | null }
 export interface CommentReport { comment: number; text: string; by: string; city: string; name: string; reasons: string; n: number; at: number }
@@ -45,7 +53,8 @@ export class TalkStore {
     // added later: the places as JSON, NULL for none; and whether it is a note of whoever shared the city
     const has = new Set(sql('PRAGMA table_info(comment)').map((c) => c.name));
     for (const [name, type] of [['places', 'TEXT'], ['note', 'INTEGER NOT NULL DEFAULT 0']]) if (!has.has(name)) sql(`ALTER TABLE comment ADD COLUMN ${name} ${type}`);
-    sql('CREATE INDEX IF NOT EXISTS comment_city ON comment (city, id)');
+    sql('DROP INDEX IF EXISTS comment_city'); // without the notes, before 2026-12-26
+    sql('CREATE INDEX IF NOT EXISTS comment_page ON comment (city, note, id)');
     sql('CREATE INDEX IF NOT EXISTS comment_account ON comment (account)');
     sql('CREATE TABLE IF NOT EXISTS comment_report (comment INTEGER NOT NULL, reason TEXT NOT NULL, at INTEGER NOT NULL)');
     sql('CREATE INDEX IF NOT EXISTS comment_report_comment ON comment_report (comment)');
@@ -57,11 +66,11 @@ export class TalkStore {
 
   /** what a reader sees under a city, the newest first; `reader` null: nobody is signed in. Switched off, nobody sees the comments. */
   // ponytail: likes and comments are counted each time; keep the numbers in `city` if one ever has tens of thousands
-  read(city: string, reader: string | null, before: number | null): Talk | null {
+  read(city: string, reader: string | null, before: number | null, staff?: string): Talk | null {
     const c = this.sql('SELECT account, talk FROM city WHERE id = ?', city)[0];
     if (!c) return null;
     const some = (note: number, limit: number) => this.sql('SELECT comment.id, comment.text, comment.places, comment.at, comment.account, account.name AS by FROM comment JOIN account ON account.id = comment.account WHERE comment.city = ? AND comment.note = ? AND comment.id < ? ORDER BY comment.id DESC LIMIT ?', city, note, before ?? Number.MAX_SAFE_INTEGER, limit);
-    const r = c.talk ? some(0, TALK.page + 1) : [], out = (x: Record<string, unknown>): Comment => ({ id: x.id as number, by: x.by as string, text: x.text as string, places: x.places ? JSON.parse(x.places as string) as Place[] : [], at: x.at as number, mine: x.account === reader, host: x.account === c.account });
+    const r = c.talk ? some(0, TALK.page + 1) : [], out = (x: Record<string, unknown>): Comment => ({ id: x.id as number, by: x.by as string, text: x.text as string, places: x.places ? JSON.parse(x.places as string) as Place[] : [], at: x.at as number, mine: x.account === reader, host: x.account === c.account, staff: x.account === staff });
     return {
       on: !!c.talk, likes: this.count('SELECT COUNT(*) AS n FROM liked WHERE city = ?', city), liked: !!reader && !!this.sql('SELECT 1 FROM liked WHERE city = ? AND account = ?', city, reader).length,
       n: c.talk ? this.count('SELECT COUNT(*) AS n FROM comment WHERE city = ? AND note = 0', city) : 0,

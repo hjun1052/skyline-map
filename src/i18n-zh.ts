@@ -1459,4 +1459,7 @@ export const ZH: Record<string, string> = {
   "A city can have 30 notes at most.": "每个城市最多可有 30 条说明。",
   "Manage": "管理",
   "Posted. It will be here once the comments load again.": "已发布。评论重新加载后会显示在这里。",
+  "Too many reports today. Try again tomorrow.": "今天的举报太多了。请明天再试。",
+  "Whoever runs this site took it out of the gallery. Only people with the link see it.": "网站管理员已将其从图库中移除。只有拥有链接的人才能看到。",
+  "Site admin": "网站管理员",
 };
