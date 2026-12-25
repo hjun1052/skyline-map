@@ -152,10 +152,12 @@ export function talk(d: TalkDeps) {
       if (note && now!.notes!.length >= NOTES) { say(t('A city can have 30 notes at most.')); return; }
       point(false);
       void during(async (id, here) => {
+        const sent = text;
         send.disabled = box.readOnly = true; // what is typed meanwhile would be cleared with it
         try {
-          await ask('say', { id, text, places: written(), note });
-          if (city?.id === id) { text = ''; ticked = false; picked = []; } // else they belong to what is written under another city
+          await ask('say', { id, text: sent, places: written(), note });
+          // a form drawn anew meanwhile can be written in: what isn't what was sent stays
+          if (city?.id === id && text === sent) { text = ''; ticked = false; picked = []; }
           if (here()) draw(); else if (city?.id === id && now) draw(); // the language was changed meanwhile
           const r = await ask<Talk>(`talk/${id}`).catch(() => null);
           if (!here()) return;
