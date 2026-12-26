@@ -80,10 +80,8 @@ export function gallery(d: GalleryDeps) {
       <div class="p-head"><div><h2 class="p-title">${esc(c.name)}</h2><div class="p-sub">${esc(t('Shared by {name}', { name: c.by }))}</div></div></div>
       ${opening && c.picture ? `<span class="shared-shot"><img src="/city/picture/${esc(c.rev)}" width="1200" height="630" alt=""></span>` : ''}
       <div class="g-facts">${fact(t('Population'), population === null ? null : n(population))}${fact(t('Buildings'), buildings === null ? null : n(buildings))}${fact(t('Shared'), day(c.created))}${c.updated > c.created ? fact(t('Updated'), day(c.updated)) : ''}</div>
-      <div data-g="talk"></div></div>`, () => about(c, opening), snap);
+      <div data-g="talk"><div class="p-actions"><button type="button" class="pill" data-g="copy">${esc(t('Copy link'))}</button><button type="button" class="pill" data-g="report">${esc(own === c.id ? t('Manage') : t('Report'))}</button></div></div></div>`, () => about(c, opening), snap);
     d.talk(d.body.querySelector<HTMLElement>('[data-g=talk]')!, c);
-    // in one row with "Like"
-    d.body.querySelector('.t-more')!.innerHTML = `<button type="button" class="pill" data-g="copy">${esc(t('Copy link'))}</button><button type="button" class="pill" data-g="report">${esc(own === c.id ? t('Manage') : t('Report'))}</button>`;
     // drawn anew where it was, not opened: whoever reads or writes there goes on
     if (!snap) { box.scrollTop = at; if (writing?.contains(held)) held!.focus({ preventScroll: true }); }
     d.body.querySelector<HTMLElement>('[data-g=copy]')!.onclick = () => void navigator.clipboard.writeText(`${location.origin}/c/${c.id}`).then(() => d.toast(t('Link copied')), () => {});

@@ -321,6 +321,7 @@ body.g-opening #loading { padding-right: 396px; } /* in the middle of what the p
 .g-talk svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; }
 .t-acts { display: flex; flex-wrap: wrap; gap: 8px; }
 .t-more { display: contents; }
+[data-g='talk'] > .p-actions { padding-top: 14px; border-top: 1px solid var(--line); }
 .t-like[aria-pressed='true'] { background: var(--accent-soft); border-color: transparent; }
 .t-like[aria-pressed='true'] svg { fill: currentColor; }
 .g-talk h3 { margin: 18px 0 10px; font-size: 15px; font-weight: 600; }

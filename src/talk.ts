@@ -181,6 +181,9 @@ export function talk(d: TalkDeps) {
       if (city?.id !== c.id) { picked = []; text = ''; ticked = false; }
       city = c; stale = false;
       if (!same) { make(); void load(); }
+      // the panel's own buttons go into one row with "Like"; until this is loaded they stand alone
+      const acts = host.querySelector(':scope > .p-actions');
+      if (acts) { $('.t-more').replaceChildren(...acts.children); acts.remove(); }
       host.append(el); if (same) showPins(); d.resized();
     },
     /** reads them anew: somebody signed in or out, has another nickname, or deleted something elsewhere */
