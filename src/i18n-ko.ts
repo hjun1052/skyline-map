@@ -1389,6 +1389,8 @@ export const KO: Record<string, string> = {
   "It is on the start page.": "시작 화면에 나와요.",
   "Show it on the start page, for everyone": "시작 화면에 올려서 누구나 보게 하기",
   "Only people with the link see it.": "링크를 받은 사람만 볼 수 있어요.",
+  "Show all {n} cities": "도시 {n}개 모두 보기",
+  "Show fewer": "간단히 보기",
   "Show more": "더 보기",
   "Shared": "공유한 날",
   "Updated": "업데이트",
