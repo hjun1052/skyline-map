@@ -473,13 +473,13 @@ function drawMine(list: Recent[], models: number) {
   // a city that was opened here and is in the folder too is one card, and opens the newest export (a minute: the file is written after the time in it)
   const inFolder = found.map((f, i) => {
     const r = list.find((r) => r.name.normalize('NFC') === f.name && r.format === formatOf(f.maps[0].file)), at = r ? exportTime(r.generated) : 0, newer = at > f.maps[0].mtime + 6e4, c = sharedOf(r?.name ?? f.name), n = f.maps.length, pic = newer ? r!.picture ?? f.picture : f.picture ?? r?.picture;
-    return { r, c, when: Math.max(f.maps[0].mtime, r?.opened ?? 0), html: tile(f.name, `<button type="button" class="tile" ${newer ? `data-recent="${esc(r!.id)}"` : `data-found="${i}"`}>`, '</button>', pic ? local(pic) : c ? theirs(c) : null,
+    return { r, c, when: Math.max(f.maps[0].mtime, r?.opened ?? 0, c?.updated ?? 0), html: tile(f.name, `<button type="button" class="tile" ${newer ? `data-recent="${esc(r!.id)}"` : `data-found="${i}"`}>`, '</button>', pic ? local(pic) : c ? theirs(c) : null,
       [t('Latest {date}', { date: fmtDate(newer ? at : f.maps[0].mtime) }), c ? t('Shared by you') : ''],
       (n > 1 ? `<button type="button" class="recent-models" data-history="${i}" aria-label="${esc(`${t('History')}: ${f.name}`)}">${esc(tn(n, '{n} save', '{n} saves'))}</button>` : '') + (c ? manageBtn(c) : '') + ((r || f.kept) && !(byApp && f.maps.some((m) => m.get)) ? forgetBtn(f.name, r, f) : ''), f.kept ? `data-shoot-folder="${esc(f.name)}"` : r ? `data-shoot="${esc(r.id)}"` : '') };
   });
   const kept = list.filter((r) => !inFolder.some((f) => f.r === r)).map((r) => {
     const c = sharedOf(r.name);
-    return { c, when: r.opened, html: tile(r.name, `<button type="button" class="tile" data-recent="${esc(r.id)}">`, '</button>', r.picture ? local(r.picture) : c ? theirs(c) : null,
+    return { c, when: Math.max(r.opened, c?.updated ?? 0), html: tile(r.name, `<button type="button" class="tile" data-recent="${esc(r.id)}">`, '</button>', r.picture ? local(r.picture) : c ? theirs(c) : null,
       [t('Opened {date}', { date: fmtDate(r.opened) }), r.save ? t('with save') : '', r.format === 'cslmap' ? '' : `.${r.format}`, c ? t('Shared by you') : t('Only in this browser')],
       (c ? manageBtn(c) : '') + forgetBtn(label(r), r), `data-shoot="${esc(r.id)}"`) };
   });

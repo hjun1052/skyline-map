@@ -92,21 +92,28 @@ async function rememberMapNow(format: MapFormat, name: string, file: string, gen
     const same = !!old && old.generated === generated;
     const rec: Recent = { id, format, name, file, generated, opened: Date.now(), map: same ? old!.map : await gzipped(map), save: same ? old!.save : undefined, picture: old?.picture };
     await req('readwrite', (s) => s.put(rec));
-    // so many cities, whatever formats each was opened in. A save is many times the size of its map: only the last ones keep it
-    const all = await listNow(), names = new Set([...new Set(all.map((r) => r.name.normalize('NFC')))].slice(0, KEEP));
-    let saves = 0;
-    for (const r of all) {
-      if (!names.has(r.name.normalize('NFC'))) await forgetNow(r.id);
-      else if (r.save && ++saves > KEEP_SAVES) await req('readwrite', (s) => s.put({ ...r, save: undefined }));
-    }
+    await trim();
     return rec.save;
   } catch { /* storage blocked or full: the city simply isn't remembered */ }
   return undefined;
 }
 
+/** so many cities, whatever formats each was opened in. A save is many times the size of its map: only the last ones keep it */
+async function trim(): Promise<void> {
+  const all = await listNow(), names = new Set([...new Set(all.map((r) => r.name.normalize('NFC')))].slice(0, KEEP));
+  let saves = 0;
+  for (const r of all) {
+    if (!names.has(r.name.normalize('NFC'))) await forgetNow(r.id);
+    else if (r.save && ++saves > KEEP_SAVES) await req('readwrite', (s) => s.put({ ...r, save: undefined }));
+  }
+}
+
 /** remember the save loaded over a remembered map (`id`: the map's entry, taken when the save was loaded) */
 export const rememberSave = (id: string, file: string, save: Blob) => serial(() => rememberSaveNow(id, file, save));
-const rememberSaveNow = async (id: string, file: string, save: Blob) => add(id, { save: { file, blob: await gzipped(save) } });
+async function rememberSaveNow(id: string, file: string, save: Blob): Promise<void> {
+  await add(id, { save: { file, blob: await gzipped(save) } });
+  await trim().catch(() => {}); // the next map that is opened tries again
+}
 
 /** and what the map looks like, for the start page */
 export const rememberPicture = (id: string, picture: Blob) => serial(() => add(id, { picture }));

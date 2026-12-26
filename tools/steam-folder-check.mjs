@@ -1,6 +1,7 @@
 // The start screen with a Steam folder, in a real browser: dropped and chosen, the exports in it are listed, one opens, and the newest of each city is there without the folder the next time.
 //   node tools/steam-folder-check.mjs <browser>      (after npm run build; no packages: Node's own WebSocket and DevTools)
 // On Windows the folder is made where Steam puts it, under Program Files, unless Steam is really there. The game's files in it are empty stand-ins.
+import { stripTypeScriptTypes } from 'node:module';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -77,6 +78,10 @@ try {
     for (let i = 1; i <= 40; i++) for (const format of i <= 5 ? ['cslmap', 'cmm'] : ['cslmap']) tx.objectStore('maps').put({ id: `${format}:Old ${i}`, format, name: `Old ${i}`, file: 'a', generated: '', opened: Date.now() - i * 1000, map: b, save: { file: 's', blob: b } }); tx.oncomplete = ok; tx.onabort = no; }; }));
   await start(); await run(() => [...document.querySelectorAll('#mineList [data-found]')].at(0).click()); await until('one more', () => document.querySelector('#welcome').hidden, 60000);
   await until('thirty cities stay', () => new Promise((ok) => { const r = indexedDB.open('skyline-atlas-cities'); r.onsuccess = () => { const q = r.result.transaction('maps').objectStore('maps').getAll(); q.onsuccess = () => { r.result.close(); const l = q.result; ok(new Set(l.map((x) => x.name)).size === 30 && l.filter((x) => x.save).length === 12 && l.some((x) => x.id === 'cmm:Old 5') && !l.some((x) => x.name === 'Old 31')); }; }; })); console.log('ok   thirty cities are kept, the last twelve with their save');
+  // a save loaded over the map that is open takes the place of the oldest one at once
+  const saves = await run(async (code) => { const { rememberMap, rememberSave, listRecent } = await import(URL.createObjectURL(new Blob([code], { type: 'text/javascript' }))), b = new Blob(['x']);
+    await rememberMap('cslmap', 'New', 'a', '', b); await rememberSave('cslmap:New', 's', b); return (await listRecent()).filter((r) => r.save).map((r) => r.name); }, stripTypeScriptTypes(fs.readFileSync('src/recent.ts', 'utf8'), { mode: 'transform' }));
+  assert.equal(saves.length, 12); assert.equal(saves[0], 'New'); console.log('ok   and no more than that once a save is loaded');
   const shown = () => [...document.querySelectorAll('#mineList li:not(.tile-add)')].filter((x) => x.offsetParent).length, all = () => document.querySelectorAll('#mineList li:not(.tile-add)').length;
   await start(); await drop(path.join(tmp, 'many', 'CSLMapView')); await until('many', () => document.querySelectorAll('#mineList [data-found]').length >= 35);
   const few = await run(shown), many = await run(all); assert(few >= 3 && few < 12 && many > 60, `${few} of ${many} shown`); assert(await run(() => !!document.querySelector('.tile-add').offsetParent), 'the card that opens a city stays');
