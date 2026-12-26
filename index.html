@@ -47,17 +47,22 @@
       <span class="city-chip" id="cityChip" title="Current city" data-i18n-title="Current city"></span>
       <div id="results" role="listbox"></div>
     </div>
-    <div id="chips" role="toolbar" aria-label="Map overlays" data-i18n-aria="Map overlays">
+    <div id="chips" role="toolbar" aria-label="Explore" data-i18n-aria="Explore">
       <button class="chip" id="galleryChip" hidden><svg viewBox="0 0 24 24"><path d="M3 3h8v8H3zm2 2v4h4V5zm8-2h8v8h-8zm2 2v4h4V5zM3 13h8v8H3zm2 2v4h4v-4zm8-2h8v8h-8zm2 2v4h4v-4z"/></svg><span data-i18n="Gallery">Gallery</span></button>
       <button class="chip" id="simChip" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M3 3h2v16h16v2H3zm4 11 3.5-4 3 2.5L18 7l1.5 1.3-6 6.9-3-2.5L8.5 15.3z"/></svg><span data-i18n="City data">City data</span></button>
-      <button class="chip schem-chip" id="schemChip"><svg viewBox="0 0 24 24"><path d="M5 4a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm14 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM5 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm14 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM6 7.5V16h2V9.4l7.3 7.3 1.4-1.4L9.4 8H18V6H6z"/></svg><span data-i18n="Transit map">Transit map</span></button>
-      <button class="chip" data-opt="transit"><svg viewBox="0 0 24 24"><path d="M12 2c-4 0-8 .5-8 4v9.5A3.5 3.5 0 0 0 7.5 19L6 20.5v.5h2.2l2-2h3.6l2 2H18v-.5L16.5 19a3.5 3.5 0 0 0 3.5-3.5V6c0-3.5-3.6-4-8-4zM7.5 17a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3.5-7H6V6h5v4zm5.5 7a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm1.5-7h-5V6h5v4z"/></svg><span data-i18n="Transit">Transit</span></button>
-      <button class="chip" data-opt="bus"><svg viewBox="0 0 24 24"><path d="M4 16c0 .9.4 1.7 1 2.2V20a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-1h8v1a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-1.8c.6-.5 1-1.3 1-2.2V6c0-3.5-3.6-4-8-4S4 2.5 4 6v10zm3.5 1a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm9 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm1.5-6H6V6h12v5z"/></svg><span data-i18n="Bus routes">Bus routes</span></button>
-      <button class="chip" data-opt="cycling"><svg viewBox="0 0 24 24"><path d="M15.5 5.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM5 12a5 5 0 1 0 0 10 5 5 0 0 0 0-10zm0 8.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7zm5.8-10 2.4-2.4.8.8a7 7 0 0 0 5 2.1V9a5 5 0 0 1-3.6-1.5l-1.9-1.9a2 2 0 0 0-2.8 0L7.4 8.9a2 2 0 0 0 0 2.8L11 14v5h2v-6.2l-2.2-2.3zM19 12a5 5 0 1 0 0 10 5 5 0 0 0 0-10zm0 8.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg><span data-i18n="Cycling">Cycling</span></button>
-      <button class="chip" data-opt="buildings3d"><svg viewBox="0 0 24 24"><path d="M15 11V5l-3-3-3 3v2H3v14h18V11h-6zm-8 8H5v-2h2v2zm0-4H5v-2h2v2zm0-4H5V9h2v2zm6 8h-2v-2h2v2zm0-4h-2v-2h2v2zm0-4h-2V9h2v2zm0-4h-2V5h2v2zm6 12h-2v-2h2v2zm0-4h-2v-2h2v2z"/></svg><span data-i18n="3D buildings">3D buildings</span></button>
-      <button class="chip" data-opt="contours"><svg viewBox="0 0 24 24"><path d="m14 6-3.8 5 2.9 3.8-1.6 1.2L7 9.9 1 18h22L14 6z"/></svg><span data-i18n="Contours">Contours</span></button>
-      <button class="chip" data-opt="grid"><svg viewBox="0 0 24 24"><path d="M3 3v18h18V3H3zm8 16H5v-6h6v6zm0-8H5V5h6v6zm8 8h-6v-6h6v6zm0-8h-6V5h6v6z"/></svg><span data-i18n="Tiles">Tiles</span></button>
+      <button class="chip" id="schemChip"><svg viewBox="0 0 24 24"><path d="M5 4a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm14 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM5 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm14 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM6 7.5V16h2V9.4l7.3 7.3 1.4-1.4L9.4 8H18V6H6z"/></svg><span data-i18n="Transit map">Transit map</span></button>
+      <button class="chip" id="discoverBtn"><svg viewBox="0 0 24 24"><path d="M12 2l2.1 6.6L21 11l-6.9 2.4L12 20l-2.1-6.6L3 11l6.9-2.4zm7 13 .9 2.1 2.1.9-2.1.9L19 22l-.9-2.1L16 19l2.1-.9z"/></svg><span data-i18n="City discoveries">City discoveries</span></button>
+      <button class="chip" id="toolsBtn" aria-expanded="false" aria-controls="toolPop"><svg viewBox="0 0 24 24"><path d="M10 2h4a2 2 0 0 1 2 2v2h4a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4V4a2 2 0 0 1 2-2zm0 4h4V4h-4zM4 8v4h16V8zm0 6v5h16v-5h-3v2h-2v-2H9v2H7v-2z"/></svg><span data-i18n="Tools">Tools</span></button>
     </div>
+  </div>
+
+  <div id="toolPop" class="card" role="group" aria-label="Tools" data-i18n-aria="Tools" hidden>
+    <button class="menu-item" id="measureBtn"><svg viewBox="0 0 24 24"><path d="M21.7 7.3 16.7 2.3a1 1 0 0 0-1.4 0L2.3 15.3a1 1 0 0 0 0 1.4l5 5a1 1 0 0 0 1.4 0l13-13a1 1 0 0 0 0-1.4zM8 19.6 4.4 16l1.3-1.3 1.8 1.8 1.4-1.4-1.8-1.8 1.6-1.6 1 1 1.4-1.4-1-1 1.6-1.6 1.8 1.8 1.4-1.4-1.8-1.8 1.6-1.6 1 1 1.4-1.4-1-1L16 4.4 19.6 8z"/></svg><span><span data-i18n="Measure distance and area">Measure distance and area</span></span></button>
+    <button class="menu-item" id="reachBtn"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16zm0-13a5 5 0 1 0 0 10 5 5 0 0 0 0-10zm0 8a3 3 0 1 1 0-6 3 3 0 0 1 0 6z"/></svg><span><span data-i18n="How far can I get?">How far can I get?</span><small data-i18n="By car, transit, bike or on foot">By car, transit, bike or on foot</small></span></button>
+    <button class="menu-item" id="closureMenu"><svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M4 9h16v6H4zm2 1.6v2.8h2.2l2.8-2.8zm6.2 0-2.8 2.8h3.6l2.8-2.8zm5.4 0-2.8 2.8H18v-2.8zM6 16h2v4H6zm10 0h2v4h-2zM6 4h2v4H6zm10 0h2v4h-2z"/></svg><span><span data-i18n="What if it closes?">What if it closes?</span><small data-i18n="Close a road, railway or station and see who has to go another way">Close a road, railway or station and see who has to go another way</small></span></button>
+    <button class="menu-item" id="timelapseBtn"><svg viewBox="0 0 24 24"><path d="M13 3a9 9 0 0 0-9 9H1l3.9 3.9.1.1L9 12H6a7 7 0 1 1 2.1 5l-1.4 1.4A9 9 0 1 0 13 3zm-1 5v5l4.3 2.5.7-1.2-3.5-2.1V8z"/></svg><span><span data-i18n="City time-lapse">City time-lapse</span><small data-i18n="How the city grew, from older exports">How the city grew, from older exports</small></span></button>
+    <button class="menu-item" id="pricingBtn"><svg viewBox="0 0 24 24"><path d="M21.4 11.6l-9-9A2 2 0 0 0 11 2H4a2 2 0 0 0-2 2v7c0 .6.2 1.1.6 1.4l9 9c.4.4.9.6 1.4.6s1-.2 1.4-.6l7-7c.4-.4.6-.9.6-1.4s-.2-1-.6-1.4zM5.5 7a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z"/></svg><span><span data-i18n="Tolls, fares &amp; currency">Tolls, fares &amp; currency</span></span></button>
+    <button class="menu-item" id="fitCity"><svg viewBox="0 0 24 24"><path d="M5 15H3v4a2 2 0 0 0 2 2h4v-2H5v-4zM5 5h4V3H5a2 2 0 0 0-2 2v4h2V5zm14-2h-4v2h4v4h2V5a2 2 0 0 0-2-2zm0 16h-4v2h4a2 2 0 0 0 2-2v-4h-2v4zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg><span><span data-i18n="Show whole city">Show whole city</span></span></button>
   </div>
 
   <aside id="panel" class="card" hidden>
@@ -81,26 +86,13 @@
         <button class="menu-item" id="shareCity"><svg viewBox="0 0 24 24"><path d="M18 16a3 3 0 0 0-2 .8l-7.1-4.2a3 3 0 0 0 0-1.2L16 7.2A3 3 0 1 0 15 5l.1.6L8 9.8a3 3 0 1 0 0 4.4l7.1 4.2-.1.6a3 3 0 1 0 3-3z"/></svg><span data-i18n="Share this city">Share this city</span></button>
         <button class="menu-item" id="galleryBtn"><svg viewBox="0 0 24 24"><path d="M3 3h8v8H3zm2 2v4h4V5zm8-2h8v8h-8zm2 2v4h4V5zM3 13h8v8H3zm2 2v4h4v-4zm8-2h8v8h-8zm2 2v4h4v-4z"/></svg><span data-i18n="Gallery">Gallery</span></button>
       </section>
+      <section id="lineList"></section>
       <section>
         <h3 data-i18n="File">File</h3>
         <button class="menu-item" id="openOther"><svg viewBox="0 0 24 24"><path d="M20 6h-8l-2-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2zm0 12H4V8h16v10z"/></svg><span data-i18n="Open another map…">Open another map…</span></button>
         <button class="menu-item" id="openSave"><svg viewBox="0 0 24 24"><path d="M20 6h-8l-2-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2zm0 12H4V8h16v10z"/></svg><span data-i18n="Open a save…">Open a save…</span></button>
         <button class="menu-item" id="sendPhone" hidden><svg viewBox="0 0 24 24"><path d="M16 1H8a2 2 0 0 0-2 2v18a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V3a2 2 0 0 0-2-2zm0 18H8V5h8v14zm-4 3a1 1 0 1 1 0-2 1 1 0 0 1 0 2z"/></svg><span data-i18n="Send to phone">Send to phone</span></button>
         <button class="menu-item" id="exportPng"><svg viewBox="0 0 24 24"><path d="M19 12v7H5v-7H3v7a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7h-2zm-6 .7 2.6-2.6L17 11.5 12 16.5l-5-5 1.4-1.4 2.6 2.6V3h2v9.7z"/></svg><span data-i18n="Export view as PNG">Export view as PNG</span></button>
-      </section>
-      <section>
-        <h3 data-i18n="Explore">Explore</h3>
-        <button class="menu-item" id="simMenu"><svg viewBox="0 0 24 24"><path d="M3 3h2v16h16v2H3zm4 11 3.5-4 3 2.5L18 7l1.5 1.3-6 6.9-3-2.5L8.5 15.3z"/></svg><span data-i18n="City data">City data</span></button>
-        <button class="menu-item" id="schemBtn"><svg viewBox="0 0 24 24"><path d="M5 4a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm14 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM5 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm14 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM6 7.5V16h2V9.4l7.3 7.3 1.4-1.4L9.4 8H18V6H6z"/></svg><span data-i18n="Transit map">Transit map</span></button>
-        <button class="menu-item" id="discoverMenu"><svg viewBox="0 0 24 24"><path d="M12 2l2.1 6.6L21 11l-6.9 2.4L12 20l-2.1-6.6L3 11l6.9-2.4zm7 13 .9 2.1 2.1.9-2.1.9L19 22l-.9-2.1L16 19l2.1-.9z"/></svg><span data-i18n="City discoveries">City discoveries</span></button>
-        <button class="menu-item" id="timelapseBtn"><svg viewBox="0 0 24 24"><path d="M13 3a9 9 0 0 0-9 9H1l3.9 3.9.1.1L9 12H6a7 7 0 1 1 2.1 5l-1.4 1.4A9 9 0 1 0 13 3zm-1 5v5l4.3 2.5.7-1.2-3.5-2.1V8z"/></svg><span data-i18n="City time-lapse">City time-lapse</span></button>
-        <button class="menu-item" id="fitCity"><svg viewBox="0 0 24 24"><path d="M5 15H3v4a2 2 0 0 0 2 2h4v-2H5v-4zM5 5h4V3H5a2 2 0 0 0-2 2v4h2V5zm14-2h-4v2h4v4h2V5a2 2 0 0 0-2-2zm0 16h-4v2h4a2 2 0 0 0 2-2v-4h-2v4zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg><span data-i18n="Show whole city">Show whole city</span></button>
-      </section>
-      <section>
-        <h3 data-i18n="Analyse">Analyse</h3>
-        <button class="menu-item" id="reachBtn"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16zm0-13a5 5 0 1 0 0 10 5 5 0 0 0 0-10zm0 8a3 3 0 1 1 0-6 3 3 0 0 1 0 6z"/></svg><span data-i18n="How far can I get?">How far can I get?</span></button>
-        <button class="menu-item" id="closureMenu"><svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M4 9h16v6H4zm2 1.6v2.8h2.2l2.8-2.8zm6.2 0-2.8 2.8h3.6l2.8-2.8zm5.4 0-2.8 2.8H18v-2.8zM6 16h2v4H6zm10 0h2v4h-2zM6 4h2v4H6zm10 0h2v4h-2z"/></svg><span data-i18n="What if it closes?">What if it closes?</span></button>
-        <button class="menu-item" id="pricingBtn"><svg viewBox="0 0 24 24"><path d="M21.4 11.6l-9-9A2 2 0 0 0 11 2H4a2 2 0 0 0-2 2v7c0 .6.2 1.1.6 1.4l9 9c.4.4.9.6 1.4.6s1-.2 1.4-.6l7-7c.4-.4.6-.9.6-1.4s-.2-1-.6-1.4zM5.5 7a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z"/></svg><span data-i18n="Tolls, fares &amp; currency">Tolls, fares &amp; currency</span></button>
       </section>
       <section>
         <h3 data-i18n="Settings">Settings</h3>
@@ -125,7 +117,6 @@
           <span data-i18n="Rendered from CSLMapView exports. Map data © the city's mayor. Fonts: Pretendard (OFL).">Rendered from CSLMapView exports. Map data © the city's mayor. Fonts: Pretendard (OFL).</span>
         </p>
       </section>
-      <section id="lineList"></section>
     </div>
   </aside>
   <div id="scrim" hidden></div>
@@ -142,9 +133,16 @@
         <button class="layer-opt" data-mode="satellite"><span class="thumb t-sat"></span><span data-i18n="Satellite">Satellite</span></button>
         <button class="layer-opt" data-mode="night"><span class="thumb t-night"></span><span data-i18n="Night">Night</span></button>
       </div>
-      <label class="switch-row"><input type="checkbox" id="optLabels" checked /> <span data-i18n="Labels">Labels</span></label>
-      <label class="switch-row"><input type="checkbox" id="opt3dTerrain" /> <span data-i18n="3D terrain">3D terrain</span></label>
-      <label class="switch-row"><input type="checkbox" id="optNeutral" /> <span data-i18n="Neutral road colours">Neutral road colours</span></label>
+      <h3 data-i18n="Show on the map">Show on the map</h3>
+      <div class="switches">
+        <label class="switch-row"><input type="checkbox" data-opt="transit" /> <span data-i18n="Transit">Transit</span></label>
+        <label class="switch-row"><input type="checkbox" data-opt="bus" /> <span data-i18n="Bus routes">Bus routes</span></label>
+        <label class="switch-row"><input type="checkbox" data-opt="cycling" /> <span data-i18n="Cycling">Cycling</span></label>
+        <label class="switch-row"><input type="checkbox" data-opt="labels" /> <span data-i18n="Labels">Labels</span></label>
+        <label class="switch-row"><input type="checkbox" data-opt="contours" /> <span data-i18n="Contours">Contours</span></label>
+        <label class="switch-row"><input type="checkbox" data-opt="grid" /> <span data-i18n="Tiles">Tiles</span></label>
+        <label class="switch-row"><input type="checkbox" data-opt="neutralRoads" /> <span data-i18n="Neutral road colours">Neutral road colours</span></label>
+      </div>
       <label class="switch-row" id="optTrafficRow"><input type="checkbox" id="optTraffic" /> <span><span data-i18n="Traffic">Traffic</span><span class="switch-hint" id="optTrafficHint" data-i18n="From a save: add one in City data">From a save: add one in City data</span></span></label>
       <div class="traffic-mode" id="optTrafficMode" hidden>
         <div class="mode-switch" role="radiogroup" aria-label="Traffic display" data-i18n-aria="Traffic display">
@@ -160,14 +158,13 @@
 
   <div id="controls" hidden>
     <button class="ctl" id="compass" title="Reset north" aria-label="Reset bearing" data-i18n-title="Reset north" data-i18n-aria="Reset bearing"><svg viewBox="0 0 24 24" id="compassIcon"><path d="M12 2 8 12h8z" fill="#ea4335"/><path d="m12 22 4-10H8z" fill="#9aa0a6"/></svg></button>
-    <button class="ctl" id="discoverBtn" title="City discoveries" aria-label="City discoveries" data-i18n-title="City discoveries" data-i18n-aria="City discoveries"><svg viewBox="0 0 24 24"><path d="M12 2l2.1 6.6L21 11l-6.9 2.4L12 20l-2.1-6.6L3 11l6.9-2.4zm7 13 .9 2.1 2.1.9-2.1.9L19 22l-.9-2.1L16 19l2.1-.9z"/></svg></button>
-    <button class="ctl" id="measureBtn" title="Measure distance and area" aria-label="Measure distance" data-i18n-title="Measure distance and area" data-i18n-aria="Measure distance"><svg viewBox="0 0 24 24"><path d="M21.7 7.3 16.7 2.3a1 1 0 0 0-1.4 0L2.3 15.3a1 1 0 0 0 0 1.4l5 5a1 1 0 0 0 1.4 0l13-13a1 1 0 0 0 0-1.4zM8 19.6 4.4 16l1.3-1.3 1.8 1.8 1.4-1.4-1.8-1.8 1.6-1.6 1 1 1.4-1.4-1-1 1.6-1.6 1.8 1.8 1.4-1.4-1.8-1.8 1.6-1.6 1 1 1.4-1.4-1-1L16 4.4 19.6 8z"/></svg></button>
     <button class="ctl" id="streetBtn" title="Street view" aria-label="Street view" aria-pressed="false" data-i18n-title="Street view" data-i18n-aria="Street view"><svg viewBox="0 0 24 24"><path d="M12 2a2.6 2.6 0 1 1 0 5.2A2.6 2.6 0 0 1 12 2zM9.4 8h5.2A2.4 2.4 0 0 1 17 10.4V15h-2v5.4h-2.4V15h-1.2v5.4H9V15H7v-4.6A2.4 2.4 0 0 1 9.4 8z"/></svg></button>
     <button class="ctl" id="tilt" title="Tilt view" aria-label="Tilt view" data-i18n-title="Tilt view" data-i18n-aria="Tilt view" aria-haspopup="true" aria-expanded="false">3D</button>
     <div id="tiltPop" class="card" role="group" aria-label="Tilt view" data-i18n-aria="Tilt view" hidden>
       <button type="button" data-view="flat"><b data-i18n="Flat">Flat</b><span data-i18n="From straight above">From straight above</span></button>
       <button type="button" data-view="boxes"><b data-i18n="Blocks">Blocks</b><span data-i18n="Plain shapes, for every map">Plain shapes, for every map</span></button>
       <button type="button" data-view="real"><b data-i18n="Real models">Real models</b><span data-i18n="Buildings and trees from your own game">Buildings and trees from your own game</span></button>
+      <label class="switch-row"><input type="checkbox" id="opt3dTerrain" /> <span data-i18n="3D terrain">3D terrain</span></label>
     </div>
     <div class="ctl-group">
       <button class="ctl" id="zoomIn" title="Zoom in" aria-label="Zoom in" data-i18n-title="Zoom in" data-i18n-aria="Zoom in"><svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z"/></svg></button>

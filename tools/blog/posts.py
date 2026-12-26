@@ -153,7 +153,7 @@ body=f'''
         <ol>
           <li>Export your city with the CSLMapView mod (see <a href="/blog/cities-skylines-city-map">the full walkthrough</a>).</li>
           <li>Open the file at <a href="/">skylinemap.app</a>.</li>
-          <li>Click the <b>Transit map</b> chip at the top, or choose Transit map from the menu.</li>
+          <li>Click the <b>Transit map</b> button at the top.</li>
         </ol>
         <p>The diagram opens over the map. Drag to pan and scroll or pinch to zoom.</p>
 
@@ -262,7 +262,7 @@ body=f"""
         <h2>Make one</h2>
         <ol>
           <li>Open your export at <a href="/">skylinemap.app</a> (see <a href="/blog/cities-skylines-city-map">the walkthrough</a> if you haven't yet).</li>
-          <li>Right-click the spot you care about and choose <b>How far can I get from here?</b> On a phone, use the menu: it starts from the middle of the screen.</li>
+          <li>Right-click the spot you care about and choose <b>How far can I get from here?</b> On a phone, use <b>Tools</b> at the top: it starts from the middle of the screen.</li>
           <li>Pick <b>Driving</b>, <b>Transit</b>, <b>Walking</b> or <b>Cycling</b>, and a limit of 15, 30, 45 or 60 minutes.</li>
         </ol>
         <p>The map shades everything you can reach in four bands, darkest for the nearest quarter of the time, and the panel shows the reachable land area. Click anywhere else, or drag the pin, to try another start.</p>
@@ -314,7 +314,7 @@ body=f"""
         <h2>Make the time-lapse</h2>
         <ol>
           <li>Open your <b>newest</b> export at <a href="/">skylinemap.app</a>.</li>
-          <li>Open the menu and choose <b>City time-lapse</b>, then <b>Choose older exports</b>.</li>
+          <li>Open <b>Tools</b> at the top and choose <b>City time-lapse</b>, then <b>Choose older exports</b>.</li>
           <li>In the file picker, select your older exports. Selecting the whole folder is fine: files from other cities, and exports newer than the open one, are skipped.</li>
           <li>Drag the slider, or press <b>Play</b>.</li>
         </ol>
@@ -346,7 +346,7 @@ body=f"""
         <h2>Open City discoveries</h2>
         <ol>
           <li>Open your export at <a href="/">skylinemap.app</a>.</li>
-          <li>Press the gold sparkle button in the map controls, or choose <b>City discoveries</b> in the menu.</li>
+          <li>Press <b>City discoveries</b> at the top.</li>
           <li>Pick a record. The map moves to it, draws it in gold and shows its number on a badge.</li>
         </ol>
         {fig('e-discover', 'The City discoveries panel: records grouped into transit, roads and bridges, land and water, buildings and oddities', 'Sarrant has 33 records, grouped by theme.', '(min-width: 50rem) 400px, 100vw')}
@@ -399,7 +399,7 @@ body=f"""
         <h2>Close something</h2>
         <ol>
           <li>Open your export at <a href="/">skylinemap.app</a>.</li>
-          <li>Choose <b>What if it closes?</b> in the menu, or press the button of the same name on any road, railway or station's info panel.</li>
+          <li>Choose <b>What if it closes?</b> under <b>Tools</b> at the top, or press the button of the same name on any road, railway or station's info panel.</li>
           <li>Tap a road, bridge, tunnel, railway or station on the map.</li>
         </ol>
         <p>A tap on an ordinary road closes the stretch between the junctions at either end. A bridge or tunnel closes as a whole, with the other carriageway of a divided road. For a named road you can also close all of it at once.</p>
@@ -449,7 +449,7 @@ body=f'''
         <p>Turn on <b>Avoid tolls</b> in the driving options to route around the gates. If there is no way around, you still get the tolled route.</p>
 
         <h2>Setting the prices</h2>
-        <p>CSLMapView doesn't export toll fees or ticket prices, so you set them yourself. Open the menu and choose <b>Tolls, fares &amp; currency</b>.</p>
+        <p>CSLMapView doesn't export toll fees or ticket prices, so you set them yourself. Open <b>Tools</b> at the top and choose <b>Tolls, fares &amp; currency</b>.</p>
         <h3>Toll fees</h3>
         <p>Set one default fee for every booth in the city, then change it for any booth that should cost more or less. Driving routes then show the toll total, and each toll step shows its fee.</p>
         {fig('e-pricing-tolls', 'Toll editor: a city-wide default fee and every booth listed', 'A city default fee, and every booth listed.', '(min-width: 50rem) 520px, 100vw')}

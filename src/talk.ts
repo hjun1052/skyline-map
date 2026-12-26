@@ -113,7 +113,7 @@ export function talk(d: TalkDeps) {
   const make = () => {
     point(false); pins = []; d.pins([]);
     el = document.createElement('section'); el.className = 'g-talk'; now = null; busy = false; lang = locale();
-    el.innerHTML = `<button type="button" class="pill t-like" data-t="like" aria-pressed="false" disabled>${HEART}<span>${esc(t('Like'))}</span></button>
+    el.innerHTML = `<div class="t-acts"><button type="button" class="pill t-like" data-t="like" aria-pressed="false" disabled>${HEART}<span>${esc(t('Like'))}</span></button><span class="t-more"></span></div>
       <div class="t-notes" hidden><h3>${esc(t('Notes from the mayor'))}</h3><ol></ol></div>
       <h3 class="t-head">${esc(t('Comments'))}</h3><div class="t-write"></div><p class="t-say" role="status"></p><button type="button" class="pill" data-t="again" hidden>${esc(t('Try again'))}</button>
       <p class="t-none t-first" hidden>${esc(t('No comments yet.'))}</p><ol class="t-list"></ol><button type="button" class="pill" data-t="more" hidden>${esc(t('Show more'))}</button>`;

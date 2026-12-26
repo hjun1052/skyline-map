@@ -7,7 +7,7 @@ The research behind this is in [research/crp-vs-cslmap.md](research/crp-vs-cslma
 
 ## How it works
 
-1. **Load.** The user opens a map, then *City data* (first button above the map, also in the menu) and picks a save.
+1. **Load.** The user opens a map, then *City data* (a button above the map) and picks a save.
 2. **Read.** The worker reads the save (`src/sim/index.ts`):
    - the CRP package header;
    - the MD5 checksum the game stored for the data block (`src/sim/md5.ts`);
