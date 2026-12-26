@@ -1508,4 +1508,10 @@ export const ZH: Record<string, string> = {
   "Street view of your city": "城市的街景",
   "Share your city with a link": "用链接分享城市",
   "How to open a .cslmap file": "如何打开 .cslmap 文件",
+  "Early mayor no. {n}: one of the first 100 to share a city": "早期市长第 {n} 号：最早分享城市的 100 人之一",
+  "Contributor: helped to build Skyline Map": "贡献者：参与制作 Skyline Map",
+  "Metropolis: {n} people or more": "大都市：人口 {n} 以上",
+  "Built up: {n} buildings or more": "密集城市：建筑 {n} 栋以上",
+  "Give the contributor badge": "授予贡献者徽章",
+  "Take back the contributor badge": "收回贡献者徽章",
 };

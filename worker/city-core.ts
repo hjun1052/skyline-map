@@ -16,6 +16,8 @@ export const CITY = {
   hideAt: 3,
   /** cities on a page of the gallery; letters of a search */
   page: 12, find: 60,
+  /** so many mayors, the first to share a city, get a number */
+  early: 100,
 };
 const DAY = 86_400_000, HOUR = 3_600_000;
 const b64 = (n: number) => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(n)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
@@ -29,14 +31,14 @@ export function cityName(raw: unknown): string | null {
   return s && /[\p{L}\p{N}\p{S}]/u.test(s) && [...s].length <= 60 ? s : null;
 }
 
-/** `listed`: in the gallery, like every city shared since 2026-12-26. Not so: those shared before, for people with the link only,
+/** `early`, `helper`: its mayor's badges (src/badges.ts). `listed`: in the gallery, like every city shared since 2026-12-26. Not so: those shared before, for people with the link only,
  *  until their owner puts them in, and those that whoever runs the site took out. The figures are what the browser said when it was shared; null is unknown.
  *  `talk`: people may comment on it. For its owner only: `declined`, taken out by whoever runs the site; `doubted`, out because of reports, until someone has looked. */
-export interface City { id: string; name: string; by: string; rev: string; size: number; picture: boolean; created: number; updated: number; listed: boolean; buildings: number | null; population: number | null; talk: boolean; likes: number; comments: number; declined?: boolean; doubted?: boolean }
+export interface City { id: string; name: string; by: string; rev: string; size: number; picture: boolean; created: number; updated: number; listed: boolean; buildings: number | null; population: number | null; talk: boolean; likes: number; comments: number; early: number | null; helper: boolean; declined?: boolean; doubted?: boolean }
 /** what the gallery is narrowed to: words in the names of the city and its mayor, or one mayor's cities */
 export interface Find { q?: string; by?: string }
 /** a mayor as the gallery shows them: only what its cities there say. `population`: null unless every one has told its own */
-export interface Mayor { name: string; cities: number; population: number | null; likes: number }
+export interface Mayor { name: string; cities: number; population: number | null; likes: number; early: number | null; helper: boolean }
 export type About = Pick<City, 'listed' | 'buildings' | 'population'>;
 export interface Report { city: string; name: string; by: string; reasons: string; n: number; at: number; /** out of the gallery because of them */ doubted: number }
 export type StartResult = { ok: true; id: string; rev: string } | { ok: false; error: 'not-found' | 'no-name' | 'full' | 'today' | 'busy' | 'blocked' };
@@ -67,7 +69,15 @@ export class CityStore {
     // who reported something today, for the limits
     sql('CREATE TABLE IF NOT EXISTS told (client TEXT NOT NULL, at INTEGER NOT NULL)');
     sql('CREATE INDEX IF NOT EXISTS told_at ON told (at)');
+    this.number();
   }
+  /** the first mayors get their numbers, in the order of their first cities still here. A number is kept when the cities go */
+  private number() {
+    let n = this.count('SELECT COALESCE(MAX(early), 0) AS n FROM account');
+    if (n < CITY.early) for (const r of this.sql('SELECT city.account FROM city JOIN account ON account.id = city.account WHERE account.early IS NULL GROUP BY city.account ORDER BY MIN(city.created), MIN(city.rowid) LIMIT ?', CITY.early - n)) this.sql('UPDATE account SET early = ? WHERE id = ?', ++n, r.account as string);
+  }
+  /** the badge of somebody who helped to build the site */
+  helper = (name: string, on: boolean): boolean => !!this.sql('UPDATE account SET helper = ? WHERE name = ? RETURNING 1', +on, name).length;
   private count = (q: string, ...v: (string | number)[]) => Number(this.sql(q, ...v)[0].n);
   private googleOf = (account: string) => this.sql('SELECT google FROM account WHERE id = ?', account)[0]?.google as string | undefined;
   private isBlocked = (google?: string) => !!google && !!this.sql('SELECT 1 FROM blocked WHERE google = ?', google).length;
@@ -98,6 +108,7 @@ export class CityStore {
     if (fresh) {
       if (this.count('SELECT COUNT(*) AS n FROM city WHERE account = ?', account) >= CITY.perAccount) return false;
       this.sql('INSERT INTO city (id, account, name, rev, size, picture, created, updated, listed, buildings, population) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', id, account, name, rev, size, +picture, now, now, +about.listed, about.buildings, about.population);
+      this.number();
     } else {
       const old = this.own(account, id);
       if (!old) return false; // deleted while the file was on its way
@@ -108,8 +119,8 @@ export class CityStore {
     return true;
   }
   /** a city's row with its owner's nickname and the numbers under it */
-  private static ROW = "SELECT city.*, city.rowid AS n, account.name AS by, (SELECT COUNT(*) FROM liked WHERE liked.city = city.id) AS likes, (SELECT COUNT(*) FROM comment WHERE comment.city = city.id AND comment.note = 0 AND city.talk = 1) AS comments FROM city JOIN account ON account.id = city.account";
-  private city = (r: Record<string, unknown>): City => ({ id: r.id as string, name: r.name as string, by: r.by as string, rev: r.rev as string, size: r.size as number, picture: !!r.picture, created: r.created as number, updated: r.updated as number, listed: r.listed === 1, buildings: r.buildings as number | null, population: r.population as number | null, talk: !!r.talk, likes: r.likes as number, comments: r.comments as number });
+  private static ROW = "SELECT city.*, city.rowid AS n, account.name AS by, account.early, account.helper, (SELECT COUNT(*) FROM liked WHERE liked.city = city.id) AS likes, (SELECT COUNT(*) FROM comment WHERE comment.city = city.id AND comment.note = 0 AND city.talk = 1) AS comments FROM city JOIN account ON account.id = city.account";
+  private city = (r: Record<string, unknown>): City => ({ id: r.id as string, name: r.name as string, by: r.by as string, rev: r.rev as string, size: r.size as number, picture: !!r.picture, created: r.created as number, updated: r.updated as number, listed: r.listed === 1, buildings: r.buildings as number | null, population: r.population as number | null, talk: !!r.talk, likes: r.likes as number, comments: r.comments as number, early: r.early as number | null, helper: !!r.helper });
   get(id: string): City | null {
     const r = this.sql(`${CityStore.ROW} WHERE city.id = ?`, id)[0];
     return r ? this.city(r) : null;
@@ -154,8 +165,8 @@ export class CityStore {
     return { ...(by && { mayor: this.mayor(by) }), cities: r.slice(0, CITY.page).map(this.city), more: r.length > CITY.page ? (r[CITY.page - 1].n as number) : null };
   }
   mayor(name: string): Mayor | null {
-    const r = this.sql('SELECT account.name, COUNT(*) AS cities, COUNT(city.population) AS told, SUM(city.population) AS population, SUM((SELECT COUNT(*) FROM liked WHERE liked.city = city.id)) AS likes FROM city JOIN account ON account.id = city.account WHERE city.listed = 1 AND account.name = ? GROUP BY account.id', name)[0];
-    return r ? { name: r.name as string, cities: r.cities as number, population: r.told === r.cities ? (r.population as number) : null, likes: r.likes as number } : null;
+    const r = this.sql('SELECT account.name, account.early, account.helper, COUNT(*) AS cities, COUNT(city.population) AS told, SUM(city.population) AS population, SUM((SELECT COUNT(*) FROM liked WHERE liked.city = city.id)) AS likes FROM city JOIN account ON account.id = city.account WHERE city.listed = 1 AND account.name = ? GROUP BY account.id', name)[0];
+    return r ? { name: r.name as string, cities: r.cities as number, population: r.told === r.cities ? (r.population as number) : null, likes: r.likes as number, early: r.early as number | null, helper: !!r.helper } : null;
   }
   /** whoever runs the site: those they shared before every city was public are in the gallery too */
   host(account: string) { this.sql('UPDATE city SET listed = 1 WHERE account = ? AND listed = 0', account); }

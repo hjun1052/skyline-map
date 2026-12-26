@@ -1500,4 +1500,10 @@ export const KO: Record<string, string> = {
   "Street view of your city": "내 도시의 스트리트 뷰",
   "Share your city with a link": "링크로 도시 공유하기",
   "How to open a .cslmap file": ".cslmap 파일 여는 방법",
+  "Early mayor no. {n}: one of the first 100 to share a city": "초기 시장 {n}호: 가장 먼저 도시를 공유한 100명 중 한 명",
+  "Contributor: helped to build Skyline Map": "기여자: Skyline Map을 함께 만든 사람",
+  "Metropolis: {n} people or more": "대도시: 인구 {n}명 이상",
+  "Built up: {n} buildings or more": "빽빽한 도시: 건물 {n}채 이상",
+  "Give the contributor badge": "기여자 뱃지 주기",
+  "Take back the contributor badge": "기여자 뱃지 빼기",
 };

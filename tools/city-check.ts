@@ -217,7 +217,7 @@ const sqlOf = (db: DatabaseSync) => (q: string, ...v: (string | number | null)[]
       const k1 = put(kim, '서랑시'), k2 = put(kim, 'Горный Город'), l1 = put(lee, 'New Harbor'); put(lee, 'Hidden Harbor', false);
       ok(hit('harbor') === 'New Harbor' && hit('ГОРОД') === 'Горный Город' && hit('서랑') === '서랑시' && hit('김시') === 'Горный Город,서랑시' && hit('lee new') === 'New Harbor' && hit('ｎｅｗ') === 'New Harbor' && hit('zzz') === '' && hit('%') === '', 'found by city or mayor, every word, in any letter case and script; not one that isn\'t listed');
       sql('UPDATE city SET population = 1000 WHERE id = ?', k1); s.like(lee.id, k1, true, day5);
-      ok(of('김시장').cities.map((c) => c.id).join() === [k2, k1].join() && JSON.stringify(of('김시장').mayor) === JSON.stringify({ name: '김시장', cities: 2, population: null, likes: 1 }), 'a mayor\'s cities and likes; no population while one of them is unknown');
+      ok(of('김시장').cities.map((c) => c.id).join() === [k2, k1].join() && JSON.stringify(of('김시장').mayor) === JSON.stringify({ name: '김시장', cities: 2, population: null, likes: 1, early: s.get(k1)!.early, helper: false }), 'a mayor\'s cities and likes; no population while one of them is unknown');
       sql('UPDATE city SET population = 500 WHERE id = ?', k2); ok(of('김시장').mayor!.population === 1500 && of('Lee_Mayor').mayor!.cities === 1 && of('Lee_Mayor').cities[0].id === l1 && !JSON.stringify(of('김시장')).includes(kim.id), 'added up; only what is listed counts; no account ids');
       s.list(null, l1, false); ok(of('Lee_Mayor').mayor === null && of('Nobody').mayor === null && !('mayor' in s.gallery(null)), 'someone without a city there is like nobody');
       for (let i = 0; i < 8; i++) put(kim, `K${i}`, true, day5 + (i < 4 ? 0 : 2 * 86_400_000)); for (let i = 0; i < 6; i++) put(lee, `K-lee ${i}`, true, day5 + 4 * 86_400_000);
@@ -323,6 +323,19 @@ const sqlOf = (db: DatabaseSync) => (q: string, ...v: (string | number | null)[]
   ok(['👨‍👩‍👧 🏳️‍🌈', 'می‌خواهم', 'क्‍ष'].every((x) => commentText(x) === x.normalize('NFC')) && commentText('a \u200d\u200d b\u200c') === 'a  b' && ['\u3164', '\u2800\n\u2800', '\u115f\u200d'].every((x) => commentText(x) === null), 'joiners stay where they join something; what looks empty is empty');
   ok(commentText(Array(250).fill('x').join('\n'))!.split('\n').length === TALK.lines && commentText('a\nb\nc') === 'a\nb\nc', 'a comment isn\'t a tower of lines');
 }
+{
+  // the badges of mayors. A database from before them: numbers go by who shared first, not by who signed up first
+  const sql = sqlOf(new DatabaseSync(':memory:')), a = new AccountStore(sql), person = (g: string) => { a.signIn(g, 's' + g, 1); a.rename('s' + g, 'P' + g, 1); return a.who('s' + g, 1)!; };
+  let s = new CityStore(sql); const share = (who: { id: string; name: string | null }) => { const r = s.start(who, null, who.id, 1); return r.ok && s.finish(who.id, r.id, r.rev, true, 'C', 1, false, 1) ? r.id : ''; };
+  const p = Array.from({ length: CITY.early + 3 }, (_, i) => person(String(i))), first = share(p[2]), second = share(p[1]); share(p[2]);
+  sql('UPDATE account SET early = NULL'); s = new CityStore(sql); s = new CityStore(sql);
+  ok(s.get(first)!.early === 1 && s.get(second)!.early === 2 && sql('SELECT COUNT(*) AS n FROM account WHERE early IS NOT NULL')[0].n === 2, 'numbers for those who had shared, once');
+  s.removeAll(p[2].id, 1); const back = share(p[2]); ok(s.get(back)!.early === 1, 'a number stays when the cities go');
+  sql('DELETE FROM sent'); const ids = p.slice(3).map((x) => share(x)); // the limits aren't what this is about: under 200
+  ok(s.get(ids[97])!.early === 100 && s.get(ids[98])!.early === null && s.get(ids[99])!.early === null && s.get(share(p[0]))!.early === null, 'a hundred numbers, no more');
+  sql('UPDATE city SET listed = 1'); ok(s.helper('P1', true) && s.get(second)!.helper && s.mayor('P1')!.helper && !s.get(back)!.helper && !s.helper('Nobody', true) && s.helper('P1', false) && !s.get(second)!.helper, 'a contributor\'s badge is given and taken back');
+}
+
 console.log('requests');
 registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'data:text/javascript,export class DurableObject { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }', shortCircuit: true } : next(s, x)) });
 {
@@ -364,6 +377,7 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
     ['a page that still promises only people with the link see it', await send('/city/save', mina, { body: form({ gallery: null }) }), 409], ['no name', await send('/city/save', mina, { body: form({ name: ' ' }) }), 400], ['a file too large', await send('/city/save', mina, { body: form({ file: Buffer.concat([file, Buffer.alloc(CITY.file)]) }) }), 413], ['a picture too large', await send('/city/save', mina, { body: form({ picture: Buffer.concat([jpg, Buffer.alloc(CITY.picture)]) }) }), 413], ['a size that says too much', await send('/city/save', mina, { body: form(), length: '99999999' }), 413],
     ['a new file for someone else\'s city', await send('/city/save', joon, { body: form({ id }) }), 404], ['someone else\'s name', await send('/city/rename', joon, { body: J({ id, name: 'x' }) }), 404], ['deleting someone else\'s', await send('/city/delete', joon, { body: J({ id }) }), 404], ['settling reports', await send('/city/settle', joon, { body: J({ id }) }), 404],
     ['a made-up link', await send(`/city/of/${newId()}`), 404], ['a made-up file', await send(`/city/file/${newRev()}`), 404], ['a path in a file name', await send('/city/file/..%2Fpicture'), 404], ['deleting by link', await send('/city/delete', mina), 405], ['nothing', await send('/city/nothing'), 404], ['a built-in name', await send('/city/constructor'), 404],
+    ['giving oneself a badge', await send('/city/helper', mina, { body: J({ name: 'Mina', on: true }) }), 404], ['a badge, signed out', await send('/city/helper', undefined, { body: J({ name: 'Mina', on: true }) }), 401], ['a badge from another site', await send('/city/helper', mina, { body: J({ name: 'Mina', on: true }), origin: 'https://evil.example' }), 403],
     ['blocking someone', await send('/city/block', joon, { body: J({ id }) }), 404], ['blocking, signed out', await send('/city/block', undefined, { body: J({ id }) }), 401],
     ['the file as a download link elsewhere', await send(`/city/file/${info.rev}`, undefined, { site: 'cross-site' }), 403], ['the file\'s address opened by itself', await send(`/city/file/${info.rev}`, undefined, { site: 'none' }), 403], ['the file, asked for by the map', await send(`/city/file/${info.rev}`, undefined, { site: 'same-origin' }), 200], ['a picture on a page elsewhere', await send(`/city/picture/${info.rev}`, undefined, { site: 'cross-site' }), 403], ['a picture for a link\'s preview', await send(`/city/picture/${info.rev}`), 200],
     ['a flood from many addresses of one network', await send(`/city/of/${id}`, undefined, { ip: '2001:db8:7:1::1' }, { NETWORK_LIMIT: { limit: async ({ key }: { key: string }) => ({ success: key !== 'view:2001:db8:7::/48' }) } }), 429], ['another network', await send(`/city/of/${id}`, undefined, { ip: '2001:db8:8:1::1' }, { NETWORK_LIMIT: { limit: async ({ key }: { key: string }) => ({ success: key !== 'view:2001:db8:7::/48' }) } }), 200], ['an IPv4 address', await send(`/city/of/${id}`, undefined, { ip: '1.2.3.4' }, { NETWORK_LIMIT: { limit: async () => ({ success: false }) } }), 200],
@@ -431,6 +445,7 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
   const troll0 = await person('8', 'Other'), mine = async (w: { cookie: string }) => (await (await send('/city/mine', w)).json()) as { cities: { id: string }[]; reports?: { city: string; n: number }[] };
   ok((await mine(mina)).cities[0].id === id && !(await mine(mina)).reports && !(await mine(joon)).cities.length, 'everyone sees their own cities, and no reports');
   env.ADMIN = joon.id;
+  { const give = async (body: object) => (await send('/city/helper', joon, { body: J(body) })).status; ok((await give({ name: 'Nobody here', on: true })) === 404 && (await give({ name: 'Joon' })) === 400 && (await give({ on: true })) === 400 && (await give({ name: 'Joon', on: true })) === 200 && sql('SELECT helper FROM account WHERE id = ?', joon.id)[0].helper === 1, 'whoever runs the site gives a badge'); }
   ok((await mine(joon)).reports![0].city === id && (await send('/city/settle', joon, { body: J({ id }) })).status === 200 && !(await mine(joon)).reports!.length, 'whoever runs the site sees reports and settles them');
   const log = console.error; let logged = 0; console.error = (...x) => { if (x[0] === 'city' || x[0] === 'city files') logged++; else log(...x); };
   r2Down = true; ok((await send('/city/save', mina, { body: form() })).status === 503 && (await mine(mina)).cities.length === 1, 'the file store is down: nothing half-shared');

@@ -699,7 +699,7 @@ const who = (m: Me | null) => (m?.signedIn ? m.name : null);
 function askMe(every = 60_000) {
   if (!ACCOUNTS || (meAsked && Date.now() - meAsked < every)) return;
   meAsked = Date.now();
-  accountUi().then((m) => m.whoAmI()).then((now) => { const other = who(now) !== who(me); accountLabel(now); if (other) void renderMine(); }).catch(() => { meAsked = 0; accountLabel(me); });
+  accountUi().then((m) => m.whoAmI()).then((now) => { const other = who(now) !== who(me); accountLabel(now); if (other) void renderMine(); if (now.signedIn && now.todo !== undefined && atGallery()) cities?.relang(); }).catch(() => { meAsked = 0; accountLabel(me); });
 }
 if (signedHere()) askMe(); else accountLabel(null);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && signedHere()) askMe(300_000); });
@@ -807,6 +807,7 @@ async function galleryUi() {
       history.pushState(null, '', `/c/${c.id}`); void openShared(c);
     },
     report: (c) => void shareUi().then((m) => m.openReport(c)), manage,
+    helper: () => (me?.signedIn && me.todo !== undefined ? (name, on) => shareUi().then((m) => m.ask('helper', { name, on })) : null),
     talk: (host, c) => { if (talks) talks.mount(host, c); else void talkUi().then((x) => { if (host.isConnected) x.mount(host, c); }); },
     panel: (html, refresh, snap) => {
       if (narrow() && !$('panel').hidden) closePanel();
