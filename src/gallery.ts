@@ -99,17 +99,19 @@ export function gallery(d: GalleryDeps) {
     button.disabled = false;
   };
   /** what is typed is looked for once the typing pauses */
-  const seek = (input: HTMLInputElement, now: boolean, then: (wasBy: boolean) => void) => {
+  const seek = (input: HTMLInputElement, now: boolean, then: () => void) => {
     clearTimeout(timer);
-    timer = window.setTimeout(() => { const q = input.value.trim(); const wasBy = !!find.by; if (wasBy ? !q : q === find.q) return; narrow({ q, by: '' }); void load(null).catch(() => {}).then(() => { if (find.q === q) then(wasBy); }); }, now ? 0 : 350);
+    timer = window.setTimeout(() => { const q = input.value.trim(); if (find.by ? !q : q === find.q) return; narrow({ q, by: '' }); void load(null).catch(() => {}).then(() => { if (find.q === q) then(); }); }, now ? 0 : 350);
   };
-  const onFind = (form: HTMLElement, then: (wasBy: boolean) => void) => {
+  const onFind = (form: HTMLElement, then: () => void) => {
     const input = form.querySelector('input')!;
     form.oninput = () => seek(input, false, then); form.onsubmit = (e) => { e.preventDefault(); seek(input, true, then); };
   };
   // from a mayor's page the search goes back to the gallery: the page before stays a step back
-  onFind(d.search, (wasBy) => {
+  onFind(d.search, () => {
     if (!d.isAll()) return;
+    // the address tells, not "find": an earlier search may have changed that and been overtaken by this one
+    const wasBy = !!findOf(location.search).by;
     history[wasBy ? 'pushState' : 'replaceState'](null, '', `/gallery${query(find)}`);
     if (wasBy) document.title = `${t('Gallery')} · Skyline Map`;
   });
