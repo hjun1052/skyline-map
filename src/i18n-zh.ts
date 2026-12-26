@@ -1448,6 +1448,7 @@ export const ZH: Record<string, string> = {
   "Everyone can see it: shared cities are on the start page, with your nickname.": "所有人都能看到：分享的城市会连同您的昵称显示在首页。",
   "Add a place": "添加地点",
   "There are several places called “{name}”. Which one is it?": "有多个地点叫“{name}”。是哪一个？",
+  "There are several places called “{name}”. Press “Add a place” to choose yours on the map, or “Post” again to post it without a pin.": "有多个地点叫“{name}”。点“添加地点”在地图上选择，或再点一次“发布”，不带标记发布。",
   "“{name}” isn't a place on this map. Press “Add a place” to show where it is, or “Post” again to post it without a pin.": "这张地图上没有“{name}”。点“添加地点”标出位置，或再点一次“发布”，不带标记发布。",
   "A comment can name ten places at most.": "一条评论最多可添加十个地点。",
   "The comment is too long for another place.": "评论太长，无法再添加地点。",
