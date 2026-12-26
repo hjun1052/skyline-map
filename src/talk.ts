@@ -26,6 +26,8 @@ export interface TalkDeps {
   point: (on: boolean) => void;
   /** everything on the map that has a name, and what it is */
   known: () => (Place & { kind: string })[];
+  /** the server says that the reader is signed in */
+  signed: () => void;
   /** the comment that the page's address asks for, once; 0: none */
   wanted: () => number;
   /** scrolls the panel to a comment */
@@ -178,7 +180,7 @@ export function talk(d: TalkDeps) {
   };
   const load = () => during(async (id, here) => {
     $('[data-t=again]').hidden = true;
-    try { const r = await ask<Talk>(`talk/${id}`); if (!here()) return; now = r; draw(); } catch (e) { if (here()) { $('[data-t=again]').hidden = !!now; } throw e; }
+    try { const r = await ask<Talk>(`talk/${id}`); if (!here()) return; now = r; draw(); if (r.me) d.signed(); } catch (e) { if (here()) { $('[data-t=again]').hidden = !!now; } throw e; }
     await seek(id, here);
   });
 

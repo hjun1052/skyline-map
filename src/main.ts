@@ -631,7 +631,7 @@ async function talkUi() {
       const was = cities?.own(); cities?.counted(id, likes, comments, own);
       if (state.city && was !== cities?.own()) renderDrawer(state.city);
     },
-    resized: () => citySheet.refresh(), bring,
+    resized: () => citySheet.refresh(), bring, signed: () => { if (!me) askMe(); },
     wanted: () => { const u = new URL(location.href), c = +(u.searchParams.get('comment') ?? 0); if (c) { u.searchParams.delete('comment'); history.replaceState(null, '', u); } return c; },
     known: () => (state.city?.search ?? []).map((s) => { const [x, z] = fromLngLat(...s.center); return { name: s.name.replace(/\s+/g, ' ').trim(), kind: kindOf(s), x, z }; }).filter((s) => s.name),
     pins: setPins,
