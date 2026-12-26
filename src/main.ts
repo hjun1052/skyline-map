@@ -676,10 +676,10 @@ const showGallery = async () => (await galleryUi()).show();
 /** the start page with the gallery, if there is one, or the gallery alone at its own address */
 function startPage() {
   $('welcome').hidden = false; $('welcome').classList.toggle('only-gallery', atGallery());
-  if (atGallery()) document.title = `${t('Gallery')} · Skyline Map`;
+  if (atGallery()) document.title = `${new URLSearchParams(location.search).get('by') ?? t('Gallery')} · Skyline Map`;
   if (ACCOUNTS) showGallery().catch(() => {});
 }
-function goGallery() { giveUp(); if (!atGallery()) history.pushState(null, '', '/gallery'); openStart(); }
+function goGallery(at = '/gallery') { giveUp(); if (location.pathname + location.search !== at) history.pushState(null, '', at); openStart(); }
 /** how far the gallery was read before a city was opened from it */
 let galleryTop = 0;
 /** from the start page back to the open map */

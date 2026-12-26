@@ -14,8 +14,8 @@ export const CITY = {
   reports: 20, reason: 500, reportsPerClientDay: 10, reportsPerDay: 500,
   /** reported from so many internet addresses, a city leaves the gallery until whoever runs the site has looked */
   hideAt: 3,
-  /** cities on a page of the gallery */
-  page: 12,
+  /** cities on a page of the gallery; letters of a search */
+  page: 12, find: 60,
 };
 const DAY = 86_400_000, HOUR = 3_600_000;
 const b64 = (n: number) => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(n)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
@@ -33,6 +33,10 @@ export function cityName(raw: unknown): string | null {
  *  until their owner puts them in, and those that whoever runs the site took out. The figures are what the browser said when it was shared; null is unknown.
  *  `talk`: people may comment on it. For its owner only: `declined`, taken out by whoever runs the site; `doubted`, out because of reports, until someone has looked. */
 export interface City { id: string; name: string; by: string; rev: string; size: number; picture: boolean; created: number; updated: number; listed: boolean; buildings: number | null; population: number | null; talk: boolean; likes: number; comments: number; declined?: boolean; doubted?: boolean }
+/** what the gallery is narrowed to: words in the names of the city and its mayor, or one mayor's cities */
+export interface Find { q?: string; by?: string }
+/** a mayor as the gallery shows them: only what its cities there say. `population`: null unless every one has told its own */
+export interface Mayor { name: string; cities: number; population: number | null; likes: number }
 export type About = Pick<City, 'listed' | 'buildings' | 'population'>;
 export interface Report { city: string; name: string; by: string; reasons: string; n: number; at: number; /** out of the gallery because of them */ doubted: number }
 export type StartResult = { ok: true; id: string; rev: string } | { ok: false; error: 'not-found' | 'no-name' | 'full' | 'today' | 'busy' | 'blocked' };
@@ -135,10 +139,23 @@ export class CityStore {
     const google = this.googleOf(account.id);
     return !account.name || !google ? 'no-name' : this.isBlocked(google) ? 'blocked' : this.talk.say(account.id, google, id, text, places, note, client, now, to);
   }
-  /** the newest first; `more` is where the next page begins */
-  gallery(before: number | null): { cities: City[]; more: number | null } {
-    const r = this.sql(`${CityStore.ROW} WHERE city.listed = 1 AND city.rowid < ? ORDER BY city.rowid DESC LIMIT ?`, before ?? Number.MAX_SAFE_INTEGER, CITY.page + 1);
-    return { cities: r.slice(0, CITY.page).map(this.city), more: r.length > CITY.page ? (r[CITY.page - 1].n as number) : null };
+  /** the newest first; `more` is where the next page begins; `mayor` when it is asked `by` one, null for nobody with a city there */
+  gallery(before: number | null, { q, by }: Find = {}): { cities: City[]; more: number | null; mayor?: Mayor | null } {
+    const from = before ?? Number.MAX_SAFE_INTEGER;
+    let r: Record<string, unknown>[];
+    if (q) {
+      // SQLite knows upper and lower case only of Latin letters, so the names are compared here
+      // ponytail: every listed name is read for a search; a table of words (FTS5) when there are tens of thousands
+      const fold = (s: string) => s.normalize('NFKC').toLowerCase(), words = fold(q).split(/\s+/).filter(Boolean);
+      const hits = this.sql('SELECT city.rowid AS n, city.name, account.name AS by FROM city JOIN account ON account.id = city.account WHERE city.listed = 1 AND city.rowid < ? ORDER BY city.rowid DESC', from)
+        .filter((c) => { const s = fold(`${c.name} ${c.by}`); return words.every((w) => s.includes(w)); }).slice(0, CITY.page + 1).map((c) => c.n as number);
+      r = hits.length ? this.sql(`${CityStore.ROW} WHERE city.rowid IN (${hits.map(() => '?').join()}) ORDER BY city.rowid DESC`, ...hits) : [];
+    } else r = this.sql(`${CityStore.ROW} WHERE city.listed = 1 AND city.rowid < ?${by ? ' AND city.account = (SELECT id FROM account WHERE name = ?)' : ''} ORDER BY city.rowid DESC LIMIT ?`, from, ...(by ? [by] : []), CITY.page + 1);
+    return { ...(by && { mayor: this.mayor(by) }), cities: r.slice(0, CITY.page).map(this.city), more: r.length > CITY.page ? (r[CITY.page - 1].n as number) : null };
+  }
+  mayor(name: string): Mayor | null {
+    const r = this.sql('SELECT account.name, COUNT(*) AS cities, COUNT(city.population) AS told, SUM(city.population) AS population, SUM((SELECT COUNT(*) FROM liked WHERE liked.city = city.id)) AS likes FROM city JOIN account ON account.id = city.account WHERE city.listed = 1 AND account.name = ? GROUP BY account.id', name)[0];
+    return r ? { name: r.name as string, cities: r.cities as number, population: r.told === r.cities ? (r.population as number) : null, likes: r.likes as number } : null;
   }
   /** whoever runs the site: those they shared before every city was public are in the gallery too */
   host(account: string) { this.sql('UPDATE city SET listed = 1 WHERE account = ? AND listed = 0', account); }

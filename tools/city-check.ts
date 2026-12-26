@@ -212,6 +212,18 @@ const sqlOf = (db: DatabaseSync) => (q: string, ...v: (string | number | null)[]
       ok(s.list(null, id, false) && of().declined && !of().doubted && !about(), 'or it is kept out, and its reports are dealt with'); s.settle(id); ok(seen() === '' && of().declined, 'for good');
       const b3 = put(bob, 'B3'); s.tell(b3, 'bad', 'q', day5); ok(sql('SELECT * FROM doubt').length === 1, 'counted'); s.removeAll(bob.id, day5); ok(!sql('SELECT * FROM doubt').length && !s.gallery(null).cities.length, 'nothing of it stays with the account gone');
     }
+    {
+      const kim = person('f1', '김시장', day5), lee = person('f2', 'Lee_Mayor', day5), hit = (q: string) => s.gallery(null, { q }).cities.map((c) => c.name).join(), of = (by: string) => s.gallery(null, { by });
+      const k1 = put(kim, '서랑시'), k2 = put(kim, 'Горный Город'), l1 = put(lee, 'New Harbor'); put(lee, 'Hidden Harbor', false);
+      ok(hit('harbor') === 'New Harbor' && hit('ГОРОД') === 'Горный Город' && hit('서랑') === '서랑시' && hit('김시') === 'Горный Город,서랑시' && hit('lee new') === 'New Harbor' && hit('ｎｅｗ') === 'New Harbor' && hit('zzz') === '' && hit('%') === '', 'found by city or mayor, every word, in any letter case and script; not one that isn\'t listed');
+      sql('UPDATE city SET population = 1000 WHERE id = ?', k1); s.like(lee.id, k1, true, day5);
+      ok(of('김시장').cities.map((c) => c.id).join() === [k2, k1].join() && JSON.stringify(of('김시장').mayor) === JSON.stringify({ name: '김시장', cities: 2, population: null, likes: 1 }), 'a mayor\'s cities and likes; no population while one of them is unknown');
+      sql('UPDATE city SET population = 500 WHERE id = ?', k2); ok(of('김시장').mayor!.population === 1500 && of('Lee_Mayor').mayor!.cities === 1 && of('Lee_Mayor').cities[0].id === l1 && !JSON.stringify(of('김시장')).includes(kim.id), 'added up; only what is listed counts; no account ids');
+      s.list(null, l1, false); ok(of('Lee_Mayor').mayor === null && of('Nobody').mayor === null && !('mayor' in s.gallery(null)), 'someone without a city there is like nobody');
+      for (let i = 0; i < 8; i++) put(kim, `K${i}`, true, day5 + (i < 4 ? 0 : 2 * 86_400_000)); for (let i = 0; i < 6; i++) put(lee, `K-lee ${i}`, true, day5 + 4 * 86_400_000);
+      const a = s.gallery(null, { q: 'k' }), b = s.gallery(a.more, { q: 'k' }); ok(a.cities.length === CITY.page && a.cities.length + b.cities.length === 14 && b.more === null && new Set([...a.cities, ...b.cities].map((c) => c.id)).size === 14, 'a search goes on page after page');
+      s.removeAll(kim.id, day5); s.removeAll(lee.id, day5); sql('DELETE FROM sent');
+    }
     const many = person('g3', 'Many', day5), names: string[] = []; for (let i = 0; i < 15; i++) put(many, `M${i}`, true, day5 + (i < 8 ? 0 : 2 * 86_400_000));
     for (let p = s.gallery(null); ; p = s.gallery(p.more)) { names.push(...p.cities.map((c) => c.name)); if (p.more === null) break; }
     ok(names.join() === Array.from({ length: 15 }, (_, i) => `M${14 - i}`).join() && s.gallery(null).cities.length === CITY.page, 'page after page, each city once'); s.removeAll(many.id, day5);
@@ -327,7 +339,7 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
   const send = async (path: string, who?: { cookie: string }, init: { body?: BodyInit; origin?: string; method?: string; length?: string; site?: string; ip?: string } = {}, more: object = {}): Promise<Response> => {
     const body = init.body === undefined ? undefined : new Response(init.body), type = body?.headers.get('Content-Type'), bytes = body && new Uint8Array(await body.arrayBuffer()), url = new URL(base + path);
     const headers: Record<string, string> = { ...(who && { Cookie: who.cookie }), ...(init.origin !== '' && { Origin: init.origin ?? base }), ...(type && { 'Content-Type': type }), ...(bytes && { 'Content-Length': init.length ?? String(bytes.length) }), ...(init.site && { 'Sec-Fetch-Site': init.site }), ...(init.ip && { 'CF-Connecting-IP': init.ip }) };
-    return (path.startsWith('/c/') ? cityLink : path === '/gallery' ? galleryPage : city)(new Request(url, { method: init.method ?? (bytes ? 'POST' : 'GET'), headers, body: bytes }), { ...env, ...more }, url);
+    return (path.startsWith('/c/') ? cityLink : url.pathname === '/gallery' ? galleryPage : city)(new Request(url, { method: init.method ?? (bytes ? 'POST' : 'GET'), headers, body: bytes }), { ...env, ...more }, url);
   };
   const file = await packCity({ map: new Uint8Array(10) }), jpg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1]);
   const form = (f: Record<string, string | Uint8Array | null> = {}) => { const d = new FormData(); for (const [k, v] of Object.entries({ name: 'Seorang', file, picture: jpg, gallery: '1', ...f })) if (v !== null) d.set(k, typeof v === 'string' ? v : new Blob([v as BlobPart])); return d; };
@@ -391,6 +403,10 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
   const csp = page.headers.get('Content-Security-Policy')!; ok(/script-src 'self' [^;]*;/.test(csp) && !/script-src[^;]*unsafe-inline|script-src[^;]*'unsafe-eval'/.test(csp), 'only the site\'s own scripts run there');
   ok(/form-action 'none'/.test(csp) && page.headers.get('Referrer-Policy') === 'strict-origin', 'no forms, and the link itself isn\'t told to other sites');
   ok(cityPage(html, base, null).includes('noindex') && (await send(`/c/${newId()}`)).status === 404 && (await send('/c/x')).status === 404 && await (await send(`/c/${id}`, undefined, {}, { CITIES: undefined })).text() === 'no such page', 'an unknown link says so');
+  { const got = async (q: string) => (await (await send('/city/gallery' + q)).json()) as { cities: { by: string }[]; mayor?: { name: string } | null }, name = (await got('')).cities[0].by, q = encodeURIComponent(name);
+    ok((await got(`?by=${q}`)).mayor!.name === name && (await got(`?q=${q}`)).cities.length > 0 && !(await got('?q=zzzz')).cities.length && (await got('?by=zzzz')).mayor === null && (await send('/city/gallery?q=' + 'x'.repeat(61))).status === 404, 'searching, and a mayor\'s cities');
+    const p = await (await send(`/gallery?by=${q}`)).text(), none2 = await (await send('/gallery?by=%3Cb%3EFree%20money')).text();
+    ok(p.includes(`<title>${name} · Skyline Map</title>`) && p.includes('noindex') && !p.includes('rel="canonical"') && !none2.includes('Free money') && none2.includes('noindex'), 'a mayor\'s page has their name, and only of somebody with a city there'); }
   { const g = await send('/gallery'), html2 = await g.text();
     ok(g.status === 200 && html2.includes('<title>Gallery of Cities: Skylines cities · Skyline Map</title>') && html2.includes(`rel="canonical" href="${base}/gallery"`) && !html2.includes('noindex') && scripts(html2) === scripts(html), 'the gallery has a page of its own');
     ok(['Content-Security-Policy', 'Referrer-Policy', 'X-Content-Type-Options'].every((h) => g.headers.get(h) === page.headers.get(h)), 'cities open in it, so it has the rules of their pages');
@@ -437,10 +453,11 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
   { // the first page of the gallery comes from the cache; a change here empties it
     const kept = new Map<string, Response>(), g = globalThis as { caches?: unknown }, was = Object.getOwnPropertyDescriptor(g, 'caches'), real = store.gallery; let asked = 0;
     Object.defineProperty(g, 'caches', { configurable: true, value: { default: { match: async (k: string) => kept.get(k)?.clone(), put: async (k: string, r: Response) => { kept.set(k, r); }, delete: async (k: string) => kept.delete(k) } } });
-    store.gallery = (b: number | null) => { asked++; return real.call(store, b); };
+    store.gallery = (b: number | null, f: object) => { asked++; return real.call(store, b, f); };
     const get = async (path = '') => { const r = await send('/city/gallery' + path); return [r.headers.get('Cache-Control'), await r.text()].join(); }, a = await get(), b = await get();
     ok(a === b && asked === 1 && a.startsWith('private') && /public, max-age=60/.test([...kept.values()][0].headers.get('Cache-Control')!), 'the start page asks the database once a minute, not once a visitor');
     await get('/5'); await get('/5'); ok(asked === 3 && kept.size === 1, 'later pages aren\'t kept');
+    ok(!(await get('?q=zzzz')).includes('"id"') && (await get()) === a && kept.size === 1, 'nor is a search, and it doesn\'t get the kept page'); asked = 3;
     const mineNow = (await mine(mina)).cities[0].id; await send('/city/rename', mina, { body: J({ id: mineNow, name: 'New name' }) }); ok((await get()).includes('New name') && asked === 4, 'a change shows at once');
     await send('/city/save', mina, { body: form({ id: mineNow, name: 'Newer file' }) }); ok((await get()).includes('Newer file') && asked === 5, 'so does an upload');
     store.gallery = real; if (was) Object.defineProperty(g, 'caches', was); else delete g.caches;
