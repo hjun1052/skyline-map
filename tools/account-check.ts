@@ -8,6 +8,7 @@ import { registerHooks } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
 import { AccountStore, PICK_MS, SESSIONS, SESSION_MS, cookie, hash, looks, nickname, random, signInUrl, verifyIdToken, type Jwk } from '../worker/account-core';
 import { b64 } from '../worker/room-core';
+import { letter, sendMails, stopPage, type Due } from '../worker/mail';
 
 let failures = 0;
 const ok = (c: unknown, m: string) => { if (!c) { failures++; console.error('  ✗ ' + m); } };
@@ -26,9 +27,12 @@ const claims = (now: number, more: object = {}) => ({ iss: 'https://accounts.goo
 console.log('Google\'s statement');
 {
   const now = Date.now(), v = async (more: object, key = pair.privateKey, head?: object) => verifyIdToken(await sign(key, claims(now, more), head), keys, CLIENT, 'n', now);
-  ok((await v({})) === '1234567890', 'a genuine statement gives the person\'s id');
-  ok((await v({ iss: 'accounts.google.com' })) === '1234567890', 'Google\'s other issuer name is accepted');
+  ok((await v({}))?.sub === '1234567890', 'a genuine statement gives the person\'s id');
+  ok((await v({ iss: 'accounts.google.com' }))?.sub === '1234567890', 'Google\'s other issuer name is accepted');
   ok(!(await v({}, stranger.privateKey)), 'signed by someone else');
+  const address = async (email: unknown, email_verified: unknown = true) => (await v({ email, email_verified }))!.email;
+  ok((await v({}))!.email === null && (await address('mina.kim+maps@example.com')) === 'mina.kim+maps@example.com' && (await address('a@b.c', false)) === null && (await address('a@b.c', 'true')) === null, 'an address only when Google knows it is theirs');
+  for (const bad of [5, '', 'mina', 'a@b@c', 'a b@c.d', 'a@c.d\nBcc: x@y.z', '<a@c.d>', 'a@c.d,e@f.g', `${'x'.repeat(65)}@c.d`]) ok((await address(bad)) === null, `no address: ${JSON.stringify(bad).slice(0, 30)}`);
   for (const [what, more] of Object.entries({
     'another issuer': { iss: 'https://evil.example' }, 'another client id': { aud: 'other' }, 'a list of client ids': { aud: [CLIENT] }, 'another attempt': { nonce: 'x' }, 'no nonce': { nonce: undefined },
     expired: { exp: now / 1000 - 61 }, 'no expiry': { exp: undefined }, 'from the future': { iat: now / 1000 + 120 }, 'no id': { sub: undefined }, 'an empty id': { sub: '' },
@@ -46,6 +50,7 @@ console.log('the way to Google');
   const secret = random(), u = new URL(await signInUrl(CLIENT, 'https://skylinemap.app', secret)), q = u.searchParams;
   ok(u.origin === 'https://accounts.google.com' && q.get('client_id') === CLIENT, 'goes to Google with our client id');
   ok(q.get('scope') === 'openid', 'asks for no name, picture or email address');
+  ok(new URL(await signInUrl(CLIENT, 'https://skylinemap.app', secret, undefined, true)).searchParams.get('scope') === 'openid email', 'but for the address of whoever switches mail on');
   ok(q.get('redirect_uri') === 'https://skylinemap.app/account/return' && q.get('response_mode') === 'form_post', 'the answer is posted, so it never appears in an address');
   ok(!u.href.includes(secret) && q.get('state') === (await hash('state', secret)) && q.get('nonce') === (await hash('nonce', secret)) && q.get('state') !== q.get('nonce'), 'the cookie\'s secret itself is not sent');
   ok(cookie(`a=1; __Host-login=${secret}; b=2`, '__Host-login') === secret, 'a cookie is found among others');
@@ -99,6 +104,27 @@ console.log('accounts and sessions');
   ok(count('session') === 1, 'old sessions are cleared away');
 }
 
+console.log('mail');
+{
+  const due = (more: Partial<Due> = {}): Due => ({ account: 'a1', mail: 'mina@example.com', lang: 'en', stop: 's'.repeat(43), comments: '2', likes: 3, city: 'Port <b> & "Co"', ...more });
+  const m = letter(due()), url = `https://skylinemap.app/account/stop?t=${'s'.repeat(43)}&l=en`;
+  ok(m.subject === 'New reactions to Port <b> & "Co"' && m.html.includes('Port &lt;b&gt; &amp; &quot;Co&quot;') && !m.html.includes('<b>') && m.text.includes('Comments and replies: 2\nLikes: 3\n') && m.text.includes(url), 'how many comments and likes, the city\'s name made safe, and how to stop it');
+  ok(m.headers['List-Unsubscribe'] === `<${url}>` && m.headers['List-Unsubscribe-Post'] === 'List-Unsubscribe=One-Click' && m.to === 'mina@example.com', 'mail programs can stop it too');
+  const ko = letter(due({ lang: 'ko', city: null, comments: '0', likes: 1 })); ok(/[가-힣]/.test(ko.subject) && ko.text.includes('좋아요 1개') && !ko.text.includes('댓글과') && !/\{\w+\}/.test(ko.html), 'in the language they chose, without what there is none of');
+  ok(letter(due({ city: '$& {n}' })).subject === 'New reactions to $& {n}', 'a name is only a name');
+  const run = async (fails: Record<string, string>) => {
+    const log: string[] = [], error = console.error; console.error = (...a) => { log.push('error:' + a.join()); };
+    const book = { due: async () => ['a', 'b', 'c'].map((x) => due({ account: x, mail: x + '@x.y' })), mailed: async (x: string) => { log.push('mailed:' + x); }, unmail: async (x: string) => { log.push('off:' + x); } };
+    const n = await sendMails(book, { send: async (x) => { const code = fails[x.to[0]]; if (code) throw Object.assign(new Error(`to ${x.to}`), { code }); } });
+    console.error = error; return `${n} ${log.join(' ')}`;
+  };
+  ok((await run({})) === '3 mailed:a mailed:b mailed:c', 'everybody gets theirs, and it is noted');
+  ok((await run({ a: 'E_RECIPIENT_SUPPRESSED', b: 'E_DELIVERY_FAILED' })) === '1 error:mail,E_RECIPIENT_SUPPRESSED off:a error:mail,E_DELIVERY_FAILED mailed:c', 'an address that refuses is dropped, one that fails today is tried again, and no address is logged');
+  ok((await run({ b: 'E_DAILY_LIMIT_EXCEEDED' })) === '1 mailed:a error:mail,E_DAILY_LIMIT_EXCEEDED', 'when the day\'s mails are used up, the rest wait');
+  const page = async (q: string, stopped = false) => { const r = stopPage(new URL('https://x/account/stop?' + q), stopped); return { t: await r.text(), h: r.headers }; };
+  ok((await page('l=ko')).t.includes('<form method="post">') && !(await page('l=ko', true)).t.includes('<form') && (await page('l=<script>')).t.includes('lang="en"') && /default-src 'none'/.test((await page('')).h.get('Content-Security-Policy')!), 'the page with the button, and after it');
+}
+
 console.log('the switch');
 {
   // the build, the worker and the privacy page have to be opened together
@@ -106,6 +132,9 @@ console.log('the switch');
   const on = [/VITE_ACCOUNTS: '1'/.test(deploy), /VITE_ACCOUNTS=1/.test(readFileSync('package.json', 'utf8').match(/"deploy":.*/)![0]), /^\s*"vars": \{ "GOOGLE_CLIENT_ID"/m.test(config), privacy.includes('__Host-session'), /^\s*"r2_buckets"/m.test(config)];
   ok(on.every((x) => x === on[0]), `accounts are opened everywhere or nowhere (deploy workflow, npm run deploy, worker, privacy page, file store: ${on.join(', ')})`);
   ok(!/GOOGLE_AUTH|GOOGLE_KEYS/.test(config), 'the stand-in for Google is never configured in production');
+  // mail: something to send with, a time to do it, and a privacy page that says so
+  const mail = [/^\s*"send_email"/m.test(config), /^\s*"triggers"/m.test(config), privacy.includes('id="mail"')];
+  ok(mail.every((x) => x === mail[0]), `mail is switched on everywhere or nowhere (worker, daily run, privacy page: ${mail.join(', ')})`);
 }
 
 /** every request, answered by `send`; Google is the small server below */
@@ -189,6 +218,33 @@ try {
   const quiet = async (f: () => Promise<void>) => { console.error = (...a) => void (a[0] === 'account' ? expected.push(a) : log(...a)); try { await f(); } finally { console.error = log; } };
   await quiet(async () => { await failed('a useless answer about Google\'s keys', await bad(base + '/account/return', await answer(bad, base, 'x')), 503); });
   await requests(base, worker());
+
+  { // mail: switched on by somebody signed in, through Google, and off again
+    const EMAIL = { send: async () => {} }, cookieOf = (r: Response, n: string) => r.headers.getSetCookie().find((c) => c.startsWith(n + '='))?.split(';')[0] ?? '';
+    const withMail = new Accounts({ storage: { sql: { exec }, setAlarm: async () => {} } }, { EMAIL }), on = worker({ EMAIL, ACCOUNTS: { idFromName: () => '', get: () => withMail } });
+    const s = cookieOf(await on(base + '/account/return', await answer(on, base, 'mail-1')), '__Host-session');
+    const me = async () => (await on(base + '/account/me', { headers: { Cookie: s } })).json() as Promise<{ mail?: string | null }>;
+    const ask = (how: string, c = s) => on(base + '/account/login' + how, { redirect: 'manual', headers: { Cookie: c } });
+    const back = async (r: Response, more: object) => {
+      const q = new URL(r.headers.get('Location')!).searchParams, id_token = await sign(pair.privateKey, claims(Date.now(), { nonce: q.get('nonce'), ...more }));
+      return on(base + '/account/return', { method: 'POST', headers: { Cookie: cookieOf(r, '__Host-login'), Origin: 'https://accounts.google.com' }, body: new URLSearchParams({ state: q.get('state')!, id_token }) });
+    };
+    const post = (path: string, c = '', origin?: string) => on(base + path, { method: 'POST', headers: { Cookie: c, ...(origin && { Origin: origin }) } }), row = () => db.prepare("SELECT mail, lang, stop FROM account WHERE google = 'mail-1'").get() as { mail: string | null; lang: string | null; stop: string | null };
+    ok(!('mail' in (await (await worker()(base + '/account/me', { headers: { Cookie: s } })).json())) && (await me()).mail === null, 'offered only where mail can be sent, and off at first');
+    ok((await worker()(base + '/account/login?mail=ko', { headers: { Cookie: s } })).status === 400 && (await ask('?mail=ko', '')).status === 400 && (await ask('?mail=xx')).status === 400 && (await ask('?mail=')).status === 400, 'only for somebody signed in, in a language there is');
+    const q = await ask('?mail=ko'); ok(q.status === 302 && new URL(q.headers.get('Location')!).searchParams.get('scope') === 'openid email', 'Google is asked for the address');
+    const no = await back(await ask('?mail=ko'), { sub: 'mail-1', email: 'mina@example.com', email_verified: false }); ok(no.status === 400 && (await me()).mail === null, 'not with an address that may be somebody else\'s');
+    const people = () => db.prepare('SELECT COUNT(*) AS n FROM account').get()!.n, before = people();
+    const yes = await back(q, { sub: 'another-google-account', email: 'mina@example.com', email_verified: true });
+    ok(yes.status === 200 && !cookieOf(yes, '__Host-session') && (await me()).mail === 'mina@example.com' && row().lang === 'ko' && people() === before, 'the address goes to the account that asked, whichever Google account it is of; nobody is signed in or made by it');
+    const secret = row().stop!;
+    ok((await on(`${base}/account/stop?t=${secret}&l=ko`, {})).status === 200 && row().mail === 'mina@example.com', 'opening the link changes nothing: programs open links too');
+    ok((await post(`/account/stop?t=${random()}`)).status === 200 && row().mail === 'mina@example.com' && (await post(`/account/stop?t=${secret}`, '', 'https://mail.example')).status === 200 && row().mail === null && row().stop === null, 'its button stops the mails and deletes the address, from anywhere, with the right secret only');
+    await back(await ask('?mail=en'), { email: 'mina@example.com', email_verified: true }); ok(row().mail && row().stop !== secret && (await post('/account/mail', s, 'https://evil.example')).status === 403 && row().mail, 'on again, with another secret; no other site switches it off');
+    ok(((await (await post('/account/mail', s, base)).json()) as { mail: null }).mail === null && row().mail === null && row().lang === null, 'off: the address is gone');
+    await back(await ask('?mail=en'), { email: 'mina@example.com', email_verified: true }); await post('/account/delete', s, base); ok(!JSON.stringify(db.prepare('SELECT * FROM account').all()).includes('mina@example.com'), 'it goes with the account');
+    const gone = await back(q, { email: 'mina@example.com', email_verified: true }); ok(gone.status === 400, 'nothing for an account that is gone');
+  }
 
   const down = { ACCOUNTS: { idFromName: () => '', get: () => new Proxy({}, { get: () => async () => { throw new Error('overloaded'); } }) } };
   const sent = await answer(worker(), base, 'y'), busy = worker(down), slow = worker({ ACCOUNT_LIMIT: { limit: async () => ({ success: false }) } });

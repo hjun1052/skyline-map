@@ -103,25 +103,37 @@ export class TalkStore {
     if (on) this.sql('INSERT OR IGNORE INTO comment_liked (comment, account, at) VALUES (?, ?, ?)', id, account, now); else this.sql('DELETE FROM comment_liked WHERE comment = ? AND account = ?', id, account);
     return 'ok';
   }
-  /** the newest first. Nothing is kept for this but when a like was given and when the reader last looked: what is taken back or deleted is gone from here too */
-  // ponytail: found anew each time, from the reader's own cities and comments; a table of its own if someone ever has tens of thousands of comments under theirs
-  news(me: string): News[] {
-    const seen = Number(this.sql('SELECT seen FROM account WHERE id = ?', me)[0]?.seen ?? 0);
-    // under the reader's city, or in a conversation after the reader said something in it
-    const said = this.sql(`SELECT comment.id AS comment, comment.text, comment.at, account.name AS by, city.id AS city, city.name, city.account = ? AS mine,
+  /** the newest comments under the reader's cities, and in conversations after the reader said something there */
+  private answers(me: string) {
+    return this.sql(`SELECT comment.id AS comment, comment.text, comment.at, account.name AS by, city.id AS city, city.name, city.account = ? AS mine,
         (SELECT MIN(own.id) FROM comment AS own WHERE own.account = ? AND (own.id = comment.parent OR own.parent = comment.parent)) < comment.id AS answer
       FROM comment JOIN city ON city.id = comment.city JOIN account ON account.id = comment.account
       WHERE comment.id IN (SELECT id FROM comment WHERE note = 0 AND city IN (SELECT id FROM city WHERE account = ?)
           UNION SELECT id FROM comment WHERE parent IN (SELECT COALESCE(parent, id) FROM comment WHERE account = ?))
         AND comment.account != ? AND city.talk = 1 AND (mine OR answer) ORDER BY comment.id DESC LIMIT ?`, me, me, me, me, me, TALK.news)
-      .map((r) => ({ kind: r.answer ? 'reply' : 'comment', city: r.city, name: r.name, at: r.at, comment: r.comment, by: r.by, text: r.text }));
+      .map((r) => ({ mine: !!r.mine, kind: r.answer ? 'reply' : 'comment', city: r.city, name: r.name, at: r.at, comment: r.comment, by: r.by, text: r.text }));
+  }
+  /** the newest first. Nothing is kept for this but when a like was given and when the reader last looked: what is taken back or deleted is gone from here too */
+  // ponytail: found anew each time, from the reader's own cities and comments; a table of its own if someone ever has tens of thousands of comments under theirs
+  news(me: string): News[] {
+    const seen = Number(this.sql('SELECT seen FROM account WHERE id = ?', me)[0]?.seen ?? 0), said = this.answers(me);
     const city = this.sql(`SELECT city.id AS city, city.name, COUNT(*) AS n, MAX(liked.at) AS at FROM city JOIN liked ON liked.city = city.id
       WHERE city.account = ? AND liked.account != ? GROUP BY city.id HAVING MAX(liked.at) > 0`, me, me).map((r) => ({ kind: 'city-liked', ...r }));
     const comment = this.sql(`SELECT comment.id AS comment, comment.text, city.id AS city, city.name, COUNT(*) AS n, MAX(l.at) AS at, l.account = city.account AS mayor
       FROM comment JOIN comment_liked AS l ON l.comment = comment.id JOIN city ON city.id = comment.city
       WHERE comment.account = ? AND l.account != ? AND (city.talk = 1 OR comment.note = 1) GROUP BY comment.id, mayor HAVING MAX(l.at) > 0 ORDER BY at DESC LIMIT ?`, me, me, TALK.news)
       .map(({ mayor, ...r }) => ({ kind: mayor ? 'loved' : 'liked', ...r }));
-    return ([...said, ...city, ...comment] as Omit<News, 'fresh'>[]).sort((a, b) => b.at - a.at).slice(0, TALK.news).map((x) => ({ ...x, fresh: x.at > seen }));
+    return ([...said.map(({ mine: _, ...r }) => r), ...city, ...comment] as Omit<News, 'fresh'>[]).sort((a, b) => b.at - a.at).slice(0, TALK.news).map((x) => ({ ...x, fresh: x.at > seen }));
+  }
+  /** how much of that is newer than `at`, for a mail; `city`: the reader's own city, when it is all about that one */
+  since(me: string, at: number): { comments: string; likes: number; city: string | null } | null {
+    const said = this.answers(me).filter((x) => (x.at as number) > at), about = new Map<string, string | null>(said.map((x) => [x.city as string, x.mine ? x.name as string : null]));
+    let likes = 0;
+    for (const r of this.sql(`SELECT city.id, city.name, city.account = ? AS mine, COUNT(*) AS n FROM (
+        SELECT liked.city, liked.account, liked.at FROM liked JOIN city ON city.id = liked.city WHERE city.account = ?
+        UNION ALL SELECT comment.city, l.account, l.at FROM comment JOIN comment_liked AS l ON l.comment = comment.id JOIN city ON city.id = comment.city WHERE comment.account = ? AND (city.talk = 1 OR comment.note = 1)
+      ) AS x JOIN city ON city.id = x.city WHERE x.account != ? AND x.at > ? GROUP BY city.id`, me, me, me, me, at)) { likes += r.n as number; about.set(r.id as string, r.mine ? r.name as string : null); }
+    return about.size ? { comments: said.length < TALK.news ? String(said.length) : `${TALK.news}+`, likes, city: about.size === 1 ? [...about.values()][0] : null } : null;
   }
   /** the notifications, which count as seen from now on */
   look(me: string, now: number): News[] { const news = this.news(me); this.sql('UPDATE account SET seen = ? WHERE id = ?', now, me); return news; }

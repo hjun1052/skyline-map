@@ -4,7 +4,13 @@
 //   POST /account/app      the desktop app comes for its session, with the code that the browser brought it
 //   GET  /account/me       { signedIn, name }, for whoever runs the site also `todo`
 //   POST /account/name, /account/logout, /account/delete   only from our own pages
+// Mail about new comments and likes (mail.ts), off until its owner asks for it:
+//   GET  /account/login?mail=<language>   Google is asked for the address too; signed in already, and nothing else changes
+//   POST /account/mail     off again, the address is deleted
+//   GET, POST /account/stop?t=<secret>    the link in every mail: a page with a button, and what the button does
 import { DurableObject } from 'cloudflare:workers';
+import { isLang, type Lang } from '../src/lang';
+import { MAIL, stopPage, type Due, type Mailer } from './mail';
 import { clientOf, networkOf } from './room-core';
 import { AccountStore, GOOGLE, PICK_MS, SESSION_MS, TOKEN_RE, cookie, hash, random, signInUrl, verifyIdToken, type Jwk, type NameResult } from './account-core';
 import { CityStore, type About, type City, type Report, type StartResult, type Find } from './city-core';
@@ -20,6 +26,8 @@ export interface AccountEnv {
   ADMIN?: string;
   /** the relay's secret; internet addresses are scrambled with it too (city.ts) */
   RELAY_SECRET?: string;
+  /** sends mail; without it nobody is offered any */
+  EMAIL?: Mailer;
   ACCOUNT_LIMIT?: RateLimit;
   /** the same for a whole IPv6 network of 65,536 such addresses, which one customer can have */
   NETWORK_LIMIT?: RateLimit;
@@ -35,6 +43,22 @@ export class Accounts extends DurableObject<AccountEnv> {
   who(session: string) { return this.store.who(session, Date.now()); }
   rename(session: string, name: unknown): NameResult { return this.store.rename(session, name, Date.now()); }
   signOut(session: string) { this.store.signOut(session); }
+  mail(session: string, address: string, lang: Lang) { return this.store.mail(session, address, lang, Date.now()); }
+  noMail(session: string) { const me = this.who(session); if (me) this.store.unmail('id', me.id); }
+  stopMail(secret: string) { this.store.unmail('stop', secret); }
+  // the daily run (sendMails)
+  // ponytail: looks at everybody who wants mail; with tens of thousands of them, note who has something new when it happens
+  due(): Due[] {
+    const now = Date.now(), list: Due[] = [];
+    for (const { id, since, ...to } of this.store.waiting(now, MAIL.gap)) {
+      const what = this.cities.talk.since(id, since);
+      if (what) list.push({ account: id, ...to, ...what });
+      if (list.length === MAIL.perDay) break;
+    }
+    return list;
+  }
+  mailed(account: string) { this.store.mailed(account, Date.now()); }
+  unmail(account: string) { this.store.unmail('id', account); }
   /** the account goes, and its cities with it */
   async remove(session: string) {
     const me = this.who(session);
@@ -49,10 +73,10 @@ export class Accounts extends DurableObject<AccountEnv> {
   private cities = new CityStore((q, ...v) => this.ctx.storage.sql.exec(q, ...v).toArray());
   constructor(ctx: DurableObjectState, env: AccountEnv) { super(ctx, env); if (env.ADMIN) this.cities.host(env.ADMIN); }
   city(id: string): City | null { return this.cities.get(id); }
-  /** who is signed in, and how many notifications are new; for whoever runs the site also how much waits for them */
-  me(session: string): { name: string | null; news: number; todo?: number } | null {
+  /** who is signed in, where their mail goes (null: they want none), and how many notifications are new; for whoever runs the site also how much waits for them */
+  me(session: string): { name: string | null; news: number; todo?: number; mail?: string | null } | null {
     const me = this.who(session);
-    return me && { name: me.name, news: this.cities.talk.news(me.id).filter((x) => x.fresh).length, ...(me.id === this.env.ADMIN && { todo: this.cities.reported() + this.cities.talk.reported() }) };
+    return me && { name: me.name, news: this.cities.talk.news(me.id).filter((x) => x.fresh).length, ...(this.env.EMAIL && { mail: this.store.mailOf(me.id) }), ...(me.id === this.env.ADMIN && { todo: this.cities.reported() + this.cities.talk.reported() }) };
   }
   mine(session: string): { cities: City[]; reports?: Report[]; reported?: number; comments?: CommentReport[]; reportedComments?: number } | null {
     const me = this.who(session);
@@ -159,12 +183,16 @@ async function googleKeys(env: AccountEnv, token: string, now: number): Promise<
  * signed in, where no app knows the secret. Both wait in the login cookie while Google asks.
  */
 interface App { hash: string; port: string }
-const LOGIN_RE = /^([A-Za-z0-9_-]{43})(?:\.([1-9]\d{3,4})\.([A-Za-z0-9_-]{43}))?$/;
-const login = (header: string | null): { secret: string; app: App | null } => { const [, secret = '', port, hash] = LOGIN_RE.exec(cookie(header, LOGIN, LOGIN_RE)) ?? []; return { secret, app: port ? { hash, port } : null }; };
+/** somebody signed in here switches mail on: whose account it is, by its session, as Google's answer comes without that cookie. Any of their Google addresses will do, so the one chosen needn't be the one they sign in with */
+interface Wish { lang: Lang; session: string }
+const LOGIN_RE = /^([A-Za-z0-9_-]{43})(?:\.([1-9]\d{3,4}|[a-z]{2})\.([A-Za-z0-9_-]{43}))?$/;
+const login = (header: string | null): { secret: string; app: App | null; wish: Wish | null } => { const [, secret = '', what, hash] = LOGIN_RE.exec(cookie(header, LOGIN, LOGIN_RE)) ?? []; return { secret, app: what && !isLang(what) ? { hash, port: what } : null, wish: isLang(what) ? { lang: what, session: hash } : null }; };
 /** the login cookie's value, '' when the address is wrong */
-const loginValue = (url: URL, secret: string) => {
+const loginValue = (url: URL, secret: string, session = '') => {
+  const lang = url.searchParams.get('mail');
+  if (lang !== null) return isLang(lang) && session ? `${secret}.${lang}.${session}` : '';
   const port = url.searchParams.get('port'), app = url.searchParams.get('app'), value = port === null && app === null ? secret : `${secret}.${port}.${app}`;
-  return LOGIN_RE.test(value) && Number(port) < 65536 ? value : '';
+  return LOGIN_RE.test(value) && (port === null || Number(port) < 65536) ? value : '';
 };
 /** what is stored until the app comes */
 const codeKey = (code: string, app: string) => hash('code', `${code}.${app}`);
@@ -192,7 +220,15 @@ export async function account(req: Request, env: AccountEnv, url: URL): Promise<
 }
 async function answer(req: Request, env: AccountEnv, url: URL): Promise<Response> {
   const path = url.pathname.slice('/account/'.length), post = req.method === 'POST';
-  const expected = { login: 'GET', me: 'GET', return: 'POST', app: 'POST', name: 'POST', logout: 'POST', delete: 'POST' }[path];
+  // from a mail, on any device and by the mail program itself: the secret in the address is the proof, so it is taken from everywhere
+  if (path === 'stop') {
+    if (!post && req.method !== 'GET') return fail(405, 'method');
+    if (!(await allowed(req, env))) return fail(429, 'slow-down');
+    const secret = url.searchParams.get('t') ?? '';
+    if (post && TOKEN_RE.test(secret)) await env.ACCOUNTS.get(env.ACCOUNTS.idFromName('accounts')).stopMail(secret);
+    return stopPage(url, post);
+  }
+  const expected = { login: 'GET', me: 'GET', return: 'POST', app: 'POST', name: 'POST', mail: 'POST', logout: 'POST', delete: 'POST' }[path];
   if (!expected) return fail(404, 'not-found');
   if (req.method !== expected) return fail(405, 'method');
   const id = env.GOOGLE_CLIENT_ID;
@@ -204,26 +240,27 @@ async function answer(req: Request, env: AccountEnv, url: URL): Promise<Response
   if (path === 'me' && !session) return json({ signedIn: false });
   if (!(await allowed(req, env))) return refuse(req, url, 429, 'slow-down');
   const store = env.ACCOUNTS.get(env.ACCOUNTS.idFromName('accounts'));
-  const drop = set(SESSION, '', 0, 'Lax');
+  const drop = set(SESSION, '', 0, 'Lax'), key = TOKEN_RE.test(session) ? await hash('session', session) : '';
 
   if (path === 'login') {
-    const secret = random(), value = loginValue(url, secret);
-    if (!value) return done(false, [], 400);
+    const secret = random(), mail = url.searchParams.has('mail'), value = loginValue(url, secret, key);
+    if (!value || (mail && !env.EMAIL)) return done(false, [], 400);
     // SameSite=None: Google's answer is a POST from Google's page, and the cookie has to come with it
-    return new Response(null, { status: 302, headers: { Location: await signInUrl(id, url.origin, secret, env.GOOGLE_AUTH), 'Set-Cookie': set(LOGIN, value, 600, 'None'), 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
+    return new Response(null, { status: 302, headers: { Location: await signInUrl(id, url.origin, secret, env.GOOGLE_AUTH, mail), 'Set-Cookie': set(LOGIN, value, 600, 'None'), 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
   }
   if (path === 'return') {
-    const clear = set(LOGIN, '', 0, 'None'), { secret, app } = login(req.headers.get('Cookie'));
+    const clear = set(LOGIN, '', 0, 'None'), { secret, app, wish } = login(req.headers.get('Cookie'));
     if (Number(req.headers.get('Content-Length') ?? Infinity) > 16_384) return done(false, [clear], 400, app);
     const form = new URLSearchParams(await req.text()), token = form.get('id_token') ?? '';
     if (!secret || form.get('state') !== (await hash('state', secret)) || !token) return done(false, [clear], 400, app);
     const now = Date.now();
     const google = await verifyIdToken(token, await googleKeys(env, token, now), id, await hash('nonce', secret), now);
     if (!google) return done(false, [clear], 400, app);
+    if (wish) { const ok = !!google.email && (await store.mail(wish.session, google.email, wish.lang)); return done(ok, [clear], ok ? 200 : 400); }
     const fresh = random();
     // the app gets the session, not this browser
-    if (app) { await store.signIn(google, await codeKey(fresh, app.hash), PICK_MS); return done(true, [clear], 200, app, fresh); }
-    await store.signIn(google, await hash('session', fresh));
+    if (app) { await store.signIn(google.sub, await codeKey(fresh, app.hash), PICK_MS); return done(true, [clear], 200, app, fresh); }
+    await store.signIn(google.sub, await hash('session', fresh));
     return done(true, [clear, set(SESSION, fresh, SESSION_MS / 1000, 'Lax')]);
   }
 
@@ -235,10 +272,10 @@ async function answer(req: Request, env: AccountEnv, url: URL): Promise<Response
     return json({ signedIn: true }, 200, { 'Set-Cookie': set(SESSION, fresh, SESSION_MS / 1000, 'Lax') });
   }
 
-  const key = TOKEN_RE.test(session) ? await hash('session', session) : '';
   if (path === 'logout') { if (key) await store.signOut(key); return json({ signedIn: false }, 200, { 'Set-Cookie': drop }); }
   if (!key) return fail(401, 'signed-out');
   if (path === 'delete') return (await store.remove(key)) ? json({ signedIn: false }, 200, { 'Set-Cookie': drop }) : fail(401, 'signed-out');
+  if (path === 'mail') await store.noMail(key);
   if (path === 'name') {
     if (Number(req.headers.get('Content-Length') ?? Infinity) > 1024) return fail(400, 'invalid');
     const body = (await req.json().catch(() => null)) as { name?: unknown } | null;

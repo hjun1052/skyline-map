@@ -1,8 +1,9 @@
 // Accounts without the Cloudflare parts (those are in account.ts), so `npm run check:account` can run them in Node.
 // Signing in: Google signs a short statement ("this is user <sub>", an ID token) for our client id, the browser posts it to
 // /account/return, and we check Google's signature ourselves. No client secret exists, and Google is asked for the
-// `openid` scope only, so it never tells us a name or an email address.
+// `openid` scope only, so it never tells us a name or an email address. Only whoever switches mail on (mail.ts) is asked for `email` too.
 import { b64 } from './room-core';
+import type { Lang } from '../src/lang';
 
 export const GOOGLE = { auth: 'https://accounts.google.com/o/oauth2/v2/auth', keys: 'https://www.googleapis.com/oauth2/v3/certs' };
 export const SESSION_MS = 90 * 86400_000;
@@ -24,19 +25,21 @@ export function cookie(header: string | null, name: string, like = TOKEN_RE): st
 
 /** where the browser goes to sign in. `secret` stays in its cookie; Google gets two hashes of it and returns them, which
  *  ties the answer to this browser (state) and the signed statement to this attempt (nonce) */
-export async function signInUrl(clientId: string, origin: string, secret: string, auth = GOOGLE.auth): Promise<string> {
+export async function signInUrl(clientId: string, origin: string, secret: string, auth = GOOGLE.auth, mail = false): Promise<string> {
   const u = new URL(auth);
   u.search = new URLSearchParams({
-    client_id: clientId, redirect_uri: `${origin}/account/return`, response_type: 'id_token', response_mode: 'form_post', scope: 'openid',
+    client_id: clientId, redirect_uri: `${origin}/account/return`, response_type: 'id_token', response_mode: 'form_post', scope: mail ? 'openid email' : 'openid',
     state: await hash('state', secret), nonce: await hash('nonce', secret), prompt: 'select_account',
   }).toString();
   return u.toString();
 }
 
 export type Jwk = JsonWebKey & { kid?: string };
-/** Google's id for the person, or null unless every check holds: signed by one of Google's keys, issued by Google, for our
+/** an address we would write to */
+const ADDRESS = /^[^\s@<>"(),:;\\[\]]{1,64}@[a-z0-9.-]{1,189}$/i;
+/** Google's id for the person, and their address if it was asked for and Google knows it is theirs; or null unless every check holds: signed by one of Google's keys, issued by Google, for our
  *  client id, for this attempt, and still valid */
-export async function verifyIdToken(token: string, keys: Jwk[], clientId: string, nonce: string, now: number): Promise<string | null> {
+export async function verifyIdToken(token: string, keys: Jwk[], clientId: string, nonce: string, now: number): Promise<{ sub: string; email: string | null } | null> {
   try {
     const [h, p, s, ...more] = token.split('.');
     if (!s || more.length) return null;
@@ -50,7 +53,7 @@ export async function verifyIdToken(token: string, keys: Jwk[], clientId: string
     if (c.iss !== 'https://accounts.google.com' && c.iss !== 'accounts.google.com') return null;
     if (c.aud !== clientId || !nonce || c.nonce !== nonce) return null;
     if (typeof c.exp !== 'number' || typeof c.iat !== 'number' || c.exp < t - skew || c.iat > t + skew) return null;
-    return typeof c.sub === 'string' && /^[\x21-\x7e]{1,255}$/.test(c.sub) ? c.sub : null;
+    return typeof c.sub === 'string' && /^[\x21-\x7e]{1,255}$/.test(c.sub) ? { sub: c.sub, email: c.email_verified === true && typeof c.email === 'string' && ADDRESS.test(c.email) ? c.email : null } : null;
   } catch { return null; }
 }
 
@@ -82,7 +85,7 @@ export function nickname(raw: unknown): { name: string; key: string } | null {
 export type Sql = (query: string, ...values: (string | number | null)[]) => Record<string, unknown>[];
 export type NameResult = 'ok' | 'taken' | 'invalid' | 'signed-out';
 
-/** every account and session. Only Google's id for the person, the nickname and a few dates are kept. */
+/** every account and session. Only Google's id for the person, the nickname and a few dates are kept, and an address for mail only while its owner wants that. */
 export class AccountStore {
   constructor(private sql: Sql) {
     sql('CREATE TABLE IF NOT EXISTS account (id TEXT PRIMARY KEY, google TEXT NOT NULL UNIQUE, name TEXT, name_key TEXT UNIQUE, created INTEGER NOT NULL)');
@@ -91,6 +94,9 @@ export class AccountStore {
     if (!has.has('looks')) sql('ALTER TABLE account ADD COLUMN looks TEXT');
     if (!has.has('seen')) sql('ALTER TABLE account ADD COLUMN seen INTEGER NOT NULL DEFAULT 0'); // when the notifications were last opened
     for (const r of sql('SELECT id, name FROM account WHERE looks IS NULL AND name IS NOT NULL')) sql('UPDATE account SET looks = ? WHERE id = ?', looks(r.name as string), r.id as string);
+    // mail: where to, in which language, when the last one went out, and the secret in the link that stops it
+    if (!has.has('mail')) { for (const c of ['mail TEXT', 'lang TEXT', 'mailed INTEGER NOT NULL DEFAULT 0', 'stop TEXT']) sql(`ALTER TABLE account ADD COLUMN ${c}`); }
+    sql('CREATE INDEX IF NOT EXISTS account_stop ON account (stop)');
     sql('CREATE INDEX IF NOT EXISTS account_looks ON account (looks)');
     sql('CREATE TABLE IF NOT EXISTS session (hash TEXT PRIMARY KEY, account TEXT NOT NULL, expires INTEGER NOT NULL)');
     sql('CREATE INDEX IF NOT EXISTS session_account ON session (account, expires)');
@@ -119,6 +125,19 @@ export class AccountStore {
     if (this.sql('SELECT 1 FROM account WHERE (name_key = ? OR looks = ?) AND id != ?', n.key, looks(n.name), me.id).length) return 'taken';
     this.sql('UPDATE account SET name = ?, name_key = ?, looks = ? WHERE id = ?', n.name, n.key, looks(n.name), me.id);
     return 'ok';
+  }
+  /** from now on: what is already there doesn't bring a mail */
+  mail(session: string, address: string, lang: Lang, now: number): boolean {
+    const me = this.who(session, now);
+    return !!me && !!this.sql('UPDATE account SET mail = ?, lang = ?, mailed = ?, stop = ? WHERE id = ? RETURNING 1', address, lang, now, random(), me.id).length;
+  }
+  mailOf = (id: string) => (this.sql('SELECT mail FROM account WHERE id = ?', id)[0]?.mail ?? null) as string | null;
+  /** the address is forgotten, by its owner's wish; `by`: their account, or the secret of a link */
+  unmail(by: 'id' | 'stop', value: string) { this.sql(`UPDATE account SET mail = NULL, lang = NULL, stop = NULL WHERE ${by} = ?`, value); }
+  mailed(id: string, now: number) { this.sql('UPDATE account SET mailed = ? WHERE id = ?', now, id); }
+  /** who wants mail and has had none for `gap`, those who wait longest first, and since when they haven't looked */
+  waiting(now: number, gap: number) {
+    return this.sql('SELECT id, mail, lang, stop, MAX(seen, mailed) AS since FROM account WHERE mail IS NOT NULL AND mailed <= ? ORDER BY mailed', now - gap) as { id: string; mail: string; lang: Lang; stop: string; since: number }[];
   }
   signOut(session: string) { this.sql('DELETE FROM session WHERE hash = ?', session); }
   /** the account and everything kept about it */
