@@ -8,6 +8,17 @@ const n = (v: number) => v.toLocaleString(locale());
 const day = (ms: number) => new Date(ms).toLocaleDateString(locale(), { dateStyle: 'medium' });
 export const HEART = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.3 10.7 19C5.6 14.4 2.5 11.6 2.5 8.1 2.5 5.3 4.7 3.2 7.4 3.2c1.7 0 3.4.8 4.6 2.2 1.2-1.4 2.9-2.2 4.6-2.2 2.7 0 4.9 2.1 4.9 4.9 0 3.5-3.1 6.3-8.2 10.9z"/></svg>';
 export const BUBBLE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H8l-6 5V5a2 2 0 0 1 2-2z"/></svg>';
+/** instead of a picture of a person, which we don't have: the first letter of the nickname, in a colour that stays theirs */
+const FACES = ['#1967d2', '#c5221f', '#188038', '#9334e6', '#a85500', '#00796b', '#c2185b', '#5f6368'];
+export const face = (name: string) => `<i class="face" aria-hidden="true" style="background:${FACES[[...name].reduce((h, c) => (h * 31 + c.codePointAt(0)!) >>> 0, 0) % FACES.length]}">${esc([...name][0]?.toUpperCase() ?? '')}</i>`;
+/** what the gallery is narrowed to: words, or one mayor's cities. It stands in the address of /gallery */
+export interface Find { q: string; by: string }
+interface Mayor { name: string; cities: number; population: number | null; likes: number }
+const ALL: Find = { q: '', by: '' };
+const findOf = (search: string): Find => { const p = new URLSearchParams(search), by = p.get('by')?.trim() ?? ''; return { q: by ? '' : p.get('q')?.trim() ?? '', by }; };
+const query = (f: Find) => (f.by ? `?by=${encodeURIComponent(f.by)}` : f.q ? `?q=${encodeURIComponent(f.q)}` : '');
+export const mayorLink = (name: string) => `/gallery${query({ q: '', by: name })}`;
+const BACK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/></svg>';
 /** how many the start page shows before "See all" */
 const FEW = 6;
 
@@ -16,8 +27,8 @@ export interface GalleryDeps {
   /** whether a city opens in this page (main.ts, GUARDED); elsewhere its link is followed */
   inPlace: boolean;
   open: (c: SharedCity) => void;
-  /** go to /gallery, and whether it is what is shown */
-  all: () => void; isAll: () => boolean;
+  /** go to /gallery (`at`), and whether it is what is shown */
+  all: (at: string) => void; isAll: () => boolean;
   report: (c: SharedCity) => void;
   /** the reader's own city: rename, comments on or off, delete */
   manage: (c: SharedCity) => void;
@@ -32,33 +43,51 @@ export interface GalleryDeps {
 }
 
 export function gallery(d: GalleryDeps) {
-  const list = d.section.querySelector('ul')!, more = d.section.querySelector<HTMLButtonElement>('[data-more]')!, note = d.section.querySelector<HTMLElement>('.g-empty')!;
+  const list = d.section.querySelector('ul')!, more = d.section.querySelector<HTMLButtonElement>('[data-more]')!, note = d.section.querySelector<HTMLElement>('.g-empty')!, field = d.section.querySelector<HTMLInputElement>('.g-find input')!;
   let cities: SharedCity[] = [], next: number | null = null, trouble = false, scroll = 0;
+  /** what `cities` was asked for, and before a mayor's page was opened; `turn`: an answer to an earlier question is dropped */
+  let find = ALL, before = ALL, mayor: Mayor | null = null, turn = 0, timer = 0;
+  const narrow = (f: Find) => {
+    if (f.q === find.q && f.by === find.by) return;
+    if (f.by && !find.by) before = find;
+    find = f; cities = []; next = null; mayor = null; trouble = false; scroll = 0; turn++;
+  };
   /** the city that the reader shared, once the server has said so */
   let own = '';
-  const empty = () => (trouble ? t('Couldn\'t reach the server. Check your connection and try again.') : t('Nobody has put a city here yet. When you share yours, you can be the first.'));
+  const empty = () => (trouble ? t('Couldn\'t reach the server. Check your connection and try again.') : find.q ? t('No city or mayor matches “{q}”.', { q: find.q }) : find.by ? t('{name} has no cities here.', { name: find.by }) : t('Nobody has put a city here yet. When you share yours, you can be the first.'));
   const count = (icon: string, v: number, text: string) => (v ? `<span class="g-count" role="img" aria-label="${esc(text)}">${icon}${n(v)}</span>` : '');
+  const sharer = (c: SharedCity) => `<a class="g-by" href="${esc(mayorLink(c.by))}">${esc(t('Shared by {name}', { name: c.by }))}</a>`;
+  /** the top of a mayor's page */
+  const head = () => {
+    const fact = (k: string, v: number) => `<span>${esc(k)} <b>${n(v)}</b></span>`;
+    return `<div class="g-mayor">${face(find.by)}<div><h2 class="p-title" tabindex="-1">${esc(find.by)}</h2>${mayor ? `<div class="g-facts">${fact(t('Cities'), mayor.cities)}${mayor.population === null ? '' : fact(t('Population'), mayor.population)}${fact(t('Likes'), mayor.likes)}</div>` : ''}</div></div>`;
+  };
   const item = (c: SharedCity, report: boolean) => {
     const size = c.population !== null ? t('Population {n}', { n: n(c.population) }) : c.buildings !== null ? t('Buildings: {n}', { n: n(c.buildings) }) : '';
-    const facts = `<p><span>${esc(t('Shared by {name}', { name: c.by }))}</span>${size && `<span>${esc(size)}</span>`}${count(HEART, c.likes, t('Likes: {n}', { n: n(c.likes) }))}${count(BUBBLE, c.comments, t('Comments: {n}', { n: n(c.comments) }))}</p>`;
+    const facts = `<p>${find.by ? '' : sharer(c)}${size && `<span>${esc(size)}</span>`}${count(HEART, c.likes, t('Likes: {n}', { n: n(c.likes) }))}${count(BUBBLE, c.comments, t('Comments: {n}', { n: n(c.comments) }))}</p>`;
     return `<li><a href="/c/${esc(c.id)}"${c.id === d.current()?.id ? ' aria-current="true"' : ''}><span class="shared-shot">${c.picture ? `<img src="/city/picture/${esc(c.rev)}" width="1200" height="630" alt="" loading="lazy" decoding="async">` : ''}</span><b>${esc(c.name)}</b></a>
       ${report ? `<div>${facts}<button type="button" class="recent-models" data-report="${esc(c.id)}" aria-label="${esc(t('Report {city}', { city: c.name }))}">${esc(t('Report'))}</button></div>` : facts}</li>`;
   };
   const draw = () => {
     const all = d.isAll();
     list.innerHTML = (all ? cities : cities.slice(0, FEW)).map((c) => item(c, true)).join('');
+    const top = d.section.querySelector<HTMLElement>('.g-top')!;
+    d.section.classList.toggle('g-one', all && !!find.by); top.innerHTML = all && find.by ? `<a class="g-back" href="/gallery${esc(query(before))}">${BACK}${esc(t('Gallery'))}</a>${head()}` : '';
     d.section.hidden = !cities.length && !all; more.hidden = !all || next === null;
     note.hidden = !!cities.length; note.textContent = empty();
   };
   const load = async (from: number | null) => {
+    const mine = from === null ? ++turn : turn;
     try {
-      const r = await fetch('/city/gallery' + (from === null ? '' : `/${from}`));
+      const r = await fetch('/city/gallery' + (from === null ? '' : `/${from}`) + query(find));
       if (!r.ok) throw new Error(String(r.status));
-      const page = (await r.json()) as { cities: SharedCity[]; more: number | null };
+      const page = (await r.json()) as { cities: SharedCity[]; more: number | null; mayor?: Mayor | null };
+      if (mine !== turn) return;
+      if (from === null) mayor = page.mayor ?? null;
       // read anew, the pages loaded before stay behind the first: whoever comes back finds the place again
       const seen = from === null && page.more !== null ? cities.findIndex((c) => c.id === page.cities.at(-1)?.id) + 1 : 0, rest = seen ? cities.slice(seen) : [];
       cities = from === null ? [...page.cities, ...rest] : [...cities, ...page.cities]; if (!rest.length) next = page.more; trouble = false;
-    } catch (e) { trouble = true; throw e; } finally { draw(); }
+    } catch (e) { if (mine !== turn) return; trouble = true; throw e; } finally { if (mine === turn) draw(); }
   };
   /** the next page; the keyboard goes on where the new ones begin */
   const loadMore = async (button: HTMLButtonElement, redraw: () => Element) => {
@@ -66,6 +95,16 @@ export function gallery(d: GalleryDeps) {
     try { await load(next); redraw().children[at]?.querySelector('a')?.focus(); } catch { d.toast(empty()); }
     button.disabled = false;
   };
+  /** what is typed is looked for once the typing pauses */
+  const seek = (input: HTMLInputElement, now: boolean, then: () => void) => {
+    clearTimeout(timer);
+    timer = window.setTimeout(() => { const q = input.value.trim(); if (q === find.q && !find.by) return; narrow({ q, by: '' }); void load(null).catch(() => {}).then(() => { if (find.q === q) then(); }); }, now ? 0 : 350);
+  };
+  const onFind = (form: HTMLElement, then: () => void) => {
+    const input = form.querySelector('input')!;
+    form.oninput = () => seek(input, false, then); form.onsubmit = (e) => { e.preventDefault(); seek(input, true, then); };
+  };
+  onFind(d.section.querySelector<HTMLElement>('.g-find')!, () => { if (d.isAll()) history.replaceState(null, '', `/gallery${query(find)}${location.hash}`); });
   more.onclick = () => void loadMore(more, () => list);
 
   // ---------------------------------------------------------------- the panel beside the map
@@ -76,8 +115,8 @@ export function gallery(d: GalleryDeps) {
     if (listed()) scroll = at;
     const f = opening ? { buildings: null, population: null } : d.figures(), fact = (k: string, v: string | null) => (v ? `<span>${esc(k)} <b>${esc(v)}</b></span>` : '');
     const population = c.population ?? f.population, buildings = c.buildings ?? f.buildings;
-    d.panel(`<div class="g-view"><button type="button" class="link-btn g-back" data-g="list"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/></svg>${esc(t('Gallery'))}</button>
-      <div class="p-head"><div><h2 class="p-title">${esc(c.name)}</h2><div class="p-sub">${esc(t('Shared by {name}', { name: c.by }))}</div></div></div>
+    d.panel(`<div class="g-view"><button type="button" class="link-btn g-back" data-g="list">${BACK}${esc(find.by || t('Gallery'))}</button>
+      <div class="p-head"><div><h2 class="p-title">${esc(c.name)}</h2><div class="p-sub">${sharer(c)}</div></div></div>
       ${opening && c.picture ? `<span class="shared-shot"><img src="/city/picture/${esc(c.rev)}" width="1200" height="630" alt=""></span>` : ''}
       <div class="g-facts">${fact(t('Population'), population === null ? null : n(population))}${fact(t('Buildings'), buildings === null ? null : n(buildings))}${fact(t('Shared'), day(c.created))}${c.updated > c.created ? fact(t('Updated'), day(c.updated)) : ''}</div>
       <div data-g="talk"><div class="p-actions"><button type="button" class="pill" data-g="copy">${esc(t('Copy link'))}</button><button type="button" class="pill" data-g="report">${esc(own === c.id ? t('Manage') : t('Report'))}</button></div></div></div>`, () => about(c, opening), snap);
@@ -89,13 +128,23 @@ export function gallery(d: GalleryDeps) {
     d.body.querySelector<HTMLElement>('[data-g=list]')!.onclick = () => void browse();
   };
   const drawList = (snap?: 'half') => {
-    d.panel(`<div class="g-view"><div class="p-head"><div><h2 class="p-title" tabindex="-1">${esc(t('Gallery'))}</h2></div></div>
-      ${cities.length ? `<ul class="g-list">${cities.map((c) => item(c, false)).join('')}</ul>` : `<p class="p-note">${esc(empty())}</p><ul class="g-list"></ul>`}
-      ${next === null ? '' : `<div class="p-actions"><button type="button" class="pill" data-g="more">${esc(t('Show more'))}</button></div>`}</div>`, () => drawList(), snap);
-    const b = d.body.querySelector<HTMLButtonElement>('[data-g=more]');
-    if (b) b.onclick = () => void loadMore(b, () => { drawList(); return listed()!; });
+    d.panel(`<div class="g-view">${find.by ? `<button type="button" class="link-btn g-back" data-g="all">${BACK}${esc(t('Gallery'))}</button>${head()}` : `<div class="p-head"><div><h2 class="p-title" tabindex="-1">${esc(t('Gallery'))}</h2></div></div>
+      <form class="g-find" role="search"><input type="search" maxlength="60" autocomplete="off" spellcheck="false" enterkeyhint="search" value="${esc(find.q)}" placeholder="${esc(t('Search cities and mayors'))}" aria-label="${esc(t('Search cities and mayors'))}"></form>`}
+      <div class="g-found"></div></div>`, () => drawList(), snap);
+    fill();
+    const all = d.body.querySelector<HTMLElement>('[data-g=all]'), form = d.body.querySelector<HTMLElement>('.g-find');
+    if (all) all.onclick = () => void browse(before);
+    if (form) onFind(form, () => { if (form.isConnected) fill(); });
   };
-  const browse = async () => {
+  /** the cities under it: the field above stays, somebody may be typing in it */
+  const fill = () => {
+    d.body.querySelector('.g-found')!.innerHTML = `${cities.length ? `<ul class="g-list">${cities.map((c) => item(c, false)).join('')}</ul>` : `<p class="p-note">${esc(empty())}</p><ul class="g-list"></ul>`}
+      ${next === null ? '' : `<div class="p-actions"><button type="button" class="pill" data-g="more">${esc(t('Show more'))}</button></div>`}`;
+    const b = d.body.querySelector<HTMLButtonElement>('[data-g=more]');
+    if (b) b.onclick = () => void loadMore(b, () => { fill(); return listed()!; });
+  };
+  const browse = async (f = find) => {
+    narrow(f);
     if (!cities.length) await load(null).catch(() => {});
     drawList('half'); d.body.querySelector<HTMLElement>('.p-title')!.focus({ preventScroll: true });
     d.body.parentElement!.scrollTop = scroll;
@@ -109,11 +158,11 @@ export function gallery(d: GalleryDeps) {
     const to = el.closest('a')?.getAttribute('href');
     if (!to || !d.inPlace || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; // a new tab stays a new tab
     const c = cities.find((x) => to === `/c/${x.id}`);
-    if (c) { e.preventDefault(); d.open(c); } else if (to === '/gallery') { e.preventDefault(); d.all(); }
+    if (c) { e.preventDefault(); d.open(c); } else if (/^\/gallery(\?|$)/.test(to)) { e.preventDefault(); if (box === d.section) d.all(to); else void browse(findOf(to.slice('/gallery'.length))); }
   });
   return {
     /** the start page's or /gallery's, from the newest on; how many there are */
-    show: async () => { await load(null); return cities.length; },
+    show: async () => { narrow(d.isAll() ? findOf(location.search) : ALL); if (document.activeElement !== field) field.value = find.q; await load(null); return cities.length; },
     relang: draw,
     find: (id: string) => cities.find((c) => c.id === id),
     counted: (id: string, likes: number, comments: number, mine: boolean) => {

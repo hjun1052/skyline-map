@@ -2,8 +2,8 @@
 //   GET  /c/<id>             the map's page, with the city's name and picture for link previews
 //   GET  /city/of/<id>       { name, by, rev, size, … }
 //   GET  /city/file/<rev>, /city/picture/<rev>
-//   GET  /gallery            the same page, with the gallery alone
-//   GET  /city/gallery[/<n>] { cities, more }: a page of the gallery, `more` is the next one's <n>
+//   GET  /gallery[?q=…|?by=…]  the same page, with the gallery alone, or a mayor's cities
+//   GET  /city/gallery[/<n>][?q=<words>|?by=<nickname>]  { cities, more }: a page of the gallery, `more` is the next one's <n>; with `by` also { mayor }
 //   GET  /city/mine          the signed-in person's cities (for whoever runs the site also the reports, and what waits for the gallery)
 //   POST /city/save          a form: name, file, picture, gallery, buildings, population, and id to replace a city's file
 //   POST /city/news          { news }: what others did with the signed-in person's cities and comments; seen from then on
@@ -14,7 +14,7 @@
 import { signedClient } from './room-core';
 import { TOKEN_RE, cookie, hash } from './account-core';
 import { SESSION, allowed, fail, json, type AccountEnv } from './account';
-import { CITY, cityName, type City } from './city-core';
+import { CITY, cityName, type City, type Find } from './city-core';
 import type { Place } from './talk-core';
 
 export interface CityEnv extends AccountEnv { ASSETS: Fetcher }
@@ -29,6 +29,11 @@ const emptyShelf = (req: Request) => shelf()?.delete(new URL('/city/gallery', re
 /** sharing works only with accounts and a place for the files */
 const open = (env: AccountEnv): env is AccountEnv & { CITIES: R2Bucket } => !!env.GOOGLE_CLIENT_ID && !!env.CITIES;
 
+/** what the gallery is narrowed to; null: too long to be anything */
+const findOf = (url: URL): Find | null => {
+  const q = url.searchParams.get('q')?.trim() ?? '', by = url.searchParams.get('by')?.trim() ?? '';
+  return q.length > CITY.find || by.length > CITY.find ? null : by ? { by } : q ? { q } : {};
+};
 const METHOD = new Map([['of', 'GET'], ['file', 'GET'], ['picture', 'GET'], ['gallery', 'GET'], ['mine', 'GET'], ['news', 'POST'], ['talk', 'GET'], ['like', 'POST'], ['say', 'POST'], ['comments', 'POST'], ['save', 'POST'], ['list', 'POST'], ['rename', 'POST'], ['delete', 'POST'], ['settle', 'POST'], ['block', 'POST'], ['report', 'POST']]);
 
 export async function city(req: Request, env: CityEnv, url: URL): Promise<Response> {
@@ -61,9 +66,10 @@ async function answer(req: Request, env: CityEnv, url: URL): Promise<Response> {
     return c ? json(c) : fail(404, 'not-found');
   }
   if (what === 'gallery') {
-    if (arg !== undefined && !/^\d{1,15}$/.test(arg)) return fail(404, 'not-found');
-    const first = arg === undefined ? shelf() : undefined, at = `${url.origin}/city/gallery`, kept = await first?.match(at);
-    const text = kept ? await kept.text() : JSON.stringify(await store(env).gallery(arg === undefined ? null : +arg)), headers = { 'Content-Type': 'application/json' };
+    const find = findOf(url);
+    if (!find || (arg !== undefined && !/^\d{1,15}$/.test(arg))) return fail(404, 'not-found');
+    const first = arg === undefined && !find.q && !find.by ? shelf() : undefined, at = `${url.origin}/city/gallery`, kept = await first?.match(at);
+    const text = kept ? await kept.text() : JSON.stringify(await store(env).gallery(arg === undefined ? null : +arg, find)), headers = { 'Content-Type': 'application/json' };
     if (first && !kept) await first.put(at, new Response(text, { headers: { ...headers, 'Cache-Control': 'public, max-age=60' } }));
     return new Response(text, { headers: { ...headers, 'Cache-Control': 'private, max-age=60' } });
   }
@@ -166,6 +172,18 @@ const guarded = (html: string, status: number) => new Response(html, { status, h
 /** The gallery on a page of its own. From here cities open in place, so it comes with the same rules as they do. */
 export async function galleryPage(req: Request, env: CityEnv, url: URL): Promise<Response> {
   if (!open(env) || req.method !== 'GET') return env.ASSETS.fetch(req);
-  const at = `${url.origin}/gallery`;
+  const at = `${url.origin}/gallery`, by = findOf(url)?.by;
+  if (by) {
+    // a mayor's cities: named in the preview of the link, and left out of search engines, as the cities are
+    let g: Awaited<ReturnType<ReturnType<typeof store>['gallery']>> | null = null;
+    try { if (await allowed(req, env, 'view:')) g = await store(env).gallery(null, { by }); } catch (e) { console.error('mayor page', e); }
+    let html = (await index(env, url)).replace(/<link rel="canonical"[^>]*>/, '<meta name="robots" content="noindex">');
+    if (g?.mayor) {
+      html = pageAbout(html, `${g.mayor.name} · Skyline Map`, `Cities: Skylines cities by ${g.mayor.name}, on interactive maps in your browser.`, `${at}?by=${encodeURIComponent(g.mayor.name)}`);
+      const c = g.cities.find((x) => x.picture);
+      if (c) { html = setMeta(html, 'og:image:alt', c.name); for (const p of ['og:image', 'twitter:image']) html = setMeta(html, p, `${url.origin}/city/picture/${c.rev}`); }
+    }
+    return guarded(html, 200);
+  }
   return guarded(pageAbout(await index(env, url), 'Gallery of Cities: Skylines cities · Skyline Map', 'Cities: Skylines cities by their mayors, on interactive maps in your browser.', at).replace(/(<link rel="canonical" href=")[^"]*/, (_, a: string) => a + at), 200);
 }

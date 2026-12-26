@@ -6,7 +6,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { clientOf, networkOf } from './room-core';
 import { AccountStore, GOOGLE, SESSION_MS, TOKEN_RE, cookie, hash, random, signInUrl, verifyIdToken, type Jwk, type NameResult } from './account-core';
-import { CityStore, type About, type City, type Report, type StartResult } from './city-core';
+import { CityStore, type About, type City, type Report, type StartResult, type Find } from './city-core';
 import type { CommentReport, Place, SayResult, Talk, News } from './talk-core';
 
 export interface AccountEnv {
@@ -74,7 +74,7 @@ export class Accounts extends DurableObject<AccountEnv> {
   setTalk(session: string, id: string, on: boolean) { const me = this.who(session); return !me ? 'signed-out' : this.cities.setTalk(me.id, id, on) ? 'ok' : 'not-found'; }
   unsay(session: string, comment: number) { const me = this.who(session); return !me ? 'signed-out' : this.cities.talk.unsay(me.id === this.env.ADMIN ? null : me.id, comment) ? 'ok' : 'not-found'; }
 
-  gallery(before: number | null) { return this.cities.gallery(before); }
+  gallery(before: number | null, find: Find = {}) { return this.cities.gallery(before, find); }
   list(session: string, id: string, on: boolean) {
     const me = this.who(session);
     return !me ? 'signed-out' : this.cities.list(me.id === this.env.ADMIN && !on ? null : me.id, id, on) ? 'ok' : 'not-found';

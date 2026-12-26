@@ -1,6 +1,7 @@
 // The account dialog: sign in with Google, choose a nickname, sign out, delete the account. The server is worker/account.ts.
 // Loaded only when the menu is opened, and only in a build with VITE_ACCOUNTS=1.
 import { t } from './i18n';
+import { mayorLink } from './gallery';
 
 export type Me = { signedIn: false } | { signedIn: true; name: string | null; /** new notifications */ news?: number; /** what waits for whoever runs the site */ todo?: number };
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -44,7 +45,7 @@ export function openAccount(changed: (me: Me) => void, closed?: () => void) {
         <button class="pill primary">${esc(t('Save'))}</button></form>
         <p class="rp-note">${esc(t('2 to 20 letters or numbers. Everyone can see it, so don\'t use your real name if you don\'t want to.'))}</p>`,
       `<button type="button" class="pill danger" data-ac="ask">${esc(t('Delete account'))}</button><button type="button" class="pill" data-ac="logout">${esc(t('Sign out'))}</button>`);
-    if (me.name) dlg.querySelector('form')!.insertAdjacentHTML('beforebegin', `<button type="button" class="pill" data-ac="cities">${esc(t('Your cities'))}</button>`);
+    if (me.name) dlg.querySelector('form')!.insertAdjacentHTML('beforebegin', `<button type="button" class="pill" data-ac="cities">${esc(t('Your cities'))}</button> <a class="pill" href="${esc(mayorLink(me.name))}" target="_blank" rel="noopener">${esc(t('Your page'))}</a>`);
     else dlg.querySelector('input')!.focus();
   };
   const load = async () => { try { render(await whoAmI()); } catch (e) { if (!dlg.querySelector('h2')) show(t('Your account'), ''); trouble(Number((e as Error).message)); } };
