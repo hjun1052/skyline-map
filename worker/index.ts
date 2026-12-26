@@ -1,7 +1,7 @@
 // Skyline Atlas worker: serves the static app as before, and runs the Send to Phone relay at /relay/<room>.
 // Deployed only with wrangler.relay.jsonc (the default wrangler.jsonc is static assets only, so the relay stays off in
-// production until it is deliberately switched on). Only /relay/*, /account/* (account.ts), /city/*, /c/* and /gallery (city.ts) reach this code (`run_worker_first`); every other
-// request is a static asset, which is free and never invokes the worker. The relay forwards end-to-end encrypted messages between a desktop and a phone
+// production until it is deliberately switched on). Only /relay/*, /account/* (account.ts), /city/*, /c/*, /gallery (city.ts), and for the old address the other pages (/blog/*, /showcase, /privacy)
+// reach this code (`run_worker_first`); every other request is a static asset, which is free and never invokes the worker. The relay forwards end-to-end encrypted messages between a desktop and a phone
 // and stores nothing but a room's timestamps and byte count (see room-core.ts and docs/send-to-phone-feasibility.md).
 import { DurableObject } from 'cloudflare:workers';
 import { account } from './account';
@@ -39,9 +39,9 @@ function refuse(error: RoomError): Response {
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
-    // the address the site had before: links to shared cities go on to the new one. Its start page, a static file, does so itself (src/main.ts)
-    const link = url.pathname.startsWith('/c/') || url.pathname === '/gallery';
-    if (link && url.hostname === 'skyline.codz.me') return Response.redirect(`https://skylinemap.app${url.pathname}${url.search}`, 301);
+    // the address the site had before: every page goes on to the new one, which is also how search engines learn of it. Only its start page, a static file, does so itself (src/main.ts)
+    const page = /^\/(c\/|blog\/|(gallery|showcase|privacy)$)/.test(url.pathname);
+    if (page && url.hostname === 'skyline.codz.me') return Response.redirect(`https://skylinemap.app${url.pathname}${url.search}`, 301);
     if (url.pathname.startsWith('/account/')) return account(req, env, url);
     if (url.pathname.startsWith('/city/')) return city(req, env, url);
     if (url.pathname.startsWith('/c/')) return cityLink(req, env, url);
