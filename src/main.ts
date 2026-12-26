@@ -627,10 +627,12 @@ const accountLabel = (now: Me | null) => {
   $('newsStart').hidden = !signed;
   for (const b of [btns[1], $('newsStart')]) if (news) b.dataset.news = String(news); else delete b.dataset.news;
 };
+/** whose cities are shown. It may change in another tab */
+const who = (m: Me | null) => (m?.signedIn ? m.name : null);
 function askMe(every = 60_000) {
   if (!ACCOUNTS || (meAsked && Date.now() - meAsked < every)) return;
   meAsked = Date.now();
-  accountUi().then((m) => m.whoAmI()).then((now) => { const news = !me && now.signedIn; accountLabel(now); if (news) void renderMine(); }).catch(() => { meAsked = 0; accountLabel(me); });
+  accountUi().then((m) => m.whoAmI()).then((now) => { const other = who(now) !== who(me); accountLabel(now); if (other) void renderMine(); }).catch(() => { meAsked = 0; accountLabel(me); });
 }
 if (signedHere()) askMe(); else accountLabel(null);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && signedHere()) askMe(300_000); });
