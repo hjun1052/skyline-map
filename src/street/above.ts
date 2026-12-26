@@ -31,7 +31,8 @@ export class Above extends Street {
   override async open(): Promise<boolean> { await this.city.open(true); return true; }
   override setHour(h: number) { this.sky.visible = true; super.setHour(h); this.sky.visible = false; this.scene.fog = null; this.night = shared.night.value; this.renderer.toneMappingExposure *= 1 + 1.6 * this.night; /* a longer look at the dark */
     // through all that air the sun is what counts: deep shadows, only a little blue
-    const day = 1 - this.night; for (const c of this.dome) c.lerp(new T.Color(1, 1, 1).multiplyScalar(0.21 * c.r + 0.72 * c.g + 0.07 * c.b), 0.6 * day).multiplyScalar(1 - 0.25 * day); this.sunlight.color.lerp(new T.Color(1, 0.89, 0.74), day); this.renderer.toneMappingExposure *= 1 - 0.18 * day; }
+    // the few lights a picture has stand for four places of the sky each: whether one of them happens to be a cloud must not make all of it darker
+    const day = 1 - this.night; this.dome = this.dome.map((_, i, all) => all.slice(i - i % 4, i - i % 4 + 4).reduce((sum, c) => sum.add(c), new T.Color(0, 0, 0)).multiplyScalar(1 / 4)); for (const c of this.dome) c.lerp(new T.Color(1, 1, 1).multiplyScalar(0.21 * c.r + 0.72 * c.g + 0.07 * c.b), 0.6 * day).multiplyScalar(1 - 0.44 * day); this.sunlight.color.lerp(new T.Color(1, 0.89, 0.74), day); this.renderer.toneMappingExposure *= 1 - 0.18 * day; }
 
   /** The square whose south-west corner is x0, z0, `size` metres wide, as four pictures of half its px by px pixels each: north-west, north-east,
    * south-west, south-east. All at once takes half as long as one after the other. `rest` is awaited between the steps: the map goes first. Null when

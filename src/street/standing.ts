@@ -88,7 +88,7 @@ export class Standing implements CustomLayerInterface {
     const { camera: c, map } = this, { width: w, height: h } = map.getCanvas();
     if (map.getZoom() < FROM) { this.boxes(new Set()); return; }
     if (!this.renderer) this.open(gl);
-    const r = this.renderer!, { city } = this, f = city.flat!, was = shared.night.value, lamps = shared.lampCount.value;
+    const r = this.renderer!, { city } = this, f = city.flat!, was = shared.night.value, lamps = shared.lampCount.value, open = shared.open.value;
     r.resetState();
     if (this.fresh) this.light();
     // the map's camera as one in metres, so that shine and distance come out right
@@ -99,13 +99,13 @@ export class Standing implements CustomLayerInterface {
     c.projectionMatrixInverse.copy(c.projectionMatrix).invert(); c.matrixWorld.copy(c.matrixWorldInverse).invert();
     const eye = new T.Vector3().setFromMatrixPosition(c.matrixWorld), { lng, lat } = map.getCenter(), [x, z] = fromLngLat(lng, lat), now = performance.now(), view = c.matrixWorldInverse.elements.join();
     f.at.set(x, f.lift?.(x, z) ?? 0, -z); f.pixel = a.fov / h; f.reach = this.reach();
-    shared.night.value = this.night; shared.lampCount.value = 0; // the street view and the pictures have an hour of their own
+    shared.night.value = this.night; shared.lampCount.value = 0; shared.open.value = 0; // the street view and the pictures have an hour of their own
     if (view !== this.seen) { this.seen = view; this.still = now + 150; }
     if (city.onMap(eye)) { this.boxes(city.shown); this.late = true; }
     // Drawing all the shadows takes longer than everything else together. They wait until the map stands still, unless one leaves the part that has them
     if (!this.shade || this.late && (now > this.still || this.shade.at.distanceTo(f.at) > 0.5 * this.shade.reach)) this.shadows(f.at, f.reach);
     r.setViewport(0, 0, w / r.getPixelRatio(), h / r.getPixelRatio()); r.render(this.scene, c); r.resetState();
-    shared.night.value = was; shared.lampCount.value = lamps;
+    shared.night.value = was; shared.lampCount.value = lamps; shared.open.value = open;
   }
   private shadows(at: T.Vector3, reach: number) {
     const g = reach + 150, { sun } = this, k = sun.shadow.camera;

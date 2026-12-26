@@ -50,12 +50,12 @@
   "type": "module",
   "dependencies": {
     "maplibre-gl": "^6.23.1",
-    "three": "^0.187.0",
+    "three": "^0.188.0",
     "uqr": "0.1.3"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
-    "@types/three": "^0.187.0",
+    "@types/three": "^0.188.0",
     "pretendard": "^1.3.9",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2",

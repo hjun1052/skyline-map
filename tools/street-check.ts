@@ -13,8 +13,9 @@ import { City, type CityScene } from '../src/street/city.ts';
 import { diskOf, findIn, pickFrom, saveOf } from '../src/street/folder.ts';
 import { forgetGame, keepCity, keptData, lacking, needed, packed, partsOf, placesIn, unzip, zip } from '../src/street/keep.ts';
 import { levelled, rawHeight, waterLevel, type Terrain } from '../src/street/ground.ts';
-import { ShaderChunk } from 'three';
-import { geometry, sunAt, wholeBlocks } from '../src/street/materials.ts';
+import { ShaderChunk, ShaderLib } from 'three';
+import { Sky } from 'three/addons/objects/Sky.js';
+import { geometry, material, skyCode, sunAt, wholeBlocks } from '../src/street/materials.ts';
 import { Dice } from '../src/street/place.ts';
 import { at, passes, Roads, type V3 } from '../src/street/roads.ts';
 import { around, mark, next, square, within, WIDE, PHOTO, type Tile } from '../src/street/satellite.ts';
@@ -277,6 +278,15 @@ assert.ok(parts(track('Metro Track Ground')!).segments.includes('Ground_Fence') 
   assert.ok(top > 20); assert.ok(Math.abs(c.sunk(0, 20, 0) - (20 - top)) < 1e-6); assert.equal(c.sunk(0, top + 9, 0), 0, 'a deck over the water stands on it');
   c.flat = { lift: () => 7 }; assert.equal(c.sunk(0, top + 9, 0), 7);
   const noon = sunAt(12), night = sunAt(0); assert.ok(Math.abs(noon.dir.x) < 1e-9 && noon.dir.y > 0.8 && noon.to === noon.dir && noon.night === 0); assert.ok(night.low && night.to.y > 0 && night.night === 1); assert.ok(sunAt(8).dir.x > 0 && sunAt(16).dir.x < 0);
+}
+
+// ---- the parts of three's shaders that are changed are still there (`swap` throws when one isn't), and the light of the sky reaches the materials
+{
+  assert.ok(skyCode(new Sky().material.fragmentShader).includes('smoothstep(.993'));
+  assert.ok(ShaderChunk.lights_fragment_begin.includes('open * fromSky(transformNormalByInverseViewMatrix(geometryNormal, viewMatrix))'));
+  const tree = { uniforms: {} as Record<string, unknown>, vertexShader: ShaderLib.physical.vertexShader, fragmentShader: ShaderLib.physical.fragmentShader };
+  material('tree', {}, {} as never, [1, 1, 1], 'grass', 0).onBeforeCompile(tree as never, null as never);
+  assert.ok(tree.fragmentShader.includes('fromSky(vec3(0., 1., 0.))')); assert.ok('open' in tree.uniforms && 'skyLight' in tree.uniforms);
 }
 
 console.log('street checks passed');

@@ -3,7 +3,7 @@ import * as T from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { SunLight } from 'three/addons/lights/SunLight.js';
 import { City, type CityScene, LEAVES } from './city';
-import { shared, sunAt, wear } from './materials';
+import { shared, skyCode, sunAt, wear } from './materials';
 import { Post, spread } from './post';
 import { Glide, wrap, type Exit, type Leg, type Spot } from './streets';
 
@@ -36,7 +36,7 @@ export class Street {
   readonly canvas = document.createElement('canvas');
   readonly renderer: T.WebGLRenderer; readonly scene = new T.Scene(); readonly camera = new T.PerspectiveCamera(65, 1, 0.2, 9000);
   readonly city: City;
-  protected post = new Post(); protected sky = new Sky(); protected sun = new SunLight(0xffffff, 3); private fill = new T.HemisphereLight(0xdce4ee, 0x968c7c, 1); private glow = new T.LightProbe(); private env: T.PMREMGenerator; private envMap: T.WebGLRenderTarget | null = null;
+  protected post = new Post(); protected sky = new Sky(); protected sun = new SunLight(0xffffff, 3); private fill = new T.HemisphereLight(0xdce4ee, 0x968c7c, 1); private env: T.PMREMGenerator; private envMap: T.WebGLRenderTarget | null = null;
   heading: number; pitch: number; hour = 15;
   readonly pos = new T.Vector3(); readonly keys = new Set<string>(); private last = 0; private frame = 0; private size = new ResizeObserver(() => this.resize());
   /** where on which street one stands, or is on the way to */
@@ -46,7 +46,7 @@ export class Street {
   private glide = new Glide(); private fastest = 14; private along: number | null = null; private legs: Leg[] = []; private jump = new T.Vector3(); private ease = 0;
   private arrows = new T.Group(); private ring = mark(flat(new T.RingGeometry(0.75, 1.15, 40)), 0.75); private exits: Exit[] = [];
   private shaded = ''; private shade = 0; private toSun = new T.Vector3(); protected sunlight = { color: new T.Color(), intensity: 0 }; protected dome: T.Color[] = []; private ambient = 1;
-  private cube = new T.CubeCamera(0.5, 3000, new T.WebGLCubeRenderTarget(512, { type: T.HalfFloatType })); private seen = new T.Vector3(NaN); private face = 0;
+  private round = new T.WebGLCubeRenderTarget(512, { type: T.HalfFloatType }); private cube = new T.CubeCamera(0.5, 3000, this.round); private seen = new T.Vector3(NaN); private face = 0;
   private over = new T.Scene(); private shown = ''; private scale = 1; private times: number[] = []; private slow = Infinity;
   constructor(private host: HTMLElement, readonly scenery: CityScene, place: Place, progress: () => void, private moved: () => void = () => {}) {
     this.renderer = new T.WebGLRenderer({ canvas: this.canvas, antialias: true, powerPreference: 'high-performance' });
@@ -56,18 +56,10 @@ export class Street {
     this.city = new City(scenery, r, progress);
     this.env = new T.PMREMGenerator(r); this.camera.layers.enable(LEAVES); wear(r);
     this.sky.scale.setScalar(8000);
-    // the sky model is black without a sun: a blue hour, then stars
-    this.sky.material.fragmentShader = this.sky.material.fragmentShader.replace('i < 4;', 'i < 8;').replace('amplitude *= 0.5;', 'amplitude *= 0.56;')
-      .replace('cloudColor *= max( dayFactor, 0.03 );', 'cloudColor = mix( vec3( dot( cloudColor, vec3( .33 ) ) ), cloudColor, .3 ) * max( dayFactor, 0.03 );')
-      .replace('gl_FragColor = vec4( texColor, 1.0 );', `
-      float up = max(direction.y, 0.), dusk = smoothstep(.12, -.12, vSunDirection.y), late = smoothstep(-.05, -.3, vSunDirection.y);
-      vec3 blue = mix(vec3(.16, .2, .32), vec3(.012, .024, .07), pow(up, .45)), glow = vec3(.75, .3, .1) * pow(1. - up, 9.) * max(0., dot(normalize(direction.xz), normalize(vSunDirection.xz + 1e-4)) * .5 + .5);
-      vec3 q = floor(direction * 160.), off = fract(direction * 160.) - .5; float star = fract(sin(dot(q, vec3(12.99, 78.23, 37.72))) * 43758.55);
-      texColor += dusk * (blue * mix(1., .16, late) + glow * (1. - late)) + late * smoothstep(.993, 1., star) * smoothstep(.22, .05, length(off)) * smoothstep(.02, .3, up) * 1.4;
-      gl_FragColor = vec4( texColor, 1.0 );`);
+    this.sky.material.fragmentShader = skyCode(this.sky.material.fragmentShader);
     const cast = this.sun.shadow; this.sun.castShadow = true; cast.mapSize.set(2048, 2048); cast.camera.near = 1; cast.camera.far = 260; cast.bias = -0.0004; cast.normalBias = 0.03;
     this.sky.renderOrder = 9000;
-    this.scene.add(this.sky, this.fill, this.glow, this.sun, this.city.group);
+    this.scene.add(this.sky, this.fill, this.sun, this.city.group);
     this.heading = place.heading; this.pitch = place.pitch ?? 0;
     this.pos.set(place.x, 0, -place.z);
     this.setHour(place.hour ?? 15);
@@ -91,14 +83,14 @@ export class Street {
     this.spot = spot; this.heading = exit.heading; this.pos.set(x, y, -z);
     return true;
   }
-  close() { cancelAnimationFrame(this.frame); this.frame = -1; this.size.disconnect(); this.city.close(); this.envMap?.dispose(); this.env.dispose(); this.cube.renderTarget.dispose(); this.post.dispose(); this.renderer.dispose(); this.canvas.remove(); }
+  close() { cancelAnimationFrame(this.frame); this.frame = -1; this.size.disconnect(); this.city.close(); this.envMap?.dispose(); this.env.dispose(); this.round.dispose(); this.sky.dispose(); this.post.dispose(); this.renderer.dispose(); this.canvas.remove(); }
   private resize() { const { clientWidth: w, clientHeight: h } = this.host; if (!w || !h) return; this.renderer.setSize(w, h, false); const k = this.scale * Math.min(1, DENSE / this.renderer.getPixelRatio()); this.post.resize(Math.round(this.canvas.width * k), Math.round(this.canvas.height * k), this.canvas.width, this.canvas.height); this.shown = ''; this.camera.aspect = w / h; this.camera.fov = w < h ? 80 : 65; this.camera.updateProjectionMatrix(); }
 
   setHour(h: number) {
     this.hour = h; this.post.forget();
     const { dir, low, warm, to, color, night } = sunAt(h), day = T.MathUtils.smoothstep(dir.y, -0.08, 0.25);
     const u = this.sky.material.uniforms;
-    u.turbidity.value = 4; u.rayleigh.value = 1.4 + (1 - day) * 1.6; u.mieCoefficient.value = 0.004; u.mieDirectionalG.value = 0.8; u.sunPosition.value.copy(dir); if (u.cloudCoverage) u.cloudCoverage.value = 0.42;
+    u.rayleigh.value = 1.4 + (1 - day) * 1.6; u.mieCoefficient.value = 0.008; u.mieDirectionalG.value = 0.8; u.sunPosition.value.copy(dir); u.cloudCoverage.value = 0.38; u.cloudScale.value = 0.0004;
     this.toSun.copy(to); this.sun.position.copy(this.toSun).multiplyScalar(100);
     this.sun.color.copy(color);
     this.sun.intensity = low ? 0.45 : 0.8 + 4 * warm;
@@ -121,8 +113,8 @@ export class Street {
     // a camera's white balance takes half the blue out of the shade
     this.dome = DOME.map((_, i) => { const c = [0, 1, 2].map((k) => Math.min(6, cs[4 * i + k])), g = 0.21 * c[0] + 0.72 * c[1] + 0.07 * c[2]; return new T.Color(...c.map((v) => v * 0.45 + g * 0.55) as [number, number, number]); });
     // the same light all at once: what falls on a surface facing any way
-    const sh = this.glow.sh.zero(), band = new Array<number>(9);
-    DOME.forEach((d, i) => { T.SphericalHarmonics3.getBasisAt(d, band); band.forEach((b, k) => sh.coefficients[k].addScaledVector(v3.setFromColor(this.dome[i]), b * SKY * 2 * Math.PI / DOME.length)); });
+    const sh = shared.skyLight.value.map((v) => v.setScalar(0)), band = new Array<number>(9);
+    DOME.forEach((d, i) => { T.SphericalHarmonics3.getBasisAt(d, band); band.forEach((b, k) => sh[k].addScaledVector(v3.setFromColor(this.dome[i]), b * SKY * 2 * Math.PI / DOME.length)); });
     eye.lookAt(-dir.x, 0.045, -dir.z); this.renderer.setRenderTarget(rt); this.renderer.render(sky, eye); this.renderer.readRenderTargetPixels(rt, 0, 0, 16, 1, px); this.renderer.setRenderTarget(null); rt.dispose(); this.scene.add(this.sky);
     const mean = [0, 1, 2].map((c) => { let n = 0; for (let i = 0; i < 16; i++) n += px[4 * i + c] / 16; return n; }), haze = new T.Color(mean[0], mean[1], mean[2]).multiplyScalar(0.9);
     this.scene.fog = new T.FogExp2(haze, 0.0004);
@@ -134,7 +126,7 @@ export class Street {
   protected lamp(n: number) {
     const { sun, fill, toSun, sunlight } = this, m = n - 1, k = m - 1 - Math.floor(m / 4);
     fill.intensity = this.ambient; fill.color.setHex(0xdce4ee).multiplyScalar(0.22); fill.groundColor.setHex(0x968c7c).multiplyScalar(0.8);
-    this.glow.intensity = n ? 0 : OPEN; shared.glint.value = n && m % 4 ? 0 : 1;
+    shared.open.value = n ? 0 : OPEN; shared.glint.value = n && m % 4 ? 0 : 1;
     if (!n || m % 4 === 0) {
       if (n) sun.position.set(1, 0, 0).applyAxisAngle(UP, m * 2.4).multiplyScalar(Math.sqrt(spread(m / 4 + 1, 2)) * 0.9).addScaledVector(toSun, 100); else sun.position.copy(toSun).multiplyScalar(100);
       sun.color.copy(sunlight.color); sun.intensity = sunlight.intensity * (n ? 4 : 1);
@@ -151,10 +143,10 @@ export class Street {
     cube.position.copy(camera.position); cube.updateMatrixWorld();
     // without the sun itself: its glint on a window comes from the light
     const disc = this.sky.material.uniforms.showSunDisc; disc.value = 0;
-    r.shadowMap.needsUpdate = true; r.setRenderTarget(cube.renderTarget, this.face); r.render(this.scene, cube.children[this.face] as T.Camera); r.setRenderTarget(null); disc.value = 1;
+    r.shadowMap.needsUpdate = true; r.setRenderTarget(this.round, this.face); r.render(this.scene, cube.children[this.face] as T.Camera); r.setRenderTarget(null); disc.value = 1;
     if (++this.face < 6) return true;
     this.face = 0; this.seen.copy(camera.position);
-    this.envMap?.dispose(); this.envMap = this.env.fromCubemap(cube.renderTarget.texture); this.scene.environment = this.envMap.texture;
+    this.envMap?.dispose(); this.envMap = this.env.fromCubemap(this.round.texture); this.scene.environment = this.envMap.texture;
     return true;
   }
 
