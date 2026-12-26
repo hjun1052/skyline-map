@@ -6,15 +6,17 @@ import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { folders } from './steam.js';
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), sample = fs.readFileSync('../public/samples/seorang.cslmap.gz');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), sample = gunzipSync(fs.readFileSync('../public/samples/seorang.cslmap.gz')).toString();
+const city = (name, date) => gzipSync(sample.replace(/<City>[^<]*/, `<City>${name}`).replace(/<Generated>[^<]*/, `<Generated>${date}`));
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'skyline-desktop-')), steam = path.join(tmp, 'Steam'), other = path.join(tmp, 'Games "2"'.replaceAll('"', process.platform === 'win32' ? '' : '"')), own = path.join(tmp, 'own');
 const put = (file, data = 'x') => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, data); };
 // the game is in a second library, as on another disk
 put(path.join(steam, 'steamapps', 'libraryfolders.vdf'), `"libraryfolders"\n{\n"0"\n{\n"path"\t\t${JSON.stringify(steam)}\n}\n"1"\n{\n"path"\t\t${JSON.stringify(other)}\n}\n}\n`);
 const game = path.join(other, 'steamapps', 'common', 'Cities_Skylines'), maps = path.join(game, 'CSLMapView');
-put(path.join(maps, 'Port Haven-20260101-101500.cslmap.gz'), sample); put(path.join(game, 'Cities.exe')); put(path.join(steam, 'steamapps', 'common', 'Another Game', 'data.bin'));
+put(path.join(maps, 'Port Haven-20251201-101500.cslmap.gz'), city('Port Haven', '12/1/2025 10:15:00 AM')); put(path.join(maps, 'Port Haven-20260101-101500.cslmap.gz'), city('Port Haven', '1/1/2026 10:15:00 AM')); put(path.join(game, 'Cities.exe')); put(path.join(steam, 'steamapps', 'common', 'Another Game', 'data.bin'));
 put(path.join(other, 'steamapps', 'workshop', 'content', '255710', '123', 'a.crp')); put(path.join(own, 'Saves', 'a.crp'));
 assert.deepEqual(folders(steam, own), { game, fresh: [maps, path.join(own, 'Saves')], all: [game, path.join(other, 'steamapps', 'workshop', 'content', '255710'), path.join(own, 'Saves')] });
 assert.deepEqual(folders(path.join(tmp, 'none'), path.join(tmp, 'none')), { game: undefined, fresh: [], all: [] });
@@ -38,11 +40,13 @@ try {
   const until = async (what, fn, ms = 40000) => { for (const t = Date.now(); Date.now() - t < ms; await sleep(200)) if (await run(fn).catch(() => false)) { console.log(`ok   ${what}`); return; } throw new Error(`${what}: ${await run(() => document.querySelector('#mineList')?.innerText ?? location.href)}`); };
   await until('the city of the folder is there by itself', () => [...document.querySelectorAll('#mineList [data-found] b')].map((x) => x.textContent).join() === 'Port Haven');
   assert(await run(() => scrollY === 0 && !document.querySelector('dialog[open]') && typeof require === 'undefined'), 'nothing asks, and the page has no powers');
-  put(path.join(maps, '서랑시-20260102-101500.cslmap.gz'), sample);
+  put(path.join(maps, '서랑시-20260102-101500.cslmap.gz'), city('서랑시', '1/2/2026 10:15:00 AM'));
   await until('a new export shows up', () => [...document.querySelectorAll('#mineList [data-found] b')].map((x) => x.textContent.normalize('NFC')).sort().join() === 'Port Haven,서랑시');
   await until('a city gets its picture', () => document.querySelectorAll('#mineList [data-found] img').length === 2, 60000);
-  await run(() => document.querySelector('#mineList [data-found]').click());
+  await run(() => [...document.querySelectorAll('#mineList [data-found]')].find((x) => x.textContent.includes('Port Haven')).click());
   await until('a city opens', () => document.querySelector('#welcome').hidden && !document.querySelector('#topbar').hidden);
+  await run(() => document.querySelector('#timelapseBtn').click());
+  await until('its time-lapse has the older export and plays', () => document.querySelector('#timelapse .tl-range')?.max === '1');
   console.log('desktop checks passed');
 } catch (e) { failed = e; } finally {
   clearTimeout(limit); proc.kill(); await sleep(1500);

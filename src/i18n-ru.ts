@@ -158,7 +158,6 @@ export const RU: Record<string, string> = {
   "City time-lapse": "Тайм-лапс города",
   "Watch {city} grow. Pick older exports of this city: the more saves, the smoother the time-lapse.": "Посмотрите, как {city} растет. Выберите более ранние данные экспорта этого города: чем больше сохранений, тем более гладким будет тайм-лапс.",
   "Choose older exports": "Выбрать ранние данные",
-  "Use {n} saves from the export folder": "Использовать {n} сохранение(ий) из папки экспорта",
   "Tip: turn on timestamps in the CSLMapView settings so every export is kept.": "Подсказка: включите отметки времени в настройках CSL Map View чтобы сохранялись предыдущие данные экспорта",
   "Export {i} of {n}": "Точка экспорта: {n} из {i}",
   "Pause": "Пауза",

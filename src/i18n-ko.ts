@@ -158,7 +158,6 @@ export const KO: Record<string, string> = {
   "City time-lapse": "도시 타임랩스",
   "Watch {city} grow. Pick older exports of this city: the more saves, the smoother the time-lapse.": "{city}이(가) 자라는 모습을 보세요. 이 도시의 예전 내보내기 파일을 고르세요. 저장이 많을수록 타임랩스가 부드러워집니다.",
   "Choose older exports": "예전 내보내기 파일 고르기",
-  "Use {n} saves from the export folder": "내보내기 폴더의 저장 {n}개 사용",
   "Tip: turn on timestamps in the CSLMapView settings so every export is kept.": "팁: CSLMapView 설정에서 파일 이름에 시간을 넣도록 켜면 내보낼 때마다 파일이 남습니다.",
   "Export {i} of {n}": "{n}개 중 {i}번째 내보내기",
   "Pause": "일시정지",

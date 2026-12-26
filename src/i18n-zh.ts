@@ -148,7 +148,6 @@ export const ZH: Record<string, string> = {
   "City time-lapse": "城市延时回放",
   "Watch {city} grow. Pick older exports of this city: the more saves, the smoother the time-lapse.": "看看{city}是如何发展的。选择这座城市早期的导出文件，存档越多，回放越流畅。",
   "Choose older exports": "选择早期导出文件",
-  "Use {n} saves from the export folder": "使用导出文件夹中的 {n} 个存档",
   "Tip: turn on timestamps in the CSLMapView settings so every export is kept.": "提示：在 CSLMapView 设置中开启时间戳，即可保留每次导出的文件。",
   "Export {i} of {n}": "第 {i} 个导出文件，共 {n} 个",
   "Pause": "暂停",

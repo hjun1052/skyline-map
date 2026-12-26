@@ -381,7 +381,7 @@ function cityTexts(city: BuiltCity) {
 
 // ------------------------------------------------------------------ welcome screen
 /** the exports on this computer, newest first, by city: cards among one's own cities. Those in the folder that is open, and the ones kept from it */
-interface Export { file: string; mtime: number; open: () => void }
+interface Export { file: string; mtime: number; open: () => void; get?: () => Promise<ArrayBuffer> }
 interface Found { name: string; maps: Export[]; kept: boolean; picture?: Blob }
 let folder: Export[] = [], found: Found[] = [], shown: Export[] = [], arrived = false;
 const cityOf = (file: string) => file.normalize('NFC').replace(/\.(cslmap(\.gz)?|vellummap|cmm(\.gz)?)$/i, '').replace(/-\d{8}-\d{6}$/, '');
@@ -420,7 +420,7 @@ async function findSave(kept?: ReturnType<typeof rememberMap>) {
 }
 /** the maps of the folder that was dropped or chosen on the start screen. The newest of each city is kept in this browser */
 async function showSteamMaps(maps: File[], quiet = false) {
-  folder = maps.map((f) => ({ file: f.name, mtime: f.lastModified, open: () => void openFile(f) }));
+  folder = maps.map((f) => ({ file: f.name, mtime: f.lastModified, open: () => void openFile(f), get: () => f.arrayBuffer() }));
   arrived = !quiet; await renderMine();
   const newest = findCities([]).map((c) => ({ name: c.name, map: maps.find((f) => f.name === c.maps[0].file)! }));
   if (await keepFolder(newest) && !$('welcome').hidden) void renderMine(); // now they can be removed, too
@@ -432,7 +432,7 @@ async function loadLocalList() {
     if (!r.ok) return;
     const { maps } = (await r.json()) as { maps: { file: string; mtime: number }[] };
     if (!maps.length) return;
-    folder = maps.map((m) => ({ ...m, open: () => void openLocal(m.file) })); void renderMine();
+    folder = maps.map((m) => ({ ...m, open: () => void openLocal(m.file), get: async () => { const r = await fetch('/api/maps/' + encodeURIComponent(m.file)); if (!r.ok) throw new Error(r.statusText); return r.arrayBuffer(); } })); void renderMine();
     const want = new URL(location.href).searchParams.get('map');
     if (want && !autoOpened && maps.some((m) => m.file === want)) { autoOpened = true; openLocal(want); }
   } catch { /* static hosting: no local listing */ }
@@ -1261,7 +1261,8 @@ const reach = createReach(map, {
 $('reachBtn').onclick = needRouting(() => { closeDrawer(); const c = map.getCenter(); reach.open([c.lng, c.lat]); });
 
 const timelapse = createTimelapse(map, {
-  worker, city: () => state.city, currentFile: () => state.currentFile, toast,
+  worker, city: () => state.city, toast,
+  folder: () => folder.flatMap((m) => (m.get && cityOf(m.file) === state.city?.meta.name.normalize('NFC') ? [{ name: m.file, get: m.get }] : [])),
   onOpen: () => { leaveSatellite(); closeDrawer(); closePanel(); sim.close(); if (reach.isActive()) reach.close(); if (measure.isActive()) measure.close(); discoveries.close(); closure.close(); },
 });
 $('timelapseBtn').onclick = () => timelapse.open();
