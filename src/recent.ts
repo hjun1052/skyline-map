@@ -72,9 +72,9 @@ async function listNow(): Promise<Recent[]> {
   catch { return []; }
 }
 
-/** remember a map that just opened; keeps the stored save only if it is the same file being reopened */
+/** remember a map that just opened; keeps the stored save only if it is the same file being reopened, and gives it back */
 export const rememberMap = (format: MapFormat, name: string, file: string, generated: string, map: Blob) => serial(() => rememberMapNow(format, name, file, generated, map));
-async function rememberMapNow(format: MapFormat, name: string, file: string, generated: string, map: Blob): Promise<void> {
+async function rememberMapNow(format: MapFormat, name: string, file: string, generated: string, map: Blob): Promise<Recent['save']> {
   try {
     const id = recentId(format, name);
     const old = (await req('readonly', (s) => s.get(id))) as Recent | undefined;
@@ -82,7 +82,9 @@ async function rememberMapNow(format: MapFormat, name: string, file: string, gen
     const rec: Recent = { id, format, name, file, generated, opened: Date.now(), map: same ? old!.map : await gzipped(map), save: same ? old!.save : undefined, picture: old?.picture };
     await req('readwrite', (s) => s.put(rec));
     for (const r of (await listNow()).slice(KEEP)) await forgetNow(r.id);
+    return rec.save;
   } catch { /* storage blocked or full: the city simply isn't remembered */ }
+  return undefined;
 }
 
 /** remember the save loaded over a remembered map (`id`: the map's entry, taken when the save was loaded) */

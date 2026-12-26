@@ -354,19 +354,20 @@ function showCity(city: BuiltCity) {
   if (shared) { const c = shared.city; void galleryUi().then((g) => { if (shared?.city === c && !target) g.opened(c); }); } else closeCity();
   if (!shared || !$('panel').hidden) closePanel();
   state.recentId = null;
+  let kept: ReturnType<typeof rememberMap> | undefined;
   if (pending) {
     const p = pending; pending = null;
     const format: MapFormat = city.meta.source?.format ?? 'cslmap';
     state.recentId = recentId(format, city.meta.name);
-    void rememberMap(format, city.meta.name, p.file, city.meta.generated, p.blob);
+    const stored = rememberMap(format, city.meta.name, p.file, city.meta.generated, p.blob);
     // drawn whole, before anything is moved: that is its picture on the start page
     const id = state.recentId;
     // (idle before the city's data is in would be an empty map)
     void styleReady.then(() => map.once('idle', () => { if (state.recentId === id) void picture(600, 315).then((b) => { if (b && state.recentId === id) void rememberPicture(id, b); }); }));
-    if (p.save) void sim.load(new File([p.save.blob], p.save.file));
+    if (p.save) void sim.load(new File([p.save.blob], p.save.file)); else kept = stored;
   }
   if (shared?.save) void sim.load(new File([shared.save as BlobPart], 'shared.skysave'));
-  finding = findSave();
+  finding = findSave(kept);
   console.info(`[atlas] ${city.meta.name} ready in ${Math.round(performance.now() - loadT0)} ms`, city.meta.stats);
 }
 
@@ -401,10 +402,11 @@ $('history').onclick = (e) => {
   if (file !== undefined) openFound(file);
 };
 let steamMaps: File[] = [], saves: File[] = [], finding: Promise<void> = Promise.resolve();
-/** loads the save the open map was exported with, when it is in the folder that was dropped and none is loaded */
-async function findSave() {
+/** loads the save the open map was exported with, when none is loaded: the one kept with the same export, else the one in the folder that was dropped */
+async function findSave(kept?: ReturnType<typeof rememberMap>) {
+  const city = state.city, save = await kept;
   await sim.settled();
-  const city = state.city, f = city && sim.saveDate() === null && await saveOf(saves, city.meta.name, exportTime(city.meta.generated));
+  const f = save ? new File([save.blob], save.file) : city && sim.saveDate() === null && await saveOf(saves, city.meta.name, exportTime(city.meta.generated));
   // another map, or a save chosen by hand while this one was looked for, comes first
   if (f && city === state.city && !sim.busy() && sim.saveDate() === null) void sim.load(f);
 }
