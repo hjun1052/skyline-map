@@ -87,7 +87,7 @@ export function decalGeometry(m: Mat): T.BufferGeometry {
   return g;
 }
 
-export interface Ground3 { grass: T.Texture; pavement: T.Texture; gravel: T.Texture; ruined: T.Texture; cliff: T.Texture; road: T.Texture; tiling: { grass: number; pavement: number; gravel: number; ruined: number; cliff: number } }
+export interface Ground3 { grass: T.Texture; pavement: T.Texture; gravel: T.Texture; ruined: T.Texture; cliff: T.Texture; sand: T.Texture; road: T.Texture; tiling: { grass: number; pavement: number; gravel: number; ruined: number; cliff: number } }
 /** The sun at an hour: it rises in the east at 6 and stands 55 degrees high at noon; three's z points south. `to`: where the light comes from, the moon's when the sun is low */
 export function sunAt(h: number) {
   const t = (h - 6) / 12 * Math.PI, dir = new T.Vector3(Math.cos(t), Math.sin(t) * Math.sin(55 * Math.PI / 180), Math.sin(t) * 0.57).normalize(), low = dir.y <= 0.03, warm = T.MathUtils.smoothstep(dir.y, 0, 0.45);
@@ -265,28 +265,39 @@ export function shadowMaterial(f: Family, tex: Textures): T.Material | undefined
 }
 
 /** Open land from high up is no lawn: fields and meadows from lush to parched, soil showing through, darker under trees, mud along the water.
- * `land`: how much of a spot is under trees (r) and under water (g), the whole map */
+ * `land`: how much of a spot is under trees (r) and under water (g), the whole map. `soil`: SaveGrids.soil. The colours are those of photographs, for the
+ * game's Sunny theme; the others are as far from it as their textures are from its own */
 const FIELDS = `{
         vec2 r1 = mat2(.8, .6, -.6, .8) * at, r2 = mat2(.28, .96, -.96, .28) * at, r3 = mat2(-.6, .8, -.8, -.6) * at;
         float big = texture2D(wornMap, r1 * .00043).r, mid = texture2D(wornMap, r2 * .0019).r, small = texture2D(wornMap, r3 * .0087).r, tiny = texture2D(wornMap, r1 * .047).r, grain = texture2D(wornMap, r2 * .19).g;
         vec4 land = texture2D(landMap, at / 17280. + .5); float under = land.r, wet = land.g;
-        float dry = big * .42 + mid * .33 + small * .25 + (tiny - .5) * .16 + (1. - vUp) * .5 - wet * .25;
+        const vec3 L = vec3(.3, .6, .1); vec4 soil = texture2D(depositMap, at / 17280. + .5); vec2 more = max(vec2(0.), soil.rg * 255. - 129.) / 126., less = max(vec2(0.), 127. - soil.rg * 255.) / 127.;
+        float ore = more.r, oil = less.r, sandy = more.g, rich = less.g, foul = soil.b, light = dot(mean, L);
+        float dry = big * .42 + mid * .33 + small * .25 + (tiny - .5) * .16 + (1. - vUp) * .5 - wet * .25 + ore * .015 + sandy * .12 - rich * .3;
         vec3 c = mix(vec3(.032, .044, .011), vec3(.06, .066, .02), smoothstep(.36, .5, dry)); c = mix(c, vec3(.112, .096, .044), smoothstep(.5, .62, dry)); c = mix(c, vec3(.17, .135, .085), smoothstep(.62, .74, dry + (small - .5) * .3));
-        const vec3 L = vec3(.3, .6, .1); c = mix(c, mean * dot(c, L) / max(dot(mean, L), .01), .3); // the map's own grass still tells one theme from another
+        c = mix(c, mean * dot(c, L) / max(light, .01), .3); // the map's own grass still tells one theme from another
+        c *= pow(mean / max(light, .001) / vec3(.87, 1.18, .31), vec3(.6)) * clamp(pow(light / .029, .3), .75, 1.15);
+        vec3 rock = textureLod(rockMap, vec2(.5), 9.).rgb, sand = textureLod(sandMap, vec2(.5), 9.).rgb; rock *= pow(vec3(1.09, 1., .75), vec3(-1.)) / max(dot(rock, L), .001); sand /= max(dot(sand, L), .001);
+        // ore: thin, stony soil; sand; dark patches where oil comes up; dead grass on polluted ground
+        c = mix(c, vec3(.115, .1, .068) * rock * (.6 + .8 * grain), ore * smoothstep(.54, .74, small * .6 + tiny * .25 + mid * .15) * .45);
+        c = mix(c, .2 * mix(vec3(1.), sand, .75) * (.8 + .4 * grain), sandy * smoothstep(.3, .6, small * .5 + tiny * .5 + sandy * .25) * .8);
+        c *= 1. - .5 * oil * smoothstep(.42, .62, small * .5 + tiny * .5);
+        c = mix(c, vec3(.085, .07, .05) * (.6 + .8 * tiny), foul * .7);
         c *= mix(1., dot(fine, L) / max(dot(mean, L), .01), .3) * (.72 + .56 * tiny) * (.8 + .4 * grain) * (.6 + .8 * texture2D(wornMap, r3 * .083).r) * (.7 + .6 * texture2D(wornMap, r1 * .031 + .4).r);
         c = mix(c, vec3(.03, .034, .017) * (.6 + .8 * tiny), smoothstep(.05, .75, under) * .8);
         c = mix(c, vec3(.12, .1, .056) * (.7 + .6 * tiny), smoothstep(.2, .5, wet + (small - .5) * .4) * .7) * (1. - .5 * smoothstep(.5, .9, wet));
-        own = mix(c, vec3(.19, .16, .1) * (.5 + texture2D(rockMap, at * tileB).g * 2.2) * (.7 + .6 * tiny), .8 * (1. - smoothstep(.7, .88, vUp + (tiny - .5) * .1)));
+        own = mix(c, vec3(.19, .16, .1) * mix(vec3(1.), rock, .7) * (.5 + texture2D(rockMap, at * tileB).g * 2.2) * (.7 + .6 * tiny), .8 * (1. - smoothstep(.7, .88, vUp + (tiny - .5) * .1)));
+        own = mix(own, mean * (.8 + .25 * mid + .15 * tiny), smoothstep(.25, .5, light) * smoothstep(.55, .8, vUp) * (1. - .55 * under)); // snow
       }`;
 /** the ground: grass, paving, gravel and soil by the painted mask, rock where it is steep */
-export function groundMaterial(g: Ground3, mask: T.Texture, land: T.Texture | null = null): T.Material {
+export function groundMaterial(g: Ground3, mask: T.Texture, land: T.Texture | null = null, soil: T.Texture | null = null): T.Material {
   const above = !!land;
   const m = new T.MeshStandardMaterial({ roughness: 0.95, metalness: 0 });
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { maskMap: { value: mask }, grassMap: { value: g.grass }, pavedMap: { value: g.pavement }, gravelMap: { value: g.gravel }, soilMap: { value: g.ruined }, wornMap: { value: worn.texture }, rockMap: { value: g.cliff }, landMap: { value: land }, tileA: { value: new T.Vector4(g.tiling.grass, g.tiling.pavement, g.tiling.gravel, g.tiling.ruined) }, tileB: { value: g.tiling.cliff } });
+    Object.assign(s.uniforms, { maskMap: { value: mask }, grassMap: { value: g.grass }, pavedMap: { value: g.pavement }, gravelMap: { value: g.gravel }, soilMap: { value: g.ruined }, wornMap: { value: worn.texture }, rockMap: { value: g.cliff }, landMap: { value: land }, depositMap: { value: soil }, sandMap: { value: g.sand }, tileA: { value: new T.Vector4(g.tiling.grass, g.tiling.pavement, g.tiling.gravel, g.tiling.ruined) }, tileB: { value: g.tiling.cliff } });
     s.vertexShader = s.vertexShader.replace('#include <common>', VERT + '\nvarying vec2 vMask; varying float vUp;').replace('#include <worldpos_vertex>', SPOT + '\nvMask = uv; vUp = normal.y;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec3 vSpot; varying vec2 vMask; varying float vUp; uniform sampler2D maskMap, grassMap, pavedMap, gravelMap, soilMap, rockMap, wornMap, landMap; uniform vec4 tileA; uniform float tileB;
+      varying vec3 vSpot; varying vec2 vMask; varying float vUp; uniform sampler2D maskMap, grassMap, pavedMap, gravelMap, soilMap, rockMap, wornMap, landMap, depositMap, sandMap; uniform vec4 tileA; uniform float tileB;
       ${CLOSE}`)
       .replace('#include <map_fragment>', `vec3 cover = texture2D(maskMap, vMask).rgb; if (min(cover.r, min(cover.g, cover.b)) > .6) discard;
       vec2 at = vec2(vSpot.x, -vSpot.z);

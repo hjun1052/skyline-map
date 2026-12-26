@@ -285,6 +285,7 @@ body.sat-on #tiltPop [data-view='boxes'] { display: none; }
 .tile-add svg { width: 28px; height: 28px; }
 .shared-cities .tile-add b { margin: 0; }
 .tile-add small { font-size: 13px; }
+#mineAll { margin: 0 0 24px; }
 #mine { scroll-margin-top: 48px; } /* the top row stays over the page */
 /* every export of one city */
 #history { width: min(480px, calc(100vw - 32px)); padding: 24px 12px 12px; }
@@ -413,6 +414,13 @@ body.street-on .t-pin { display: none; }
 .g-list p { margin: 2px 0 0; font-size: 12.5px; color: var(--muted); display: flex; flex-wrap: wrap; align-items: center; align-content: start; gap: 0 10px; overflow-wrap: anywhere; }
 .start-part { width: 100%; max-width: 1280px; margin: 0 auto; padding: 36px 32px 8px; box-sizing: border-box; }
 .start-part h2 { font-size: 22px; letter-spacing: -.015em; margin: 0 0 18px; color: var(--s-ink); }
+.what h3 { font-size: 16px; margin: 0 0 6px; color: var(--s-ink); }
+.what p { margin: 0; line-height: 1.55; font-size: 15px; color: var(--s-muted); text-wrap: pretty; }
+.what .need-sub { max-width: 720px; margin-bottom: 24px; }
+.what-qa { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 24px 40px; margin-bottom: 32px; }
+.what ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 22px; font-size: 15px; }
+.what li a { display: inline-block; padding: 6px 0; color: var(--s-accent-ink); font-weight: 600; text-decoration: none; }
+.what li a:hover { text-decoration: underline; }
 .need-sub { color: var(--s-muted); margin: 0 0 28px; font-size: 15px; }
 /* how to get the file */
 .guide { width: min(960px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); box-sizing: border-box; border: 0; padding: 30px 32px 24px; background: #f8f7f3; color: var(--s-ink); overflow: auto; }

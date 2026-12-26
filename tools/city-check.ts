@@ -330,7 +330,9 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
   const files = ['../worker/account', '../worker/city'];
   { const { default: site } = (await import('../worker/index' as string)) as any, to = async (u: string) => { const r = await site.fetch(new Request(u), { ASSETS: { fetch: async () => new Response('a file') } }); return r.headers.get('Location') ?? `${r.status}`; };
     ok((await to('https://skyline.codz.me/c/RC0LEVmypL?comment=5')) === 'https://skylinemap.app/c/RC0LEVmypL?comment=5' && (await to('https://skyline.codz.me/gallery?by=%EC%84%9C')) === 'https://skylinemap.app/gallery?by=%EC%84%9C'
-      && (await to('https://skylinemap.app/gallery')) === '200' && (await to('https://skyline.codz.me/relay/other')) === '200', 'links at the old address go on to the new one, and nothing else does'); }
+      && (await to('https://skylinemap.app/gallery')) === '200' && (await to('https://skyline.codz.me/relay/other')) === '200'
+      && (await to('https://skyline.codz.me/blog/cities-skylines-city-map')) === 'https://skylinemap.app/blog/cities-skylines-city-map' && (await to('https://skyline.codz.me/showcase')) === 'https://skylinemap.app/showcase'
+      && (await to('https://skylinemap.app/blog/cities-skylines-city-map')) === '200' && (await to('https://skyline.codz.me/showcase/d-hero-960.webp')) === '200' && (await to('https://skyline.codz.me/')) === '200', 'pages at the old address go on to the new one, its start page and files stay'); }
   const [{ Accounts }, { city, cityLink, cityPage, galleryPage }] = await Promise.all(files.map((f) => import(f))) as [any, any];
   const r2 = new Map<string, Uint8Array>(); let r2Down = false, alarm = 0;
   const CITIES = { get: async (k: string) => (r2.has(k) ? { body: r2.get(k), size: r2.get(k)!.length } : null), put: async (k: string, v: Blob) => { if (r2Down) throw new Error('R2 is down'); r2.set(k, new Uint8Array(await v.arrayBuffer())); }, delete: async (ks: string[]) => { if (r2Down) throw new Error('R2 is down'); ks.forEach((k) => r2.delete(k)); } };

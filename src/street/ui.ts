@@ -26,6 +26,8 @@ export interface StreetDeps {
   onModels: () => void;
   /** the start screen is up, where the folder is dropped for the maps in it */
   atStart: () => boolean; onMaps: (maps: File[], quiet?: boolean) => void;
+  /** how to make a map file; the desktop app found the game, and whether it has no exported maps */
+  onGuide: () => void; onMapless: (none: boolean) => void;
   /** the saves in the folder: each map can have its own by itself */
   onSaves: (saves: File[]) => void;
 }
@@ -100,7 +102,9 @@ export function createStreet(map: GlMap, button: HTMLElement, deps: StreetDeps) 
     if (maps.length) deps.onMaps([...exports.values()].flat(), true);
     for (const [k, f] of found) models.set(k, f);
     if (found.size && !all) void read(new Promise<Found>((ok) => { all = ok; })).catch((e) => console.error(e));
-    if (!field.dataset.more && all) { all(models); all = null; models = new Map(); }
+    if (field.dataset.more) return;
+    if (all) { all(models); all = null; models = new Map(); }
+    deps.onMapless(handed && !exports.size);
   };
   document.body.append(field);
   let give: ((look: Promise<Found>) => void) | null = null;
@@ -112,19 +116,19 @@ export function createStreet(map: GlMap, button: HTMLElement, deps: StreetDeps) 
       d.innerHTML = `<h2 id="svTitle">${esc(title)}</h2><p>${esc(lead)}</p>` + (here
         ? `<button type="button" class="sv-drop" data-v="pick"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8z"/></svg><b>${esc(os === 'mac' ? t('Drop your “Application Support” folder here') : t('Drop your Steam “steamapps” folder here'))}</b><span>${esc(os === 'mac' ? t('or click to choose Steam\'s “steamapps” folder') : t('or click to choose it'))}</span></button>
           <p class="sv-found" role="status" hidden></p>
-          <p class="vn-hint">${esc(os === 'mac' ? t('To find it: in Finder press ⇧⌘G, enter ~/Library and drag “Application Support” from there. The game, your exported maps and your saves are all in it.') : t('To find it: in Steam, right-click Cities: Skylines, then Manage, then Browse local files, and go up two folders.'))}</p>
+          <p class="vn-hint">${esc(os === 'mac' ? t('To find it: in Finder press ⇧⌘G, enter ~/Library and drag “Application Support” from there. The game, your exported maps and your saves are all in it.') : t('To find it: in Steam, right-click Cities: Skylines, then Manage, then Browse local files, and go up three folders.'))}</p>
           ${os === 'windows' ? `<p class="vn-hint">${esc(t('For your saves, also drop the “Cities_Skylines” folder in {path} (enter that in Explorer\'s address bar). Each map then finds its own.', { path: '%LOCALAPPDATA%\\Colossal Order' }))}</p>` : ''}
           <p class="vn-hint">${esc(t('Only the game\'s own folders are read, and nothing is sent anywhere, even if your browser calls it an upload. What a city needs, 1 to 2 GB for a city full of Workshop items, is kept in this browser: you do this once.'))}</p>
           <input type="file" webkitdirectory hidden>`
         : `<p>${esc(t('For that, open this page on the computer that has the game.'))}</p>`)
-        + `<div class="vn-actions"><button type="button" class="pill" data-v="x">${esc(t('Close'))}</button><button type="button" class="pill primary" data-v="go"${lack ? '' : ' hidden'}>${esc(t('Go on without them'))}</button></div>`;
+        + `<div class="vn-actions"><button type="button" class="pill" data-v="x">${esc(t('Close'))}</button><button type="button" class="pill primary" data-v="guide" hidden>${esc(t('How to get your file'))}</button><button type="button" class="pill primary" data-v="go"${lack ? '' : ' hidden'}>${esc(t('Go on without them'))}</button></div>`;
       document.body.append(d);
-      const say = d.querySelector<HTMLElement>('.sv-found'), pick = d.querySelector<HTMLInputElement>('input'), go = d.querySelector<HTMLButtonElement>('[data-v="go"]')!;
+      const say = d.querySelector<HTMLElement>('.sv-found'), pick = d.querySelector<HTMLInputElement>('input'), go = d.querySelector<HTMLButtonElement>('[data-v="go"]')!, guide = d.querySelector<HTMLButtonElement>('[data-v="guide"]')!;
       let ready = false, turn = 0;
       const tell = (s: string, busy = false) => { say!.hidden = false; say!.textContent = s; d.classList.toggle('sv-busy', busy); };
       give = here ? async (look) => {
         const mine = ++turn;
-        ready = false; go.hidden = true; tell(t('Reading your game files…'), true);
+        ready = false; go.hidden = guide.hidden = true; tell(t('Reading your game files…'), true);
         try {
           const found = await look;
           if (mine !== turn || !d.open) return;
@@ -139,7 +143,7 @@ export function createStreet(map: GlMap, button: HTMLElement, deps: StreetDeps) 
             // with a part missing, street view and satellite ask for the folder themselves
             const all = ['game/', 'workshop/'].every((p) => [...found.keys()].some((k) => k.startsWith(p)));
             if (all) void read(found).then(() => { if (deps.city()) deps.onModels(); void keep(); }, (e) => console.error(e));
-            if (maps.length) { d.close(); deps.onMaps(maps); } else tell(t('There are no exported maps in this folder. Export your city with the CSLMapView mod first, or choose a .cslmap file.'));
+            if (maps.length) { d.close(); deps.onMaps(maps); } else { tell(t('There are no exported maps in this folder. Export your city with the CSLMapView mod first, or choose a .cslmap file.')); guide.hidden = false; }
             return;
           }
           const info = await read(found);
@@ -151,7 +155,7 @@ export function createStreet(map: GlMap, button: HTMLElement, deps: StreetDeps) 
         } catch (e) { console.error(e); if (mine === turn) tell(t('The game files could not be read.')); }
       } : null;
       d.onclick = (e) => { const v = (e.target as HTMLElement).closest<HTMLElement>('[data-v]')?.dataset.v; if (v === 'go' && !ready) void useKept(true, lack).then((ok) => { ready = ok; d.close(); });
-        else if (v === 'pick') { pick!.click(); tell(t('Reading your game files…')); /* listing a big folder takes the browser a while */ } else if (v) { if (v === 'x') ready = false; d.close(); } };
+        else if (v === 'pick') { pick!.click(); tell(t('Reading your game files…')); /* listing a big folder takes the browser a while */ } else if (v) { if (v !== 'go') ready = false; d.close(); if (v === 'guide') deps.onGuide(); } };
       pick?.addEventListener('cancel', () => { say!.hidden = true; });
       if (pick) pick.onchange = () => { const l = [...pick.files ?? []]; pick.value = ''; give?.(Promise.resolve(pickFrom(l))); };
       d.onclose = () => { turn++; give = null; d.remove(); if (ready) void keep(); done(ready); };

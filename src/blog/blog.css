@@ -13,6 +13,10 @@
 .post .lead { margin-top: var(--s5); max-width: none; }
 .meta { margin-top: var(--s4); font: 500 var(--t-sm) var(--mono); color: var(--muted); }
 
+.answer { margin-top: var(--s5); border: var(--bar) solid var(--ink); background: var(--paper-3); padding: var(--s4) var(--s5); display: grid; gap: var(--s2); }
+.answer h2 { font: 700 var(--t-sm) var(--mono); max-width: none; letter-spacing: 0; }
+.meta a { color: var(--cobalt); }
+
 .prose { margin-top: var(--s6); display: grid; gap: var(--s4); }
 .prose h2 { font-size: clamp(1.45rem, 1vw + 1rem, 1.9rem); line-height: 1.15; max-width: none; margin-top: var(--s6); }
 .prose h3 { font-size: 1.15rem; line-height: 1.25; margin-top: var(--s4); letter-spacing: -0.02em; }
@@ -28,6 +32,8 @@
 .prose th, .prose td { text-align: left; padding: var(--s2) var(--s3); border-bottom: var(--hair) solid var(--rule); vertical-align: top; }
 .prose th { font: 700 var(--t-sm) var(--mono); border-bottom: var(--bar) solid var(--ink); }
 .table-wrap { overflow-x: auto; }
+.table-wrap table { min-width: 40rem; }
+.post:lang(ko) { word-break: keep-all; overflow-wrap: anywhere; }
 
 .cta { margin-top: var(--s7); display: grid; gap: var(--s4); justify-items: start; padding: var(--s6); background: var(--cobalt); color: var(--on-cobalt); border: var(--bar) solid var(--ink); }
 .cta h2 { font-size: clamp(1.5rem, 1vw + 1rem, 2rem); max-width: none; }
