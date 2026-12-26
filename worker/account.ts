@@ -7,7 +7,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { clientOf, networkOf } from './room-core';
 import { AccountStore, GOOGLE, SESSION_MS, TOKEN_RE, cookie, hash, random, signInUrl, verifyIdToken, type Jwk, type NameResult } from './account-core';
 import { CityStore, type About, type City, type Report, type StartResult } from './city-core';
-import type { CommentReport, Place, SayResult, Talk } from './talk-core';
+import type { CommentReport, Place, SayResult, Talk, News } from './talk-core';
 
 export interface AccountEnv {
   ACCOUNTS: DurableObjectNamespace<Accounts>;
@@ -47,10 +47,10 @@ export class Accounts extends DurableObject<AccountEnv> {
   private cities = new CityStore((q, ...v) => this.ctx.storage.sql.exec(q, ...v).toArray());
   constructor(ctx: DurableObjectState, env: AccountEnv) { super(ctx, env); if (env.ADMIN) this.cities.host(env.ADMIN); }
   city(id: string): City | null { return this.cities.get(id); }
-  /** who is signed in; for whoever runs the site also how much waits for them */
-  me(session: string): { name: string | null; todo?: number } | null {
+  /** who is signed in, and how many notifications are new; for whoever runs the site also how much waits for them */
+  me(session: string): { name: string | null; news: number; todo?: number } | null {
     const me = this.who(session);
-    return me && { name: me.name, ...(me.id === this.env.ADMIN && { todo: this.cities.reported() + this.cities.talk.reported() }) };
+    return me && { name: me.name, news: this.cities.talk.news(me.id).filter((x) => x.fresh).length, ...(me.id === this.env.ADMIN && { todo: this.cities.reported() + this.cities.talk.reported() }) };
   }
   mine(session: string): { cities: City[]; reports?: Report[]; reported?: number; comments?: CommentReport[]; reportedComments?: number } | null {
     const me = this.who(session);
@@ -64,7 +64,8 @@ export class Accounts extends DurableObject<AccountEnv> {
     const owner = !!me && this.cities.owns(me.id, id);
     return r && { ...r, me: me && { name: me.name }, host: owner || (!!me && me.id === this.env.ADMIN), owner };
   }
-  like(session: string, id: string | number, on: boolean) { const me = this.who(session); return !me ? 'signed-out' : this.cities.like(me.id, id, on); }
+  like(session: string, id: string | number, on: boolean) { const me = this.who(session); return !me ? 'signed-out' : this.cities.like(me.id, id, on, Date.now()); }
+  news(session: string): News[] | null { const me = this.who(session); return me && this.cities.talk.look(me.id, Date.now()); }
   async say(session: string, id: string, text: string, places: Place[] | undefined, note: boolean, client: string, to: number | null): Promise<SayResult | 'signed-out'> {
     const me = this.who(session), r = me ? this.cities.say(me, id, text, places, note, client, Date.now(), to) : 'signed-out';
     if (r === 'ok') await this.sweepSoon();

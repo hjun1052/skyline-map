@@ -126,7 +126,7 @@ async function requests(base: string, send: typeof fetch) {
     for (const [what, spoil] of Object.entries({ 'another state': { state: random() }, 'another nonce': { nonce: random() }, 'another browser': { cookie: `__Host-login=${random()}` }, 'no cookie': { cookie: '' } })) {
       const b = await signIn(sub, spoil); ok(b.status === 400 && !jar(b, '__Host-session'), `an answer with ${what} doesn't sign in`);
     }
-    ok(JSON.stringify(await (await get('/account/me', s)).json()) === '{"signedIn":true,"name":null}', 'signed in, without a nickname');
+    ok(JSON.stringify(await (await get('/account/me', s)).json()) === '{"signedIn":true,"name":null,"news":0}', 'signed in, without a nickname');
     const name = `T${Date.now().toString(36)}`;
     ok((await post('/account/name', s, JSON.stringify({ name }), 'https://evil.example')).status === 403, 'another site can\'t change anything');
     ok((await (await post('/account/name', s, JSON.stringify({ name }))).json()).name === name, 'the nickname is kept');

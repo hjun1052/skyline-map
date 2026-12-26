@@ -2,7 +2,7 @@
 // Loaded only when the menu is opened, and only in a build with VITE_ACCOUNTS=1.
 import { t } from './i18n';
 
-export type Me = { signedIn: false } | { signedIn: true; name: string | null; /** what waits for whoever runs the site */ todo?: number };
+export type Me = { signedIn: false } | { signedIn: true; name: string | null; /** new notifications */ news?: number; /** what waits for whoever runs the site */ todo?: number };
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
 export async function whoAmI(): Promise<Me> {

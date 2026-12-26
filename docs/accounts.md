@@ -10,7 +10,7 @@ Sign in with Google, a nickname, sign out, delete; sharing a city by a link; and
 
 There is no client secret, so there is nothing to leak or rotate. The client id is public.
 
-`GET /account/me` is asked once, when the menu is first opened; without a session cookie it is answered without a database request. Requests that change something must come from our own pages (`Origin`). Requests are limited to 60 a minute per address.
+`GET /account/me` is asked when the menu is opened, once a minute at most; without a session cookie it is answered without a database request. In a browser where someone is signed in (`atlas:signed-in` in its storage) it is also asked when the page opens and when its tab is come back to after five minutes, for the number of new notifications. Requests that change something must come from our own pages (`Origin`). Requests are limited to 60 a minute per address.
 
 ## What is kept
 
@@ -40,6 +40,7 @@ They stand under a shared city in the panel beside its map (`src/talk.ts`). Whoe
 - **Replies** (`comment.parent`) stand under a comment, the oldest first; a reply to a reply stands under the same comment and begins with `@` and the name. Up to 50 for a comment, and they come with it in one answer. They count as comments, and go when it goes. None under notes.
 - **Likes on comments** (`comment_liked`: comment, account): one for each person, on notes and replies too. One from whoever shared the city is also shown as theirs (`loved`, worked out when read), but not on their own comments.
 - **Places written by hand** after a `📍`, not by a click, are looked up by name when "Post" is pressed (`byHand` in `src/places.ts`). With several of the same name the writer chooses; one that isn't found is asked about once.
+- **Notifications** ("Notifications" in the menu, a bell on the start page, the number on both): comments on your cities, answers in a conversation after you said something in it, and likes. `TALK.news` of them, the newest first. They aren't stored: `TalkStore.news` finds them among the comments and likes each time, so what is deleted or taken back is gone from there too. Kept for it are only the time of each like (`at`, 0 for those from before) and when you last opened the list (`account.seen`). Likes come as a number, without who; only the mayor's is told apart, as under the comment. One about a comment opens `/c/<id>?comment=<n>`, and the panel goes to it.
 - **Limits** (`TALK`): 50 comments a day per person, 100 from one internet address, 2,000 in all, counted by Google's id as for uploads (`said`, kept for a day). Requests share the 60 a minute per address.
 - **Who deletes:** whoever wrote it, whoever shared the city, and `ADMIN`. The owner can switch comments off ("Your cities", "People can comment on it"): then nobody sees any, and they come back when switched on.
 - **Nothing is looked at before it shows.** Reported comments are under "Your cities" with the reported cities and count in the number behind your nickname. "Block" there does the same as for a city: everything of that person goes.
@@ -50,7 +51,7 @@ They stand under a shared city in the panel beside its map (`src/talk.ts`). Whoe
 | `worker/talk-core.ts` | likes and comments; no Cloudflare parts |
 | `worker/city.ts` | the `/city/` requests and the `/c/<id>` page |
 | `src/skycity.ts` | the packed file |
-| `src/share-ui.ts` | the dialogs: share, your cities, report |
+| `src/share-ui.ts` | the dialogs: share, your cities, notifications, report |
 | `src/talk.ts` | likes and comments in the panel |
 | `tools/city-check.ts` | `npm run check:city` |
 
@@ -60,7 +61,7 @@ They stand under a shared city in the panel beside its map (`src/talk.ts`). Whoe
 |---|---|
 | `worker/account-core.ts` | checks, nicknames, the store; no Cloudflare parts |
 | `worker/account.ts` | the `/account/` requests and the Durable Object |
-| `src/account.ts` | the dialog, loaded when the menu is first opened |
+| `src/account.ts` | the dialog, loaded when the menu is first opened, or at the start where someone is signed in |
 | `tools/account-check.ts` | `npm run check:account` |
 
 ## Opening

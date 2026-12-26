@@ -532,19 +532,44 @@ $('lineList').addEventListener('click', (e) => {
 });
 const openDrawer = () => { $('drawer').hidden = false; $('scrim').hidden = false; showAccount(); };
 const closeDrawer = () => { $('drawer').hidden = true; $('scrim').hidden = true; };
-// who is signed in is asked for once, the first time the menu is opened: opening the map alone asks the server nothing
+// who is signed in is asked for when the menu is opened, once a minute at most: opening the map alone asks the server nothing
 type Me = import('./account').Me;
-let me: Me | null = null, meAsked = false;
+let me: Me | null = null, meAsked = 0;
+/** somebody has been signed in here: only then is the server asked without the menu having been opened */
+const SIGNED = 'atlas:signed-in', signedHere = () => { try { return localStorage.getItem(SIGNED) === '1'; } catch { return false; } };
 const accountUi = () => (ACCOUNTS ? import('./account') : Promise.reject(new Error('Accounts are not built in')));
-const accountLabel = (now: Me | null) => { me = now; $('accountName').textContent = me?.signedIn ? (me.name ?? t('Your account')) + (me.todo ? ` (${me.todo})` : '') : t('Sign in'); };
+const accountLabel = (now: Me | null) => {
+  me = now; $('accountName').textContent = me?.signedIn ? (me.name ?? t('Your account')) + (me.todo ? ` (${me.todo})` : '') : t('Sign in');
+  const signed = !!me?.signedIn, news = me?.signedIn ? me.news ?? 0 : 0;
+  if (now) try { if (signed) localStorage.setItem(SIGNED, '1'); else localStorage.removeItem(SIGNED); } catch { /* storage blocked: asked when the menu is opened */ }
+  $('newsBtn').hidden = $('newsStart').hidden = !signed; $('newsCount').textContent = news ? ` (${news})` : '';
+  for (const id of ['menuBtn', 'newsStart']) if (news) $(id).dataset.news = String(news); else delete $(id).dataset.news;
+};
+function askMe(every = 60_000) {
+  if (!ACCOUNTS || (meAsked && Date.now() - meAsked < every)) return;
+  meAsked = Date.now();
+  accountUi().then((m) => m.whoAmI()).then(accountLabel).catch(() => { meAsked = 0; });
+}
+if (signedHere()) askMe();
+document.addEventListener('visibilitychange', () => { if (!document.hidden && signedHere()) askMe(300_000); });
+$('newsBtn').onclick = $('newsStart').onclick = () => {
+  closeDrawer();
+  void shareUi().then((m) => m.openNews({
+    apart: !GUARDED && !!state.city, seen: () => { if (me?.signedIn) accountLabel({ ...me, news: 0 }); },
+    open: (id, comment) => {
+      if (!GUARDED) return false;
+      const at = `/c/${id}${comment ? `?comment=${comment}` : ''}`;
+      if (shared && id === shared.city.id && !target) { closeStart(); history.replaceState(null, '', at + location.hash); cities?.about(shared.city, false, 'half'); talks?.again(); }
+      else { closeCity(); history.pushState(null, '', at); void openShared(id); }
+      return true;
+    },
+  }));
+};
 function showAccount() {
   if (!ACCOUNTS) return;
   // someone else's city, or the sample, isn't yours to share
   $('shareCity').hidden = !state.city || !!shared || new URL(location.href).searchParams.has('sample');
-  accountLabel(me);
-  if (meAsked) return;
-  meAsked = true;
-  accountUi().then((m) => m.whoAmI()).then(accountLabel).catch(() => { meAsked = false; });
+  accountLabel(me); askMe();
 }
 $('accountSection').hidden = !ACCOUNTS;
 $('accountBtn').onclick = () => {
@@ -583,9 +608,13 @@ function markPin(n: number) { for (const m of pins) m.getElement().classList.tog
 function openPin(n: number) {
   markPin(n);
   if (!$('cityPanelBody').querySelector('.g-talk')) cities?.about(shared!.city, false, 'half'); // the list of cities is there
+  const li = talks!.find(n);
+  if (li) bring(li);
+}
+function bring(li: HTMLElement) {
+  const box = $('cityPanel');
   citySheet.to('full'); // on a phone: only there it scrolls
-  const li = talks!.find(n), box = $('cityPanel');
-  if (li) box.scrollTop += li.getBoundingClientRect().top - box.getBoundingClientRect().top - 90;
+  box.scrollTop += li.getBoundingClientRect().top - box.getBoundingClientRect().top - 90;
 }
 /** likes and comments under the shared city that is open */
 let talks: ReturnType<typeof import('./talk').talk> | null = null;
@@ -602,7 +631,8 @@ async function talkUi() {
       const was = cities?.own(); cities?.counted(id, likes, comments, own);
       if (state.city && was !== cities?.own()) renderDrawer(state.city);
     },
-    resized: () => citySheet.refresh(),
+    resized: () => citySheet.refresh(), bring,
+    wanted: () => { const u = new URL(location.href), c = +(u.searchParams.get('comment') ?? 0); if (c) { u.searchParams.delete('comment'); history.replaceState(null, '', u); } return c; },
     known: () => (state.city?.search ?? []).map((s) => { const [x, z] = fromLngLat(...s.center); return { name: s.name.replace(/\s+/g, ' ').trim(), kind: kindOf(s), x, z }; }).filter((s) => s.name),
     pins: setPins,
     go: (p, n) => {

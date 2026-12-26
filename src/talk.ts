@@ -26,6 +26,10 @@ export interface TalkDeps {
   point: (on: boolean) => void;
   /** everything on the map that has a name, and what it is */
   known: () => (Place & { kind: string })[];
+  /** the comment that the page's address asks for, once; 0: none */
+  wanted: () => number;
+  /** scrolls the panel to a comment */
+  bring: (li: HTMLElement) => void;
   /** the panel has another height now */
   resized: () => void;
 }
@@ -174,8 +178,25 @@ export function talk(d: TalkDeps) {
   };
   const load = () => during(async (id, here) => {
     $('[data-t=again]').hidden = true;
-    try { const r = await ask<Talk>(`talk/${id}`); if (here()) { now = r; draw(); } } catch (e) { if (here()) { $('[data-t=again]').hidden = !!now; } throw e; }
+    try { const r = await ask<Talk>(`talk/${id}`); if (!here()) return; now = r; draw(); } catch (e) { if (here()) { $('[data-t=again]').hidden = !!now; } throw e; }
+    await seek(id, here);
   });
+
+  /** a notification was opened: its comment may be some pages down */
+  const seek = async (id: string, here: () => boolean) => {
+    const want = d.wanted(), top = () => [...now!.notes ?? [], ...now!.comments].find((c) => c.id === want || c.replies?.some((r) => r.id === want));
+    if (!want) return;
+    for (let i = 0; i < 5 && !top() && now!.more !== null; i++) {
+      const r = await ask<Talk>(`talk/${id}/${now!.more}`);
+      if (!here()) return;
+      now = { ...r, notes: now!.notes, comments: [...now!.comments, ...r.comments] };
+    }
+    const c = top();
+    if (c) open.add(c.id);
+    draw();
+    const li = el.querySelector<HTMLElement>(`[data-comment="${want}"]`);
+    if (li) { li.classList.add('on'); d.bring(li); } else say(t('That comment isn\'t there any more.'));
+  };
 
   const make = () => {
     point(false); pins = []; d.pins([]);
