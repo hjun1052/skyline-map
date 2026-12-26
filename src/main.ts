@@ -715,6 +715,8 @@ for (const b of [...mine('news'), $('newsStart')]) b.onclick = () => {
     },
   }));
 };
+// the link in a mail
+if (ACCOUNTS && new URL(location.href).searchParams.has('news')) { history.replaceState(null, '', location.pathname); if (signedHere()) $('newsStart').click(); else openMe(); }
 /** what the button over the map does: share this city, show that it is shared, or copy the link of somebody else's. The sample isn't anyone's to share */
 function shareLabel() {
   const b = $('shareCity'), own = shared ? cities?.own() === shared.city.id : !!state.city && !!sharedOf(state.city.meta.name);

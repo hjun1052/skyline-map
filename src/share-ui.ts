@@ -2,7 +2,7 @@
 // The server is worker/city.ts, the file src/skycity.ts. Loaded only when used, and only in a build with VITE_ACCOUNTS=1.
 // Nothing is sent before "Share" is pressed.
 import { locale, t, tn } from './i18n';
-import { openAccount, whoAmI, type Me } from './account';
+import { mailLine, openAccount, whoAmI, type Me } from './account';
 import { unpackCity, type FromAbove } from './skycity';
 import type { Comment } from './talk';
 
@@ -86,6 +86,9 @@ async function copy(b: HTMLElement, say: (s: string) => void) {
   try { await navigator.clipboard.writeText(b.dataset.copy!); say(t('Link copied')); } catch { b.parentElement!.querySelector('input')?.select(); }
 }
 
+/** the choice of mail, at the end of a dialog that is about what others do */
+const offerMail = (dlg: HTMLElement) => void whoAmI().then((me) => mailLine(dlg.querySelector('[data-mail]'), me), () => {});
+
 export async function openShare(deps: ShareDeps) {
   const { dlg, show, say, during } = dialog(t('Share this city'));
   let picture: Blob | null = null, url = '', able = false, cities: SharedCity[] = [], shared: Shown | null = null;
@@ -102,9 +105,10 @@ export async function openShare(deps: ShareDeps) {
   /** its link, and who sees it: after sharing, and when this city was shared before */
   const done = (c: Shown, again: boolean) => {
     shared = c;
-    show(again ? t('This city is shared') : t('Your city is shared'), linkField(c.id) + listButton(c) + (again ? '' : `<p class="rp-note">${esc(t('Your cities and their links are in the menu of your account, at the top right.'))}</p>`),
+    show(again ? t('This city is shared') : t('Your city is shared'), linkField(c.id) + listButton(c) + (again ? '' : `<p class="rp-note">${esc(t('Your cities and their links are in the menu of your account, at the top right.'))}</p><div data-mail></div>`),
       again ? `<button type="button" class="pill" data-as="${esc(c.id)}">${esc(t('Update it with this map'))}</button><button type="button" class="pill" data-as="">${esc(t('Make another link'))}</button>` : '');
     say(whoSees(c)); dlg.querySelector<HTMLElement>('[data-copy]')!.focus();
+    if (!again) offerMail(dlg);
   };
   /** a newer file leaves it where it was */
   const who = (as: string) => (cities.find((c) => c.id === as)?.listed === false ? t('Only people with the link see it.') : t('Everyone can see it: shared cities are on the start page, with your nickname.'));
@@ -214,8 +218,9 @@ export async function openNews(d: { open: (city: string, comment?: number) => bo
   });
   await during(async () => {
     ({ news } = await ask<{ news: News[] }>('news', {})); d.seen();
-    show(t('Notifications'), news.length ? `<ul class="share-list news">${news.map((x, i) => `<li><a data-i="${i}" href="/c/${esc(x.city)}${x.comment ? `?comment=${x.comment}` : ''}"${d.apart ? ' target="_blank" rel="noopener"' : ''}><b>${x.fresh ? `<i role="img" aria-label="${esc(t('New'))}"></i>` : ''}${esc(says(x))}</b>${x.text ? `<q>${esc(x.text)}</q>` : ''}<span>${esc(new Date(x.at).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' }))}</span></a></li>`).join('')}</ul>`
-      : `<p>${esc(t('Nothing yet. Comments and likes on your cities, and replies to your comments, will be here.'))}</p>`);
+    show(t('Notifications'), (news.length ? `<ul class="share-list news">${news.map((x, i) => `<li><a data-i="${i}" href="/c/${esc(x.city)}${x.comment ? `?comment=${x.comment}` : ''}"${d.apart ? ' target="_blank" rel="noopener"' : ''}><b>${x.fresh ? `<i role="img" aria-label="${esc(t('New'))}"></i>` : ''}${esc(says(x))}</b>${x.text ? `<q>${esc(x.text)}</q>` : ''}<span>${esc(new Date(x.at).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' }))}</span></a></li>`).join('')}</ul>`
+      : `<p>${esc(t('Nothing yet. Comments and likes on your cities, and replies to your comments, will be here.'))}</p>`) + '<div data-mail></div>');
+    offerMail(dlg);
   });
 }
 

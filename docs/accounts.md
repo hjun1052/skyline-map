@@ -4,7 +4,7 @@ Sign in with Google, a nickname, sign out, delete; sharing a city by a link; and
 
 ## How signing in works
 
-1. "Sign in", at the top right, opens a window at `/account/login`. The worker sets a ten-minute cookie with a random secret and redirects to Google with two hashes of it, `state` and `nonce`. The only scope is `openid`, so Google tells us no name, email address or picture.
+1. "Sign in", at the top right, opens a window at `/account/login`. The worker sets a ten-minute cookie with a random secret and redirects to Google with two hashes of it, `state` and `nonce`. The only scope is `openid`, so Google tells us no name, email address or picture. (`email` is asked for only when somebody switches mail on, see "Mail".)
 2. Google posts a signed statement (an ID token) to `/account/return`. The worker checks `state` against the cookie, Google's signature (RS256, keys from `https://www.googleapis.com/oauth2/v3/certs`), the issuer, our client id, the times and `nonce`.
 3. The worker starts a session: a random cookie (`__Host-session`, HttpOnly, 90 days) of which only the hash is stored. The window tells the map's page and closes, so an open city stays open.
 
@@ -60,11 +60,25 @@ They stand under a shared city in the panel beside its map (`src/talk.ts`). Whoe
 | `src/badges.ts` | the badges |
 | `tools/city-check.ts` | `npm run check:city` |
 
+## Mail
+
+A mail about new comments, replies and likes, for those who ask for it ("Get mails", offered after sharing a city, in the notifications and under "Your account").
+
+- **Switching it on** goes through Google again, with the scope `openid email` (`/account/login?mail=<language>`), so that the address is known to be theirs without a mail to confirm it. It may be of another Google account than the one they sign in with: the login cookie carries the hash of the session that asked, and the address goes to that account. Nobody is signed in by it. The desktop app doesn't offer it, as the browser that opens there has no session.
+- **What goes out.** Once a day (`triggers` in `wrangler.relay.jsonc`, 09:00 UTC) `scheduled` in `worker/index.ts` asks the `Accounts` object who has something new since they last looked at the notifications or got a mail (`TalkStore.since`), those who have waited longest first. Nothing new, no mail. It is worked out and claimed for one person at a time, right before their mail goes out, so what happens meanwhile (somebody switches it off, a new comment, a second run) is right. It says how many, never what or from whom: other people's words sent under our name would be a way to send spam. The reader's own city is named if it is all about that one.
+- **Stopping it:** the link in every mail (`/account/stop?t=<secret>`; opening it shows a button, as mail programs open links by themselves), the button mail programs show for `List-Unsubscribe`, or the site. The address is deleted, also with the account, and when Cloudflare says that it bounced or was called spam (`E_RECIPIENT_SUPPRESSED`).
+- **Setting it up,** once: Cloudflare dashboard, Compute, Email Service, Email Sending, "Onboard Domain", `skylinemap.app` (it adds the DNS records). The account needs the Workers Paid plan to write to anybody. Until the domain is ready nothing goes out, and the log says `mail E_SENDER_DOMAIN_…`. Google's scope `email` isn't a sensitive one, so it needs no review; if the consent screen lists scopes (Google Auth Platform, Data Access), add it there.
+- **Limits and cost.** 95 mails a day (`MAIL.perDay`), so that a month stays within the 3,000 that are part of the plan; more cost $0.35 a thousand (read on 2026-12-27). Whoever comes after that gets theirs the next day. A new Cloudflare account has a smaller limit a day at first; when it is reached, the rest wait too.
+- **Switching it off for everybody:** take the `send_email` and `triggers` lines out, and the part "If you ask for mails" in `tools/blog/gen.py` (`check:account` fails when only some are out).
+
+To see one locally, start the server as under "Trying it locally" and open `/cdn-cgi/handler/scheduled`: `wrangler dev` writes the mail to a file and sends nothing.
+
 ## Accounts, file by file
 
 | File | What it does |
 |---|---|
 | `worker/account-core.ts` | checks, nicknames, the store; no Cloudflare parts |
+| `worker/mail.ts` | the daily mail and the page that stops it |
 | `worker/account.ts` | the `/account/` requests and the Durable Object |
 | `src/account.ts` | the dialog, loaded when it is first opened, or at the start where someone is signed in |
 | `tools/account-check.ts` | `npm run check:account` |
@@ -83,7 +97,7 @@ To close it again in a hurry, comment the `r2_buckets` line out and deploy: the 
 
 `ADMIN` in `vars` is the account id of whoever runs the site, made at their first sign-in. Deleting that account and signing in again gives a new id, which has to go there (see "Reports"); until then nobody sees the reports.
 
-The Google Cloud project (`skyline-map-518802`, Google Auth Platform, Audience) is in production since 2026-12-25, so anyone with a Google account can sign in. Asking for more than `openid`, or giving it a logo, would need Google's review.
+The Google Cloud project (`skyline-map-518802`, Google Auth Platform, Audience) is in production since 2026-12-25, so anyone with a Google account can sign in. Giving it a logo, or asking for more than `openid` and `email`, would need Google's review.
 
 ### What it can cost
 

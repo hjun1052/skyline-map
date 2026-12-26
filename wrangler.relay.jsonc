@@ -20,6 +20,10 @@
   "vars": { "GOOGLE_CLIENT_ID": "916340267946-h7l00n994c7trshlcorqdmc26tmrg3gg.apps.googleusercontent.com",
     // whose account sees reports, takes cities down and blocks people ("Reports" in docs/accounts.md)
     "ADMIN": "6b994a2f-12fe-4afc-828a-b4ad0b0725c9" },
+  // the daily mail about new comments and likes (worker/mail.ts), 09:00 UTC. The domain has to be set up for sending first ("Mail" in
+  // docs/accounts.md). Without the send_email line nobody is offered mail, and none goes out
+  "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["notify@skylinemap.app"] }],
+  "triggers": { "crons": ["0 9 * * *"] },
   // the files of shared cities (worker/city.ts). The bucket has to exist, or the deploy fails:
   // see "Opening" in docs/accounts.md. Without it nothing can be shared and /city/* refuses everything
   "r2_buckets": [{ "binding": "CITIES", "bucket_name": "skyline-map-cities" }],

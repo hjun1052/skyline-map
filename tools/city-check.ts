@@ -16,6 +16,7 @@ import { AccountStore, hash, random } from '../worker/account-core';
 import { CITY, CityStore, cityName, newId, newRev } from '../worker/city-core';
 import { TALK, commentText } from '../worker/talk-core';
 import { byHand } from '../src/places';
+import { MAIL, sendMails } from '../worker/mail';
 import { signedClient } from '../worker/room-core';
 
 const ok = (c: unknown, what: string) => { if (!c) { console.error(`✗ ${what}`); process.exitCode = 1; } };
@@ -277,11 +278,20 @@ const sqlOf = (db: DatabaseSync) => (q: string, ...v: (string | number | null)[]
       s.like(ned.id, c, true, day8 + 6); s.like(ola.id, c, true, day8 + 7); s.like(mia.id, c, true, day8 + 8); s.like(ola.id, first, true, day8 + 9); s.like(mia.id, first, true, day8 + 10); s.like(ned.id, first, true, day8 + 11);
       ok(told(mia).startsWith('city-liked2,') && told(ned).startsWith('loved1,liked1,') && !JSON.stringify(s.talk.news(mia.id).slice(0, 1)).includes('Ola') && ![ned, ola, mia].some((x) => JSON.stringify(s.talk.news(mia.id)).includes(x.id)), 'likes as a number, without who, the mayor\'s apart; one\'s own don\'t count; no account ids');
       const n = fresh(ned); ok(n === 4 && s.talk.look(ned.id, day8 + 20).filter((x) => x.fresh).length === n && !fresh(ned) && told(ned).startsWith('loved1') && fresh(mia) === 4, 'new until the reader has looked, then still there');
+      { // what a mail would say
+        const J = JSON.stringify, since = (w: typeof mia, at: number) => J(s.talk.since(w.id, day8 + at));
+        ok(since(mia, 0) === J({ comments: '3', likes: 2, city: 'Newtown' }) && since(mia, 5) === J({ comments: '0', likes: 2, city: 'Newtown' }) && since(mia, 7) === 'null', 'how many comments and likes since then, on one\'s own city');
+        ok(since(ned, 3) === J({ comments: '1', likes: 2, city: null }) && since(ola, 5) === 'null', 'somebody else\'s city isn\'t named');
+        const two = put8(mia); s.like(ned.id, two, true, day8 + 8); ok(since(mia, 5) === J({ comments: '0', likes: 3, city: null }), 'nor one of several'); s.remove(mia.id, two, day8);
+        a.mail('sn1', 'mia@x.y', 'ko', day8 - 10); const w = () => a.waiting(day8 + 100, 50).map((x) => x.id + x.since).join();
+        ok(w() === `${mia.id}${day8 - 10}` && a.mailOf(ned.id) === null, 'only who asked, from then on'); ok(a.claim(mia.id, day8 + 60, 9) && w() === '', 'no two mails close together'); a.unclaim(mia.id, day8 + 59, 1); ok(w() === '', 'only what was claimed is given back'); a.unclaim(mia.id, day8 + 60, day8 + 30); ok(w() === `${mia.id}${day8 + 30}`, 'after a mail only what is newer');
+        s.talk.look(mia.id, day8 + 40); ok(w() === `${mia.id}${day8 + 40}`, 'nor what was seen on the site'); sql('UPDATE account SET seen = 0 WHERE id = ?', mia.id); a.unmail('id', mia.id); ok(w() === '' && !J(sql('SELECT * FROM account')).includes('mia@x.y'), 'off');
+      }
       say8(ola, 'again', 21, first); ok(fresh(ned) === 1 && s.talk.news(ned.id)[0].text === 'again', 'what comes later is new');
       s.like(mia.id, first, false, day8 + 22); s.talk.unsay(ola.id, late); ok(!told(ned).includes('loved') && !s.talk.news(ned.id).some((x) => x.comment === late), 'taken back or deleted, it is gone from here');
       sql('UPDATE liked SET at = 0'); ok(!told(mia).includes('city-liked'), 'a like from before times were kept is no news');
       s.setTalk(mia.id, c, false); ok(told(ned) === '' && !told(mia).includes('comment'), 'nothing of comments that are switched off'); s.setTalk(mia.id, c, true);
-      for (let i = 0; i < TALK.news + 5; i++) say8(ola, 'more', 30 + i); ok(s.talk.news(mia.id).length === TALK.news && s.talk.news(mia.id).every((x) => x.text === 'more'), 'the newest so many');
+      for (let i = 0; i < TALK.news + 5; i++) say8(ola, 'more', 30 + i); ok(s.talk.news(mia.id).length === TALK.news && s.talk.news(mia.id).every((x) => x.text === 'more'), 'the newest so many'); ok(s.talk.since(mia.id, day8 + 25)!.comments === `${TALK.news}+`, 'a mail counts no further either');
       const plan = (q: string, ...v: string[]) => sql('EXPLAIN QUERY PLAN ' + q, ...v).map((r) => r.detail).join(); ok(!/SCAN comment\b/.test(plan('SELECT id FROM comment WHERE parent IN (SELECT COALESCE(parent, id) FROM comment WHERE account = ?)', ned.id)), 'answers are found by an index');
       for (const w of [mia, ned, ola]) s.removeAll(w.id, day8); sql('DELETE FROM said');
     }
@@ -482,6 +492,22 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
     const mineNow = (await mine(mina)).cities[0].id; await send('/city/rename', mina, { body: J({ id: mineNow, name: 'New name' }) }); ok((await get()).includes('New name') && asked === 4, 'a change shows at once');
     await send('/city/save', mina, { body: form({ id: mineNow, name: 'Newer file' }) }); ok((await get()).includes('Newer file') && asked === 5, 'so does an upload');
     store.gallery = real; if (was) Object.defineProperty(g, 'caches', was); else delete g.caches;
+  }
+  { // the daily mails, with the object itself: `during` is what happens while each one goes out
+    const own = sqlOf(new DatabaseSync(':memory:')), ps = new AccountStore(own), cs = new CityStore(own), long = Date.now() - 3 * 86_400_000, soon = Date.now() - 3_600_000;
+    const box = new Accounts({ storage: { sql: { exec: (q: string, ...v: []) => { const rows = own(q, ...v); return { toArray: () => rows }; } }, setAlarm: async () => {} } }, {});
+    const join = (g: string) => { ps.signIn(g, g, long); ps.rename(g, 'M' + g, long); const me = ps.who(g, Date.now())!, r = cs.start(me, null, g, long); if (!r.ok) throw new Error(r.error); cs.finish(me.id, r.id, r.rev, true, 'City ' + g, 1, false, long); return { ...me, city: r.id }; };
+    const fan = join('fan'), three = ['a', 'b', 'c'].map(join), run = async (during: (to: string) => void = () => {}) => { const got: string[] = []; await sendMails(box, { send: async (m) => { got.push(m.to[0] + /Likes: (\d+)/.exec(m.text)![1]); during(m.to[0]); } }); return got.join(); };
+    three.forEach((p, i) => { ps.mail('abc'[i], 'abc'[i] + '@x.y', 'en', long + i); cs.like(fan.id, p.city, true, soon); });
+    ok((await run((to) => { if (to === 'a') { cs.like(three[1].id, three[0].city, true, Date.now() + 1); ps.unmail('id', three[2].id); } })) === 'a1,b1', 'who switches it off while the mails go out gets none');
+    ok((await run()) === '', 'a second run the same day sends nothing twice');
+    const older = () => own('UPDATE account SET mailed = mailed - ?', 86_400_000); own('UPDATE liked SET at = at - 86400000'); older(); ok((await run()) === 'a1', 'what came while the mails went out is in the next one');
+    ps.mail('c', 'c@x.y', 'en', long); own('UPDATE account SET mailed = 1 WHERE mail IS NOT NULL'); own('UPDATE mails SET n = ?', MAIL.perDay - 2);
+    ok((await Promise.all([run(), run()])).filter(Boolean).join().split(',').length === 2 && (await run()) === '' && own('SELECT n FROM mails')[0].n === MAIL.perDay, 'the day\'s mails are counted over all runs, also at the same time');
+    own('UPDATE mails SET day = day - 1'); ok((await run()).length === 2 && own('SELECT COUNT(*) AS n FROM mails')[0].n === 1, 'the rest get theirs the next day');
+    own('UPDATE account SET mailed = 1 WHERE mail IS NOT NULL'); const error = console.error; console.error = () => {}; let tries = 0;
+    await sendMails(box, { send: async () => { tries++; throw Object.assign(new Error(), { code: 'E_DELIVERY_FAILED' }); } }); console.error = error;
+    ok(tries === 3 && own('SELECT COUNT(*) AS n FROM account WHERE mailed = 1 AND mail IS NOT NULL')[0].n === 3, 'one that fails is tried once in a run, and again the next day');
   }
   const troll = await person('9', 'Troll'), bad = ((await (await send('/city/save', troll, { body: form() })).json()) as { id: string }).id;
   ok((await send('/city/block', joon, { body: J({ id: bad }) })).status === 200 && (await send(`/city/of/${bad}`)).status === 404 && (await send('/city/save', troll, { body: form() })).status === 403, 'whoever runs the site blocks someone');

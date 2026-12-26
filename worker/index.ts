@@ -5,6 +5,7 @@
 // and stores nothing but a room's timestamps and byte count (see room-core.ts and docs/send-to-phone-feasibility.md).
 import { DurableObject } from 'cloudflare:workers';
 import { account } from './account';
+import { sendMails } from './mail';
 import { city, cityLink, galleryPage, type CityEnv } from './city';
 import { CLOSE, join, message, nextCheck, expired, other, restore, spend, checkTicket, issueTicket, clientKey, clientOf, utcDay, b64, LIMITS, BUDGET, type Budget, type BudgetState, type Role, type RoomError, type RoomLimits, type RoomState } from './room-core';
 
@@ -71,6 +72,10 @@ export default {
     const inner = new URL(`https://room/${m![1]}`);
     inner.searchParams.set('role', role); inner.searchParams.set('until', String(t.until));
     return env.ROOMS.get(env.ROOMS.idFromName(m![1])).fetch(new Request(inner, req));
+  },
+  /** once a day (`triggers` in wrangler.relay.jsonc): the mail about new comments and likes */
+  async scheduled(_: unknown, env: Env): Promise<void> {
+    if (env.EMAIL && env.GOOGLE_CLIENT_ID) console.log('mails sent:', await sendMails(env.ACCOUNTS.get(env.ACCOUNTS.idFromName('accounts')), env.EMAIL));
   },
 };
 
