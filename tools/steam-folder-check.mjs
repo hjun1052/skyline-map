@@ -19,7 +19,7 @@ names.forEach((n, i) => { const f = path.join(game, 'CSLMapView', n); put(f, fs.
 for (const f of ['CSLMapView/CSLMapView.exe', 'CSLMapView/Styles/a.cslmap', 'Cities.exe', 'Cities_Data/resources.assets', 'Cities_Data/level0', 'Cities_Data/Managed/a.dll']) put(path.join(game, f));
 put(path.join(apps, 'workshop', 'content', '255710', '123', 'a.crp')); put(path.join(apps, 'common', 'Another Game', 'data.bin')); put(path.join(tmp, 'nothing', 'a.txt'));
 
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
 const server = http.createServer((q, r) => {
   const u = decodeURIComponent(new URL(q.url, 'http://x').pathname), f = path.join(dist, u.endsWith('/') ? `${u}index.html` : u);
   if (!f.startsWith(dist) || !fs.existsSync(f)) { r.writeHead(404).end(); return; }
