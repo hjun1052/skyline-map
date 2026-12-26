@@ -5,13 +5,16 @@ import { HALF, MAP_SIZE } from './geo';
 // custom protocol, so MapLibre's native hillshade, color-relief and 3D
 // terrain work directly on game data.
 
-let dem: { surface: Float32Array; size: number } | null = null;
+type Dem = { surface: Float32Array; size: number };
+/** the open city's, and that of the city whose picture is being taken (shot.ts; its tiles are csldem://shot/…) */
+let dem: Dem | null = null, shotDem: Dem | null = null;
+export function setShotDem(d: Dem | null) { shotDem = d; }
 const EARTH = 40075016.68557849;
 
 // tile requests wait for the heightmap instead of caching flat placeholder tiles
 let resolveReady: () => void = () => {};
 let ready = new Promise<void>((r) => (resolveReady = r));
-export function setDem(d: { surface: Float32Array; size: number }) { dem = d; resolveReady(); }
+export function setDem(d: Dem) { dem = d; resolveReady(); }
 
 // Catmull-Rom bicubic sample: avoids the diamond artefacts bilinear
 // interpolation leaves in hillshading when the 16 m grid is overzoomed.
@@ -19,8 +22,7 @@ function cubic(p0: number, p1: number, p2: number, p3: number, t: number) {
   return p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
 }
 
-function sample(x: number, z: number): number {
-  const { surface, size } = dem!;
+function sample(x: number, z: number, { surface, size } = dem!): number {
   const cell = MAP_SIZE / (size - 1);
   const gx = Math.max(0, Math.min(size - 1, (x + HALF) / cell));
   const gz = Math.max(0, Math.min(size - 1, (z + HALF) / cell));
@@ -38,10 +40,12 @@ export function registerDemProtocol() {
   if (registered) return;
   registered = true;
   maplibregl.addProtocol('csldem', async (params) => {
-    const m = /csldem:\/\/(\d+)\/(\d+)\/(\d+)/.exec(params.url);
+    const m = /csldem:\/\/(shot\/)?(\d+)\/(\d+)\/(\d+)/.exec(params.url);
     if (!m) throw new Error('bad dem url');
-    await ready;
-    const z = +m[1], tx = +m[2], ty = +m[3];
+    if (!m[1]) await ready;
+    const from = m[1] ? shotDem : dem;
+    if (!from) throw new Error('csldem: the picture was given up');
+    const z = +m[2], tx = +m[3], ty = +m[4];
     const N = 512, size = EARTH / 2 ** z; // must match the source tileSize
     const x0 = -EARTH / 2 + tx * size, y0 = EARTH / 2 - ty * size;
     const canvas = new OffscreenCanvas(N, N);
@@ -52,7 +56,7 @@ export function registerDemProtocol() {
       const wz = y0 - ((py + 0.5) / N) * size;
       for (let px = 0; px < N; px++) {
         const wx = x0 + ((px + 0.5) / N) * size;
-        const v = sample(wx, wz) + 32768;
+        const v = sample(wx, wz, from) + 32768;
         const o = (py * N + px) * 4;
         d[o] = Math.floor(v / 256); d[o + 1] = Math.floor(v) % 256; d[o + 2] = Math.floor((v - Math.floor(v)) * 256); d[o + 3] = 255;
       }

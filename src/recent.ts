@@ -29,6 +29,7 @@ export interface FromFolder {
   file: string;
   mtime: number; // ms
   map: Blob;
+  picture?: Blob; // taken by itself (shot.ts)
 }
 
 // v1 kept one entry per city name (store 'cities', keyed by name); v2 keys them by format and name (store 'maps');
@@ -130,6 +131,16 @@ export async function keepFolder(cities: { name: string; map: File }[]): Promise
   }
   for (const k of (await listFolder()).slice(KEEP_FOLDER)) await forgetFolder(k.name);
   return any;
+}
+/** what that export looks like. Not when a newer one took its place or it was removed meanwhile */
+export async function pictureFolder(of: FromFolder, picture: Blob): Promise<void> {
+  try {
+    const s = (await db()).transaction(FOLDER, 'readwrite').objectStore(FOLDER);
+    await new Promise<void>((res, rej) => {
+      s.transaction.oncomplete = () => res(); s.transaction.onabort = () => rej(s.transaction.error);
+      const q = s.get(of.name); q.onsuccess = () => { const now = q.result as FromFolder | undefined; if (now?.mtime === of.mtime) s.put({ ...now, picture }); };
+    });
+  } catch { /* storage full: drawn again next time */ }
 }
 export async function forgetFolder(name: string): Promise<void> {
   try { await req('readwrite', (s) => s.delete(name), FOLDER); } catch { /* ignore */ }

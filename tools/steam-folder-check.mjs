@@ -53,7 +53,8 @@ try {
   await start();
   assert(await run(() => document.querySelector('#steamBtn').classList.contains('primary')), 'the folder is the first button');
   await drop(apps); await listed('steamapps dropped'); await until('kept', () => document.querySelectorAll('#mineList [data-from]').length === 2); await opens('a map from the dropped folder');
-  await start(); await until('there without the folder', () => document.querySelectorAll('#mineList [data-found]').length === 2); assert(!await run(() => !!document.querySelector('#mineList [data-history]')), 'one export of each'); await opens('a map kept from the folder');
+  await start(); await until('there without the folder', () => document.querySelectorAll('#mineList [data-found]').length === 2); assert(!await run(() => !!document.querySelector('#mineList [data-history]')), 'one export of each');
+  await until('pictures of both', () => [...document.querySelectorAll('#mineList [data-found] img')].filter((x) => x.naturalWidth === 600).length === 2, 60000); await opens('a map kept from the folder');
   await start(); await drop(path.join(game, 'CSLMapView')); await listed('CSLMapView dropped');
   await start(); await drop(path.join(tmp, 'nothing')); await until('another folder', () => document.querySelector('dialog[open] .sv-found') && !document.querySelector('dialog.sv-busy')); assert(!await run(() => !!document.querySelector('#mineList [data-history]'))); console.log('ok   another folder is told apart');
   await start(); await run(() => document.querySelector('#steamBtn').click());
