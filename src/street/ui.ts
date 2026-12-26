@@ -25,7 +25,7 @@ export interface StreetDeps {
   /** the models come from other files now: what was made with the old ones is of no use */
   onModels: () => void;
   /** the start screen is up, where the folder is dropped for the maps in it */
-  atStart: () => boolean; onMaps: (maps: File[]) => void;
+  atStart: () => boolean; onMaps: (maps: File[], quiet?: boolean) => void;
   /** the saves in the folder: each map can have its own by itself */
   onSaves: (saves: File[]) => void;
 }
@@ -64,11 +64,12 @@ export function createStreet(map: GlMap, button: HTMLElement, deps: StreetDeps) 
     const s = deps.saveDate() === null ? null : await scene();
     return !!s && (!!await modelInfo() || await lacking(s) === 0);
   }
-  let keeping = 0;
+  let keeping = 0, handed = false;
   /** other files: what is being kept of the ones before starts again with these */
-  const read = (found: Found) => { keeping++; return addFiles(found); };
+  const read = (found: Found | Promise<Found>) => { keeping++; return addFiles(found); };
   /** keeps what the open city needs of the folder's files, while the page is used */
   async function keep() {
+    if (handed) return; // the app brings the folder every time
     const mine = ++keeping, stop = () => mine !== keeping;
     await deps.saved();
     const s = stop() ? null : await scene();
@@ -79,6 +80,29 @@ export function createStreet(map: GlMap, button: HTMLElement, deps: StreetDeps) 
       if (await keepFor(s, stop) && !stop()) deps.toast(t('This city\'s models are kept in this browser now: next time it opens without the folder'));
     } catch (e) { console.error(e); if (!stop()) deps.toast(t('This city\'s models could not be kept in this browser: the folder is needed again next time')); }
   }
+  // The desktop app (desktop/) finds the game's folders by itself and puts them in here, each time the page loads and when
+  // the game wrote something new: read like chosen ones, without a word. It waits until this field is there. `data-from` says
+  // which Steam library a folder is in, `data-more` that others follow at once.
+  const field = document.createElement('input');
+  field.type = 'file'; field.id = 'appFolder'; field.webkitdirectory = field.hidden = true;
+  /** the exports by the folder they are in: a folder that comes again takes the place of its own only */
+  const exports = new Map<string, File[]>();
+  /** the game's, Workshop's and one's own files come one after another and are read once, together: who asks for models meanwhile waits for all of them */
+  let models: Found = new Map(), all: ((found: Found) => void) | null = null;
+  field.onchange = () => {
+    const found = pickFrom(field.files ?? []), maps = apart(found, 'maps/'), saves = apart(found, 'saves/');
+    handed ||= [...found.keys()].some((k) => k.startsWith('game/'));
+    field.value = ''; field.dataset.taken = String(+(field.dataset.taken ?? 0) + 1); // the app waits for this before the next one
+    if (saves.length) deps.onSaves(saves);
+    const now = new Map<string, File[]>();
+    for (const f of maps) { const of = `${field.dataset.from}/${f.webkitRelativePath.split('/').at(-2)}`; now.set(of, [...now.get(of) ?? [], f]); }
+    for (const [of, files] of now) exports.set(of, files);
+    if (maps.length) deps.onMaps([...exports.values()].flat(), true);
+    for (const [k, f] of found) models.set(k, f);
+    if (found.size && !all) void read(new Promise<Found>((ok) => { all = ok; })).catch((e) => console.error(e));
+    if (!field.dataset.more && all) { all(models); all = null; models = new Map(); }
+  };
+  document.body.append(field);
   let give: ((look: Promise<Found>) => void) | null = null;
   /** asks for the folder with the game; true once its models can be read. lack: so many kinds of things are not among those that were kept */
   function askFolder(title = deps.atStart() ? t('Open your Steam folder') : t('Street view'), lack = 0) {

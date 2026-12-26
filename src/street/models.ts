@@ -30,10 +30,10 @@ function start() {
   return mine;
 }
 
-/** Adds what was found in a folder to what is there. Null while the game itself is still missing */
-export function addFiles(more: Found): Promise<Info | null> { const p = open(more); opening = p.catch(() => {}); return p; }
-async function open(more: Found): Promise<Info | null> {
-  for (const [k, f] of more) files.set(k, f);
+/** Adds what was found in a folder to what is there, or still is being looked for. Null while the game itself is still missing */
+export function addFiles(more: Found | Promise<Found>): Promise<Info | null> { const p = open(more); opening = p.catch(() => {}); return p; }
+async function open(more: Found | Promise<Found>): Promise<Info | null> {
+  for (const [k, f] of await more) files.set(k, f);
   if (![...files.keys()].some((k) => k.startsWith('game/'))) return null;
   const mine = start();
   try { return known = (await Promise.all(mine.map((w) => ask('open', files, w))))[0] as Info; } catch (e) { if (pool === mine) { stop('no game'); files.clear(); } throw e; }

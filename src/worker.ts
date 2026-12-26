@@ -154,9 +154,11 @@ self.onmessage = async (e: MessageEvent) => {
       history = cityKeys(lastCity, exportTime(lastCity.generated));
       self.postMessage({ type: 'historyStart', name: lastCity.name, time: exportTime(lastCity.generated) });
     } else if (msg.type === 'historyFile' && history) {
-      const bytes = await gunzip(msg.buffer);
-      const r = isZip(bytes) ? scanIdentities(await vellumIdentities(bytes), history) : isCmm(bytes) ? scanIdentities(cmmIdentities(bytes), history) : scanExport(new TextDecoder('utf-8').decode(bytes), history);
-      self.postMessage({ type: 'historyFile', id: msg.id, ...r });
+      const keys = history, read = async () => {
+        const bytes = await gunzip(msg.buffer);
+        return isZip(bytes) ? scanIdentities(await vellumIdentities(bytes), keys) : isCmm(bytes) ? scanIdentities(cmmIdentities(bytes), keys) : scanExport(new TextDecoder('utf-8').decode(bytes), keys);
+      };
+      self.postMessage({ type: 'historyFile', id: msg.id, ...await read().catch(() => ({ bad: true })) }); // cut off or damaged: the others still count
     } else if (msg.type === 'historyDone' && history && lastCity) {
       const born = bornById(lastCity, history);
       history = null;

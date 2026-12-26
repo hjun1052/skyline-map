@@ -10,8 +10,10 @@ import { fmtLong, onUnits } from './units';
 const TAGGED = ['roads', 'rails', 'lots', 'buildings', 'transit'];
 const HIDDEN = ['places', 'roadLabels']; // labels of places that may not exist yet
 
-export function createTimelapse(map: MLMap, deps: { worker: Worker; city: () => BuiltCity | null; currentFile: () => string; toast: (m: string) => void; onOpen: () => void }) {
-  const st = { active: false, loading: false, times: [] as number[], i: 0, playing: 0, msg: '', dev: [] as string[] };
+interface Older { name: string; get: () => Promise<ArrayBuffer> }
+export function createTimelapse(map: MLMap, deps: { worker: Worker; city: () => BuiltCity | null; /** this city's exports in the folder that is open */ folder: () => Older[]; toast: (m: string) => void; onOpen: () => void }) {
+  const st = { active: false, loading: false, times: [] as number[], i: 0, playing: 0, msg: '' };
+  let turn = 0;
   const saved = new Map<string, { filter: unknown; vis: unknown }>();
   let waiters = new Map<string, (m: any) => void>();
   const wait = (key: string) => new Promise<any>((res) => waiters.set(key, res));
@@ -40,13 +42,13 @@ export function createTimelapse(map: MLMap, deps: { worker: Worker; city: () => 
   }
 
   function render() {
-    void ['City time-lapse', 'Close', 'Watch {city} grow. Pick older exports of this city: the more saves, the smoother the time-lapse.', 'Choose older exports', 'Use {n} saves from the export folder', 'Tip: turn on timestamps in the CSLMapView settings so every export is kept.', 'Reading {i} of {n}…', 'Play', 'Pause', 'Buildings', 'Road length', 'Export {i} of {n}', 'Shows when today\'s roads, buildings and lines first appeared; things demolished since aren\'t shown.', 'Load other exports'];
+    void ['City time-lapse', 'Close', 'Watch {city} grow. Pick older exports of this city: the more saves, the smoother the time-lapse.', 'Choose older exports', 'Tip: turn on timestamps in the CSLMapView settings so every export is kept.', 'Reading {i} of {n}…', 'Play', 'Pause', 'Buildings', 'Road length', 'Export {i} of {n}', 'Shows when today\'s roads, buildings and lines first appeared; things demolished since aren\'t shown.', 'Load other exports'];
     const city = deps.city()?.meta.name ?? '';
     const head = `<div class="m-head"><b>${t('City time-lapse')}</b><button class="icon-btn tl-close" aria-label="${t('Close')}"><svg viewBox="0 0 24 24"><path d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6z"/></svg></button></div>`;
     if (st.times.length < 2) {
       el.innerHTML = `${head}
         <p class="tl-lede">${esc(t('Watch {city} grow. Pick older exports of this city: the more saves, the smoother the time-lapse.', { city }))}</p>
-        ${st.loading ? `<p class="tl-msg">${esc(st.msg)}</p>` : `<div class="tl-actions"><button class="pill primary" data-a="pick">${t('Choose older exports')}</button>${st.dev.length ? `<button class="pill" data-a="dev">${esc(t('Use {n} saves from the export folder', { n: st.dev.length }))}</button>` : ''}</div>
+        ${st.loading ? `<p class="tl-msg">${esc(st.msg)}</p>` : `<div class="tl-actions"><button class="pill primary" data-a="pick">${t('Choose older exports')}</button></div>
         ${st.msg ? `<p class="tl-msg">${esc(st.msg)}</p>` : ''}<p class="tl-note">${deps.city()?.meta.source ? t('Vellum Bridge keeps every export as its own file in the city\'s folder.') : t('Tip: turn on timestamps in the CSLMapView settings so every export is kept.')}</p>`}`;
       return;
     }
@@ -98,26 +100,29 @@ export function createTimelapse(map: MLMap, deps: { worker: Worker; city: () => 
     apply(); render();
   }
 
-  async function load(files: { name: string; get: () => Promise<ArrayBuffer> }[]) {
-    try { await loadAll(files); } catch (err) { st.loading = false; st.times = []; st.msg = (err as Error).message; render(); }
+  async function load(files: Older[]) {
+    const mine = ++turn;
+    try { await loadAll(files, mine); } catch (err) { if (mine !== turn) return; st.loading = false; st.times = []; st.msg = (err as Error).message; render(); }
   }
-  async function loadAll(files: { name: string; get: () => Promise<ArrayBuffer> }[]) {
+  async function loadAll(files: Older[], mine: number) {
     const c = deps.city();
     if (!c) return;
     stop(); restore(); st.times = []; st.loading = true; st.msg = ''; render();
     deps.worker.postMessage({ type: 'historyStart' });
     const start = await wait('historyStart');
     const times = new Set<number>([start.time]);
-    let other = 0;
+    let other = 0, bad = 0;
     for (let k = 0; k < files.length; k++) {
       st.msg = t('Reading {i} of {n}…', { i: k + 1, n: files.length }); render();
       try {
         const buf = await files[k].get();
+        if (mine !== turn) return; // another city was opened
         deps.worker.postMessage({ type: 'historyFile', id: k, buffer: buf }, [buf]);
         const r = await wait('historyFile');
-        if (r.name !== start.name) other++;
+        if (r.bad) bad++;
+        else if (r.name !== start.name) other++;
         else if (Number.isFinite(r.time) && r.time <= start.time) times.add(r.time);
-      } catch { /* unreadable file: skip */ }
+      } catch { bad++; /* gone meanwhile */ }
     }
     deps.worker.postMessage({ type: 'historyDone' });
     const born = await wait('history');
@@ -134,23 +139,11 @@ export function createTimelapse(map: MLMap, deps: { worker: Worker; city: () => 
     st.loading = false;
     st.times = [...times].sort((a, b) => a - b);
     st.i = 0;
-    st.msg = other ? t('Skipped {n} files from other cities.', { n: other }) : '';
-    if (st.times.length < 2) { st.msg = t('No older exports of {city} found.', { city: start.name }); render(); return; }
-    if (other) deps.toast(st.msg);
+    const skipped = [other && t('Skipped {n} files from other cities.', { n: other }), bad && t('Files that could not be read: {n}', { n: bad })].filter(Boolean).join(' ');
+    st.msg = skipped;
+    if (st.times.length < 2) { st.msg = [t('No older exports of {city} found.', { city: start.name }), skipped].filter(Boolean).join(' '); render(); return; }
+    if (skipped) deps.toast(skipped);
     apply(); render();
-  }
-
-  async function findDev() {
-    // dev server only: other saves of this city in the export folder
-    st.dev = [];
-    const cur = deps.currentFile(), base = cur.replace(/-\d{8}-\d{6}\.(cslmap(\.gz)?|vellummap)$/i, '');
-    if (!cur || base === cur) return;
-    try {
-      const r = await fetch('/api/maps');
-      if (!r.ok || !(r.headers.get('content-type') ?? '').includes('json')) return;
-      const j = await r.json();
-      st.dev = (j.maps as { file: string }[]).map((m) => m.file).filter((f) => f !== cur && f.normalize('NFC').startsWith(base.normalize('NFC') + '-'));
-    } catch { /* not the dev server */ }
   }
 
   el.addEventListener('click', (e) => {
@@ -159,7 +152,6 @@ export function createTimelapse(map: MLMap, deps: { worker: Worker; city: () => 
     if (tg.closest('.tl-play')) { if (st.playing) { stop(); render(); } else play(); return; }
     const a = tg.closest<HTMLElement>('[data-a]')?.dataset.a;
     if (a === 'pick') input.click();
-    if (a === 'dev') void load(st.dev.map((f) => ({ name: f, get: async () => { const r = await fetch('/api/maps/' + encodeURIComponent(f)); if (!r.ok) throw new Error(r.statusText); return r.arrayBuffer(); } })));
   });
   el.addEventListener('input', (e) => {
     const r = e.target as HTMLInputElement;
@@ -178,7 +170,8 @@ export function createTimelapse(map: MLMap, deps: { worker: Worker; city: () => 
     st.active = true; el.hidden = false;
     if (st.times.length >= 2) apply();
     render();
-    void findDev().then(() => { if (st.active && st.times.length < 2 && !st.loading) render(); });
+    const older = st.times.length < 2 && !st.loading ? deps.folder() : [];
+    if (older.length > 1) void load(older).then(() => { if (st.active && st.times.length > 1) play(); });
   }
   function close() { stop(); st.active = false; el.hidden = true; restore(); }
   onUnits(() => { if (st.active) render(); });
@@ -192,7 +185,7 @@ export function createTimelapse(map: MLMap, deps: { worker: Worker; city: () => 
     open, close,
     isActive: () => st.active,
     /** a new city was opened: forget the old time-lapse */
-    reset() { close(); st.times = []; st.msg = ''; waiters = new Map(); },
+    reset() { close(); turn++; st.loading = false; st.times = []; st.msg = ''; waiters = new Map(); },
     /** after a style change, put the filters back */
     refresh() { if (st.active) apply(); }, // originals stay saved; this re-hides labels a style change showed
   };
