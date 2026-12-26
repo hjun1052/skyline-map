@@ -85,7 +85,7 @@ The city stands as it was when the game was saved. There are no vehicles or peop
 
 ### Desktop app (trial)
 
-`desktop/` is a small app for Windows and macOS with the site in its window. It finds the game by itself, so your exported cities, their saves and the game's models are there when it opens; a new export shows up on its own; and it works without the internet. Signing in works in the browser only for now. It isn't released yet. To try it from the source:
+`desktop/` is a small app for Windows and macOS with the site in its window. It finds the game by itself, so your exported cities, their saves and the game's models are there when it opens; a new export shows up on its own; and it works without the internet. To sign in it opens your browser. It isn't released yet. To try it from the source:
 
 ```
 npm ci && npm run build

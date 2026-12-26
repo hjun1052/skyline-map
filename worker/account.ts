@@ -1,11 +1,12 @@
 // Accounts at /account/*: sign in with Google, a nickname, sign out, delete. What is checked and kept is in account-core.ts.
 //   GET  /account/login    to Google, with a short-lived cookie that ties the answer to this browser
 //   POST /account/return   Google's answer, posted by the browser; starts a session
+//   POST /account/app      the desktop app comes for its session, with the code that the browser brought it
 //   GET  /account/me       { signedIn, name }, for whoever runs the site also `todo`
 //   POST /account/name, /account/logout, /account/delete   only from our own pages
 import { DurableObject } from 'cloudflare:workers';
 import { clientOf, networkOf } from './room-core';
-import { AccountStore, GOOGLE, SESSION_MS, TOKEN_RE, cookie, hash, random, signInUrl, verifyIdToken, type Jwk, type NameResult } from './account-core';
+import { AccountStore, GOOGLE, PICK_MS, SESSION_MS, TOKEN_RE, cookie, hash, random, signInUrl, verifyIdToken, type Jwk, type NameResult } from './account-core';
 import { CityStore, type About, type City, type Report, type StartResult, type Find } from './city-core';
 import type { CommentReport, Place, SayResult, Talk, News } from './talk-core';
 
@@ -29,7 +30,8 @@ export interface AccountEnv {
 // ponytail: one object holds every account (about a thousand requests a second); split by session hash if that is ever near
 export class Accounts extends DurableObject<AccountEnv> {
   private store = new AccountStore((q, ...v) => this.ctx.storage.sql.exec(q, ...v).toArray());
-  signIn(google: string, session: string) { this.store.signIn(google, session, Date.now()); }
+  signIn(google: string, session: string, lasts?: number) { this.store.signIn(google, session, Date.now(), lasts); }
+  pick(code: string, session: string) { return this.store.pick(code, session, Date.now()); }
   who(session: string) { return this.store.who(session, Date.now()); }
   rename(session: string, name: unknown): NameResult { return this.store.rename(session, name, Date.now()); }
   signOut(session: string) { this.store.signOut(session); }
@@ -150,29 +152,47 @@ async function googleKeys(env: AccountEnv, token: string, now: number): Promise<
   return keys;
 }
 
-/** the last page of the sign-in window: tells the map's page, then closes. Opened in the map's own tab, it goes back to the map. */
-function done(ok: boolean, cookies: string[], status = 200): Response {
+/**
+ * The desktop app signs in through the browser, as Google wants it. It opens /account/login with the hash of a secret it keeps
+ * (`app`) and the port it listens on, on its own computer only. The browser brings a code there, and the app gets the session
+ * for the code and the secret together. So a link somebody else made is no use to them: the code goes to the computer of whoever
+ * signed in, where no app knows the secret. Both wait in the login cookie while Google asks.
+ */
+interface App { hash: string; port: string }
+const LOGIN_RE = /^([A-Za-z0-9_-]{43})(?:\.([1-9]\d{3,4})\.([A-Za-z0-9_-]{43}))?$/;
+const login = (header: string | null): { secret: string; app: App | null } => { const [, secret = '', port, hash] = LOGIN_RE.exec(cookie(header, LOGIN, LOGIN_RE)) ?? []; return { secret, app: port ? { hash, port } : null }; };
+/** the login cookie's value, '' when the address is wrong */
+const loginValue = (url: URL, secret: string) => {
+  const port = url.searchParams.get('port'), app = url.searchParams.get('app'), value = port === null && app === null ? secret : `${secret}.${port}.${app}`;
+  return LOGIN_RE.test(value) && Number(port) < 65536 ? value : '';
+};
+/** what is stored until the app comes */
+const codeKey = (code: string, app: string) => hash('code', `${code}.${app}`);
+
+/** the last page of the sign-in window: tells the map's page, then closes. Opened in the map's own tab, it goes back to the map. For the app it goes to the app (without a code: it didn't work). */
+function done(ok: boolean, cookies: string[], status = 200, app: App | null = null, code = ''): Response {
+  const to = app ? `http://127.0.0.1:${app.port}/?code=${code}` : '/';
   const nonce = random();
   const h = new Headers({
     'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff',
     'Content-Security-Policy': `default-src 'none'; script-src 'nonce-${nonce}'; base-uri 'none'; frame-ancestors 'none'`,
   });
   for (const c of cookies) h.append('Set-Cookie', c);
-  return new Response(`<!doctype html><meta name="viewport" content="width=device-width"><title>Skyline Map</title><p><a href="/">Skyline Map</a></p>
-<script nonce="${nonce}">new BroadcastChannel('account').postMessage(${ok}); close(); setTimeout(() => location.replace('/'), 500);</script>`, { status, headers: h });
+  return new Response(`<!doctype html><meta name="viewport" content="width=device-width"><title>Skyline Map</title><p><a href="${to}">Skyline Map</a></p>
+<script nonce="${nonce}">${app ? '' : `new BroadcastChannel('account').postMessage(${ok}); close(); `}setTimeout(() => location.replace('${to}'), ${app ? 0 : 500});</script>`, { status, headers: h });
 }
 
 /** the sign-in window shows a page, so every trouble there has to end in one that closes it and tells the map */
 const inWindow = (url: URL) => /\/(login|return)$/.test(url.pathname);
-const refuse = (url: URL, status: number, error: string) => (inWindow(url) ? done(false, [], status) : fail(status, error));
+const refuse = (req: Request, url: URL, status: number, error: string) => (inWindow(url) ? done(false, [], status, login(url.pathname.endsWith('/login') ? `${LOGIN}=${loginValue(url, random())}` : req.headers.get('Cookie')).app) : fail(status, error));
 
 export async function account(req: Request, env: AccountEnv, url: URL): Promise<Response> {
   // the database or Google's keys may be out of reach for a moment
-  try { return await answer(req, env, url); } catch (e) { console.error('account', e); return refuse(url, 503, 'busy'); }
+  try { return await answer(req, env, url); } catch (e) { console.error('account', e); return refuse(req, url, 503, 'busy'); }
 }
 async function answer(req: Request, env: AccountEnv, url: URL): Promise<Response> {
   const path = url.pathname.slice('/account/'.length), post = req.method === 'POST';
-  const expected = { login: 'GET', me: 'GET', return: 'POST', name: 'POST', logout: 'POST', delete: 'POST' }[path];
+  const expected = { login: 'GET', me: 'GET', return: 'POST', app: 'POST', name: 'POST', logout: 'POST', delete: 'POST' }[path];
   if (!expected) return fail(404, 'not-found');
   if (req.method !== expected) return fail(405, 'method');
   const id = env.GOOGLE_CLIENT_ID;
@@ -182,26 +202,37 @@ async function answer(req: Request, env: AccountEnv, url: URL): Promise<Response
   const session = cookie(req.headers.get('Cookie'), SESSION);
   // most visitors have no account: answered without a database request
   if (path === 'me' && !session) return json({ signedIn: false });
-  if (!(await allowed(req, env))) return refuse(url, 429, 'slow-down');
+  if (!(await allowed(req, env))) return refuse(req, url, 429, 'slow-down');
   const store = env.ACCOUNTS.get(env.ACCOUNTS.idFromName('accounts'));
   const drop = set(SESSION, '', 0, 'Lax');
 
   if (path === 'login') {
-    const secret = random();
+    const secret = random(), value = loginValue(url, secret);
+    if (!value) return done(false, [], 400);
     // SameSite=None: Google's answer is a POST from Google's page, and the cookie has to come with it
-    return new Response(null, { status: 302, headers: { Location: await signInUrl(id, url.origin, secret, env.GOOGLE_AUTH), 'Set-Cookie': set(LOGIN, secret, 600, 'None'), 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
+    return new Response(null, { status: 302, headers: { Location: await signInUrl(id, url.origin, secret, env.GOOGLE_AUTH), 'Set-Cookie': set(LOGIN, value, 600, 'None'), 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
   }
   if (path === 'return') {
-    const clear = set(LOGIN, '', 0, 'None'), secret = cookie(req.headers.get('Cookie'), LOGIN);
-    if (Number(req.headers.get('Content-Length') ?? Infinity) > 16_384) return done(false, [clear], 400);
+    const clear = set(LOGIN, '', 0, 'None'), { secret, app } = login(req.headers.get('Cookie'));
+    if (Number(req.headers.get('Content-Length') ?? Infinity) > 16_384) return done(false, [clear], 400, app);
     const form = new URLSearchParams(await req.text()), token = form.get('id_token') ?? '';
-    if (!secret || form.get('state') !== (await hash('state', secret)) || !token) return done(false, [clear], 400);
+    if (!secret || form.get('state') !== (await hash('state', secret)) || !token) return done(false, [clear], 400, app);
     const now = Date.now();
     const google = await verifyIdToken(token, await googleKeys(env, token, now), id, await hash('nonce', secret), now);
-    if (!google) return done(false, [clear], 400);
+    if (!google) return done(false, [clear], 400, app);
     const fresh = random();
+    // the app gets the session, not this browser
+    if (app) { await store.signIn(google, await codeKey(fresh, app.hash), PICK_MS); return done(true, [clear], 200, app, fresh); }
     await store.signIn(google, await hash('session', fresh));
     return done(true, [clear, set(SESSION, fresh, SESSION_MS / 1000, 'Lax')]);
+  }
+
+  if (path === 'app') {
+    if (Number(req.headers.get('Content-Length') ?? Infinity) > 1024) return fail(400, 'invalid');
+    const { code, secret } = ((await req.json().catch(() => null)) ?? {}) as { code?: unknown; secret?: unknown }, fresh = random();
+    if (typeof code !== 'string' || typeof secret !== 'string' || !TOKEN_RE.test(code) || !TOKEN_RE.test(secret)) return fail(400, 'invalid');
+    if (!(await store.pick(await codeKey(code, await hash('app', secret)), await hash('session', fresh)))) return fail(401, 'signed-out');
+    return json({ signedIn: true }, 200, { 'Set-Cookie': set(SESSION, fresh, SESSION_MS / 1000, 'Lax') });
   }
 
   const key = TOKEN_RE.test(session) ? await hash('session', session) : '';
