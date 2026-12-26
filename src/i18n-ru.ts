@@ -1419,6 +1419,8 @@ export const RU: Record<string, string> = {
   "Show {n} more replies": "Показать ещё ответы ({n})",
   "New": "Новое",
   "Notifications": "Уведомления",
+  "Skyline Map has moved to skylinemap.app. Your recent cities are kept at this address only: open their files once more at the new one.": "Skyline Map переехал на skylinemap.app. Недавние города хранятся только по этому адресу: откройте их файлы ещё раз по новому.",
+  "Go to skylinemap.app": "Перейти на skylinemap.app",
   "Search cities and mayors": "Поиск городов и мэров",
   "No city or mayor matches “{q}”.": "По запросу «{q}» ничего не найдено.",
   "{name} has no cities here.": "{name}: здесь нет городов.",

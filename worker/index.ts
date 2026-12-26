@@ -39,6 +39,9 @@ function refuse(error: RoomError): Response {
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
+    // the address the site had before: links to shared cities go on to the new one. Its start page, a static file, does so itself (src/main.ts)
+    const link = url.pathname.startsWith('/c/') || url.pathname === '/gallery';
+    if (link && url.hostname === 'skyline.codz.me') return Response.redirect(`https://skylinemap.app${url.pathname}${url.search}`, 301);
     if (url.pathname.startsWith('/account/')) return account(req, env, url);
     if (url.pathname.startsWith('/city/')) return city(req, env, url);
     if (url.pathname.startsWith('/c/')) return cityLink(req, env, url);

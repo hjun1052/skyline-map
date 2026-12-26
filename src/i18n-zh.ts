@@ -1427,6 +1427,8 @@ export const ZH: Record<string, string> = {
   "Show {n} more replies": "再显示 {n} 条回复",
   "New": "新",
   "Notifications": "通知",
+  "Skyline Map has moved to skylinemap.app. Your recent cities are kept at this address only: open their files once more at the new one.": "Skyline Map 已迁至 skylinemap.app。最近打开的城市只保存在此网址，请在新网址再打开一次文件。",
+  "Go to skylinemap.app": "前往 skylinemap.app",
   "Search cities and mayors": "搜索城市或市长",
   "No city or mayor matches “{q}”.": "没有与“{q}”匹配的城市或市长。",
   "{name} has no cities here.": "{name} 在这里没有城市。",
