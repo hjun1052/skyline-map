@@ -383,7 +383,7 @@ function cityTexts(city: BuiltCity) {
 /** the exports on this computer, newest first, by city: cards among one's own cities. Those in the folder that is open, and the ones kept from it */
 interface Export { file: string; mtime: number; open: () => void; get?: () => Promise<ArrayBuffer> }
 interface Found { name: string; maps: Export[]; kept: boolean; picture?: Blob }
-let folder: Export[] = [], found: Found[] = [], shown: Export[] = [], arrived = false, byApp = false;
+let folder: Export[] = [], found: Found[] = [], shown: Export[] = [], arrived = false, byApp = false, mapless = false;
 const cityOf = (file: string) => file.normalize('NFC').replace(/\.(cslmap(\.gz)?|vellummap|cmm(\.gz)?)$/i, '').replace(/-\d{8}-\d{6}$/, '');
 const formatOf = (file: string): MapFormat => (/\.vellummap$/i.test(file) ? 'vellummap' : /\.cmm(\.gz)?$/i.test(file) ? 'cmm' : 'cslmap');
 function findCities(kept: FromFolder[]): Found[] {
@@ -487,6 +487,7 @@ function drawMine(list: Recent[], models: number) {
   const tiles = () => [...$('mineList').querySelectorAll<HTMLElement>('.tile')], at = tiles().indexOf(document.activeElement as HTMLElement);
   $('mineList').innerHTML = [...inFolder, ...kept].map((k) => k.html).join('') + others.join('')
     + `<li class="tile-add"><button type="button" class="tile" data-open="${detectOS() ? 'steam' : 'file'}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><b>${esc(t('Open a city'))}</b><small>${esc(t('or drop it anywhere on this page'))}</small></button></li>`;
+  $('noMaps').hidden = !mapless || !!(inFolder.length + kept.length + others.length);
   $('modelsNote').hidden = !models;
   $('modelsNote').innerHTML = models ? `${esc(t('Models from your game, for street view and satellite: {size}.', { size: models < 1e9 ? `${Math.ceil(models / 1e6)} MB` : `${fmtFixed(models / 1e9, 1)} GB` }))} <button type="button" class="recent-models" data-models>${esc(t('Remove'))}</button>` : '';
   findMine();
@@ -1314,6 +1315,7 @@ const street = createStreet(map, $('streetBtn'), {
   worker, toast, city: () => state.city?.meta.name ?? null, saved: saveIn, saveDate: () => sim.saveDate(), openSave: () => sim.pick(), onModels: () => { satellite.reset(); leaveSatellite(); },
   onSaves: (l) => { saves = l; if (state.city) finding = findSave(); },
   atStart: () => !$('welcome').hidden, onMaps: (maps, quiet) => { if (atGallery() && !quiet) goHome(); void showSteamMaps(maps, quiet); },
+  onGuide: () => guide.showModal(), onMapless: (none) => { if (none !== mapless) { mapless = none; void renderMine(); } },
   onOpen: () => { sim.close(); closeDrawer(); closePanel(); hideCtx(); if (dir.isOpen()) dir.close(); if (reach.isActive()) reach.close(); if (measure.isActive()) measure.close(); if (timelapse.isActive()) timelapse.close(); discoveries.close(); closure.close(); },
 });
 const satellite = createSatellite(map, { able: () => street.able(t('Satellite')), scene: async () => { const s = await street.scene(); if (!s) street.explain(t('Satellite')); return s; }, busy: street.isOpen, onHour: () => syncStanding(), toast });

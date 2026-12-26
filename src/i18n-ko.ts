@@ -1409,6 +1409,7 @@ export const KO: Record<string, string> = {
   "Show {n} more replies": "답글 {n}개 더 보기",
   "New": "새 알림",
   "Notifications": "알림",
+  "Your game was found, but no exported maps. Export your city with the CSLMapView mod, and it shows up here by itself.": "게임은 찾았는데 내보낸 지도가 없어요. CSLMapView 모드로 도시를 내보내면 여기에 저절로 나타나요.",
   "How to get your file": "파일 만드는 방법",
   "Shared by you": "공유됨",
   "Only in this browser": "이 브라우저에만 있음",

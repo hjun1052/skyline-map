@@ -1409,6 +1409,7 @@ export const RU: Record<string, string> = {
   "Show {n} more replies": "Показать ещё ответы ({n})",
   "New": "Новое",
   "Notifications": "Уведомления",
+  "Your game was found, but no exported maps. Export your city with the CSLMapView mod, and it shows up here by itself.": "Игра найдена, но экспортированных карт нет. Экспортируйте город с помощью мода CSLMapView, и он появится здесь сам.",
   "How to get your file": "Как получить файл",
   "Shared by you": "Опубликован вами",
   "Only in this browser": "Только в этом браузере",
