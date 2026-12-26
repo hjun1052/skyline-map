@@ -48,6 +48,7 @@ export function gallery(d: GalleryDeps) {
   /** what `cities` was asked for, and before a mayor's page was opened; `turn`: an answer to an earlier question is dropped */
   let find = ALL, before = ALL, mayor: Mayor | null = null, turn = 0, timer = 0;
   const narrow = (f: Find) => {
+    clearTimeout(timer); // what was typed before it no longer counts
     if (f.q === find.q && f.by === find.by) return;
     if (f.by && !find.by) before = find;
     find = f; cities = []; next = null; mayor = null; trouble = false; scroll = 0; turn++;
