@@ -1337,6 +1337,7 @@ export const ZH: Record<string, string> = {
   "Delete your account?": "要删除您的账号吗？",
   "That nickname is taken.": "该昵称已被使用。",
   "That nickname can't be used.": "该昵称无法使用。",
+  "Your browser has opened. Sign in there, and you will be signed in here.": "已打开您的浏览器。在那里登录后，这里也会自动登录。",
   "Signing in didn't work. Please try again.": "登录失败，请重试。",
   "Couldn't reach the server. Check your connection and try again.": "无法连接到服务器。请检查网络连接后重试。",
   "Saved": "已保存",
