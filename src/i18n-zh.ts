@@ -63,7 +63,6 @@ export const ZH: Record<string, string> = {
   "Rendering": "正在渲染",
 
   // ---------------------------------------------------------------- welcome & drawer
-  "Exports on this computer": "本机导出文件",
   "Latest {date}": "最新：{date}",
   "Opened {date}": "上次打开：{date}",
   "with save": "含存档",

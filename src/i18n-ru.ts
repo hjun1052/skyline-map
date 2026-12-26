@@ -67,7 +67,6 @@ export const RU: Record<string, string> = {
   "Rendering": "Отрисовываем",
 
   // ---------------------------------------------------------------- welcome & drawer
-  "Exports on this computer": "Экспортированные города на этом компьютере",
   "Latest {date}": "Последний {date}",
   "Recent cities": "Недавние города",
   "Opened {date}": "Открыт {date}",

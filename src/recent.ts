@@ -23,14 +23,24 @@ export interface Recent {
 /** the entry a map belongs to */
 export const recentId = (format: MapFormat, name: string) => `${format}:${name}`;
 
-// v1 kept one entry per city name (store 'cities', keyed by name); v2 keys them by format and name (store 'maps')
-const DB = 'skyline-atlas-cities', STORE = 'maps', OLD_STORE = 'cities', KEEP = 12;
+/** the newest export of a city that was in the Steam folder when it was last opened: a browser can't come back to that folder by itself */
+export interface FromFolder {
+  name: string; // city name from the file name, and the key
+  file: string;
+  mtime: number; // ms
+  map: Blob;
+}
+
+// v1 kept one entry per city name (store 'cities', keyed by name); v2 keys them by format and name (store 'maps');
+// v3 adds the exports of the Steam folder (store 'folder')
+const DB = 'skyline-atlas-cities', STORE = 'maps', OLD_STORE = 'cities', FOLDER = 'folder', KEEP = 12, KEEP_FOLDER = 30;
 
 function db(): Promise<IDBDatabase> {
   return new Promise((res, rej) => {
-    const r = indexedDB.open(DB, 2);
+    const r = indexedDB.open(DB, 3);
     r.onupgradeneeded = () => {
       const d = r.result, tx = r.transaction!;
+      if (!d.objectStoreNames.contains(FOLDER)) d.createObjectStore(FOLDER, { keyPath: 'name' });
       const store = d.objectStoreNames.contains(STORE) ? tx.objectStore(STORE) : d.createObjectStore(STORE, { keyPath: 'id' });
       if (!d.objectStoreNames.contains(OLD_STORE)) return;
       // move v1 entries over, save included. The upgrade can't read the stored file (that would end it), so the format
@@ -49,9 +59,9 @@ function db(): Promise<IDBDatabase> {
     r.onsuccess = () => { r.result.onversionchange = () => r.result.close(); res(r.result); }; r.onerror = () => rej(r.error);
   });
 }
-async function req<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+async function req<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>, name = STORE): Promise<T> {
   const d = await db();
-  return new Promise((res, rej) => { const q = fn(d.transaction(STORE, mode).objectStore(STORE)); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
+  return new Promise((res, rej) => { const q = fn(d.transaction(name, mode).objectStore(name)); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
 }
 
 async function gzipped(b: Blob): Promise<Blob> {
@@ -72,9 +82,9 @@ async function listNow(): Promise<Recent[]> {
   catch { return []; }
 }
 
-/** remember a map that just opened; keeps the stored save only if it is the same file being reopened */
+/** remember a map that just opened; keeps the stored save only if it is the same file being reopened, and gives it back */
 export const rememberMap = (format: MapFormat, name: string, file: string, generated: string, map: Blob) => serial(() => rememberMapNow(format, name, file, generated, map));
-async function rememberMapNow(format: MapFormat, name: string, file: string, generated: string, map: Blob): Promise<void> {
+async function rememberMapNow(format: MapFormat, name: string, file: string, generated: string, map: Blob): Promise<Recent['save']> {
   try {
     const id = recentId(format, name);
     const old = (await req('readonly', (s) => s.get(id))) as Recent | undefined;
@@ -82,7 +92,9 @@ async function rememberMapNow(format: MapFormat, name: string, file: string, gen
     const rec: Recent = { id, format, name, file, generated, opened: Date.now(), map: same ? old!.map : await gzipped(map), save: same ? old!.save : undefined, picture: old?.picture };
     await req('readwrite', (s) => s.put(rec));
     for (const r of (await listNow()).slice(KEEP)) await forgetNow(r.id);
+    return rec.save;
   } catch { /* storage blocked or full: the city simply isn't remembered */ }
+  return undefined;
 }
 
 /** remember the save loaded over a remembered map (`id`: the map's entry, taken when the save was loaded) */
@@ -97,6 +109,30 @@ async function add(id: string, more: Pick<Recent, 'save' | 'picture'>): Promise<
     const rec = (await req('readonly', (s) => s.get(id))) as Recent | undefined;
     if (rec) await req('readwrite', (s) => s.put({ ...rec, ...more }));
   } catch { /* ignore */ }
+}
+
+/** newest first; [] when storage is blocked */
+export async function listFolder(): Promise<FromFolder[]> {
+  try { return ((await req('readonly', (s) => s.getAll(), FOLDER)) as FromFolder[]).sort((a, b) => b.mtime - a.mtime); }
+  catch { return []; }
+}
+/** keeps the newest export of each city in the folder, one after another; those already kept are left alone. True if anything was kept */
+export async function keepFolder(cities: { name: string; map: File }[]): Promise<boolean> {
+  let any = false;
+  const had = new Map((await listFolder()).map((k) => [k.name, k]));
+  for (const { name, map } of cities.slice(0, KEEP_FOLDER)) {
+    const old = had.get(name);
+    if (old && old.mtime >= map.lastModified) continue;
+    try {
+      const rec: FromFolder = { name, file: map.name, mtime: map.lastModified, map: await gzipped(map) };
+      await req('readwrite', (s) => s.put(rec), FOLDER); any = true;
+    } catch { /* storage full or the file is gone: it opens from the folder while that is open */ }
+  }
+  for (const k of (await listFolder()).slice(KEEP_FOLDER)) await forgetFolder(k.name);
+  return any;
+}
+export async function forgetFolder(name: string): Promise<void> {
+  try { await req('readwrite', (s) => s.delete(name), FOLDER); } catch { /* ignore */ }
 }
 
 export const forget = (id: string) => serial(() => forgetNow(id));
