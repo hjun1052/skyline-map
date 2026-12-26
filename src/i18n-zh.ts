@@ -156,6 +156,7 @@ export const ZH: Record<string, string> = {
   "Shows when today's roads, buildings and lines first appeared; things demolished since aren't shown.": "显示现有道路、建筑和线路首次出现的时间，不包括后来拆除的内容。",
   "Load other exports": "加载其他导出文件",
   "Reading {i} of {n}…": "正在读取第 {i} 个文件，共 {n} 个…",
+  "Files that could not be read: {n}": "无法读取的文件：{n} 个",
   "Skipped {n} files from other cities.": "已跳过其他城市的 {n} 个文件。",
   "No older exports of {city} found.": "未找到{city}更早的导出文件。",
   "Buy me a coffee": "请我喝杯咖啡",

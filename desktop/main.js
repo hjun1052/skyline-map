@@ -20,8 +20,9 @@ async function fromCopy(request) {
   let file = path.join(COPY, decodeURIComponent(url.pathname));
   if (file.endsWith(path.sep)) file = path.join(file, 'index.html');
   if (!file.startsWith(COPY + path.sep)) return new Response(null, { status: 404 });
-  try { return new Response(await fs.promises.readFile(file), { headers: { 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream' } }); }
-  catch { return new Response(null, { status: 404 }); }
+  // the live site answers /showcase with showcase.html, and a folder with its index
+  for (const f of [file, `${file}.html`, path.join(file, 'index.html')]) try { return new Response(await fs.promises.readFile(f), { headers: { 'content-type': TYPES[path.extname(f)] ?? 'application/octet-stream' } }); } catch { /* the next */ }
+  return new Response(null, { status: 404 });
 }
 function load(copy = false) {
   if (copy !== offline) { if (copy) protocol.handle('https', fromCopy); else protocol.unhandle('https'); offline = copy; }
@@ -43,8 +44,11 @@ async function giveNow(dirs) {
     if (!nodeId) return false;
     const taken = async () => { const { attributes: a } = await tool.sendCommand('DOM.getAttributes', { nodeId }), i = a.indexOf('data-taken'); return i < 0 ? '0' : a[i + 1]; };
     // the field takes one folder at a time, and listing a big one takes a while. One without files is never taken
-    for (const dir of dirs.filter(some)) {
-      const before = await taken();
+    const { games } = steam(), full = dirs.filter(some);
+    for (const dir of full) {
+      const before = await taken(), say = (name, value) => tool.sendCommand('DOM.setAttributeValue', { nodeId, name, value });
+      await say('data-from', String(games.findIndex((g) => dir === g || path.dirname(dir) === g)));
+      await say('data-more', dir === full.at(-1) ? '' : '1');
       await tool.sendCommand('DOM.setFileInputFiles', { nodeId, files: [dir] });
       for (let i = 0; i < 300 && await taken() === before; i++) await new Promise((r) => setTimeout(r, 100));
     }

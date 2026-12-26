@@ -166,6 +166,7 @@ export const RU: Record<string, string> = {
   "Shows when today's roads, buildings and lines first appeared; things demolished since aren't shown.": "Показывает, когда сегодняшние дороги, здания и линии транспорта в первые появились. Время сноса объектов не отображается.",
   "Load other exports": "Загрузить другие данные экспорта",
   "Reading {i} of {n}…": "Читаем {i} из {n} файла(ов)...",
+  "Files that could not be read: {n}": "Не удалось прочитать файлов: {n}",
   "Skipped {n} files from other cities.": "Пропущено {n} файл(ов) из других городов.",
   "No older exports of {city} found.": "Более старых данных экспорта {city} не найдено.",
   "Buy me a coffee": "Купить мне кофе",

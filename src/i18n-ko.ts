@@ -166,6 +166,7 @@ export const KO: Record<string, string> = {
   "Shows when today's roads, buildings and lines first appeared; things demolished since aren't shown.": "지금 있는 도로·건물·노선이 처음 나타난 시점을 보여줍니다. 그사이 철거된 것은 표시되지 않습니다.",
   "Load other exports": "다른 파일 불러오기",
   "Reading {i} of {n}…": "{n}개 중 {i}번째 읽는 중…",
+  "Files that could not be read: {n}": "읽지 못한 파일: {n}개",
   "Skipped {n} files from other cities.": "다른 도시의 파일 {n}개는 건너뛰었습니다.",
   "No older exports of {city} found.": "{city}의 예전 내보내기 파일을 찾지 못했습니다.",
   "Buy me a coffee": "커피 한 잔 사주기",

@@ -5,18 +5,23 @@ import os from 'node:os';
 import path from 'node:path';
 
 const GAME = '255710', is = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
-/** a folder with something in it */
-export const some = (p) => is(p) && fs.readdirSync(p).length > 0;
+/** a folder with a file in it, however deep. Not one that may not be read */
+export const some = (p) => { try { return fs.readdirSync(p, { withFileTypes: true }).some((e) => !e.name.startsWith('.') && (e.isDirectory() ? some(path.join(p, e.name)) : true)); } catch { return false; } };
 
+/** where Windows' registry says Steam is. The code page is set first: otherwise letters outside the system's own come back broken */
+export function registered(key = 'HKCU\\Software\\Valve\\Steam') {
+  try {
+    const said = execFileSync('cmd', ['/d', '/s', '/c', `chcp 65001>nul & reg query ${key} /v SteamPath`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+    const at = /SteamPath\s+REG_SZ\s+(.+)/.exec(said)?.[1].trim();
+    return at && path.normalize(at);
+  } catch { return undefined; /* not there */ }
+}
 /** where Steam is installed */
 export function steamDir() {
   if (process.platform === 'darwin') return path.join(os.homedir(), 'Library', 'Application Support', 'Steam');
   if (process.platform !== 'win32') return path.join(os.homedir(), '.local', 'share', 'Steam');
-  try {
-    const said = execFileSync('reg', ['query', 'HKCU\\Software\\Valve\\Steam', '/v', 'SteamPath'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
-    const at = /SteamPath\s+REG_SZ\s+(.+)/.exec(said)?.[1].trim();
-    if (at) return path.normalize(at);
-  } catch { /* not in the registry: the usual place */ }
+  const at = registered();
+  if (at && is(at)) return at;
   return path.join(process.env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)', 'Steam');
 }
 /** where the game keeps saves and one's own assets */
@@ -32,10 +37,16 @@ export function libraries(steam) {
   return [...new Set([steam, ...[...list.matchAll(/"path"\s+"((?:[^"\\]|\\.)*)"/g)].map((m) => path.normalize(m[1].replace(/\\(.)/g, '$1')))])];
 }
 
-/** `all`: every folder the page can use. `fresh`: those among them that the game writes to while it runs. `game`: where the export folders appear */
+/**
+ * `all`: every folder the page can use. `fresh`: those among them that the game writes to while it runs. `games`: the game's folder in each
+ * library, the installed one first: when it is moved to another disk, the exports stay behind in a folder of the same name.
+ */
 export function folders(steam = steamDir(), own = ownDir()) {
-  const lib = libraries(steam).map((l) => path.join(l, 'steamapps')).find((l) => is(path.join(l, 'common', 'Cities_Skylines')));
-  const game = lib && path.join(lib, 'common', 'Cities_Skylines');
-  const fresh = [...(game ? ['CSLMapView', 'CSLModernMap'].map((m) => path.join(game, m)) : []), path.join(own, 'Saves')].filter(is);
-  return { game, fresh, all: [...(game ? [game, path.join(lib, 'workshop', 'content', GAME)] : []), path.join(own, 'Saves'), path.join(own, 'Addons')].filter(some) };
+  const lib = (game) => path.join(game, '..', '..'), data = (game) => ['Cities_Data', path.join('Cities.app', 'Contents', 'Resources', 'Data')].some((d) => fs.existsSync(path.join(game, d, 'resources.assets')));
+  const found = libraries(steam).map((l) => path.join(l, 'steamapps', 'common', 'Cities_Skylines')).filter(is), game = found.find(data) ?? found[0];
+  const games = game ? [game, ...found.filter((g) => g !== game)] : [], exports = games.flatMap((g) => ['CSLMapView', 'CSLModernMap'].map((m) => path.join(g, m)));
+  return {
+    games, fresh: [...exports, path.join(own, 'Saves')].filter(is),
+    all: [...games.slice(0, 1), ...exports.slice(2), ...(game ? [path.join(lib(game), 'workshop', 'content', GAME)] : []), path.join(own, 'Saves'), path.join(own, 'Addons')].filter(some),
+  };
 }

@@ -111,7 +111,7 @@ export function createTimelapse(map: MLMap, deps: { worker: Worker; city: () => 
     deps.worker.postMessage({ type: 'historyStart' });
     const start = await wait('historyStart');
     const times = new Set<number>([start.time]);
-    let other = 0;
+    let other = 0, bad = 0;
     for (let k = 0; k < files.length; k++) {
       st.msg = t('Reading {i} of {n}…', { i: k + 1, n: files.length }); render();
       try {
@@ -119,9 +119,10 @@ export function createTimelapse(map: MLMap, deps: { worker: Worker; city: () => 
         if (mine !== turn) return; // another city was opened
         deps.worker.postMessage({ type: 'historyFile', id: k, buffer: buf }, [buf]);
         const r = await wait('historyFile');
-        if (r.name !== start.name) other++;
+        if (r.bad) bad++;
+        else if (r.name !== start.name) other++;
         else if (Number.isFinite(r.time) && r.time <= start.time) times.add(r.time);
-      } catch { /* unreadable file: skip */ }
+      } catch { bad++; /* gone meanwhile */ }
     }
     deps.worker.postMessage({ type: 'historyDone' });
     const born = await wait('history');
@@ -138,9 +139,10 @@ export function createTimelapse(map: MLMap, deps: { worker: Worker; city: () => 
     st.loading = false;
     st.times = [...times].sort((a, b) => a - b);
     st.i = 0;
-    st.msg = other ? t('Skipped {n} files from other cities.', { n: other }) : '';
-    if (st.times.length < 2) { st.msg = t('No older exports of {city} found.', { city: start.name }); render(); return; }
-    if (other) deps.toast(st.msg);
+    const skipped = [other && t('Skipped {n} files from other cities.', { n: other }), bad && t('Files that could not be read: {n}', { n: bad })].filter(Boolean).join(' ');
+    st.msg = skipped;
+    if (st.times.length < 2) { st.msg = [t('No older exports of {city} found.', { city: start.name }), skipped].filter(Boolean).join(' '); render(); return; }
+    if (skipped) deps.toast(skipped);
     apply(); render();
   }
 
