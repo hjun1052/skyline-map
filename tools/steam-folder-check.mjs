@@ -1,4 +1,4 @@
-// The start screen with a Steam folder, in a real browser: dropped and chosen, the exports in it are listed and one opens.
+// The start screen with a Steam folder, in a real browser: dropped and chosen, the exports in it are listed, one opens, and the newest of each city is there without the folder the next time.
 //   node tools/steam-folder-check.mjs <browser>      (after npm run build; no packages: Node's own WebSocket and DevTools)
 // On Windows the folder is made where Steam puts it, under Program Files, unless Steam is really there. The game's files in it are empty stand-ins.
 import assert from 'node:assert/strict';
@@ -42,9 +42,9 @@ try {
   const start = async () => { await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/` }); await until('page', () => document.readyState === 'complete' && document.querySelector('#steamBtn') && !document.querySelector('#steamBtn').hidden); await sleep(300); };
   const drop = async (dir) => { for (const type of ['dragEnter', 'dragOver', 'drop']) await send('Input.dispatchDragEvent', { type, x: 300, y: 300, data: { items: [], files: [dir], dragOperationsMask: 1 } }); };
   const listed = async (how) => {
-    await until(how, () => document.querySelector('#mineList [data-found]'));
+    await until(how, () => document.querySelector('#mineList [data-history]'));
     assert.deepEqual(await run(() => [...document.querySelectorAll('#mineList [data-found] b')].map((x) => x.textContent)), ['Port Haven', '서랑시'], how);
-    assert.deepEqual(await run(() => { document.querySelector('#mineList [data-history]').click(); const l = [...document.querySelectorAll('#historyList [data-file]')].map((x) => x.dataset.file.normalize('NFC')); document.querySelector('#historyClose').click(); return l; }), names.slice(0, 2), how);
+    assert.deepEqual(await run(() => { document.querySelector('#mineList [data-history]').click(); const l = [...document.querySelectorAll('#historyList span')].map((x) => x.textContent.normalize('NFC')); document.querySelector('#historyClose').click(); return l; }), names.slice(0, 2), how);
     console.log(`ok   ${how}`);
   };
   const opens = async (how) => { await run(() => document.querySelector('#mineList [data-found]').click()); await until(how, () => !document.querySelector('#topbar').hidden && document.querySelector('#welcome').hidden, 60000); console.log(`ok   ${how}`); };
@@ -52,9 +52,10 @@ try {
 
   await start();
   assert(await run(() => document.querySelector('#steamBtn').classList.contains('primary')), 'the folder is the first button');
-  await drop(apps); await listed('steamapps dropped'); await opens('a map from the dropped folder');
+  await drop(apps); await listed('steamapps dropped'); await until('kept', () => document.querySelectorAll('#mineList [data-from]').length === 2); await opens('a map from the dropped folder');
+  await start(); await until('there without the folder', () => document.querySelectorAll('#mineList [data-found]').length === 2); assert(!await run(() => !!document.querySelector('#mineList [data-history]')), 'one export of each'); await opens('a map kept from the folder');
   await start(); await drop(path.join(game, 'CSLMapView')); await listed('CSLMapView dropped');
-  await start(); await drop(path.join(tmp, 'nothing')); await until('another folder', () => document.querySelector('dialog[open] .sv-found') && !document.querySelector('dialog.sv-busy')); assert(!await run(() => !!document.querySelector('#mineList [data-found]'))); console.log('ok   another folder is told apart');
+  await start(); await drop(path.join(tmp, 'nothing')); await until('another folder', () => document.querySelector('dialog[open] .sv-found') && !document.querySelector('dialog.sv-busy')); assert(!await run(() => !!document.querySelector('#mineList [data-history]'))); console.log('ok   another folder is told apart');
   await start(); await run(() => document.querySelector('#steamBtn').click());
   const { root } = await send('DOM.getDocument'), { nodeId } = await send('DOM.querySelector', { nodeId: root.nodeId, selector: 'dialog input[webkitdirectory]' });
   await send('DOM.setFileInputFiles', { nodeId, files: [apps] }); await listed('steamapps chosen'); await opens('a map from the chosen folder');

@@ -31,7 +31,7 @@ import { keptSize } from './street/keep';
 import { forgetKept } from './street/models';
 import { saveOf } from './street/folder';
 import { exportTime } from './history';
-import { listRecent, rememberMap, rememberPicture, rememberSave, forget, recentId, type Recent, type MapFormat } from './recent';
+import { listRecent, rememberMap, rememberPicture, rememberSave, forget, listFolder, keepFolder, forgetFolder, recentId, type Recent, type FromFolder, type MapFormat } from './recent';
 import { loadContext, saveContext, sanitizeContext, type CityContext } from './context';
 import { showDistrictGlow, clearDistrictGlow } from './district-glow';
 import { t, tn, initLang, setLang, onLang, applyStatic, getLang, LANGS, locale, fmtFixed, type Lang } from './i18n';
@@ -377,31 +377,36 @@ function cityTexts(city: BuiltCity) {
 }
 
 // ------------------------------------------------------------------ welcome screen
-/** the exports found on this computer, newest first, by city: cards among one's own cities */
-type Export = { file: string; mtime: number };
-let found: { name: string; maps: Export[] }[] = [], openFound = (_file: string) => {}, arrived = false;
-function showMaps(maps: Export[], open: (file: string) => void) {
-  const groups = new Map<string, Export[]>();
-  for (const m of maps) {
-    const city = m.file.normalize('NFC').replace(/\.(cslmap(\.gz)?|vellummap|cmm(\.gz)?)$/i, '').replace(/-\d{8}-\d{6}$/, '');
-    groups.set(city, [...(groups.get(city) ?? []), m]);
+/** the exports on this computer, newest first, by city: cards among one's own cities. Those in the folder that is open, and the ones kept from it */
+interface Export { file: string; mtime: number; open: () => void }
+interface Found { name: string; maps: Export[]; kept: boolean }
+let folder: Export[] = [], found: Found[] = [], shown: Export[] = [], arrived = false;
+const cityOf = (file: string) => file.normalize('NFC').replace(/\.(cslmap(\.gz)?|vellummap|cmm(\.gz)?)$/i, '').replace(/-\d{8}-\d{6}$/, '');
+const formatOf = (file: string): MapFormat => (/\.vellummap$/i.test(file) ? 'vellummap' : /\.cmm(\.gz)?$/i.test(file) ? 'cmm' : 'cslmap');
+function findCities(kept: FromFolder[]): Found[] {
+  const cities = new Map<string, Found>(), add = (name: string, m: Export) => { const c = cities.get(name) ?? { name, maps: [], kept: false }; cities.set(name, c); c.maps.push(m); return c; };
+  for (const m of folder) add(cityOf(m.file), m);
+  for (const k of kept) {
+    const c = cities.get(k.name);
+    if (c?.maps.some((m) => m.file === k.file)) c.kept = true;
+    else add(k.name, { file: k.file, mtime: k.mtime, open: () => void openFile(new File([k.map], k.file)) }).kept = true;
   }
-  found = [...groups].map(([name, maps]) => ({ name, maps })); openFound = open;
-  void renderMine();
+  for (const c of cities.values()) c.maps.sort((a, b) => b.mtime - a.mtime);
+  return [...cities.values()].sort((a, b) => b.maps[0].mtime - a.maps[0].mtime);
 }
 /** every export of one city, to open an older one */
-function showHistory(i: number) {
-  const box = $<HTMLDialogElement>('history'), { name, maps } = found[i];
+function showHistory({ name, maps }: Found) {
+  shown = maps;
   $('historyTitle').textContent = name;
-  $('historyList').innerHTML = maps.map((m) => `<li><button type="button" data-file="${esc(m.file)}"><b>${esc(fmtDate(m.mtime))}</b><span>${esc(m.file)}</span></button></li>`).join('');
-  box.showModal(); $('historyList').scrollTop = 0;
+  $('historyList').innerHTML = maps.map((m, i) => `<li><button type="button" data-export="${i}"><b>${esc(fmtDate(m.mtime))}</b><span>${esc(m.file)}</span></button></li>`).join('');
+  $<HTMLDialogElement>('history').showModal(); $('historyList').scrollTop = 0;
 }
 $('history').onclick = (e) => {
-  const el = e.target as HTMLElement, file = el.closest<HTMLElement>('[data-file]')?.dataset.file;
-  if (file !== undefined || el === $('history') || el.closest('#historyClose')) $<HTMLDialogElement>('history').close();
-  if (file !== undefined) openFound(file);
+  const el = e.target as HTMLElement, i = el.closest<HTMLElement>('[data-export]')?.dataset.export;
+  if (i !== undefined || el === $('history') || el.closest('#historyClose')) $<HTMLDialogElement>('history').close();
+  if (i !== undefined) shown[+i].open();
 };
-let steamMaps: File[] = [], saves: File[] = [], finding: Promise<void> = Promise.resolve();
+let saves: File[] = [], finding: Promise<void> = Promise.resolve();
 /** loads the save the open map was exported with, when none is loaded: the one kept with the same export, else the one in the folder that was dropped */
 async function findSave(kept?: ReturnType<typeof rememberMap>) {
   const city = state.city, save = await kept;
@@ -410,20 +415,21 @@ async function findSave(kept?: ReturnType<typeof rememberMap>) {
   // another map, or a save chosen by hand while this one was looked for, comes first
   if (f && city === state.city && !sim.busy() && sim.saveDate() === null) void sim.load(f);
 }
-/** the maps of the folder that was dropped or chosen on the start screen */
-function showSteamMaps() {
-  if (!steamMaps.length) return;
-  steamMaps.sort((a, b) => b.lastModified - a.lastModified);
-  showMaps(steamMaps.map((f) => ({ file: f.name, mtime: f.lastModified })), (name) => { const f = steamMaps.find((x) => x.name === name); if (f) void openFile(f); });
+/** the maps of the folder that was dropped or chosen on the start screen. The newest of each city is kept in this browser */
+async function showSteamMaps(maps: File[]) {
+  folder = maps.map((f) => ({ file: f.name, mtime: f.lastModified, open: () => void openFile(f) }));
+  arrived = true; await renderMine();
+  const newest = findCities([]).map((c) => ({ name: c.name, map: maps.find((f) => f.name === c.maps[0].file)! }));
+  if (await keepFolder(newest) && !$('welcome').hidden) void renderMine(); // now they can be removed, too
 }
 let autoOpened = false;
 async function loadLocalList() {
   try {
     const r = await fetch('/api/maps');
     if (!r.ok) return;
-    const { maps } = (await r.json()) as { maps: Export[] };
+    const { maps } = (await r.json()) as { maps: { file: string; mtime: number }[] };
     if (!maps.length) return;
-    showMaps(maps, openLocal);
+    folder = maps.map((m) => ({ ...m, open: () => void openLocal(m.file) })); void renderMine();
     const want = new URL(location.href).searchParams.get('map');
     if (want && !autoOpened && maps.some((m) => m.file === want)) { autoOpened = true; openLocal(want); }
   } catch { /* static hosting: no local listing */ }
@@ -437,8 +443,9 @@ let sharedByMe: SharedCity[] = [], linksMade: Record<string, string> = {}, drawn
 /** the cities kept in this browser, and those the reader shared. One that is both is one card, and opens from this browser */
 async function renderMine() {
   if (!me?.signedIn || !me.name) { sharedByMe = []; shareLabel(); } // signed out
-  const turn = ++drawn, [list, models] = await Promise.all([listRecent(), keptSize()]);
-  if (turn === drawn) drawMine(list, models);
+  const turn = ++drawn, [list, models, kept] = await Promise.all([listRecent(), keptSize(), listFolder()]);
+  if (turn !== drawn) return;
+  found = findCities(kept); drawMine(list, models);
   if (!me?.signedIn || !me.name) return;
   try {
     const m = await shareUi(), { cities } = await m.ask<{ cities: SharedCity[] }>('mine'), before = sharedByMe.length;
@@ -457,19 +464,19 @@ function drawMine(list: Recent[], models: number) {
   const local = (b: Blob) => { const url = URL.createObjectURL(b); pictures.push(url); return url; };
   const tile = (name: string, open: string, end: string, src: string | null, about: string[], more: string) => `<li data-name="${esc(name.normalize('NFC').toLowerCase())}">${open}<span class="shared-shot">${src ? `<img src="${esc(src)}" alt="" decoding="async">` : letter(name)}</span><b>${esc(name)}</b>${end}<div><p>${about.filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join('')}</p>${more}</div></li>`;
   const theirs = (c: SharedCity) => (c.picture ? `/city/picture/${c.rev}` : null), manageBtn = (c: SharedCity) => `<button type="button" class="recent-models" data-manage="${esc(c.id)}" aria-label="${esc(`${t('Manage')}: ${c.name}`)}">${esc(t('Manage'))}</button>`;
-  const forgetBtn = (r: Recent) => `<button type="button" class="forget" data-forget="${esc(r.id)}" title="${esc(t('Forget'))}" aria-label="${esc(t('Forget {city}', { city: label(r) }))}">${X}</button>`;
-  // a city that is kept here and is in the folder too is one card, and opens the newest export. Unless what is kept is newer (a day: the time in the file has no zone)
+  const forgetBtn = (name: string, r?: Recent, f?: Found) => `<button type="button" class="forget" data-forget="${esc(r?.id ?? '')}"${f ? ` data-from="${esc(f.name)}"` : ''} title="${esc(t('Forget'))}" aria-label="${esc(t('Forget {city}', { city: name }))}">${X}</button>`;
+  // a city that was opened here and is in the folder too is one card, and opens the newest export (a minute: the file is written after the time in it)
   const inFolder = found.map((f, i) => {
-    const r = list.find((r) => r.name.normalize('NFC') === f.name && !(exportTime(r.generated) > f.maps[0].mtime + 864e5)), c = sharedOf(r?.name ?? f.name), n = f.maps.length;
-    return { r, c, html: tile(f.name, `<button type="button" class="tile" data-found="${i}">`, '</button>', r?.picture ? local(r.picture) : c ? theirs(c) : null,
-      [t('Latest {date}', { date: fmtDate(f.maps[0].mtime) }), c ? t('Shared by you') : ''],
-      (n > 1 ? `<button type="button" class="recent-models" data-history="${i}" aria-label="${esc(`${t('History')}: ${f.name}`)}">${esc(tn(n, '{n} save', '{n} saves'))}</button>` : '') + (c ? manageBtn(c) : '') + (r ? forgetBtn(r) : '')) };
+    const r = list.find((r) => r.name.normalize('NFC') === f.name && r.format === formatOf(f.maps[0].file)), at = r ? exportTime(r.generated) : 0, newer = at > f.maps[0].mtime + 6e4, c = sharedOf(r?.name ?? f.name), n = f.maps.length;
+    return { r, c, html: tile(f.name, `<button type="button" class="tile" ${newer ? `data-recent="${esc(r!.id)}"` : `data-found="${i}"`}>`, '</button>', r?.picture ? local(r.picture) : c ? theirs(c) : null,
+      [t('Latest {date}', { date: fmtDate(newer ? at : f.maps[0].mtime) }), c ? t('Shared by you') : ''],
+      (n > 1 ? `<button type="button" class="recent-models" data-history="${i}" aria-label="${esc(`${t('History')}: ${f.name}`)}">${esc(tn(n, '{n} save', '{n} saves'))}</button>` : '') + (c ? manageBtn(c) : '') + (r || f.kept ? forgetBtn(f.name, r, f) : '')) };
   });
   const kept = list.filter((r) => !inFolder.some((f) => f.r === r)).map((r) => {
     const c = sharedOf(r.name);
     return { c, html: tile(r.name, `<button type="button" class="tile" data-recent="${esc(r.id)}">`, '</button>', r.picture ? local(r.picture) : c ? theirs(c) : null,
       [t('Opened {date}', { date: fmtDate(r.opened) }), r.save ? t('with save') : '', r.format === 'cslmap' ? '' : `.${r.format}`, c ? t('Shared by you') : t('Only in this browser')],
-      (c ? manageBtn(c) : '') + forgetBtn(r)) };
+      (c ? manageBtn(c) : '') + forgetBtn(label(r), r)) };
   });
   const others = sharedByMe.filter((c) => ![...inFolder, ...kept].some((k) => k.c === c)).map((c) => tile(c.name, `<a class="tile" href="/c/${esc(c.id)}">`, '</a>', theirs(c), [t('Shared by you')], manageBtn(c)));
   const tiles = () => [...$('mineList').querySelectorAll<HTMLElement>('.tile')], at = tiles().indexOf(document.activeElement as HTMLElement);
@@ -485,10 +492,10 @@ function drawMine(list: Recent[], models: number) {
 $('mine').onclick = async (e) => {
   const el = e.target as HTMLElement, of = (what: string) => el.closest<HTMLElement>(`[data-${what}]`)?.dataset[what];
   const gone = of('forget'), open = of('recent'), own = of('manage'), here = of('found'), older = of('history');
-  if (gone !== undefined) { await forget(gone); if (!(await listRecent()).length) await forgetModels(); void renderMine(); }
+  if (gone !== undefined) { const from = of('from'); if (gone) await forget(gone); if (from !== undefined) await forgetFolder(from); if (!(await listRecent()).length && !(await listFolder()).length) await forgetModels(); void renderMine(); }
   else if (el.closest('[data-models]')) { await forgetModels(); void renderMine(); }
-  else if (here !== undefined) openFound(found[+here].maps[0].file);
-  else if (older !== undefined) showHistory(+older);
+  else if (here !== undefined) found[+here].maps[0].open();
+  else if (older !== undefined) showHistory(found[+older]);
   else if (own) manage(sharedByMe.find((c) => c.id === own)!);
   else if (open !== undefined) { const r = (await listRecent()).find((x) => x.id === open); if (r) void openRecent(r); }
   // a city that is only shared opens like one of the gallery's
@@ -1269,7 +1276,7 @@ async function saveIn() { await finding; await sim.settled(); }
 const street = createStreet(map, $('streetBtn'), {
   worker, toast, city: () => state.city?.meta.name ?? null, saved: saveIn, saveDate: () => sim.saveDate(), openSave: () => sim.pick(), onModels: () => { satellite.reset(); leaveSatellite(); },
   onSaves: (l) => { saves = l; if (state.city) finding = findSave(); },
-  atStart: () => !$('welcome').hidden, onMaps: (maps) => { if (atGallery()) goHome(); steamMaps = maps; arrived = true; showSteamMaps(); },
+  atStart: () => !$('welcome').hidden, onMaps: (maps) => { if (atGallery()) goHome(); void showSteamMaps(maps); },
   onOpen: () => { sim.close(); closeDrawer(); closePanel(); hideCtx(); if (dir.isOpen()) dir.close(); if (reach.isActive()) reach.close(); if (measure.isActive()) measure.close(); if (timelapse.isActive()) timelapse.close(); discoveries.close(); closure.close(); },
 });
 const satellite = createSatellite(map, { able: () => street.able(t('Satellite')), scene: async () => { const s = await street.scene(); if (!s) street.explain(t('Satellite')); return s; }, busy: street.isOpen, onHour: () => syncStanding(), toast });
