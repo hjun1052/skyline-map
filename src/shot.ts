@@ -23,15 +23,15 @@ export async function shoot(file: Blob, newWorker: () => Worker, style: StyleSpe
       worker.onerror = () => no(new Error('worker'));
       worker.postMessage({ type: 'load', buffer, shot: true }, [buffer]);
     })]);
-    worker.terminate();
+    worker.terminate(); console.info('shot: read', performance.now());
     setShotDem(city.dem);
     for (const [k, data] of Object.entries(city.sources)) style.sources[k] = { ...style.sources[k], data } as GeoJSONSourceSpecification; // (the empty ones are one object)
     (style.sources.dem as { tiles: string[] }).tiles = [`csldem://shot/{z}/{x}/{y}?v=${Date.now()}`];
     box.style.cssText = 'position:fixed;left:-2000px;top:0;width:900px;height:900px'; box.inert = true;
     document.body.append(box);
     const m = map = new maplibregl.Map({ container: box, style, bounds: city.meta.bounds, interactive: false, attributionControl: false, fadeDuration: 0, pixelRatio: 1, canvasContextAttributes: { antialias: true } });
-    ready(m);
-    m.on('error', () => {}); // a tile or a font that is missing: the rest is drawn
+    ready(m); let n = 0; m.on('render', () => { if (n++ % 10 === 0) console.info('shot: frame', n, performance.now(), m.loaded(), m.isStyleLoaded(), m.areTilesLoaded()); });
+    m.on('error', (e) => console.info('shot: error', String(e.error))); // a tile or a font that is missing: the rest is drawn
     m.once('style.load', () => addIcons(m, [...new Set(city.sources.places.features.filter((f) => f.properties.kind === 'station').map((f) => String(f.properties.color)))]));
     await Promise.race([ended, new Promise((ok) => m.once('idle', ok))]);
     return await Promise.race([ended, take(m, city)]);
