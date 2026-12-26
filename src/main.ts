@@ -473,19 +473,19 @@ function drawMine(list: Recent[], models: number) {
   // a city that was opened here and is in the folder too is one card, and opens the newest export (a minute: the file is written after the time in it)
   const inFolder = found.map((f, i) => {
     const r = list.find((r) => r.name.normalize('NFC') === f.name && r.format === formatOf(f.maps[0].file)), at = r ? exportTime(r.generated) : 0, newer = at > f.maps[0].mtime + 6e4, c = sharedOf(r?.name ?? f.name), n = f.maps.length, pic = newer ? r!.picture ?? f.picture : f.picture ?? r?.picture;
-    return { r, c, html: tile(f.name, `<button type="button" class="tile" ${newer ? `data-recent="${esc(r!.id)}"` : `data-found="${i}"`}>`, '</button>', pic ? local(pic) : c ? theirs(c) : null,
+    return { r, c, when: Math.max(f.maps[0].mtime, r?.opened ?? 0), html: tile(f.name, `<button type="button" class="tile" ${newer ? `data-recent="${esc(r!.id)}"` : `data-found="${i}"`}>`, '</button>', pic ? local(pic) : c ? theirs(c) : null,
       [t('Latest {date}', { date: fmtDate(newer ? at : f.maps[0].mtime) }), c ? t('Shared by you') : ''],
       (n > 1 ? `<button type="button" class="recent-models" data-history="${i}" aria-label="${esc(`${t('History')}: ${f.name}`)}">${esc(tn(n, '{n} save', '{n} saves'))}</button>` : '') + (c ? manageBtn(c) : '') + ((r || f.kept) && !(byApp && f.maps.some((m) => m.get)) ? forgetBtn(f.name, r, f) : ''), f.kept ? `data-shoot-folder="${esc(f.name)}"` : r ? `data-shoot="${esc(r.id)}"` : '') };
   });
   const kept = list.filter((r) => !inFolder.some((f) => f.r === r)).map((r) => {
     const c = sharedOf(r.name);
-    return { c, html: tile(r.name, `<button type="button" class="tile" data-recent="${esc(r.id)}">`, '</button>', r.picture ? local(r.picture) : c ? theirs(c) : null,
+    return { c, when: r.opened, html: tile(r.name, `<button type="button" class="tile" data-recent="${esc(r.id)}">`, '</button>', r.picture ? local(r.picture) : c ? theirs(c) : null,
       [t('Opened {date}', { date: fmtDate(r.opened) }), r.save ? t('with save') : '', r.format === 'cslmap' ? '' : `.${r.format}`, c ? t('Shared by you') : t('Only in this browser')],
       (c ? manageBtn(c) : '') + forgetBtn(label(r), r), `data-shoot="${esc(r.id)}"`) };
   });
-  const others = sharedByMe.filter((c) => ![...inFolder, ...kept].some((k) => k.c === c)).map((c) => tile(c.name, `<a class="tile" href="/c/${esc(c.id)}">`, '</a>', theirs(c), [t('Shared by you')], manageBtn(c)));
+  const others = sharedByMe.filter((c) => ![...inFolder, ...kept].some((k) => k.c === c)).map((c) => ({ when: c.updated, html: tile(c.name, `<a class="tile" href="/c/${esc(c.id)}">`, '</a>', theirs(c), [t('Shared by you')], manageBtn(c)) }));
   const tiles = () => [...$('mineList').querySelectorAll<HTMLElement>('.tile')], at = tiles().indexOf(document.activeElement as HTMLElement);
-  $('mineList').innerHTML = [...inFolder, ...kept].map((k) => k.html).join('') + others.join('')
+  $('mineList').innerHTML = [...inFolder, ...kept, ...others].sort((a, b) => b.when - a.when).map((k) => k.html).join('')
     + `<li class="tile-add"><button type="button" class="tile" data-open="${detectOS() ? 'steam' : 'file'}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><b>${esc(t('Open a city'))}</b><small>${esc(t('or drop it anywhere on this page'))}</small></button></li>`;
   $('noMaps').hidden = !mapless || !!(inFolder.length + kept.length + others.length);
   $('modelsNote').hidden = !models;
@@ -494,7 +494,6 @@ function drawMine(list: Recent[], models: number) {
   if (arrived) $('mine').scrollIntoView();
   if (arrived || at >= 0) tiles()[arrived ? 0 : at]?.focus({ preventScroll: true });
   arrived = false;
-  void takePictures();
 }
 let shooting: AbortController | null = null;
 /** the cities whose picture could not be taken: not again until the page is loaded anew */
@@ -503,7 +502,7 @@ const noPicture = new Set<string>();
 async function takePictures() {
   if (shooting) return;
   const stop = shooting = new AbortController(), skip = new Set(noPicture);
-  const wanted = () => [...$('mineList').querySelectorAll<HTMLElement>('[data-shoot], [data-shoot-folder]')];
+  const wanted = (all = false) => [...$('mineList').querySelectorAll<HTMLElement>('[data-shoot], [data-shoot-folder]')].filter((x) => all || !x.closest('[hidden]'));
   const keyOf = (el: HTMLElement) => JSON.stringify([el.dataset.shoot, el.dataset.shootFolder]);
   try {
     for (let el; !stop.signal.aborted && !$('welcome').hidden && !atGallery() && (el = wanted().find((x) => !skip.has(keyOf(x))));) {
@@ -517,7 +516,7 @@ async function takePictures() {
       if (stop.signal.aborted || !got) continue;
       if (f) await pictureFolder(f, got); else await rememberPicture(r!.id, got);
       // the list may have been drawn again meanwhile
-      const now = wanted().find((x) => keyOf(x) === key);
+      const now = wanted(true).find((x) => keyOf(x) === key);
       if (now) { const url = URL.createObjectURL(got); pictures.push(url); now.innerHTML = `<img src="${url}" alt="" decoding="async">`; delete now.dataset.shoot; delete now.dataset.shootFolder; }
     }
   } finally { if (shooting === stop) shooting = null; }
@@ -538,13 +537,26 @@ $('mine').onclick = async (e) => {
 };
 /** what is typed at the top narrows one's own cities right away; the gallery follows (gallery.ts) */
 const findField = $('startFind').querySelector('input')!;
+/** all of one's own cities are shown, not only the last ones: the gallery below them would be far away */
+let allMine = false;
 function findMine() {
-  const q = findField.value.trim().normalize('NFC').toLowerCase();
+  const q = findField.value.trim().normalize('NFC').toLowerCase(), list = $('mineList'), cities = list.childElementCount - 1;
+  // two rows, with the card that opens a city; on a phone, where a row is one card, three
+  const few = Math.max(3, (getComputedStyle(list).gridTemplateColumns.match(/[\d.]+px/g)?.length ?? 3) * 2 - 1), more = $('mineAll');
   $('welcome').classList.toggle('finding', !!q);
-  let n = 0;
-  for (const li of $('mineList').children as HTMLCollectionOf<HTMLElement>) { li.hidden = !!q && !li.dataset.name?.includes(q); if (!li.hidden) n++; }
+  let n = 0, i = 0;
+  for (const li of list.children as HTMLCollectionOf<HTMLElement>) { li.hidden = q ? !li.dataset.name?.includes(q) : !allMine && i++ >= few && li !== list.lastElementChild; if (!li.hidden) n++; }
+  more.hidden = !!q || cities <= few; more.setAttribute('aria-expanded', String(allMine)); more.textContent = allMine ? t('Show fewer') : t('Show all {n} cities', { n: cities });
   $('mine').hidden = !n && ACCOUNTS; // the gallery says that there is nothing
+  void takePictures();
 }
+$('mineAll').onclick = () => {
+  const first = $('mineList').querySelector<HTMLElement>('li[hidden] .tile');
+  allMine = !allMine; findMine();
+  if (allMine) first?.focus({ preventScroll: true }); else $('mine').scrollIntoView();
+};
+let listWide = 0;
+new ResizeObserver(([e]) => { if (e.contentRect.width !== listWide) { listWide = e.contentRect.width; requestAnimationFrame(findMine); } }).observe($('mineList'));
 $('startFind').addEventListener('input', findMine);
 $('startFind').addEventListener('submit', (e) => e.preventDefault());
 /** a click that stays in this tab */

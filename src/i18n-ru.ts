@@ -1388,6 +1388,8 @@ export const RU: Record<string, string> = {
   "It is on the start page.": "Город показан на стартовой странице.",
   "Show it on the start page, for everyone": "Показать всем на стартовой странице",
   "Only people with the link see it.": "Город видят только те, у кого есть ссылка.",
+  "Show all {n} cities": "Показать все города ({n})",
+  "Show fewer": "Показать меньше",
   "Show more": "Показать ещё",
   "Shared": "Опубликован",
   "Updated": "Обновлён",

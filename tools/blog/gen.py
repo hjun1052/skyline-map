@@ -227,7 +227,7 @@ page = head(title, desc, url, SITE + '/og-image.jpg', ld, 'website') + '''
       <p>The site is delivered by Cloudflare, which also counts page views and measures how fast pages load, whatever you chose above. Its small script sets no cookies and stores nothing in your browser. It shows us totals only: which pages were opened, from which site and country, and with what kind of device, browser and operating system. See <a href="https://www.cloudflare.com/web-analytics/" rel="noopener">Cloudflare Web Analytics</a>.</p>
 ''' + ACCOUNTS_EN + '''
       <h2>Other things kept in your browser</h2>
-      <p>The last twelve cities you opened from a file are kept in your browser's own storage, each with the save you loaded and a small picture of the map, so that they open again with one click. When you open your Steam folder on the start page, the newest export of each city in it is kept there too, up to thirty. The start page shows them all under "Your cities", where you can remove each of them.</p>
+      <p>The last thirty cities you opened from a file are kept in your browser's own storage, each with a small picture of the map and the last twelve also with the save you loaded, so that they open again with one click. When you open your Steam folder on the start page, the newest export of each city in it is kept there too, up to thirty. The start page shows them all under "Your cities", where you can remove each of them.</p>
       <p>Your language, map options, the prices you set for tolls and fares, which link you made for which city, whether you closed the introduction, and your cookie choice are saved in your browser's own storage so they are there next time. They stay on your device and are never sent to us.</p>
 
       <h2>Change your choice</h2>

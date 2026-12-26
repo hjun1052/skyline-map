@@ -285,6 +285,7 @@ body.sat-on #tiltPop [data-view='boxes'] { display: none; }
 .tile-add svg { width: 28px; height: 28px; }
 .shared-cities .tile-add b { margin: 0; }
 .tile-add small { font-size: 13px; }
+#mineAll { margin: 0 0 24px; }
 #mine { scroll-margin-top: 48px; } /* the top row stays over the page */
 /* every export of one city */
 #history { width: min(480px, calc(100vw - 32px)); padding: 24px 12px 12px; }

@@ -34,7 +34,7 @@ export interface FromFolder {
 
 // v1 kept one entry per city name (store 'cities', keyed by name); v2 keys them by format and name (store 'maps');
 // v3 adds the exports of the Steam folder (store 'folder')
-const DB = 'skyline-atlas-cities', STORE = 'maps', OLD_STORE = 'cities', FOLDER = 'folder', KEEP = 12, KEEP_FOLDER = 30;
+const DB = 'skyline-atlas-cities', STORE = 'maps', OLD_STORE = 'cities', FOLDER = 'folder', KEEP = 30, KEEP_SAVES = 12;
 
 function db(): Promise<IDBDatabase> {
   return new Promise((res, rej) => {
@@ -92,7 +92,13 @@ async function rememberMapNow(format: MapFormat, name: string, file: string, gen
     const same = !!old && old.generated === generated;
     const rec: Recent = { id, format, name, file, generated, opened: Date.now(), map: same ? old!.map : await gzipped(map), save: same ? old!.save : undefined, picture: old?.picture };
     await req('readwrite', (s) => s.put(rec));
-    for (const r of (await listNow()).slice(KEEP)) await forgetNow(r.id);
+    // so many cities, whatever formats each was opened in. A save is many times the size of its map: only the last ones keep it
+    const all = await listNow(), names = new Set([...new Set(all.map((r) => r.name.normalize('NFC')))].slice(0, KEEP));
+    let saves = 0;
+    for (const r of all) {
+      if (!names.has(r.name.normalize('NFC'))) await forgetNow(r.id);
+      else if (r.save && ++saves > KEEP_SAVES) await req('readwrite', (s) => s.put({ ...r, save: undefined }));
+    }
     return rec.save;
   } catch { /* storage blocked or full: the city simply isn't remembered */ }
   return undefined;
@@ -121,7 +127,7 @@ export async function listFolder(): Promise<FromFolder[]> {
 export async function keepFolder(cities: { name: string; map: File }[]): Promise<boolean> {
   let any = false;
   const had = new Map((await listFolder()).map((k) => [k.name, k]));
-  for (const { name, map } of cities.slice(0, KEEP_FOLDER)) {
+  for (const { name, map } of cities.slice(0, KEEP)) {
     const old = had.get(name);
     if (old && old.mtime >= map.lastModified) continue;
     try {
@@ -129,7 +135,7 @@ export async function keepFolder(cities: { name: string; map: File }[]): Promise
       await req('readwrite', (s) => s.put(rec), FOLDER); any = true;
     } catch { /* storage full or the file is gone: it opens from the folder while that is open */ }
   }
-  for (const k of (await listFolder()).slice(KEEP_FOLDER)) await forgetFolder(k.name);
+  for (const k of (await listFolder()).slice(KEEP)) await forgetFolder(k.name);
   return any;
 }
 /** what that export looks like. Not when a newer one took its place or it was removed meanwhile */

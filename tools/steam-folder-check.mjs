@@ -19,6 +19,9 @@ names.forEach((n, i) => { const f = path.join(game, 'CSLMapView', n); put(f, fs.
 for (const f of ['CSLMapView/CSLMapView.exe', 'CSLMapView/Styles/a.cslmap', 'Cities.exe', 'Cities_Data/resources.assets', 'Cities_Data/level0', 'Cities_Data/Managed/a.dll']) put(path.join(game, f));
 put(path.join(apps, 'workshop', 'content', '255710', '123', 'a.crp')); put(path.join(apps, 'common', 'Another Game', 'data.bin')); put(path.join(tmp, 'nothing', 'a.txt')); put(path.join(tmp, 'bare', 'steamapps', 'common', 'Cities_Skylines', 'Cities_Data', 'resources.assets'));
 
+// more cities than are kept; nothing opens these
+for (let i = 1; i <= 35; i++) put(path.join(tmp, 'many', 'CSLMapView', `City ${String(i).padStart(2, '0')}-20250101-101500.cslmap`));
+
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
 const server = http.createServer((q, r) => {
   const u = decodeURIComponent(new URL(q.url, 'http://x').pathname), f = path.join(dist, u.endsWith('/') ? `${u}index.html` : u);
@@ -69,6 +72,18 @@ try {
   await start(); await run(() => document.querySelector('#steamBtn').click());
   const { root } = await send('DOM.getDocument'), { nodeId } = await send('DOM.querySelector', { nodeId: root.nodeId, selector: 'dialog input[webkitdirectory]' });
   await send('DOM.setFileInputFiles', { nodeId, files: [apps] }); await listed('steamapps chosen'); await opens('a map from the chosen folder');
+  // the cities opened from a file: thirty, in however many formats, and the save of the last twelve
+  await run(() => new Promise((ok, no) => { const r = indexedDB.open('skyline-atlas-cities'); r.onsuccess = () => { const tx = r.result.transaction('maps', 'readwrite'), b = new Blob(['x']);
+    for (let i = 1; i <= 40; i++) for (const format of i <= 5 ? ['cslmap', 'cmm'] : ['cslmap']) tx.objectStore('maps').put({ id: `${format}:Old ${i}`, format, name: `Old ${i}`, file: 'a', generated: '', opened: Date.now() - i * 1000, map: b, save: { file: 's', blob: b } }); tx.oncomplete = ok; tx.onabort = no; }; }));
+  await start(); await run(() => [...document.querySelectorAll('#mineList [data-found]')].at(0).click()); await until('one more', () => document.querySelector('#welcome').hidden, 60000);
+  await until('thirty cities stay', () => new Promise((ok) => { const r = indexedDB.open('skyline-atlas-cities'); r.onsuccess = () => { const q = r.result.transaction('maps').objectStore('maps').getAll(); q.onsuccess = () => { r.result.close(); const l = q.result; ok(new Set(l.map((x) => x.name)).size === 30 && l.filter((x) => x.save).length === 12 && l.some((x) => x.id === 'cmm:Old 5') && !l.some((x) => x.name === 'Old 31')); }; }; })); console.log('ok   thirty cities are kept, the last twelve with their save');
+  const shown = () => [...document.querySelectorAll('#mineList li:not(.tile-add)')].filter((x) => x.offsetParent).length, all = () => document.querySelectorAll('#mineList li:not(.tile-add)').length;
+  await start(); await drop(path.join(tmp, 'many', 'CSLMapView')); await until('many', () => document.querySelectorAll('#mineList [data-found]').length >= 35);
+  const few = await run(shown), many = await run(all); assert(few >= 3 && few < 12 && many > 60, `${few} of ${many} shown`); assert(await run(() => !!document.querySelector('.tile-add').offsetParent), 'the card that opens a city stays');
+  await run(() => { const f = document.querySelector('#startFind input'); f.value = 'city 35'; f.dispatchEvent(new Event('input', { bubbles: true })); }); assert.equal(await run(shown), 1, 'the search finds the others too');
+  await run(() => { const f = document.querySelector('#startFind input'); f.value = ''; f.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('#mineAll').click(); }); assert.equal(await run(shown), many);
+  assert(await run((n) => document.activeElement.closest('li') === document.querySelectorAll('#mineList li')[n], few), 'the first of the others has the focus');
+  await run(() => document.querySelector('#mineAll').click()); assert.equal(await run(shown), few); console.log('ok   two rows of many cities, and all of them');
   console.log('steam folder checks passed');
 } finally {
   clearTimeout(limit); proc.kill(); server.close(); await sleep(500);

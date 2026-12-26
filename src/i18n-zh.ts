@@ -1396,6 +1396,8 @@ export const ZH: Record<string, string> = {
   "It is on the start page.": "已显示在首页。",
   "Show it on the start page, for everyone": "在首页展示，所有人可见",
   "Only people with the link see it.": "只有拿到链接的人才能看到。",
+  "Show all {n} cities": "显示全部 {n} 座城市",
+  "Show fewer": "收起",
   "Show more": "显示更多",
   "Shared": "分享于",
   "Updated": "更新于",
