@@ -2,7 +2,7 @@
 // Anyone reads them; liking and writing need an account. Loaded only in a build with VITE_ACCOUNTS=1.
 import { locale, t } from './i18n';
 import { HEART } from './gallery';
-import { cutPlaces, MARK, placesIn } from './places';
+import { byHand, cutPlaces, MARK, placesIn } from './places';
 import { ask, Refused, why, type SharedCity } from './share-ui';
 
 /** a place on the map that a comment names, as 📍 and its name; x and z in the game's metres */
@@ -24,6 +24,8 @@ export interface TalkDeps {
   pins: (list: Pin[]) => void;
   /** "Add a place": the map's next click goes to `put`, or no longer */
   point: (on: boolean) => void;
+  /** everything on the map that has a name, and what it is */
+  known: () => (Place & { kind: string })[];
   /** the panel has another height now */
   resized: () => void;
 }
@@ -55,6 +57,8 @@ export function talk(d: TalkDeps) {
   let picked: Place[] = [], pointing = false;
   /** what is being written about `city`, and whether as a note: the form may be drawn anew at any time, by a sign-in or another language */
   let text = '', ticked = false, stale = false;
+  /** the text that was warned about: posted as it is when "Post" is pressed again; `unplaced`: the name in it that the next place on the map is for */
+  let warned = '', unplaced = '';
   const point = (on: boolean) => { if (pointing === on) return; pointing = on; el.querySelector('[data-t=place]')?.setAttribute('aria-pressed', String(on)); d.point(on); };
   /** the places of the notes and of the comments that are loaded; those less than 30 m apart are one */
   let pins: Pin[] = [];
@@ -66,7 +70,36 @@ export function talk(d: TalkDeps) {
   const written = () => placesIn(text, picked);
   const showPins = () => d.pins([...pins, ...written().filter((p) => !pinAt(p)).map((place) => ({ n: 0, place, note: false }))]);
   const $ = <T extends HTMLElement>(s: string) => el.querySelector<T>(s)!;
-  const say = (text: string) => { $('.t-say').textContent = text; d.resized(); };
+  const say = (text: string) => { $('.t-say').textContent = text; $('.t-which').replaceChildren(); d.resized(); };
+  const add = (name: string, p: Place) => { picked.push({ name, x: Math.round(p.x), z: Math.round(p.z) }); };
+  /** before posting: finds the places that were written by hand after a 📍, or whose name was changed. False: the writer is asked */
+  const settle = (box: HTMLTextAreaElement): boolean => {
+    if (text === warned) return true;
+    const kept = written(), gone = picked.filter((p) => !kept.includes(p)), known = d.known().filter((p) => [...p.name].length <= 70), r = byHand(text, kept, known.map((p) => p.name));
+    const ask = (why: string) => { box.value = text; warned = text; showPins(); say(why); return false; };
+    if (r.text.length <= box.maxLength) text = r.text;
+    picked = kept;
+    for (const name of r.found) {
+      const all = known.filter((p) => p.name === name).filter((p, i, a) => a.findIndex((q) => apart(p, q) < 60) === i);
+      if (picked.length >= PLACES) return ask(t('A comment can name ten places at most.'));
+      if (all.length === 1) { add(name, all[0]); continue; }
+      unplaced = name;
+      // two stations of the same name would be two buttons that say the same: those are chosen on the map
+      if (new Set(all.map((p) => p.kind)).size < all.length) return ask(t('There are several places called “{name}”. Press “Add a place” to choose yours on the map, or “Post” again to post it without a pin.', { name }));
+      ask(t('There are several places called “{name}”. Which one is it?', { name }));
+      for (const p of all) {
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'pill'; b.textContent = p.kind;
+        b.onclick = () => { add(name, p); unplaced = warned = ''; showPins(); $<HTMLFormElement>('form').requestSubmit(); };
+        $('.t-which').append(b);
+      }
+      d.resized();
+      return false;
+    }
+    if (r.lost.length === 1 && gone.length === 1) { add(r.lost[0], gone[0]); return true; } // it was given another name
+    if (!r.lost.length || picked.length >= PLACES) return true;
+    unplaced = r.lost[0];
+    return ask(t('“{name}” isn\'t a place on this map. Press “Add a place” to show where it is, or “Post” again to post it without a pin.', { name: unplaced }));
+  };
 
   const item = (c: Comment) => `<li data-comment="${c.id}"><p class="t-by"><b>${esc(c.by)}</b>${c.host && !now!.notes?.includes(c) ? `<span class="t-host">${esc(t('Mayor'))}</span>` : ''}${c.staff ? `<span class="t-host">${esc(t('Site admin'))}</span>` : ''}<time datetime="${new Date(c.at).toISOString()}" title="${esc(new Date(c.at).toLocaleString(locale()))}">${esc(new Date(c.at).toLocaleDateString(locale(), { dateStyle: 'medium' }))}</time></p>
     <p class="t-text">${textOf(c, pinAt)}</p><p class="t-do">${c.mine || now!.host ? `<button type="button" class="recent-models" data-t="delete">${esc(t('Delete'))}</button>` : ''}${c.mine ? '' : `<button type="button" class="recent-models" data-t="report">${esc(t('Report'))}</button>`}</p></li>`;
@@ -115,7 +148,7 @@ export function talk(d: TalkDeps) {
     el = document.createElement('section'); el.className = 'g-talk'; now = null; busy = false; lang = locale();
     el.innerHTML = `<div class="t-acts"><button type="button" class="pill t-like" data-t="like" aria-pressed="false" disabled>${HEART}<span>${esc(t('Like'))}</span></button><span class="t-more"></span></div>
       <div class="t-notes" hidden><h3>${esc(t('Notes from the mayor'))}</h3><ol></ol></div>
-      <h3 class="t-head">${esc(t('Comments'))}</h3><div class="t-write"></div><p class="t-say" role="status"></p><button type="button" class="pill" data-t="again" hidden>${esc(t('Try again'))}</button>
+      <h3 class="t-head">${esc(t('Comments'))}</h3><div class="t-write"></div><p class="t-say" role="status"></p><div class="t-which"></div><button type="button" class="pill" data-t="again" hidden>${esc(t('Try again'))}</button>
       <p class="t-none t-first" hidden>${esc(t('No comments yet.'))}</p><ol class="t-list"></ol><button type="button" class="pill" data-t="more" hidden>${esc(t('Show more'))}</button>`;
     el.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-t]'), c = [...now?.notes ?? [], ...now?.comments ?? []].find((x) => String(x.id) === b?.closest<HTMLElement>('[data-comment]')?.dataset.comment);
@@ -148,6 +181,7 @@ export function talk(d: TalkDeps) {
       const box = $<HTMLTextAreaElement>('textarea'), send = $<HTMLButtonElement>('form .primary');
       const asNote = el.querySelector<HTMLInputElement>('.t-note input'), note = !!asNote?.checked;
       if (!box.value.trim()) return;
+      if (!settle(box)) return;
       if (note && !written().length) { say(t('Add the place it is about first.')); return; }
       if (note && now!.notes!.length >= NOTES) { say(t('A city can have 30 notes at most.')); return; }
       point(false);
@@ -157,7 +191,7 @@ export function talk(d: TalkDeps) {
         try {
           await ask('say', { id, text: sent, places: written(), note });
           // a form drawn anew meanwhile can be written in: what isn't what was sent stays
-          if (city?.id === id && text === sent) { text = ''; ticked = false; picked = []; }
+          if (city?.id === id && text === sent) { text = ''; ticked = false; picked = []; warned = unplaced = ''; }
           if (here()) draw(); else if (city?.id === id && now) draw(); // the language was changed meanwhile
           const r = await ask<Talk>(`talk/${id}`).catch(() => null);
           if (!here()) return;
@@ -178,7 +212,7 @@ export function talk(d: TalkDeps) {
     /** puts them into the panel. The same city keeps what is there, also a comment half written */
     mount(host: HTMLElement, c: SharedCity) {
       const same = city?.id === c.id && lang === locale() && !stale;
-      if (city?.id !== c.id) { picked = []; text = ''; ticked = false; }
+      if (city?.id !== c.id) { picked = []; text = ''; ticked = false; warned = unplaced = ''; }
       city = c; stale = false;
       if (!same) { make(); void load(); }
       // the panel's own buttons go into one row with "Like"; until this is loaded they stand alone
@@ -204,6 +238,10 @@ export function talk(d: TalkDeps) {
       const box = el.querySelector('textarea');
       if (!box || box.readOnly) return;
       picked = written();
+      if (unplaced && picked.length < PLACES && placesIn(text, [...picked, { name: unplaced }]).length > picked.length) { // it was asked for
+        add(unplaced, p); unplaced = warned = ''; point(false); say(''); showPins(); box.focus({ preventScroll: true });
+        return;
+      }
       // another one of the same name gets a number
       const near = (q: Place) => apart(q, p) < 60, base = [...p.name.replace(/\s+/g, ' ').trim()].slice(0, 70).join('');
       let name = base, i = 1;
@@ -214,7 +252,7 @@ export function talk(d: TalkDeps) {
       const full = fresh && picked.length >= PLACES ? t('A comment can name ten places at most.') : box.value.length - (end - at) + more.length > box.maxLength ? t('The comment is too long for another place.') : '';
       say(full);
       if (full) return;
-      if (fresh) picked.push({ name, x: Math.round(p.x), z: Math.round(p.z) });
+      if (fresh) add(name, p);
       box.setRangeText(more, at, end, 'end'); text = box.value; showPins();
       box.focus({ preventScroll: true });
     },

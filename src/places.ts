@@ -11,3 +11,19 @@ export function placesIn<P extends { name: string }>(text: string, places: P[]):
   const names = new Set(cutPlaces(text, places).filter((_, i) => i % 2));
   return places.filter((p) => names.has(p.name));
 }
+/** Places written by hand, after a 📍 that none of `places` stands at: each is what the longest of `names` there says, whatever its
+ *  letter case. `text`: with them spelled as in `names`; `lost`: what stands after the marks that lead nowhere */
+export function byHand(text: string, places: { name: string }[], names: string[]): { text: string; found: string[]; lost: string[] } {
+  const found = new Set<string>(), lost: string[] = [], sorted = [...new Set(names)].sort((a, b) => b.length - a.length);
+  const out = cutPlaces(text, places).map((s, i) => (i % 2 ? MARK + s : s.replace(new RegExp(`${MARK}([^${MARK}\\n]+)`, 'gu'), (all, rest: string) => {
+    const r = rest.trimStart(), low = r.toLowerCase();
+    // "Park" isn't in "📍Parking"; a name may go on where words aren't parted by spaces
+    const name = sorted.find((n) => low.startsWith(n.toLowerCase()) && !/^[\p{Script=Latin}\p{Script=Cyrillic}\p{N}]/u.test(r.slice(n.length)));
+    if (name) { found.add(name); return MARK + name + r.slice(name.length); }
+    const what = r.split(/[.,!?;:()。，！？]/)[0].trim();
+    if (!what) return all;
+    lost.push([...what].slice(0, 70).join('').trim());
+    return MARK + r;
+  })));
+  return { text: out.join(''), found: [...found], lost: [...new Set(lost)] };
+}
