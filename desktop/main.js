@@ -1,8 +1,10 @@
 // Skyline Map as an app: a window with skylinemap.app in it. All the app adds is that the game's folders are there without
 // being chosen, new exports show up by themselves, and it opens without the internet from the copy of the site it came with.
 // The page gets no powers of its own: the folders are put into its folder field (src/street/ui.ts) as if someone had chosen them.
-import { app, BrowserWindow, dialog, Menu, protocol, session, shell } from 'electron';
+import { app, BrowserWindow, Menu, protocol, session, shell } from 'electron';
+import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { folders, ownDir, some, steamDir } from './steam.js';
 
@@ -80,16 +82,39 @@ function watch() {
 /** the only page in here is the site's; the rest opens in the browser */
 const outside = (url) => { if (/^https:\/\//.test(url)) void shell.openExternal(url); };
 const signIn = (url) => new URL(url).origin === SITE && new URL(url).pathname.startsWith('/account/');
-async function signInOutside() {
-  const [message, detail, open, close] = korean() ? ['로그인은 아직 브라우저에서만 돼요', '도시를 공유하거나 댓글을 쓰려면 브라우저에서 skylinemap.app을 열어 주세요.', '브라우저에서 열기', '닫기']
-    : ['Signing in works in your browser only, for now', 'To share a city or write a comment, open skylinemap.app in your browser.', 'Open in browser', 'Close'];
-  if ((await dialog.showMessageBox(win, { type: 'info', message, detail, buttons: [open, close], defaultId: 0, cancelId: 1 })).response === 0) outside(`${SITE}/`);
+/** for the account dialog, as the site's own sign-in window says it (src/account.ts) */
+const tell = (what) => win?.webContents.executeJavaScript(`new BroadcastChannel('account').postMessage(${JSON.stringify(what)})`).catch(() => {});
+let door = null;
+/**
+ * Google only lets people sign in in a real browser. That one brings a code to a door on this computer, open for as long as it takes;
+ * the site gives the session for it only together with the secret, which never leaves the app but for that (worker/account.ts).
+ */
+function signInOutside() {
+  door?.close();
+  const secret = randomBytes(32).toString('base64url'), hash = createHash('sha256').update(`app:${secret}`).digest('base64url');
+  const mine = door = http.createServer(async (req, res) => {
+    const url = new URL(req.url, 'http://door'), code = url.searchParams.get('code');
+    if (req.method !== 'GET' || url.pathname !== '/' || code === null) return res.writeHead(404, { Connection: 'close' }).end();
+    mine.close();
+    // the app's own cookies: the page has the session from here on
+    const ok = !!code && await session.defaultSession.fetch(`${SITE}/account/app`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json', Origin: SITE }, body: JSON.stringify({ code, secret }) }).then((r) => r.ok, () => false);
+    const text = ok ? (korean() ? '로그인했어요. 이 탭을 닫고 Skyline Map 앱으로 돌아가세요.' : 'You are signed in. Close this tab and go back to the Skyline Map app.')
+      : korean() ? '로그인하지 못했어요. Skyline Map 앱에서 다시 시도해 주세요.' : 'Signing in didn\'t work. Please try again in the Skyline Map app.';
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'", Connection: 'close' })
+      .end(`<!doctype html><meta name="viewport" content="width=device-width"><title>Skyline Map</title><p style="font:18px/1.6 system-ui;max-width:26em;margin:20vh auto;padding:0 20px">${text}</p>`);
+    void tell(ok);
+    if (win?.isMinimized()) win.restore();
+    app.focus({ steal: true }); win?.focus();
+  });
+  mine.on('error', () => void tell(false));
+  mine.listen(0, '127.0.0.1', () => { outside(`${SITE}/account/login?app=${hash}&port=${mine.address().port}`); void tell('browser'); });
+  setTimeout(() => mine.close(), 10 * 60_000).unref();
 }
 function open() {
   win = new BrowserWindow({ width: 1440, height: 900, minWidth: 360, minHeight: 480, backgroundColor: '#f1f0eb', autoHideMenuBar: true, title: 'Skyline Map' });
   const page = win.webContents;
-  page.setWindowOpenHandler(({ url }) => { if (!signIn(url)) outside(url); return { action: 'deny' }; }); // refused, signing in is tried in place: will-navigate
-  page.on('will-navigate', (e) => { if (signIn(e.url)) { e.preventDefault(); void signInOutside(); } else if (new URL(e.url).origin !== SITE) { e.preventDefault(); outside(e.url); } });
+  page.setWindowOpenHandler(({ url }) => { if (signIn(url)) signInOutside(); else outside(url); return { action: 'deny' }; });
+  page.on('will-navigate', (e) => { if (signIn(e.url)) e.preventDefault(); else if (new URL(e.url).origin !== SITE) { e.preventDefault(); outside(e.url); } });
   page.on('did-fail-load', (_e, code, _why, _url, main) => { if (main && code !== -3 && !offline) load(true); }); // -3: another page was opened instead
   page.on('did-finish-load', () => void giveAll());
   win.on('closed', () => { win = null; });

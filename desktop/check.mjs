@@ -2,6 +2,7 @@
 //   node check.mjs [the packed app]      (after npm run build in the folder above)
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -37,24 +38,46 @@ if (process.platform !== 'win32') { // a folder that may not be read: the others
 console.log('ok   folders are found, in a second library too');
 
 const exe = process.argv[2] ? path.resolve(process.argv[2]) : createRequire(import.meta.url)('electron');
-const proc = spawn(exe, [...(process.argv[2] ? [] : ['.']), '--host-resolver-rules=MAP * ~NOTFOUND', `--steam=${steam}`, `--own=${later}`, `--user-data-dir=${path.join(tmp, 'profile')}`, '--remote-debugging-port=0', '--remote-allow-origins=*'], { stdio: ['ignore', 'pipe', 'pipe'] });
+// drawn also when another window lies over it
+const drawn = ['--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-features=CalculateNativeWinOcclusion,MacWebContentsOcclusion'];
+const proc = spawn(exe, [...(process.argv[2] ? [] : ['.']), '--host-resolver-rules=MAP * ~NOTFOUND', `--steam=${steam}`, `--own=${later}`, `--user-data-dir=${path.join(tmp, 'profile')}`, '--remote-debugging-port=0', '--inspect=0', ...drawn, '--remote-allow-origins=*'], { stdio: ['ignore', 'pipe', 'pipe'] });
 const limit = setTimeout(() => { console.error('took too long'); proc.kill(); process.exit(1); }, 150000);
 let failed = null;
 try {
   let said = '', closed = false; proc.stderr.on('data', (d) => { said += d; }); proc.on('exit', () => { closed = true; });
   const note = path.join(tmp, 'profile', 'DevToolsActivePort'); // written once the app listens
-  for (let i = 0; !fs.existsSync(note) && i < 300; i++) { assert(!closed, `the app closed: ${said.slice(-600)}`); await sleep(100); }
-  const at = `127.0.0.1:${fs.readFileSync(note, 'utf8').split('\n')[0]}`;
+  let port; for (let i = 0; !port && i < 300; i++) { assert(!closed, `the app closed: ${said.slice(-600)}`); try { port = /^\d+(?=\n)/.exec(fs.readFileSync(note, 'utf8'))?.[0]; } catch { /* not there, or Windows is still writing it */ } await sleep(100); }
+  const at = `127.0.0.1:${port}`;
   let page; for (let i = 0; !page && i < 100; i++) { page = (await (await fetch(`http://${at}/json`)).json()).find((t) => t.type === 'page' && t.url.startsWith('https://skylinemap.app/')); await sleep(100); }
   assert(page, 'the site is in the window');
   const ws = new WebSocket(page.webSocketDebuggerUrl); await new Promise((ok) => { ws.onopen = ok; });
   let id = 0; const waiting = new Map();
-  ws.onmessage = (e) => { const m = JSON.parse(e.data); waiting.get(m.id)?.(m.result); waiting.delete(m.id); };
+  ws.onmessage = (e) => { const m = JSON.parse(e.data); waiting.get(m.id)?.(m.result ?? { exceptionDetails: { exception: { description: m.error?.message } } }); /* an error: the page went to another meanwhile */ waiting.delete(m.id); };
   const run = (fn) => new Promise((ok, no) => { waiting.set(++id, (r) => r.exceptionDetails ? no(new Error(r.exceptionDetails.exception?.description)) : ok(r.result.value)); ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression: `(${fn})()`, awaitPromise: true, returnByValue: true } })); });
   const until = async (what, fn, ms = 40000) => { for (const t = Date.now(); Date.now() - t < ms; await sleep(200)) if (await run(fn).catch(() => false)) { console.log(`ok   ${what}`); return; } throw new Error(`${what}: ${await run(() => document.querySelector('#mineList')?.innerText ?? location.href)} ${await run(() => document.querySelector('#timelapse')?.innerText ?? '')}`); };
   await until('the city of the folder is there by itself', () => [...document.querySelectorAll('#mineList [data-found] b')].map((x) => x.textContent).join() === 'Port Haven');
   assert(await run(() => scrollY === 0 && !document.querySelector('dialog[open]') && typeof require === 'undefined'), 'nothing asks, and the page has no powers');
   assert(await run(() => !document.querySelector('#mineList .forget')), 'what the app brings can\'t be removed');
+  // signing in: the browser is asked, and what it brings gets the session. The browser and the site are played here, in the app's main process
+  const inside = new WebSocket(/ws:\/\/127\.0\.0\.1:\d+\/[\w-]+/.exec(said)[0]); await new Promise((ok) => { inside.onopen = ok; });
+  const main = (code) => new Promise((ok) => { inside.onmessage = (e) => ok(JSON.parse(e.data).result.result?.value); inside.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: code, returnByValue: true } })); });
+  await main(`{ const e = process.getBuiltinModule('module').createRequire(process.execPath)('electron'); globalThis.seen = { asked: [] };
+    e.shell.openExternal = async (url) => { seen.opened = url; }; e.session.defaultSession.fetch = async (url, o) => { seen.asked.push([url, o.method, o.headers.Origin, o.body]); return { ok: seen.asked.length > 1 }; }; }`);
+  await run(() => { globalThis.heard = []; new BroadcastChannel('account').onmessage = (e) => heard.push(e.data); });
+  for (const works of [false, true]) {
+    await main('delete seen.opened'); await run(() => { window.open('/account/login', 'account', 'popup'); });
+    let to; for (let i = 0; !to && i < 50; i++) { to = await main('seen.opened'); await sleep(100); }
+    const ask = new URL(to), door = `http://127.0.0.1:${ask.searchParams.get('port')}/`, code = 'c'.repeat(43);
+    assert.equal(ask.origin + ask.pathname, 'https://skylinemap.app/account/login');
+    assert.equal((await fetch(`${door}favicon.ico`)).status, 404);
+    const page = await fetch(`${door}?code=${code}`); assert.equal(page.status, 200); assert(!(await page.text()).includes(code));
+    const [url, method, origin, body] = (await main('seen.asked')).at(-1), sent = JSON.parse(body);
+    assert.deepEqual([url, method, origin, sent.code], ['https://skylinemap.app/account/app', 'POST', 'https://skylinemap.app', code]);
+    assert.equal(createHash('sha256').update(`app:${sent.secret}`).digest('base64url'), ask.searchParams.get('app')); assert(!to.includes(sent.secret));
+    await assert.rejects(fetch(`${door}?code=${code}`), 'the door is open for one answer only');
+    await until(works ? 'signing in through the browser' : 'signing in that fails says so', `() => heard.join() === '${works ? 'browser,false,browser,true' : 'browser,false'}'`);
+  }
+  inside.close();
   put(path.join(maps, '서랑시-20260102-101500.cslmap.gz'), city('서랑시', '1/2/2026 10:15:00 AM'));
   await until('a new export shows up', () => [...document.querySelectorAll('#mineList [data-found] b')].map((x) => x.textContent.normalize('NFC')).sort().join() === 'Port Haven,서랑시');
   await until('a city gets its picture', () => document.querySelectorAll('#mineList [data-found] img').length === 2, 60000);

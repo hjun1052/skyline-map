@@ -1329,6 +1329,7 @@ export const KO: Record<string, string> = {
   "Delete your account?": "계정을 삭제할까요?",
   "That nickname is taken.": "이미 쓰고 있는 닉네임이에요.",
   "That nickname can't be used.": "쓸 수 없는 닉네임이에요.",
+  "Your browser has opened. Sign in there, and you will be signed in here.": "브라우저를 열었어요. 거기서 로그인하면 여기서도 로그인돼요.",
   "Signing in didn't work. Please try again.": "로그인하지 못했어요. 다시 시도해 주세요.",
   "Couldn't reach the server. Check your connection and try again.": "서버에 연결할 수 없어요. 인터넷 연결을 확인하고 다시 시도해 주세요.",
   "Saved": "저장했어요",
