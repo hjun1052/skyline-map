@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
-import { AccountStore, SESSIONS, SESSION_MS, cookie, hash, looks, nickname, random, signInUrl, verifyIdToken, type Jwk } from '../worker/account-core';
+import { AccountStore, PICK_MS, SESSIONS, SESSION_MS, cookie, hash, looks, nickname, random, signInUrl, verifyIdToken, type Jwk } from '../worker/account-core';
 import { b64 } from '../worker/room-core';
 
 let failures = 0;
@@ -89,6 +89,12 @@ console.log('accounts and sessions');
   ok(s.rename('s3', 'Mina Kim', t) === 'ok', 'the nickname of a deleted account is free again');
   for (let i = 0; i < SESSIONS + 3; i++) s.signIn('g3', `m${i}`, t + i);
   ok(!s.who('m2', t) && s.who('m3', t) && s.who(`m${SESSIONS + 2}`, t), 'the oldest devices are signed out past the limit');
+  // the desktop app's: a code first, that becomes the session
+  s.signIn('g3', 'code', t + 50, PICK_MS);
+  ok(s.who('code', t + 50) && s.pick('code', 'app', t + 51) && s.who('app', t + 50 + SESSION_MS)?.id === s.who(`m${SESSIONS + 2}`, t)?.id, 'a code becomes a session, also with the most devices signed in');
+  ok(!s.pick('code', 'app2', t + 52) && !s.who('app2', t + 52) && !s.who('code', t + 52), 'once only');
+  s.signIn('g3', 'code', t + 60, PICK_MS);
+  ok(!s.pick('code', 'app2', t + 60 + PICK_MS) && !s.who('app2', t + 60), 'and not late');
   s.signIn('g4', 'late', t + 2 * SESSION_MS);
   ok(count('session') === 1, 'old sessions are cleared away');
 }
@@ -110,8 +116,8 @@ async function requests(base: string, send: typeof fetch) {
   const post = (p: string, c = '', body?: BodyInit, origin = base) => send(base + p, { method: 'POST', redirect: 'manual', headers: { Cookie: c, Origin: origin }, body });
   const jar = (r: Response, name: string) => r.headers.getSetCookie().find((c) => c.startsWith(name + '='));
   const value = (c?: string) => c?.split(';')[0] ?? '';
-  const signIn = async (sub: string, spoil: { state?: string; nonce?: string; cookie?: string } = {}) => {
-    const r = await get('/account/login'), q = new URL(r.headers.get('Location')!).searchParams, now = Date.now();
+  const signIn = async (sub: string, spoil: { state?: string; nonce?: string; cookie?: string } = {}, how = '') => {
+    const r = await get('/account/login' + how), q = new URL(r.headers.get('Location')!).searchParams, now = Date.now();
     const id_token = await sign(pair.privateKey, claims(now, { sub, nonce: spoil.nonce ?? q.get('nonce') }));
     return post('/account/return', spoil.cookie ?? value(jar(r, '__Host-login')), new URLSearchParams({ state: spoil.state ?? q.get('state')!, id_token }), 'https://accounts.google.com');
   };
@@ -134,6 +140,19 @@ async function requests(base: string, send: typeof fetch) {
     const o = value(jar(await signIn(sub + 'b'), '__Host-session'));
     ok((await post('/account/name', o, JSON.stringify({ name: name.toLowerCase() }))).status === 409, 'someone else\'s nickname is taken');
     ok((await post('/account/logout', o)).status === 200 && (await (await get('/account/me', o)).json()).signedIn === false, 'signed out: the old cookie is worth nothing');
+    { // the desktop app: the browser brings a code to it, and the session is for whoever has the secret
+      const secret = random(), how = `?app=${await hash('app', secret)}&port=50123`, r = await signIn(sub, {}, how), page = await r.text();
+      const code = /location\.replace\('http:\/\/127\.0\.0\.1:50123\/\?code=([\w-]{43})'\)/.exec(page)?.[1] ?? '';
+      const come = (body: object, origin = base) => post('/account/app', '', JSON.stringify(body), origin);
+      ok(r.status === 200 && code && !jar(r, '__Host-session') && !page.includes('postMessage'), 'for the app the browser gets a code to bring, and isn\'t signed in itself');
+      ok((await (await get('/account/me', `__Host-session=${code}`)).json()).signedIn === false, 'the code alone is no session');
+      ok((await come({ code, secret: random() })).status === 401 && (await come({ code: random(), secret })).status === 401 && (await come({ code })).status === 400 && (await come({ code, secret }, 'https://evil.example')).status === 403, 'nor with another secret, or from another site');
+      const got = await come({ code, secret }), c = jar(got, '__Host-session') ?? '';
+      ok(got.status === 200 && /Secure; HttpOnly; SameSite=Lax/.test(c) && (await (await get('/account/me', value(c))).json()).name === name, 'the app gets the session of the same account');
+      ok((await come({ code, secret })).status === 401, 'a code works once');
+      ok(/code='/.test(await (await signIn(sub, { state: random() }, how)).text()), 'when it didn\'t work, the app is told');
+      for (const bad of ['?app=x&port=50123', `${how}0`, '?port=50123', how.replace(/&.*/, ''), `${how.replace(/50123/, '80')}`, `${how.replace(/50123/, "5012'")}`]) ok((await get('/account/login' + bad)).status === 400, `refused: ${bad.slice(-14)}`);
+    }
     ok((await get('/account/delete', s)).status === 405 && (await get('/account/nothing')).status === 404, 'other methods and addresses are refused');
     ok((await post('/account/delete', s)).status === 200 && (await post('/account/delete', s)).status === 401, 'a deleted account is gone');
   }
@@ -177,6 +196,8 @@ try {
   await failed('the database is down', await busy(base + '/account/return', sent), 503);
   await failed('too many attempts, on the way back', await slow(base + '/account/return', sent), 429);
   await failed('too many attempts, on the way to Google', await slow(base + '/account/login', {}), 429);
+  const turned = await slow(base + `/account/login?app=${random()}&port=50123`, {});
+  ok(turned.status === 429 && /127\.0\.0\.1:50123\/\?code='/.test(await turned.text()), 'too many attempts from the app: it is told');
   ok((await busy(base + '/account/me', { headers: { Cookie: `__Host-session=${random()}` } })).status === 503, 'the database is down: the map is told, nobody is signed out');
   });
   ok(expected.length === 3, 'troubles are logged');

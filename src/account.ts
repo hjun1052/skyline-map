@@ -21,10 +21,10 @@ export function openAccount(changed: (me: Me) => void, closed?: () => void) {
   dlg.className = 'card send-phone account';
   dlg.setAttribute('aria-labelledby', 'acTitle');
   document.body.appendChild(dlg);
-  // the sign-in window says when it is done (worker/account.ts); it may also just have been closed
+  // the sign-in window says when it is done (worker/account.ts); it may also just have been closed. In the desktop app (desktop/main.js) the browser is that window
   let shown: Me | null = null;
   const channel = new BroadcastChannel('account');
-  channel.onmessage = (e) => { if (shown?.signedIn) return; if (e.data === true) void load(); else say(t('Signing in didn\'t work. Please try again.')); };
+  channel.onmessage = (e) => { if (shown?.signedIn) return; if (e.data === true) void load(); else say(e.data === 'browser' ? t('Your browser has opened. Sign in there, and you will be signed in here.') : t('Signing in didn\'t work. Please try again.')); };
   dlg.addEventListener('close', () => { channel.close(); dlg.remove(); closed?.(); });
 
   const show = (title: string, body: string, actions = '') => {
@@ -71,8 +71,9 @@ export function openAccount(changed: (me: Me) => void, closed?: () => void) {
     const act = (e.target as HTMLElement).closest<HTMLElement>('[data-ac]')?.dataset.ac;
     if (act === 'close') dlg.close();
     else if (act === 'cities') { closed = undefined; dlg.close(); void import('./share-ui').then((m) => m.openMine(() => void whoAmI().then(changed, () => {}))); }
-    // a window of its own keeps the open city; where windows are blocked, this tab goes to Google and comes back to the start page
-    else if (act === 'google') { say(''); if (!window.open('/account/login', 'account', 'popup,width=480,height=680')) location.assign('/account/login'); }
+    // a window of its own keeps the open city; where windows are blocked, this tab goes to Google and comes back to the start page.
+    // The desktop app opens the browser instead of a window
+    else if (act === 'google') { say(''); if (!window.open('/account/login', 'account', 'popup,width=480,height=680') && !navigator.userAgent.includes('Electron')) location.assign('/account/login'); }
     else if (act === 'logout') void send('logout');
     else if (act === 'ask') show(t('Delete your account?'), `<p>${esc(t('Your account, your nickname and every city you shared are deleted right away, and their links stop working. This can\'t be undone.'))}</p>`, `<button type="button" class="pill danger" data-ac="delete">${esc(t('Delete account'))}</button>`);
     else if (act === 'delete') void send('delete');

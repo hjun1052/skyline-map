@@ -1329,6 +1329,7 @@ export const RU: Record<string, string> = {
   "Delete your account?": "Удалить ваш аккаунт?",
   "That nickname is taken.": "Этот никнейм уже занят.",
   "That nickname can't be used.": "Этот никнейм нельзя использовать.",
+  "Your browser has opened. Sign in there, and you will be signed in here.": "Открыт ваш браузер. Войдите там, и вход выполнится и здесь.",
   "Signing in didn't work. Please try again.": "Не удалось войти. Попробуйте ещё раз.",
   "Couldn't reach the server. Check your connection and try again.": "Не удалось связаться с сервером. Проверьте подключение и повторите попытку.",
   "Saved": "Сохранено",
