@@ -376,33 +376,30 @@ function cityTexts(city: BuiltCity) {
 }
 
 // ------------------------------------------------------------------ welcome screen
-/** the exports found on this computer, newest first, by city */
-function showMaps(dir: string, maps: { file: string; size: number; mtime: number }[], open: (file: string) => void) {
-  const box = $('localMaps');
-  const groups = new Map<string, typeof maps>();
+/** the exports found on this computer, newest first, by city: cards among one's own cities */
+type Export = { file: string; mtime: number };
+let found: { name: string; maps: Export[] }[] = [], openFound = (_file: string) => {}, arrived = false;
+function showMaps(maps: Export[], open: (file: string) => void) {
+  const groups = new Map<string, Export[]>();
   for (const m of maps) {
     const city = m.file.normalize('NFC').replace(/\.(cslmap(\.gz)?|vellummap|cmm(\.gz)?)$/i, '').replace(/-\d{8}-\d{6}$/, '');
     groups.set(city, [...(groups.get(city) ?? []), m]);
   }
-  const fmt = (ms: number) => new Date(ms).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' });
-  const palette = ['#1a73e8', '#188038', '#e37400', '#a142f4', '#d93025', '#12a4af', '#5f6368'];
-  box.innerHTML = `<h3>${t('Exports on this computer')}</h3>${dir ? `<div class="dir">${esc(dir)}</div>` : ''}` + [...groups].map(([city, list], gi) => `
-    <div class="city-group">
-      <div class="city-row" role="button" tabindex="0" data-file="${esc(list[0].file)}">
-        <span class="avatar" style="background:${palette[gi % palette.length]}">${esc([...city][0] ?? '?')}</span>
-        <span class="grow"><div class="cname">${esc(city)}</div><div class="cmeta">${t('Latest {date}', { date: fmt(list[0].mtime) })} · ${fmtFixed(list[0].size / 1e6, 1)} MB${list.length > 1 ? ` · ${tn(list.length, '{n} save', '{n} saves')}` : ''}</div></span>
-        ${list.length > 1 ? `<button class="more" data-toggle>${t('History')}</button>` : ''}
-      </div>
-      <div class="versions" hidden>${list.map((m) => `<button class="version" data-file="${esc(m.file)}"><span>${esc(m.file)}</span><span>${fmt(m.mtime)}</span></button>`).join('')}</div>
-    </div>`).join('');
-  box.onclick = (e) => {
-    const t = e.target as HTMLElement;
-    if (t.closest('[data-toggle]')) { const v = t.closest('.city-group')!.querySelector('.versions') as HTMLElement; v.hidden = !v.hidden; return; }
-    const f = (t.closest('[data-file]') as HTMLElement | null)?.dataset.file;
-    if (f) open(f);
-  };
-  box.onkeydown = (e) => { if (e.key === 'Enter') (e.target as HTMLElement).click(); };
+  found = [...groups].map(([name, maps]) => ({ name, maps })); openFound = open;
+  void renderMine();
 }
+/** every export of one city, to open an older one */
+function showHistory(i: number) {
+  const box = $<HTMLDialogElement>('history'), { name, maps } = found[i];
+  $('historyTitle').textContent = name;
+  $('historyList').innerHTML = maps.map((m) => `<li><button type="button" data-file="${esc(m.file)}"><b>${esc(fmtDate(m.mtime))}</b><span>${esc(m.file)}</span></button></li>`).join('');
+  box.showModal(); $('historyList').scrollTop = 0;
+}
+$('history').onclick = (e) => {
+  const el = e.target as HTMLElement, file = el.closest<HTMLElement>('[data-file]')?.dataset.file;
+  if (file !== undefined || el === $('history') || el.closest('#historyClose')) $<HTMLDialogElement>('history').close();
+  if (file !== undefined) openFound(file);
+};
 let steamMaps: File[] = [], saves: File[] = [], finding: Promise<void> = Promise.resolve();
 /** loads the save the open map was exported with, when it is in the folder that was dropped and none is loaded */
 async function findSave() {
@@ -415,16 +412,16 @@ async function findSave() {
 function showSteamMaps() {
   if (!steamMaps.length) return;
   steamMaps.sort((a, b) => b.lastModified - a.lastModified);
-  showMaps('', steamMaps.map((f) => ({ file: f.name, size: f.size, mtime: f.lastModified })), (name) => { const f = steamMaps.find((x) => x.name === name); if (f) void openFile(f); });
+  showMaps(steamMaps.map((f) => ({ file: f.name, mtime: f.lastModified })), (name) => { const f = steamMaps.find((x) => x.name === name); if (f) void openFile(f); });
 }
 let autoOpened = false;
 async function loadLocalList() {
   try {
     const r = await fetch('/api/maps');
     if (!r.ok) return;
-    const { dir, maps } = (await r.json()) as { dir: string; maps: { file: string; size: number; mtime: number }[] };
+    const { maps } = (await r.json()) as { maps: Export[] };
     if (!maps.length) return;
-    showMaps(dir, maps, openLocal);
+    showMaps(maps, openLocal);
     const want = new URL(location.href).searchParams.get('map');
     if (want && !autoOpened && maps.some((m) => m.file === want)) { autoOpened = true; openLocal(want); }
   } catch { /* static hosting: no local listing */ }
@@ -432,8 +429,8 @@ async function loadLocalList() {
 
 const forgetModels = () => { void setReal(false); satellite.reset(); leaveSatellite(); return forgetKept(); };
 const fmtDate = (ms: number) => new Date(ms).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' });
-// a city's picture when there is none: its first letter
-const letter = (name: string) => `<i class="tile-letter" aria-hidden="true">${esc([...name][0] ?? '?')}</i>`;
+// a city's picture when there is none: its first letter, on a colour that stays its own
+const letter = (name: string) => `<i class="tile-letter" aria-hidden="true" style="--h:${[...name].reduce((h, c) => (h * 31 + c.codePointAt(0)!) % 360, 0)}">${esc([...name][0] ?? '?')}</i>`;
 let sharedByMe: SharedCity[] = [], linksMade: Record<string, string> = {}, drawn = 0, pictures: string[] = [];
 /** the cities kept in this browser, and those the reader shared. One that is both is one card, and opens from this browser */
 async function renderMine() {
@@ -458,24 +455,38 @@ function drawMine(list: Recent[], models: number) {
   const local = (b: Blob) => { const url = URL.createObjectURL(b); pictures.push(url); return url; };
   const tile = (name: string, open: string, end: string, src: string | null, about: string[], more: string) => `<li data-name="${esc(name.normalize('NFC').toLowerCase())}">${open}<span class="shared-shot">${src ? `<img src="${esc(src)}" alt="" decoding="async">` : letter(name)}</span><b>${esc(name)}</b>${end}<div><p>${about.filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join('')}</p>${more}</div></li>`;
   const theirs = (c: SharedCity) => (c.picture ? `/city/picture/${c.rev}` : null), manageBtn = (c: SharedCity) => `<button type="button" class="recent-models" data-manage="${esc(c.id)}" aria-label="${esc(`${t('Manage')}: ${c.name}`)}">${esc(t('Manage'))}</button>`;
-  const kept = list.map((r) => {
+  const forgetBtn = (r: Recent) => `<button type="button" class="forget" data-forget="${esc(r.id)}" title="${esc(t('Forget'))}" aria-label="${esc(t('Forget {city}', { city: label(r) }))}">${X}</button>`;
+  // a city that is kept here and is in the folder too is one card, and opens the newest export. Unless what is kept is newer (a day: the time in the file has no zone)
+  const inFolder = found.map((f, i) => {
+    const r = list.find((r) => r.name.normalize('NFC') === f.name && !(exportTime(r.generated) > f.maps[0].mtime + 864e5)), c = sharedOf(r?.name ?? f.name), n = f.maps.length;
+    return { r, c, html: tile(f.name, `<button type="button" class="tile" data-found="${i}">`, '</button>', r?.picture ? local(r.picture) : c ? theirs(c) : null,
+      [t('Latest {date}', { date: fmtDate(f.maps[0].mtime) }), c ? t('Shared by you') : ''],
+      (n > 1 ? `<button type="button" class="recent-models" data-history="${i}" aria-label="${esc(`${t('History')}: ${f.name}`)}">${esc(tn(n, '{n} save', '{n} saves'))}</button>` : '') + (c ? manageBtn(c) : '') + (r ? forgetBtn(r) : '')) };
+  });
+  const kept = list.filter((r) => !inFolder.some((f) => f.r === r)).map((r) => {
     const c = sharedOf(r.name);
     return { c, html: tile(r.name, `<button type="button" class="tile" data-recent="${esc(r.id)}">`, '</button>', r.picture ? local(r.picture) : c ? theirs(c) : null,
       [t('Opened {date}', { date: fmtDate(r.opened) }), r.save ? t('with save') : '', r.format === 'cslmap' ? '' : `.${r.format}`, c ? t('Shared by you') : t('Only in this browser')],
-      (c ? manageBtn(c) : '') + `<button type="button" class="forget" data-forget="${esc(r.id)}" title="${esc(t('Forget'))}" aria-label="${esc(t('Forget {city}', { city: label(r) }))}">${X}</button>`) };
+      (c ? manageBtn(c) : '') + forgetBtn(r)) };
   });
-  const others = sharedByMe.filter((c) => !kept.some((k) => k.c === c)).map((c) => tile(c.name, `<a class="tile" href="/c/${esc(c.id)}">`, '</a>', theirs(c), [t('Shared by you')], manageBtn(c)));
-  $('mineList').innerHTML = kept.map((k) => k.html).join('') + others.join('')
+  const others = sharedByMe.filter((c) => ![...inFolder, ...kept].some((k) => k.c === c)).map((c) => tile(c.name, `<a class="tile" href="/c/${esc(c.id)}">`, '</a>', theirs(c), [t('Shared by you')], manageBtn(c)));
+  const tiles = () => [...$('mineList').querySelectorAll<HTMLElement>('.tile')], at = tiles().indexOf(document.activeElement as HTMLElement);
+  $('mineList').innerHTML = [...inFolder, ...kept].map((k) => k.html).join('') + others.join('')
     + `<li class="tile-add"><button type="button" class="tile" data-open="${detectOS() ? 'steam' : 'file'}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><b>${esc(t('Open a city'))}</b><small>${esc(t('or drop it anywhere on this page'))}</small></button></li>`;
   $('modelsNote').hidden = !models;
   $('modelsNote').innerHTML = models ? `${esc(t('Models from your game, for street view and satellite: {size}.', { size: models < 1e9 ? `${Math.ceil(models / 1e6)} MB` : `${fmtFixed(models / 1e9, 1)} GB` }))} <button type="button" class="recent-models" data-models>${esc(t('Remove'))}</button>` : '';
   findMine();
+  if (arrived) $('mine').scrollIntoView();
+  if (arrived || at >= 0) tiles()[arrived ? 0 : at]?.focus({ preventScroll: true });
+  arrived = false;
 }
 $('mine').onclick = async (e) => {
   const el = e.target as HTMLElement, of = (what: string) => el.closest<HTMLElement>(`[data-${what}]`)?.dataset[what];
-  const gone = of('forget'), open = of('recent'), own = of('manage');
+  const gone = of('forget'), open = of('recent'), own = of('manage'), here = of('found'), older = of('history');
   if (gone !== undefined) { await forget(gone); if (!(await listRecent()).length) await forgetModels(); void renderMine(); }
   else if (el.closest('[data-models]')) { await forgetModels(); void renderMine(); }
+  else if (here !== undefined) openFound(found[+here].maps[0].file);
+  else if (older !== undefined) showHistory(+older);
   else if (own) manage(sharedByMe.find((c) => c.id === own)!);
   else if (open !== undefined) { const r = (await listRecent()).find((x) => x.id === open); if (r) void openRecent(r); }
   // a city that is only shared opens like one of the gallery's
@@ -1256,7 +1267,7 @@ async function saveIn() { await finding; await sim.settled(); }
 const street = createStreet(map, $('streetBtn'), {
   worker, toast, city: () => state.city?.meta.name ?? null, saved: saveIn, saveDate: () => sim.saveDate(), openSave: () => sim.pick(), onModels: () => { satellite.reset(); leaveSatellite(); },
   onSaves: (l) => { saves = l; if (state.city) finding = findSave(); },
-  atStart: () => !$('welcome').hidden, onMaps: (maps) => { if (atGallery()) goHome(); steamMaps = maps; showSteamMaps(); $('localMaps').scrollIntoView({ block: 'center', behavior: 'smooth' }); $('localMaps').querySelector<HTMLElement>('.city-row')?.focus({ preventScroll: true }); },
+  atStart: () => !$('welcome').hidden, onMaps: (maps) => { if (atGallery()) goHome(); steamMaps = maps; arrived = true; showSteamMaps(); },
   onOpen: () => { sim.close(); closeDrawer(); closePanel(); hideCtx(); if (dir.isOpen()) dir.close(); if (reach.isActive()) reach.close(); if (measure.isActive()) measure.close(); if (timelapse.isActive()) timelapse.close(); discoveries.close(); closure.close(); },
 });
 const satellite = createSatellite(map, { able: () => street.able(t('Satellite')), scene: async () => { const s = await street.scene(); if (!s) street.explain(t('Satellite')); return s; }, busy: street.isOpen, onHour: () => syncStanding(), toast });
@@ -1625,7 +1636,7 @@ onLang(() => {
   cities?.relang(); cityRefresh?.();
   if (!$('panel').hidden) { if (panelRefresh) panelRefresh(); else closePanel(); }
   dir.relang(); nav.relang(); sim.relang(); measure.refresh(); pricingEd.refresh(); schem.relang(); discoveries.refresh(); closure.refresh();
-  if (!$('welcome').hidden) { if (steamMaps.length) showSteamMaps(); else loadLocalList(); void renderMine(); }
+  if (!$('welcome').hidden) void renderMine();
   accountLabel(me);
 });
 renderLangSwitches();

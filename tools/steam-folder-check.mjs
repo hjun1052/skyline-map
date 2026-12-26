@@ -42,19 +42,19 @@ try {
   const start = async () => { await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/` }); await until('page', () => document.readyState === 'complete' && document.querySelector('#steamBtn') && !document.querySelector('#steamBtn').hidden); await sleep(300); };
   const drop = async (dir) => { for (const type of ['dragEnter', 'dragOver', 'drop']) await send('Input.dispatchDragEvent', { type, x: 300, y: 300, data: { items: [], files: [dir], dragOperationsMask: 1 } }); };
   const listed = async (how) => {
-    await until(how, () => document.querySelector('#localMaps .city-row'));
-    assert.deepEqual(await run(() => [...document.querySelectorAll('#localMaps .cname')].map((x) => x.textContent)), ['Port Haven', '서랑시'], how);
-    assert.deepEqual(await run(() => [...document.querySelectorAll('#localMaps .version')].map((x) => x.dataset.file.normalize('NFC'))), names, how);
+    await until(how, () => document.querySelector('#mineList [data-found]'));
+    assert.deepEqual(await run(() => [...document.querySelectorAll('#mineList [data-found] b')].map((x) => x.textContent)), ['Port Haven', '서랑시'], how);
+    assert.deepEqual(await run(() => { document.querySelector('#mineList [data-history]').click(); const l = [...document.querySelectorAll('#historyList [data-file]')].map((x) => x.dataset.file.normalize('NFC')); document.querySelector('#historyClose').click(); return l; }), names.slice(0, 2), how);
     console.log(`ok   ${how}`);
   };
-  const opens = async (how) => { await run(() => document.querySelector('#localMaps .city-row').click()); await until(how, () => !document.querySelector('#topbar').hidden && document.querySelector('#welcome').hidden, 60000); console.log(`ok   ${how}`); };
+  const opens = async (how) => { await run(() => document.querySelector('#mineList [data-found]').click()); await until(how, () => !document.querySelector('#topbar').hidden && document.querySelector('#welcome').hidden, 60000); console.log(`ok   ${how}`); };
   console.log((await raw('Browser.getVersion')).product, process.platform, apps);
 
   await start();
   assert(await run(() => document.querySelector('#steamBtn').classList.contains('primary')), 'the folder is the first button');
   await drop(apps); await listed('steamapps dropped'); await opens('a map from the dropped folder');
   await start(); await drop(path.join(game, 'CSLMapView')); await listed('CSLMapView dropped');
-  await start(); await drop(path.join(tmp, 'nothing')); await until('another folder', () => document.querySelector('dialog[open] .sv-found') && !document.querySelector('dialog.sv-busy')); assert(!await run(() => !!document.querySelector('#localMaps .city-row'))); console.log('ok   another folder is told apart');
+  await start(); await drop(path.join(tmp, 'nothing')); await until('another folder', () => document.querySelector('dialog[open] .sv-found') && !document.querySelector('dialog.sv-busy')); assert(!await run(() => !!document.querySelector('#mineList [data-found]'))); console.log('ok   another folder is told apart');
   await start(); await run(() => document.querySelector('#steamBtn').click());
   const { root } = await send('DOM.getDocument'), { nodeId } = await send('DOM.querySelector', { nodeId: root.nodeId, selector: 'dialog input[webkitdirectory]' });
   await send('DOM.setFileInputFiles', { nodeId, files: [apps] }); await listed('steamapps chosen'); await opens('a map from the chosen folder');

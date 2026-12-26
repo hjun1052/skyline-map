@@ -219,8 +219,6 @@
           <button type="button" class="start-x" id="introClose" title="Close" aria-label="Close" data-i18n-title="Close" data-i18n-aria="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
         </section>
 
-        <div id="localMaps"></div>
-
         <section class="start-part shared-cities" id="mine" aria-labelledby="mineTitle">
           <h2 id="mineTitle" data-i18n="Your cities">Your cities</h2>
           <ul id="mineList"></ul>
@@ -236,6 +234,12 @@
           <button type="button" class="start-btn ghost small" data-more data-i18n="Show more">Show more</button>
         </section>
       </main>
+
+      <dialog class="card guide" id="history" aria-labelledby="historyTitle">
+        <h2 id="historyTitle"></h2>
+        <button type="button" class="start-x" id="historyClose" title="Close" aria-label="Close" data-i18n-title="Close" data-i18n-aria="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        <ul id="historyList"></ul>
+      </dialog>
 
       <dialog class="card guide" id="guide" aria-labelledby="guideTitle">
         <h2 id="guideTitle" data-i18n="How to get your file">How to get your file</h2>

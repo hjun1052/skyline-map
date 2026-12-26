@@ -67,7 +67,6 @@ export const KO: Record<string, string> = {
   "Rendering": "그리는 중",
 
   // ---------------------------------------------------------------- welcome & drawer
-  "Exports on this computer": "이 컴퓨터의 내보내기 파일",
   "Latest {date}": "최근 {date}",
   "Recent cities": "최근 연 도시",
   "Opened {date}": "{date}에 열람",

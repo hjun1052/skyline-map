@@ -268,10 +268,6 @@ body.sat-on #tiltPop [data-view='boxes'] { display: none; }
 .start-guide:hover { text-decoration: underline; }
 .recent-models { color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 2px; padding: 4px; }
 .recent-models:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-/* dev server only: the exports in the CSLMapView folder, under the main actions */
-#localMaps { position: relative; z-index: 2; width: min(640px, calc(100% - 40px)); margin: 24px auto 0; text-align: left; }
-#localMaps:empty { display: none; }
-#localMaps .city-row:focus-visible { outline: 2px solid #1a73e8; outline-offset: -2px; }
 /* line icons: the app's button styles fill svgs */
 .start svg[stroke] { fill: none; }
 /* one's own cities, and those people shared */
@@ -280,7 +276,7 @@ body.sat-on #tiltPop [data-view='boxes'] { display: none; }
 .shared-cities li.tile-add { display: flex; }
 .shared-cities [hidden], #gallery .g-only { display: none; }
 .shared-cities .tile { width: 100%; padding: 0; text-align: left; font: inherit; }
-.tile-letter { display: grid; place-items: center; height: 100%; font: 700 44px/1 Pretendard, sans-serif; color: #a39d8f; }
+.tile-letter { display: grid; place-items: center; height: 100%; font: 700 44px/1 Pretendard, sans-serif; background: hsl(var(--h) 34% 86%); color: hsl(var(--h) 26% 44%); }
 /* over the picture's corner: beside the text it would look like a part of it */
 .shared-cities .forget { position: absolute; right: 8px; top: 8px; width: 32px; height: 32px; background: rgba(255,255,255,.92); color: var(--s-ink); }
 .shared-cities .forget:hover { background: #fff; }
@@ -289,6 +285,17 @@ body.sat-on #tiltPop [data-view='boxes'] { display: none; }
 .tile-add svg { width: 28px; height: 28px; }
 .shared-cities .tile-add b { margin: 0; }
 .tile-add small { font-size: 13px; }
+#mine { scroll-margin-top: 48px; } /* the top row stays over the page */
+/* every export of one city */
+#history { width: min(480px, calc(100vw - 32px)); padding: 24px 12px 12px; }
+#history h2 { margin: 0 56px 12px 12px; overflow-wrap: anywhere; }
+#history .start-x { position: absolute; right: 12px; top: 16px; }
+#historyList { list-style: none; margin: 0; padding: 0; max-height: min(440px, 60dvh); overflow: auto; }
+#historyList button { display: block; width: 100%; padding: 10px 12px; border-radius: 8px; text-align: left; font: inherit; }
+#historyList button:hover { background: rgba(0,0,0,.05); }
+#historyList button:focus-visible { outline: 2px solid var(--s-accent); outline-offset: -2px; }
+#historyList b { display: block; font-size: 15px; font-weight: 600; }
+#historyList span { font-size: 12.5px; color: var(--s-muted); overflow-wrap: anywhere; }
 .mine-note { margin: 0; font-size: 13px; color: var(--s-soft); }
 .shared-cities li a { display: block; color: var(--s-ink); text-decoration: none; border-radius: 10px; }
 .shared-cities li a:focus-visible { outline: 2px solid var(--s-accent); outline-offset: 4px; }
@@ -403,7 +410,7 @@ body.street-on .t-pin { display: none; }
 .g-list a.g-by::after { content: none; }
 .g-list a.g-by:focus-visible { outline: 2px solid var(--accent); border-radius: 4px; }
 .g-list b { font-size: 14.5px; font-weight: 600; overflow-wrap: anywhere; align-self: end; }
-.g-list p { margin: 2px 0 0; font-size: 12.5px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 0 10px; overflow-wrap: anywhere; }
+.g-list p { margin: 2px 0 0; font-size: 12.5px; color: var(--muted); display: flex; flex-wrap: wrap; align-items: center; align-content: start; gap: 0 10px; overflow-wrap: anywhere; }
 .start-part { width: 100%; max-width: 1280px; margin: 0 auto; padding: 36px 32px 8px; box-sizing: border-box; }
 .start-part h2 { font-size: 22px; letter-spacing: -.015em; margin: 0 0 18px; color: var(--s-ink); }
 .need-sub { color: var(--s-muted); margin: 0 0 28px; font-size: 15px; }
@@ -477,21 +484,6 @@ body.street-on .t-pin { display: none; }
 .vn-hint a:hover { text-decoration: underline; }
 .vn-hint a:focus-visible { outline: 2px solid #1a73e8; outline-offset: 2px; border-radius: 2px; }
 a.menu-item { color: inherit; text-decoration: none; box-sizing: border-box; }
-#localMaps h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: #5f6368; margin: 24px 0 8px; font-weight: 600; }
-#localMaps .dir { font-size: 11.5px; color: #80868b; margin: -4px 0 10px; word-break: break-all; }
-.city-group { border: 1px solid #e3e5e8; border-radius: 14px; margin-bottom: 10px; overflow: hidden; }
-.city-row { display: flex; align-items: center; gap: 14px; padding: 12px 14px; width: 100%; text-align: left; }
-.city-row:hover { background: #f6f8fb; }
-.city-row .avatar { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 17px; flex: none; }
-.city-row .cname { font-weight: 600; font-size: 15px; }
-.city-row .cmeta { font-size: 12.5px; color: #5f6368; }
-.city-row .grow { flex: 1; min-width: 0; }
-.city-row .more { font-size: 12px; color: #1a73e8; font-weight: 600; padding: 6px 10px; border-radius: 14px; }
-.city-row .more:hover { background: #e8f0fe; }
-.versions { border-top: 1px solid #e3e5e8; max-height: 220px; overflow: auto; }
-.version { display: flex; justify-content: space-between; width: 100%; padding: 8px 14px 8px 68px; font-size: 13px; text-align: left; }
-.version:hover { background: #f6f8fb; }
-.version span:last-child { color: #80868b; }
 
 /* ---------- loading / toast ---------- */
 #loading { position: absolute; inset: 0; z-index: 30; display: grid; place-items: center; background: rgba(244,243,240,.6); backdrop-filter: blur(3px); }
@@ -1112,7 +1104,7 @@ button.arr-row:hover { background: var(--hover); }
 .lang-credit a { color: var(--accent); text-decoration: none; }
 .lang-credit a:hover { text-decoration: underline; }
 .lang-credit a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
-:lang(ko) .start-lede, :lang(ko) .start-title, :lang(ko) .guide, :lang(ko) .tile-add, :lang(ko) .ctx-intro, :lang(ko) .dd-note, :lang(ko) .cmeta, :lang(ko) .dir-hint, :lang(ko) .dir-empty { word-break: keep-all; }
+:lang(ko) .start-lede, :lang(ko) .start-title, :lang(ko) .guide, :lang(ko) .tile-add, :lang(ko) .ctx-intro, :lang(ko) .dd-note, :lang(ko) .dir-hint, :lang(ko) .dir-empty { word-break: keep-all; }
 :lang(ko) .p-title, :lang(ko) .st-text { word-break: keep-all; overflow-wrap: anywhere; }
 
 /* ---------- schematic transit map ---------- */
