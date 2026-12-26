@@ -114,14 +114,14 @@ export function talk(d: TalkDeps) {
   };
   /** the form at the top, or under the comment that is being answered. The list is drawn anew each time, the form is not */
   const home = (list?: () => void) => {
-    const slot = $('.t-write'), box = slot.querySelector('textarea'), had = !!box && document.activeElement === box, [a, b] = [box?.selectionStart ?? 0, box?.selectionEnd ?? 0];
+    const slot = $('.t-write'), line = $('.t-to'), box = slot.querySelector('textarea'), had = !!box && document.activeElement === box, [a, b] = [box?.selectionStart ?? 0, box?.selectionEnd ?? 0];
     // moved only when it has to be: what is being composed in it would be lost
     if (slot.previousElementSibling !== $('.t-head')) { $('.t-head').after(slot); slot.after($('.t-say'), $('.t-which')); }
     list?.();
     if (to && !all().some((c) => c.id === to!.id)) to = null;
     const li = to && box ? el.querySelector(`.t-list > [data-comment="${to.under}"]`) : null;
     if (li) li.append(slot, $('.t-say'), $('.t-which'));
-    const line = $('.t-to'); line.hidden = !li; line.querySelector('span')!.textContent = li ? t('Replying to {name}', { name: to!.by }) : '';
+    line.hidden = !li; line.querySelector('span')!.textContent = li ? t('Replying to {name}', { name: to!.by }) : '';
     slot.prepend(line);
     if (box) { const label = li ? t('Write a reply') : box.dataset.label!; box.placeholder = label; box.setAttribute('aria-label', label); }
     if (had) { box.focus({ preventScroll: true }); box.setSelectionRange(a, b); }
