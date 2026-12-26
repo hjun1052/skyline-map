@@ -29,7 +29,7 @@ body=f'''
           <li>Open your export at <a href="/">skylinemap.app</a>.</li>
           <li>Click <b>City data</b> and add your save. Saves are in <code>%LOCALAPPDATA%\\Colossal Order\\Cities_Skylines\\Saves</code> on Windows and in <code>~/Library/Application Support/Colossal Order/Cities_Skylines/Saves</code> on a Mac.</li>
           <li>Click <b>Layers</b> at the bottom left and choose <b>Satellite</b>.</li>
-          <li>The first time, the page asks for your game. In Steam, right-click Cities: Skylines, choose <b>Manage</b>, then <b>Browse local files</b>, go up two folders and drop the <code>steamapps</code> folder on the page.</li>
+          <li>The first time, the page asks for your game. In Steam, right-click Cities: Skylines, choose <b>Manage</b>, then <b>Browse local files</b>, go up three folders and drop the <code>steamapps</code> folder you see there on the page.</li>
         </ol>
         <p>What your city needs of the game is then kept in your browser, so you don't have to drop the folder every time. For a city full of Workshop items that is about 1.3 GB, and you can remove it on the start page.</p>
 
@@ -80,7 +80,7 @@ body=f'''
         <ol>
           <li>Open the export at <a href="/">skylinemap.app</a> and add the save under <b>City data</b>.</li>
           <li>Click the person button at the right edge of the map.</li>
-          <li>The first time, drop Steam's <code>steamapps</code> folder on the page. In Steam, right-click the game, choose <b>Manage</b>, then <b>Browse local files</b>, and go up two folders.</li>
+          <li>The first time, drop Steam's <code>steamapps</code> folder on the page. To find it, right-click the game in Steam, choose <b>Manage</b>, then <b>Browse local files</b>, and go up three folders.</li>
           <li>Click a street.</li>
         </ol>
 
