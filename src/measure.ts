@@ -10,7 +10,7 @@ import { t, locale, fmtFixed } from './i18n';
 type LL = [number, number];
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
-export function createMeasure(map: MLMap, hooks: { onOpen: () => void; onClose: () => void }) {
+export function createMeasure(map: MLMap, hooks: { onOpen: () => void }) {
   const st = { active: false, pts: [] as LL[], closed: false, drag: -1, hover: null as LL | null };
   // units are the app-wide choice (units.ts); the buttons here change it everywhere
 
@@ -153,7 +153,7 @@ export function createMeasure(map: MLMap, hooks: { onOpen: () => void; onClose: 
   function close() {
     st.active = false; st.pts = []; st.closed = false; st.hover = null;
     map.getCanvas().style.cursor = '';
-    render(); hooks.onClose();
+    render();
   }
   return { open, close, click, isActive: () => st.active, toggle: () => (st.active ? close() : open()), refresh: () => st.active && render() };
 }

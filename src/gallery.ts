@@ -74,13 +74,13 @@ export function gallery(d: GalleryDeps) {
   const about = (c: SharedCity, opening = false, snap?: 'peek' | 'half') => {
     const box = d.body.parentElement!, at = box.scrollTop, held = document.activeElement as HTMLElement | null, writing = held?.closest('.g-talk');
     if (listed()) scroll = at;
-    const f = opening ? { buildings: null, population: null } : d.figures(), row = (k: string, v: string | null) => (v ? `<div class="p-row"><span>${esc(k)}</span><span>${esc(v)}</span></div>` : '');
+    const f = opening ? { buildings: null, population: null } : d.figures(), fact = (k: string, v: string | null) => (v ? `<span>${esc(k)} <b>${esc(v)}</b></span>` : '');
     const population = c.population ?? f.population, buildings = c.buildings ?? f.buildings;
     d.panel(`<div class="g-view"><button type="button" class="link-btn g-back" data-g="list"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/></svg>${esc(t('Gallery'))}</button>
       <div class="p-head"><div><h2 class="p-title">${esc(c.name)}</h2><div class="p-sub">${esc(t('Shared by {name}', { name: c.by }))}</div></div></div>
       ${opening && c.picture ? `<span class="shared-shot"><img src="/city/picture/${esc(c.rev)}" width="1200" height="630" alt=""></span>` : ''}
-      <div class="p-rows">${row(t('Population'), population === null ? null : n(population))}${row(t('Buildings'), buildings === null ? null : n(buildings))}${row(t('Shared'), day(c.created))}${c.updated > c.created ? row(t('Updated'), day(c.updated)) : ''}</div>
-      <div class="p-actions"><button type="button" class="pill" data-g="copy">${esc(t('Copy link'))}</button><button type="button" class="pill" data-g="report">${esc(own === c.id ? t('Manage') : t('Report this city'))}</button></div><div data-g="talk"></div></div>`, () => about(c, opening), snap);
+      <div class="g-facts">${fact(t('Population'), population === null ? null : n(population))}${fact(t('Buildings'), buildings === null ? null : n(buildings))}${fact(t('Shared'), day(c.created))}${c.updated > c.created ? fact(t('Updated'), day(c.updated)) : ''}</div>
+      <div data-g="talk"><div class="p-actions"><button type="button" class="pill" data-g="copy">${esc(t('Copy link'))}</button><button type="button" class="pill" data-g="report">${esc(own === c.id ? t('Manage') : t('Report'))}</button></div></div></div>`, () => about(c, opening), snap);
     d.talk(d.body.querySelector<HTMLElement>('[data-g=talk]')!, c);
     // drawn anew where it was, not opened: whoever reads or writes there goes on
     if (!snap) { box.scrollTop = at; if (writing?.contains(held)) held!.focus({ preventScroll: true }); }
@@ -119,7 +119,7 @@ export function gallery(d: GalleryDeps) {
     counted: (id: string, likes: number, comments: number, mine: boolean) => {
       const c = cities.find((x) => x.id === id); if (c) { c.likes = likes; c.comments = comments; }
       if (mine !== (own === id)) own = mine ? id : '';
-      const b = d.body.querySelector('[data-g=report]'); if (b && d.current()?.id === id) b.textContent = mine ? t('Manage') : t('Report this city');
+      const b = d.body.querySelector('[data-g=report]'); if (b && d.current()?.id === id) b.textContent = mine ? t('Manage') : t('Report');
     },
     own: () => own,
     about, browse: () => void browse(),

@@ -84,7 +84,7 @@ type Mode = 'map' | 'terrain' | 'satellite' | 'night';
 const saved = (() => { try { return JSON.parse(localStorage.getItem('atlas:opts') ?? '{}'); } catch { return {}; } })();
 const state = {
   mode: (saved.mode ?? 'map') as Mode,
-  opts: { transit: true, bus: false, cycling: false, buildings3d: true, grid: false, labels: true, contours: false, neutralRoads: false, ...saved.opts } as Omit<StyleOptions, 'theme' | 'terrain'>,
+  opts: { transit: true, bus: false, cycling: false, grid: false, labels: true, contours: false, neutralRoads: false, ...saved.opts, buildings3d: true } as Omit<StyleOptions, 'theme' | 'terrain'>,
   terrain3d: false,
   city: null as BuiltCity | null,
   contoursLoaded: false,
@@ -522,7 +522,7 @@ function renderDrawer(city: BuiltCity) {
     </div>`;
   const order = ['train', 'metro', 'monorail', 'tram', 'ferry', 'cablecar', 'bus', 'tour', 'air', 'other'];
   const lines = [...city.meta.lines].filter((l) => l.bbox).sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type) || a.name.localeCompare(b.name, undefined, { numeric: true }));
-  $('lineList').innerHTML = lines.length ? `<h3>${t('Transit lines')}</h3>` + lines.map((l) => `<button class="line-item" data-line="${l.id}"><span class="bullet" style="background:${l.color}"></span><span class="lname">${esc(l.name)}</span><span class="lmode">${esc(modeName(l.type))}</span></button>`).join('') : '';
+  $('lineList').innerHTML = lines.length ? `<details><summary>${t('Transit lines')} <span>${n(lines.length)}</span></summary>${lines.map((l) => `<button class="line-item" data-line="${l.id}"><span class="bullet" style="background:${l.color}"></span><span class="lname">${esc(l.name)}</span><span class="lmode">${esc(modeName(l.type))}</span></button>`).join('')}</details>` : '';
 }
 $('lineList').addEventListener('click', (e) => {
   const id = +((e.target as HTMLElement).closest('[data-line]') as HTMLElement | null)?.dataset.line!;
@@ -1042,7 +1042,6 @@ const schem = createSchematic({
   onOpen: () => { closeDrawer(); closePanel(); if (measure.isActive()) measure.close(); },
   onClose: () => {},
 });
-$('schemBtn').onclick = () => { closeDrawer(); schem.open(); };
 $('schemChip').onclick = () => schem.open();
 
 // ------------------------------------------------------------------ directions
@@ -1067,8 +1066,7 @@ const nav = createNav({
 });
 
 const measure = createMeasure(map, {
-  onOpen: () => { closePanel(); if (dir.isOpen()) dir.close(); if (reach.isActive()) reach.close(); discoveries.close(); closure.close(); $('measureBtn').classList.add('on'); },
-  onClose: () => $('measureBtn').classList.remove('on'),
+  onOpen: () => { closePanel(); sim.close(); if (timelapse.isActive()) timelapse.close(); if (dir.isOpen()) dir.close(); if (reach.isActive()) reach.close(); discoveries.close(); closure.close(); },
 });
 $('measureBtn').onclick = () => measure.toggle();
 
@@ -1092,7 +1090,6 @@ const discoveries = createDiscoveries(map, {
   onOpen: () => { sim.close(); closeDrawer(); closePanel(); hideCtx(); if (dir.isOpen()) dir.close(); if (reach.isActive()) reach.close(); if (measure.isActive()) measure.close(); if (timelapse.isActive()) timelapse.close(); closure.close(); },
 });
 $('discoverBtn').onclick = () => (discoveries.isActive() ? discoveries.close() : discoveries.open());
-$('discoverMenu').onclick = () => discoveries.open();
 
 const closure = createClosure(map, {
   approx: approxRoutes, savedLanes: () => sim.savedLanes(),
@@ -1173,7 +1170,6 @@ async function setMode(m: Mode) {
   state.mode = m; applyStyle(); syncStanding();
 }
 function leaveSatellite() { if (state.mode === 'satellite') void setMode('map'); }
-$('simMenu').onclick = () => sim.open();
 $('openSave').onclick = () => sim.pick();
 $('simChip').onclick = () => sim.toggle();
 /** What a click while closing picks: a station, a railway, or a road (nearest of each in a small box). */
@@ -1324,7 +1320,7 @@ window.addEventListener('keydown', (e) => {
     if (!$('welcome').hidden && state.city && $('loading').hidden) { closeStart(); return; }
     if (talks?.pointing()) { talks.stop(); return; }
     if ($('panel').hidden) closeCity();
-    closePanel(); closeDrawer(); hideCtx(); $('layerPop').hidden = true;
+    closePanel(); closeDrawer(); hideCtx(); $('layerPop').hidden = true; showTools(false);
     // tool panels close too when focus is on the map (their own Esc handling covers focus inside them); not while
     // navigating (nav has its own Esc) or typing
     if (!document.body.classList.contains('nav-on') && !(document.activeElement instanceof HTMLInputElement)) {
@@ -1338,16 +1334,15 @@ window.addEventListener('keydown', (e) => {
 
 // ------------------------------------------------------------------ chips, layers, controls
 function syncUi() {
-  document.querySelectorAll<HTMLElement>('#chips .chip[data-opt]').forEach((c) => {
+  document.querySelectorAll<HTMLInputElement>('#layerPop [data-opt]').forEach((c) => {
     const k = c.dataset.opt as keyof typeof state.opts;
-    c.classList.toggle('on', !!state.opts[k] || (k === 'contours' && state.mode === 'terrain'));
-    if (k === 'cycling') { c.classList.toggle('off', !canCycle()); c.setAttribute('aria-disabled', String(!canCycle())); }
+    c.disabled = k === 'contours' && state.mode === 'terrain'; // part of that map
+    c.checked = !!state.opts[k] || c.disabled;
+    if (k === 'cycling') { c.closest('label')!.classList.toggle('off', !canCycle()); c.setAttribute('aria-disabled', String(!canCycle())); }
   });
   document.querySelectorAll<HTMLElement>('.layer-opt').forEach((b) => b.classList.toggle('on', b.dataset.mode === state.mode));
   $('layerThumb').className = 'thumb ' + (state.mode === 'night' ? 't-map' : state.mode === 'terrain' ? 't-map' : 't-terrain');
-  ($('optLabels') as HTMLInputElement).checked = state.opts.labels;
   ($('opt3dTerrain') as HTMLInputElement).checked = state.terrain3d;
-  ($('optNeutral') as HTMLInputElement).checked = !!state.opts.neutralRoads;
   // traffic comes from a save: without one the switch explains where to get it
   const traffic = sim.hasTraffic(), box = $('optTraffic') as HTMLInputElement;
   box.checked = traffic && sim.trafficShown(); $('optTrafficRow').classList.toggle('off', !traffic); box.setAttribute('aria-disabled', String(!traffic)); $('optTrafficHint').hidden = traffic;
@@ -1359,30 +1354,35 @@ function syncUi() {
   const dirHint = $('optTrafficModeDirectional');
   dirHint.hidden = trafficMode !== 'directional';
   dirHint.textContent = sim.hasTrafficDir() ? t("Estimated per direction where your save's vehicles show it; other roads keep the combined value.") : t("This save can't tell the directions apart, so each road shows the combined value.");
-  const tilted = map.getPitch() > 5, view = standing ? 'real' : tilted && state.opts.buildings3d ? 'boxes' : tilted ? '' : 'flat';
+  const tilted = map.getPitch() > 5, view = standing ? 'real' : tilted ? 'boxes' : 'flat';
   $('tilt').classList.toggle('on', tilted);
   document.querySelectorAll<HTMLElement>('#tiltPop [data-view]').forEach((b) => { const on = b.dataset.view === view; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
 }
 mouseScrollRows(); // chip and tab rows: mouse drag (and the wheel over the top chips and transit modes) scroll them sideways (#34)
-$('chips').addEventListener('click', (e) => {
-  const c = (e.target as HTMLElement).closest('.chip[data-opt]') as HTMLElement | null;
-  if (!c) return;
-  const k = c.dataset.opt as keyof typeof state.opts;
-  if (k === 'cycling' && !canCycle()) return needLanes(() => {})(); // bike lanes are lane data (a .vellummap gets them from a matched save)
-  (state.opts as any)[k] = !state.opts[k];
+const toolPop = $('toolPop'), toolsBtn = $('toolsBtn');
+function showTools(on: boolean) {
+  toolPop.hidden = !on; toolsBtn.setAttribute('aria-expanded', String(on));
+  if (!on) return;
+  toolPop.style.left = Math.max(12, Math.min(toolsBtn.getBoundingClientRect().left, innerWidth - toolPop.offsetWidth - 12)) + 'px';
+  toolPop.querySelector('button')!.focus({ preventScroll: true });
+}
+// its button opens and closes it; a tool chosen, or a click elsewhere, closes it
+document.addEventListener('click', (e) => { const on = toolPop.hidden && toolsBtn.contains(e.target as Node); if (on || !toolPop.hidden) showTools(on); });
+toolPop.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); showTools(false); toolsBtn.focus(); } });
+$('layerPop').addEventListener('change', (e) => {
+  const c = e.target as HTMLInputElement, k = c.dataset.opt as keyof typeof state.opts | undefined;
+  if (!k) return;
+  if (k === 'cycling' && !canCycle()) { c.checked = false; $('layerPop').hidden = true; return needLanes(() => {})(); } // bike lanes are lane data (a .vellummap gets them from a matched save)
+  (state.opts as any)[k] = c.checked;
   if (k === 'bus' && state.opts.bus) state.opts.transit = true;
   if (k === 'transit' && !state.opts.transit) state.opts.bus = false;
-  if (k === 'buildings3d' && !state.opts.buildings3d) void setReal(false);
-  if (k === 'buildings3d' && state.opts.buildings3d && map.getPitch() < 10 && map.getZoom() > 15) map.easeTo({ pitch: 50, duration: 600 });
   applyStyle();
   if (k === 'cycling' && state.opts.cycling && !hasLanes()) cyclingNote();
 });
-$('layerBtn').onclick = (e) => { e.stopPropagation(); syncUi(); $('layerPop').hidden = !$('layerPop').hidden; };
+$('layerBtn').onclick = () => { syncUi(); $('layerPop').hidden = !$('layerPop').hidden; };
 document.addEventListener('click', (e) => { if (!$('layerSwitch').contains(e.target as Node)) $('layerPop').hidden = true; });
 document.querySelectorAll<HTMLElement>('.layer-opt').forEach((b) => (b.onclick = () => void setMode(b.dataset.mode as Mode)));
-$('optLabels').onchange = (e) => { state.opts.labels = (e.target as HTMLInputElement).checked; applyStyle(); };
 $('opt3dTerrain').onchange = (e) => { state.terrain3d = (e.target as HTMLInputElement).checked; set3dTerrain(); };
-$('optNeutral').onchange = (e) => { state.opts.neutralRoads = (e.target as HTMLInputElement).checked; applyStyle(); };
 // traffic display mode (Layers): the game's value per road by default; per direction is an opt-in estimate
 sim.setTrafficMode(trafficMode);
 sim.setTrafficStyle(trafficStyle);
@@ -1418,15 +1418,14 @@ $('zoomOut').onclick = () => map.zoomOut();
 $('compass').onclick = () => map.easeTo({ bearing: 0, pitch: 0 });
 // how the city stands up: a menu, as there is more than on and off
 const tiltPop = $('tiltPop'), closeTilt = () => { tiltPop.hidden = true; $('tilt').setAttribute('aria-expanded', 'false'); };
-$('tilt').onclick = (e) => { e.stopPropagation(); if (!tiltPop.hidden) return closeTilt(); syncUi(); tiltPop.hidden = false; $('tilt').setAttribute('aria-expanded', 'true'); tiltPop.querySelector<HTMLElement>('.on')?.focus({ preventScroll: true }); };
-document.addEventListener('click', (e) => { if (!tiltPop.contains(e.target as Node)) closeTilt(); });
+$('tilt').onclick = () => { if (!tiltPop.hidden) return closeTilt(); syncUi(); tiltPop.hidden = false; $('tilt').setAttribute('aria-expanded', 'true'); tiltPop.querySelector<HTMLElement>('.on')?.focus({ preventScroll: true }); };
+document.addEventListener('click', (e) => { if (!tiltPop.contains(e.target as Node) && !$('tilt').contains(e.target as Node)) closeTilt(); });
 tiltPop.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); closeTilt(); $('tilt').focus(); } });
 tiltPop.addEventListener('click', async (e) => {
   const v = (e.target as HTMLElement).closest<HTMLElement>('[data-view]')?.dataset.view;
   if (!v) return;
   closeTilt();
   if (!await setReal(v === 'real')) return;
-  if (v !== 'flat' && !state.opts.buildings3d) { state.opts.buildings3d = true; applyStyle(); }
   if (v === 'flat' ? map.getPitch() > 0 : map.getPitch() < 30 || map.getZoom() < 15.2) map.easeTo({ pitch: v === 'flat' ? 0 : 55, ...(v === 'real' && map.getZoom() < 15.2 ? { zoom: 15.6 } : {}), duration: 700 });
 });
 // Google-style: the compass only shows once the map is turned or tilted (phones)
