@@ -80,7 +80,7 @@ export function talk(d: TalkDeps) {
   /** before posting: finds the places that were written by hand after a 📍, or whose name was changed. False: the writer is asked */
   const settle = (box: HTMLTextAreaElement): boolean => {
     if (text === warned) return true;
-    const kept = written(), gone = picked.filter((p) => !kept.includes(p)), known = d.known(), r = byHand(text, kept, known.map((p) => p.name));
+    const kept = written(), gone = picked.filter((p) => !kept.includes(p)), known = d.known().filter((p) => [...p.name].length <= 70), r = byHand(text, kept, known.map((p) => p.name));
     const ask = (why: string) => { box.value = text; warned = text; showPins(); say(why); return false; };
     if (r.text.length <= box.maxLength) text = r.text;
     picked = kept;
