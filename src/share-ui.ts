@@ -77,7 +77,7 @@ const whoSees = (c: Shown) => (c.listed ? t('It is on the start page.') : c.doub
 const listButton = (c: Shown) => (c.listed || c.declined || c.doubted ? '' : `<button type="button" class="pill" data-list="${esc(c.id)}">${esc(t('Show it on the start page, for everyone'))}</button>`);
 /** which link was made for which map in this browser: a city may be shared under another name than its map has */
 const LINKS = 'atlas:shared';
-const links = (): Record<string, string> => { try { return JSON.parse(localStorage.getItem(LINKS) ?? '{}') ?? {}; } catch { return {}; } };
+export const links = (): Record<string, string> => { try { return JSON.parse(localStorage.getItem(LINKS) ?? '{}') ?? {}; } catch { return {}; } };
 const linkField = (id: string) => `<div class="share-link"><input readonly aria-label="${esc(t('Link'))}" value="${esc(linkOf(id))}"><button type="button" class="pill" data-copy="${esc(linkOf(id))}">${esc(t('Copy link'))}</button><a class="pill" href="${esc(linkOf(id))}" target="_blank" rel="noopener">${esc(t('Open'))}</a></div>`;
 /** copies, or where that isn't allowed selects the link so that it can be copied by hand */
 async function copy(b: HTMLElement, say: (s: string) => void) {
