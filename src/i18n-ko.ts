@@ -1284,7 +1284,7 @@ export const KO: Record<string, string> = {
   "The maps you exported from the game are in there, and so are the models for street view and satellite pictures.": "게임에서 내보낸 지도와, 스트리트 뷰와 위성 사진에 쓰는 모델이 이 폴더에 함께 있어요.",
   "There are no exported maps in this folder. Export your city with the CSLMapView mod first, or choose a .cslmap file.": "이 폴더에는 내보낸 지도가 없어요. 먼저 CSLMapView 모드로 도시를 내보내거나 .cslmap 파일을 골라 주세요.",
   "or click to choose it": "또는 클릭해서 고르기",
-  "To find it: in Steam, right-click Cities: Skylines, then Manage, then Browse local files, and go up two folders.": "찾는 법: Steam에서 Cities: Skylines를 우클릭하고 ‘관리’ → ‘로컬 파일 보기’를 누른 다음, 상위 폴더로 두 번 올라가세요.",
+  "To find it: in Steam, right-click Cities: Skylines, then Manage, then Browse local files, and go up three folders.": "찾는 법: Steam에서 Cities: Skylines를 우클릭하고 ‘관리’ → ‘로컬 파일 보기’를 누른 다음, 상위 폴더로 세 번 올라가세요.",
   "This city's models are kept in this browser now: next time it opens without the folder": "이 도시의 모델을 브라우저에 저장했어요. 다음부터는 폴더 없이 바로 열려요",
   "This city's models could not be kept in this browser: the folder is needed again next time": "이 도시의 모델을 브라우저에 저장하지 못했어요. 다음에 폴더를 다시 골라야 해요",
   "Kinds of objects in this city that are not kept in this browser yet: {n}. Drop the folder once more to add them, or go on without them.": "이 도시에 아직 저장되지 않은 오브젝트가 {n}종 있어요. 폴더를 한 번 더 놓아 추가하거나, 없이 계속할 수 있어요.",

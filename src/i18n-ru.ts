@@ -1284,7 +1284,7 @@ export const RU: Record<string, string> = {
   "The maps you exported from the game are in there, and so are the models for street view and satellite pictures.": "В ней лежат и карты, экспортированные из игры, и модели для просмотра улиц и спутниковых снимков.",
   "There are no exported maps in this folder. Export your city with the CSLMapView mod first, or choose a .cslmap file.": "В этой папке нет экспортированных карт. Сначала экспортируйте город модом CSLMapView или выберите файл .cslmap.",
   "or click to choose it": "или нажмите, чтобы выбрать её",
-  "To find it: in Steam, right-click Cities: Skylines, then Manage, then Browse local files, and go up two folders.": "Как найти: в Steam нажмите правой кнопкой на Cities: Skylines, выберите «Управление» → «Просмотреть локальные файлы» и поднимитесь на две папки выше.",
+  "To find it: in Steam, right-click Cities: Skylines, then Manage, then Browse local files, and go up three folders.": "Как найти: в Steam нажмите правой кнопкой на Cities: Skylines, выберите «Управление» → «Просмотреть локальные файлы» и поднимитесь на три папки выше.",
   "This city's models are kept in this browser now: next time it opens without the folder": "Модели этого города сохранены в браузере: в следующий раз папка не понадобится",
   "This city's models could not be kept in this browser: the folder is needed again next time": "Не удалось сохранить модели этого города в браузере: в следующий раз снова понадобится папка",
   "Kinds of objects in this city that are not kept in this browser yet: {n}. Drop the folder once more to add them, or go on without them.": "Видов объектов этого города, которых ещё нет в браузере: {n}. Перетащите папку ещё раз, чтобы добавить их, или продолжите без них.",

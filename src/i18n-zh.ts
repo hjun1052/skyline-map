@@ -1292,7 +1292,7 @@ export const ZH: Record<string, string> = {
   "The maps you exported from the game are in there, and so are the models for street view and satellite pictures.": "从游戏导出的地图，以及街景和卫星图片所用的模型，都在这个文件夹里。",
   "There are no exported maps in this folder. Export your city with the CSLMapView mod first, or choose a .cslmap file.": "此文件夹中没有导出的地图。请先用 CSLMapView 模组导出城市，或选择一个 .cslmap 文件。",
   "or click to choose it": "或点击选择",
-  "To find it: in Steam, right-click Cities: Skylines, then Manage, then Browse local files, and go up two folders.": "查找方法：在 Steam 中右键点击 Cities: Skylines，选择“管理”→“浏览本地文件”，然后向上两级文件夹。",
+  "To find it: in Steam, right-click Cities: Skylines, then Manage, then Browse local files, and go up three folders.": "查找方法：在 Steam 中右键点击 Cities: Skylines，选择“管理”→“浏览本地文件”，然后向上三级文件夹。",
   "This city's models are kept in this browser now: next time it opens without the folder": "此城市的模型已保存在此浏览器中：下次无需文件夹即可打开",
   "This city's models could not be kept in this browser: the folder is needed again next time": "无法将此城市的模型保存在此浏览器中：下次仍需选择文件夹",
   "Kinds of objects in this city that are not kept in this browser yet: {n}. Drop the folder once more to add them, or go on without them.": "此城市中尚未保存到此浏览器的对象种类：{n}。请再次拖入文件夹以添加，或不使用它们继续。",
