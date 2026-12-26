@@ -36,6 +36,11 @@ export interface SaveGrids {
    * gets the 3x3 weighted average / 255 (NaturalResourceManager.UpdateTextureB, shader global _NaturalDestruction red); the city stat shows it as v*100/255 %.
    */
   groundPollution: Uint8Array;
+  /**
+   * What the ground is made of, RGBA by cell: ore above 128 and oil below it; sand above 128 and fertile soil below it; pollution; nothing. 3x3 averages weighted 5/7/14,
+   * as the game hands them to its terrain shader (NaturalResourceManager.UpdateTexture, shader global _NaturalResources).
+   */
+  soil: Uint8Array;
 }
 
 export function readGrids(sd: SaveData): SaveGrids {
@@ -52,17 +57,27 @@ export function readGrids(sd: SaveData): SaveGrids {
   const nat = section(sd, 'NaturalResourceManager');
   if (!nat) throw new SaveError('corrupt', 'NaturalResourceManager section missing');
   const s = nat.s, M = NAT_RES * NAT_RES;
-  const buf = new Uint8Array(M);
-  s.eaU8(M, buf); s.eaU8(M, buf); s.eaU8(M, buf); // ore, oil, sand
+  const buf = new Uint8Array(M), ore = s.eaU8(M), oil = s.eaU8(M), sand = s.eaU8(M);
   s.eaU8(M, buf); // forest
   let forest = 0;
   for (let i = 0; i < M; i++) if (buf[i]) forest++;
-  s.eaU8(forest); s.eaU8(M - forest); // tree (forest cells only), fertility (the others)
+  s.eaU8(forest); // tree (forest cells only)
+  const rich = s.eaU8(M - forest), a = new Int16Array(M), b = new Int16Array(M); // fertility (the other cells)
+  for (let i = 0, k = 0; i < M; i++) { a[i] = ore[i] - oil[i]; b[i] = sand[i] - (buf[i] ? 0 : rich[k++]); }
   s.eaU8(M, buf); s.eaU8(M, buf); // water, shore
   const groundPollution = s.eaU8(M);
   s.eaU8(M, buf); s.eaU8(M, buf); // burned, destroyed
   s.eaU32(AREA_CELLS * 10);
   s.skip(8 * 4 + 2); // used resources, pollution dispose rates
   endSection(s, nat.end, 'NaturalResourceManager');
-  return { landValue, noise, crime, groundPollution };
+  const soil = new Uint8Array(4 * M).fill(128);
+  for (let z = 0; z < NAT_RES; z++) for (let x = 0; x < NAT_RES; x++) {
+    let u = 0, v = 0, w = 0;
+    for (let q = -1; q <= 1; q++) for (let p = -1; p <= 1; p++) {
+      const k = Math.max(0, Math.min(NAT_RES - 1, z + q)) * NAT_RES + Math.max(0, Math.min(NAT_RES - 1, x + p)), by = p && q ? 5 : p || q ? 7 : 14;
+      u += a[k] * by; v += b[k] * by; w += groundPollution[k] * by;
+    }
+    soil.set([128 + u / 124, 128 + v / 124, w / 62], 4 * (z * NAT_RES + x));
+  }
+  return { landValue, noise, crime, groundPollution, soil };
 }
