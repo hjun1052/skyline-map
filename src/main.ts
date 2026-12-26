@@ -213,7 +213,7 @@ worker.onmessage = (e) => {
 function requestContours() { state.contoursLoaded = true; worker.postMessage({ type: 'contours', interval: 10, major: 50 }); }
 
 async function openBuffer(buf: ArrayBuffer, label: string) {
-  shooting?.abort(); // the city that is opened comes first
+  stopPictures(); // the city that is opened comes first
   $('loading').hidden = false; $('loadingTitle').textContent = label; $('loadingBar').style.width = '2%'; $('loadingStep').textContent = t('Reading file…');
   loadT0 = performance.now(); parsing = true;
   worker.postMessage({ type: 'load', buffer: buf }, [buf]);
@@ -518,8 +518,10 @@ async function takePictures() {
       const now = wanted().find((x) => keyOf(x) === key);
       if (now) { const url = URL.createObjectURL(got); pictures.push(url); now.innerHTML = `<img src="${url}" alt="" decoding="async">`; delete now.dataset.shoot; delete now.dataset.shootFolder; }
     }
-  } finally { shooting = null; }
+  } finally { if (shooting === stop) shooting = null; }
 }
+/** the start page is left: the picture that is being taken is given up */
+function stopPictures() { shooting?.abort(); shooting = null; }
 $('mine').onclick = async (e) => {
   const el = e.target as HTMLElement, of = (what: string) => el.closest<HTMLElement>(`[data-${what}]`)?.dataset[what];
   const gone = of('forget'), open = of('recent'), own = of('manage'), here = of('found'), older = of('history');
@@ -821,6 +823,7 @@ function goGallery(at = '/gallery') { giveUp(); if (location.pathname + location
 let galleryTop = 0;
 /** from the start page back to the open map */
 function closeStart() {
+  stopPictures();
   $('welcome').hidden = true;
   if (atGallery() || (shared && location.pathname === '/')) history.pushState(null, '', shared ? `/c/${shared.city.id}` : '/');
   if (state.city) cityTexts(state.city);
