@@ -38,6 +38,6 @@ export const readProps = (sd: SaveData) => read(sd, 'PropManager', PROPS, true);
 export const readTrees = (sd: SaveData) => read(sd, 'TreeManager', TREES, false);
 
 /** what the street view builds its scene from: the save's own placement of everything, unmatched objects included */
-export interface Scenery { environment: string; gameDate: string | null; leftHand: boolean; net: SaveNet; buildings: SaveBuildings; props: Placed; trees: Placed; /** null when this save's vehicles can't be read */ cars: Cars | null; /** the colours of transit lines that have one of their own, #rrggbb by id */ lineColours: Map<number, string> }
-export const sceneryOf = (sd: SaveData, net: SaveNet, buildings: SaveBuildings, cars: Cars | null = null, lineColours = new Map<number, string>()): Scenery =>
-  ({ environment: sd.environment, gameDate: sd.gameDate, leftHand: sd.leftHandTraffic, net, buildings, props: readProps(sd), trees: readTrees(sd), cars, lineColours });
+export interface Scenery { environment: string; gameDate: string | null; leftHand: boolean; net: SaveNet; buildings: SaveBuildings; props: Placed; trees: Placed; /** null when this save's vehicles can't be read */ cars: Cars | null; /** the colours of transit lines that have one of their own, #rrggbb by id */ lineColours: Map<number, string>; /** SaveGrids.soil */ soil: Uint8Array | null }
+export const sceneryOf = (sd: SaveData, net: SaveNet, buildings: SaveBuildings, cars: Cars | null = null, lineColours = new Map<number, string>(), soil: Uint8Array | null = null): Scenery =>
+  ({ environment: sd.environment, gameDate: sd.gameDate, leftHand: sd.leftHandTraffic, net, buildings, props: readProps(sd), trees: readTrees(sd), cars, lineColours, soil });
