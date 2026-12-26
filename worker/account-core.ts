@@ -80,12 +80,14 @@ export function nickname(raw: unknown): { name: string; key: string } | null {
 export type Sql = (query: string, ...values: (string | number | null)[]) => Record<string, unknown>[];
 export type NameResult = 'ok' | 'taken' | 'invalid' | 'signed-out';
 
-/** every account and session. Only Google's id for the person, the nickname and two dates are kept. */
+/** every account and session. Only Google's id for the person, the nickname and a few dates are kept. */
 export class AccountStore {
   constructor(private sql: Sql) {
     sql('CREATE TABLE IF NOT EXISTS account (id TEXT PRIMARY KEY, google TEXT NOT NULL UNIQUE, name TEXT, name_key TEXT UNIQUE, created INTEGER NOT NULL)');
     // added later: how the name looks, so that nobody can be taken for someone else
-    if (!sql('PRAGMA table_info(account)').some((c) => c.name === 'looks')) sql('ALTER TABLE account ADD COLUMN looks TEXT');
+    const has = new Set(sql('PRAGMA table_info(account)').map((c) => c.name));
+    if (!has.has('looks')) sql('ALTER TABLE account ADD COLUMN looks TEXT');
+    if (!has.has('seen')) sql('ALTER TABLE account ADD COLUMN seen INTEGER NOT NULL DEFAULT 0'); // when the notifications were last opened
     for (const r of sql('SELECT id, name FROM account WHERE looks IS NULL AND name IS NOT NULL')) sql('UPDATE account SET looks = ? WHERE id = ?', looks(r.name as string), r.id as string);
     sql('CREATE INDEX IF NOT EXISTS account_looks ON account (looks)');
     sql('CREATE TABLE IF NOT EXISTS session (hash TEXT PRIMARY KEY, account TEXT NOT NULL, expires INTEGER NOT NULL)');

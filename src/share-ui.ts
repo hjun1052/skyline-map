@@ -1,7 +1,7 @@
 // Sharing a city by a link: the dialog that uploads the open city, the list of one's own cities, and reading a link's city.
 // The server is worker/city.ts, the file src/skycity.ts. Loaded only when used, and only in a build with VITE_ACCOUNTS=1.
 // Nothing is sent before "Share" is pressed.
-import { locale, t } from './i18n';
+import { locale, t, tn } from './i18n';
 import { openAccount, whoAmI, type Me } from './account';
 import { unpackCity, type FromAbove } from './skycity';
 import type { Comment } from './talk';
@@ -9,6 +9,8 @@ import type { Comment } from './talk';
 export interface SharedCity { id: string; name: string; by: string; rev: string; size: number; picture: boolean; created: number; updated: number; listed: boolean; buildings: number | null; population: number | null; talk: boolean; likes: number; comments: number; declined?: boolean; doubted?: boolean }
 interface CommentReport { comment: number; text: string; by: string; city: string; name: string; reasons: string; n: number; at: number }
 interface Report { city: string; name: string; by: string; reasons: string; n: number; at: number; doubted: number }
+/** as in worker/talk-core.ts */
+interface News { kind: 'comment' | 'reply' | 'city-liked' | 'liked' | 'loved'; city: string; name: string; at: number; fresh: boolean; comment?: number; by?: string; text?: string; n?: number }
 export interface ShareDeps {
   city: string;
   /** a save is loaded over the map */
@@ -194,6 +196,24 @@ export async function openMine(closed: () => void, at?: string) {
     if (box.id === 'shTalk' && c) void during(async () => { try { await ask('comments', { id: c.id, on }); c.talk = on; say(on ? t('Saved') : t('Nobody sees the comments any more. They come back when you switch this on again.')); } catch (err) { box.checked = !on; throw err; } });
   });
   await during(async () => { await list(); const c = cities.find((x) => x.id === at); if (c) one(c); });
+}
+
+/** what others did with one's cities and comments. `open`: shows the comment in this page, or false when its link has to be followed; `apart`: in a new tab */
+export async function openNews(d: { open: (city: string, comment?: number) => boolean; apart: boolean; seen: () => void }) {
+  const { dlg, show, during } = dialog(t('Notifications'));
+  const says = (x: News) => x.kind === 'comment' ? t('{name} commented on {city}', { name: x.by!, city: x.name }) : x.kind === 'reply' ? t('{name} replied to you in {city}', { name: x.by!, city: x.name })
+    : x.kind === 'loved' ? t('The mayor of {city} likes your comment', { city: x.name })
+    : x.kind === 'liked' ? tn(x.n!, '{n} person likes your comment in {city}', '{n} people like your comment in {city}', { city: x.name }) : tn(x.n!, '{n} person likes {city}', '{n} people like {city}', { city: x.name });
+  let news: News[] = [];
+  dlg.addEventListener('click', (e) => {
+    const a = (e.target as HTMLElement).closest('a'), x = a && news[+a.dataset.i!];
+    if (x && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && d.open(x.city, x.comment)) { e.preventDefault(); dlg.close(); }
+  });
+  await during(async () => {
+    ({ news } = await ask<{ news: News[] }>('news', {})); d.seen();
+    show(t('Notifications'), news.length ? `<ul class="share-list news">${news.map((x, i) => `<li><a data-i="${i}" href="/c/${esc(x.city)}${x.comment ? `?comment=${x.comment}` : ''}"${d.apart ? ' target="_blank" rel="noopener"' : ''}><b>${x.fresh ? `<i role="img" aria-label="${esc(t('New'))}"></i>` : ''}${esc(says(x))}</b>${x.text ? `<q>${esc(x.text)}</q>` : ''}<span>${esc(new Date(x.at).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' }))}</span></a></li>`).join('')}</ul>`
+      : `<p>${esc(t('Nothing yet. Comments and likes on your cities, and replies to your comments, will be here.'))}</p>`);
+  });
 }
 
 /** a city, or a comment under one */

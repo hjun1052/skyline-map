@@ -3,7 +3,7 @@
 import type { Sql } from './account-core';
 import { placesIn } from '../src/places';
 
-export const TALK = { text: 500, places: 10, placeName: 80, notes: 30, page: 20, replies: 50, perAccountDay: 50, perClientDay: 100, perDay: 2000, reports: 20, lines: 30 };
+export const TALK = { text: 500, places: 10, placeName: 80, notes: 30, page: 20, replies: 50, perAccountDay: 50, perClientDay: 100, perDay: 2000, reports: 20, lines: 30, news: 30 };
 const DAY = 86_400_000;
 
 /** text of people without what shows nothing, turns the text around it or piles up marks. A joiner stays between two visible
@@ -43,6 +43,9 @@ export interface Comment { id: number; by: string; text: string; places: Place[]
 /** `notes`: what whoever shared the city put on its map, all of them on the first page, also with the comments off; `n` counts the comments */
 export interface Talk { on: boolean; likes: number; liked: boolean; n: number; notes: Comment[]; comments: Comment[]; more: number | null }
 export interface CommentReport { comment: number; text: string; by: string; city: string; name: string; reasons: string; n: number; at: number }
+/** what others did with the reader's cities and comments. Who likes something stays unsaid, but for the mayor of the city: that is shown under the comment too.
+ *  `by`, `text`: of a comment or a reply; `n`: how many like it; `fresh`: since the notifications were last opened */
+export interface News { kind: 'comment' | 'reply' | 'city-liked' | 'liked' | 'loved'; city: string; name: string; at: number; fresh: boolean; comment?: number; by?: string; text?: string; n?: number }
 export type SayResult = 'ok' | 'full' | 'invalid' | 'not-found' | 'off' | 'no-name' | 'blocked' | 'today' | 'busy';
 
 export class TalkStore {
@@ -60,6 +63,8 @@ export class TalkStore {
     sql('CREATE INDEX IF NOT EXISTS comment_parent ON comment (parent) WHERE parent IS NOT NULL');
     sql('CREATE TABLE IF NOT EXISTS comment_liked (comment INTEGER NOT NULL, account TEXT NOT NULL, PRIMARY KEY (comment, account)) WITHOUT ROWID');
     sql('CREATE INDEX IF NOT EXISTS comment_liked_account ON comment_liked (account)');
+    // added later: when, for the notifications; 0 is before that
+    for (const t of ['liked', 'comment_liked']) if (!sql(`PRAGMA table_info(${t})`).some((c) => c.name === 'at')) sql(`ALTER TABLE ${t} ADD COLUMN at INTEGER NOT NULL DEFAULT 0`);
     sql('CREATE TABLE IF NOT EXISTS comment_report (comment INTEGER NOT NULL, reason TEXT NOT NULL, at INTEGER NOT NULL)');
     sql('CREATE INDEX IF NOT EXISTS comment_report_comment ON comment_report (comment)');
     // for the daily limits, as `sent` in city-core.ts
@@ -87,17 +92,39 @@ export class TalkStore {
       more: r.length > TALK.page ? (r[TALK.page - 1].id as number) : null,
     };
   }
-  like(account: string, city: string, on: boolean): 'ok' | 'not-found' {
+  like(account: string, city: string, on: boolean, now: number): 'ok' | 'not-found' {
     if (!this.sql('SELECT 1 FROM city WHERE id = ?', city).length) return 'not-found';
-    this.sql(on ? 'INSERT OR IGNORE INTO liked (city, account) VALUES (?, ?)' : 'DELETE FROM liked WHERE city = ? AND account = ?', city, account);
+    if (on) this.sql('INSERT OR IGNORE INTO liked (city, account, at) VALUES (?, ?, ?)', city, account, now); else this.sql('DELETE FROM liked WHERE city = ? AND account = ?', city, account);
     return 'ok';
   }
   /** one that is to be seen: with the comments off, only the notes are */
-  likeComment(account: string, id: number, on: boolean): 'ok' | 'not-found' {
+  likeComment(account: string, id: number, on: boolean, now: number): 'ok' | 'not-found' {
     if (!this.sql('SELECT 1 FROM comment JOIN city ON city.id = comment.city WHERE comment.id = ? AND (city.talk = 1 OR comment.note = 1)', id).length) return 'not-found';
-    this.sql(on ? 'INSERT OR IGNORE INTO comment_liked (comment, account) VALUES (?, ?)' : 'DELETE FROM comment_liked WHERE comment = ? AND account = ?', id, account);
+    if (on) this.sql('INSERT OR IGNORE INTO comment_liked (comment, account, at) VALUES (?, ?, ?)', id, account, now); else this.sql('DELETE FROM comment_liked WHERE comment = ? AND account = ?', id, account);
     return 'ok';
   }
+  /** the newest first. Nothing is kept for this but when a like was given and when the reader last looked: what is taken back or deleted is gone from here too */
+  // ponytail: found anew each time, from the reader's own cities and comments; a table of its own if someone ever has tens of thousands of comments under theirs
+  news(me: string): News[] {
+    const seen = Number(this.sql('SELECT seen FROM account WHERE id = ?', me)[0]?.seen ?? 0);
+    // under the reader's city, or in a conversation after the reader said something in it
+    const said = this.sql(`SELECT comment.id AS comment, comment.text, comment.at, account.name AS by, city.id AS city, city.name, city.account = ? AS mine,
+        (SELECT MIN(own.id) FROM comment AS own WHERE own.account = ? AND (own.id = comment.parent OR own.parent = comment.parent)) < comment.id AS answer
+      FROM comment JOIN city ON city.id = comment.city JOIN account ON account.id = comment.account
+      WHERE comment.id IN (SELECT id FROM comment WHERE note = 0 AND city IN (SELECT id FROM city WHERE account = ?)
+          UNION SELECT id FROM comment WHERE parent IN (SELECT COALESCE(parent, id) FROM comment WHERE account = ?))
+        AND comment.account != ? AND city.talk = 1 AND (mine OR answer) ORDER BY comment.id DESC LIMIT ?`, me, me, me, me, me, TALK.news)
+      .map((r) => ({ kind: r.answer ? 'reply' : 'comment', city: r.city, name: r.name, at: r.at, comment: r.comment, by: r.by, text: r.text }));
+    const city = this.sql(`SELECT city.id AS city, city.name, COUNT(*) AS n, MAX(liked.at) AS at FROM city JOIN liked ON liked.city = city.id
+      WHERE city.account = ? AND liked.account != ? GROUP BY city.id HAVING MAX(liked.at) > 0`, me, me).map((r) => ({ kind: 'city-liked', ...r }));
+    const comment = this.sql(`SELECT comment.id AS comment, comment.text, city.id AS city, city.name, COUNT(*) AS n, MAX(l.at) AS at, l.account = city.account AS mayor
+      FROM comment JOIN comment_liked AS l ON l.comment = comment.id JOIN city ON city.id = comment.city
+      WHERE comment.account = ? AND l.account != ? AND (city.talk = 1 OR comment.note = 1) GROUP BY comment.id, mayor HAVING MAX(l.at) > 0 ORDER BY at DESC LIMIT ?`, me, me, TALK.news)
+      .map(({ mayor, ...r }) => ({ kind: mayor ? 'loved' : 'liked', ...r }));
+    return ([...said, ...city, ...comment] as Omit<News, 'fresh'>[]).sort((a, b) => b.at - a.at).slice(0, TALK.news).map((x) => ({ ...x, fresh: x.at > seen }));
+  }
+  /** the notifications, which count as seen from now on */
+  look(me: string, now: number): News[] { const news = this.news(me); this.sql('UPDATE account SET seen = ? WHERE id = ?', now, me); return news; }
   /** `google`: as for uploads, a new account gives no new comments for the day. `note`: only whoever shared the city, with a place, so many for a city.
    *  `to`: the comment it answers; an answer to an answer stands under the same comment */
   say(account: string, google: string, city: string, raw: unknown, named: unknown, note: boolean, client: string, now: number, to: number | null = null): SayResult {
