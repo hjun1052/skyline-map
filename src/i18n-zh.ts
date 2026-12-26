@@ -1418,6 +1418,7 @@ export const ZH: Record<string, string> = {
   "Show {n} more replies": "再显示 {n} 条回复",
   "New": "新",
   "Notifications": "通知",
+  "Your game was found, but no exported maps. Export your city with the CSLMapView mod, and it shows up here by itself.": "已找到游戏，但没有导出的地图。用 CSLMapView 模组导出您的城市后，它会自动出现在这里。",
   "How to get your file": "如何获取文件",
   "Shared by you": "已分享",
   "Only in this browser": "仅在此浏览器中",

@@ -17,7 +17,7 @@ const game = path.join(apps, 'common', 'Cities_Skylines'), names = ['Port Haven-
 const put = (file, data = 'x') => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, data); };
 names.forEach((n, i) => { const f = path.join(game, 'CSLMapView', n); put(f, fs.readFileSync('public/samples/seorang.cslmap.gz')); const at = Date.now() / 1000 - i * 86400; fs.utimesSync(f, at, at); });
 for (const f of ['CSLMapView/CSLMapView.exe', 'CSLMapView/Styles/a.cslmap', 'Cities.exe', 'Cities_Data/resources.assets', 'Cities_Data/level0', 'Cities_Data/Managed/a.dll']) put(path.join(game, f));
-put(path.join(apps, 'workshop', 'content', '255710', '123', 'a.crp')); put(path.join(apps, 'common', 'Another Game', 'data.bin')); put(path.join(tmp, 'nothing', 'a.txt'));
+put(path.join(apps, 'workshop', 'content', '255710', '123', 'a.crp')); put(path.join(apps, 'common', 'Another Game', 'data.bin')); put(path.join(tmp, 'nothing', 'a.txt')); put(path.join(tmp, 'bare', 'steamapps', 'common', 'Cities_Skylines', 'Cities_Data', 'resources.assets'));
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
 const server = http.createServer((q, r) => {
@@ -53,11 +53,19 @@ try {
 
   await start();
   assert(await run(() => document.querySelector('#steamBtn').classList.contains('primary')), 'the folder is the first button');
+  // the desktop app gives the folder without anybody asking (first: nothing is kept in this browser yet)
+  const give = async (dir) => { const { root } = await send('DOM.getDocument'), { nodeId } = await send('DOM.querySelector', { nodeId: root.nodeId, selector: '#appFolder' }); await send('DOM.setFileInputFiles', { nodeId, files: [dir] }); };
+  await until('ready', () => !!document.querySelector('#appFolder')); assert(await run(() => document.querySelector('#noMaps').hidden));
+  await give(path.join(tmp, 'bare', 'steamapps')); await until('the app found no maps', () => !document.querySelector('#noMaps').hidden && !document.querySelector('dialog[open]'));
+  await give(path.join(game, 'CSLMapView')); await until('and now some', () => document.querySelector('#noMaps').hidden && document.querySelectorAll('#mineList [data-found]').length === 2); console.log('ok   the app says so too, until there are some');
+  await start();
   await drop(apps); await listed('steamapps dropped'); await until('kept', () => document.querySelectorAll('#mineList [data-from]').length === 2); await opens('a map from the dropped folder');
   await start(); await until('there without the folder', () => document.querySelectorAll('#mineList [data-found]').length === 2); assert(!await run(() => !!document.querySelector('#mineList [data-history]')), 'one export of each');
   await until('pictures of both', () => [...document.querySelectorAll('#mineList [data-found] img')].filter((x) => x.naturalWidth === 600).length === 2, 60000); await opens('a map kept from the folder');
   await start(); await drop(path.join(game, 'CSLMapView')); await listed('CSLMapView dropped');
   await start(); await drop(path.join(tmp, 'nothing')); await until('another folder', () => document.querySelector('dialog[open] .sv-found') && !document.querySelector('dialog.sv-busy')); assert(!await run(() => !!document.querySelector('#mineList [data-history]'))); console.log('ok   another folder is told apart');
+  await start(); await drop(path.join(tmp, 'bare', 'steamapps')); await until('the game without exported maps', () => document.querySelector('dialog[open] [data-v=guide]:not([hidden])'));
+  await run(() => document.querySelector('dialog[open] [data-v=guide]').click()); await until('the guide instead of the folder', () => document.querySelector('#guide').open && document.querySelectorAll('dialog[open]').length === 1); console.log('ok   no exported maps: how to make one');
   await start(); await run(() => document.querySelector('#steamBtn').click());
   const { root } = await send('DOM.getDocument'), { nodeId } = await send('DOM.querySelector', { nodeId: root.nodeId, selector: 'dialog input[webkitdirectory]' });
   await send('DOM.setFileInputFiles', { nodeId, files: [apps] }); await listed('steamapps chosen'); await opens('a map from the chosen folder');
