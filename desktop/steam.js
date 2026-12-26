@@ -4,7 +4,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const GAME = '255710', is = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } }, some = (p) => is(p) && fs.readdirSync(p).length > 0;
+const GAME = '255710', is = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
+/** a folder with something in it */
+export const some = (p) => is(p) && fs.readdirSync(p).length > 0;
 
 /** where Steam is installed */
 export function steamDir() {

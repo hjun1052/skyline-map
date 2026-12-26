@@ -4,7 +4,7 @@
 import { app, BrowserWindow, dialog, Menu, protocol, session, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
-import { folders, ownDir, steamDir } from './steam.js';
+import { folders, ownDir, some, steamDir } from './steam.js';
 
 const SITE = 'https://skylinemap.app', here = import.meta.dirname, korean = () => app.getLocale().startsWith('ko');
 const COPY = app.isPackaged ? path.join(process.resourcesPath, 'site') : path.join(here, '..', 'dist');
@@ -29,20 +29,21 @@ function load(copy = false) {
 }
 
 // ------------------------------------------------------------------ the folders
-const steam = () => folders(given('steam') ?? steamDir(), given('own') ?? ownDir());
+let where; // Windows has to be asked for it
+const steam = () => folders(...(where ??= [given('steam') ?? steamDir(), given('own') ?? ownDir()]));
 /** puts folders into the page's field, one group after another. False when it isn't there: another page, or the site is still loading */
 let giving = Promise.resolve();
 const give = (dirs) => (giving = giving.then(() => giveNow(dirs)));
 async function giveNow(dirs) {
   const page = win?.webContents, tool = page?.debugger;
   if (!tool || !dirs.length || new URL(page.getURL() || 'about:blank').origin !== SITE) return false;
-  if (!tool.isAttached()) tool.attach('1.3');
   try {
+    if (!tool.isAttached()) tool.attach('1.3');
     const { root } = await tool.sendCommand('DOM.getDocument'), { nodeId } = await tool.sendCommand('DOM.querySelector', { nodeId: root.nodeId, selector: '#appFolder' });
     if (!nodeId) return false;
     const taken = async () => { const { attributes: a } = await tool.sendCommand('DOM.getAttributes', { nodeId }), i = a.indexOf('data-taken'); return i < 0 ? '0' : a[i + 1]; };
     // the field takes one folder at a time, and listing a big one takes a while. One without files is never taken
-    for (const dir of dirs) {
+    for (const dir of dirs.filter(some)) {
       const before = await taken();
       await tool.sendCommand('DOM.setFileInputFiles', { nodeId, files: [dir] });
       for (let i = 0; i < 300 && await taken() === before; i++) await new Promise((r) => setTimeout(r, 100));
@@ -56,18 +57,19 @@ async function giveAll() {
   for (let i = 0; i < 60 && mine === turn && win; i++) { if (await give(steam().all)) break; await new Promise((r) => setTimeout(r, 500)); }
 }
 const watched = new Map();
-/** a folder the game wrote to is given again, once it has been quiet for a moment */
+/** a folder the game wrote to is given again, once it has been quiet for a moment. Those that weren't there yet are returned */
 function watch() {
-  const { game, fresh } = steam();
-  for (const dir of [...fresh, ...(game ? [game] : [])]) {
-    if (watched.has(dir)) continue;
+  const fresh = steam().fresh, news = fresh.filter((dir) => !watched.has(dir));
+  for (const [dir, w] of watched) if (!fresh.includes(dir)) { w.close(); watched.delete(dir); }
+  for (const dir of news) {
     let due;
     try {
-      const w = fs.watch(dir, () => { clearTimeout(due); due = setTimeout(() => { if (dir !== game) void give([dir]); else { const news = steam().fresh.filter((d) => !watched.has(d)); watch(); void give(news); } }, 2000); });
-      w.on('error', () => { w.close(); watched.delete(dir); });
+      const w = fs.watch(dir, () => { clearTimeout(due); due = setTimeout(() => void give([dir]), 2000); });
+      w.on('error', () => w.close());
       watched.set(dir, w);
-    } catch { /* can't be watched: what is in it is there after the next start */ }
+    } catch { watched.set(dir, { close() {} }); /* can't be watched: what is new in it is there after the next start */ }
   }
+  return news;
 }
 
 // ------------------------------------------------------------------ the window
@@ -103,5 +105,6 @@ else {
       { role: 'windowMenu' },
     ]));
     open(); watch();
+    setInterval(() => void give(watch()), 5000); // the game makes the folders for exports and saves when it first needs them
   });
 }

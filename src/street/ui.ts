@@ -84,11 +84,16 @@ export function createStreet(map: GlMap, button: HTMLElement, deps: StreetDeps) 
   // the game wrote something new: read like chosen ones, without a word. It waits until this field is there.
   const field = document.createElement('input');
   field.type = 'file'; field.id = 'appFolder'; field.webkitdirectory = field.hidden = true;
+  /** the exports by the folder they are in: a folder that comes again takes the place of its own only */
+  const exports = new Map<string, File[]>();
   field.onchange = () => {
     const found = pickFrom(field.files ?? []), maps = apart(found, 'maps/'), saves = apart(found, 'saves/');
     handed = true; field.value = ''; field.dataset.taken = String(+(field.dataset.taken ?? 0) + 1); // the app waits for this before the next one
     if (saves.length) deps.onSaves(saves);
-    if (maps.length) deps.onMaps(maps, true);
+    const now = new Map<string, File[]>();
+    for (const f of maps) { const of = f.webkitRelativePath.split('/').at(-2)!; now.set(of, [...now.get(of) ?? [], f]); }
+    for (const [of, files] of now) exports.set(of, files);
+    if (maps.length) deps.onMaps([...exports.values()].flat(), true);
     if (found.size) void read(found).catch((e) => console.error(e));
   };
   document.body.append(field);
