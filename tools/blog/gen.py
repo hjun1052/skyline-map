@@ -159,7 +159,7 @@ urls = [(SITE + '/', '1.0', ['og-image.jpg']), (SITE + '/showcase', '0.8', ['sho
 body = ''.join(f'''
   <url>
     <loc>{u}</loc>
-    <lastmod>{'2026-12-22' if u.endswith('/showcase') else DATE}</lastmod>
+    <lastmod>{'2026-12-26' if u.endswith('/showcase') else DATE}</lastmod>
     <priority>{pr}</priority>{''.join(f"{chr(10)}    <image:image><image:loc>{SITE}/{im}</image:loc></image:image>" for im in ims)}
   </url>''' for u, pr, ims in urls)
 open(ROOT + 'public/sitemap.xml', 'w').write(f'''<?xml version="1.0" encoding="UTF-8"?>
