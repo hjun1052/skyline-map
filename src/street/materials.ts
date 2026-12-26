@@ -96,11 +96,32 @@ export function sunAt(h: number) {
 
 /** shared by every material: how dark it is outside, 0-1, and the seconds since the view opened */
 export const LAMPS = 28;
-export const shared = { night: { value: 0 }, /** whether the light is one with a glint: the sky's is in the reflections already */ glint: { value: 1 }, time: { value: 0 }, lamps: { value: Array.from({ length: LAMPS }, () => new T.Vector4()) }, lampCount: { value: 0 } };
+export const shared = { night: { value: 0 }, /** whether the light is one with a glint: the sky's is in the reflections already */ glint: { value: 1 }, /** the light of all of the sky at once, as spherical harmonics, and how much of it there is */ open: { value: 0 }, skyLight: { value: Array.from({ length: 9 }, () => new T.Vector3()) }, time: { value: 0 }, lamps: { value: Array.from({ length: LAMPS }, () => new T.Vector4()) }, lampCount: { value: 0 } };
+
+/** changes a part of one of three's shaders; an update of three that has no such part must not go unnoticed */
+export function swap(code: string, was: string, now: string) { if (!code.includes(was)) throw new Error(`three's shader has no "${was}"`); return code.replace(was, now); }
+
+/** three's sky is black without a sun: a blue hour, then stars; and its clouds are greyer and less glaring */
+export const skyCode = (code: string) => swap(swap(code, 'vec3 aerialCloud =', 'cloudColor = mix( vec3( dot( cloudColor, vec3( .33 ) ) ), cloudColor, .3 ) * .75;\nvec3 aerialCloud ='),
+    'gl_FragColor = vec4( texColor, 1.0 );', `
+    float up = max(direction.y, 0.), dusk = smoothstep(.12, -.12, vSunDirection.y), late = smoothstep(-.05, -.3, vSunDirection.y);
+    vec3 blue = mix(vec3(.16, .2, .32), vec3(.012, .024, .07), pow(up, .45)), glow = vec3(.75, .3, .1) * pow(1. - up, 9.) * max(0., dot(normalize(direction.xz), normalize(vSunDirection.xz + 1e-4)) * .5 + .5);
+    vec3 q = floor(direction * 160.), off = fract(direction * 160.) - .5; float star = fract(sin(dot(q, vec3(12.99, 78.23, 37.72))) * 43758.55);
+    texColor += dusk * (blue * mix(1., .16, late) + glow * (1. - late)) + late * smoothstep(.993, 1., star) * smoothstep(.22, .05, length(off)) * smoothstep(.02, .3, up) * 1.4;
+    gl_FragColor = vec4( texColor, 1.0 );`);
 
 // One pixel without a value, or brighter than a picture can hold, would spread through everything that is blurred out of it: the reflections, and from
 // there the whole street turns black and stays so. No material may hand one on.
-T.ShaderChunk.lights_physical_pars_fragment = 'uniform float glint;\n' + T.ShaderChunk.lights_physical_pars_fragment.replace('irradiance * specularBRDF', 'glint * irradiance * specularBRDF');
+T.ShaderChunk.lights_physical_pars_fragment = `uniform float glint, open; uniform vec3 skyLight[9];
+  vec3 fromSky(vec3 n) {
+    return .886227 * skyLight[0] + 1.023328 * (skyLight[1] * n.y + skyLight[2] * n.z + skyLight[3] * n.x) + .858086 * (skyLight[4] * n.x * n.y + skyLight[5] * n.y * n.z + skyLight[7] * n.x * n.z)
+      + (.743125 * n.z * n.z - .247708) * skyLight[6] + .429043 * (n.x * n.x - n.y * n.y) * skyLight[8];
+  }\n${swap(T.ShaderChunk.lights_physical_pars_fragment, 'irradiance * specularBRDF', 'glint * irradiance * specularBRDF')}`;
+// three has no such light of its own any more. What it does have, reflections of the light from above and below, would be there twice: windows and wet roads reflect the picture taken all round
+T.ShaderChunk.lights_fragment_begin = swap(swap(T.ShaderChunk.lights_fragment_begin, 'vec3 irradiance = getAmbientLightIrradiance( ambientLightColor );', `$&
+  #ifdef STANDARD
+    if (open > 0.) irradiance += open * fromSky(transformNormalByInverseViewMatrix(geometryNormal, viewMatrix));
+  #endif`), 'vec3 radiance = getIndirectLightRadiance( reflect( - geometryViewDir, radianceNormal ), radianceNormal, material.roughness );', 'vec3 radiance = vec3( 0.0 );');
 T.ShaderChunk.opaque_fragment = `if (any(isnan(outgoingLight)) || any(isinf(outgoingLight))) outgoingLight = vec3(0.);\noutgoingLight = min(outgoingLight, vec3(64.));\n${T.ShaderChunk.opaque_fragment}`;
 
 /** wear and tear: soft blotches (r), fine grain (g), cracks (b) and long streaks (a), drawn once, repeated without a seam */
@@ -118,9 +139,11 @@ export function wear(r: T.WebGLRenderer) {
   r.setRenderTarget(worn); q.render(r); r.setRenderTarget(null); (q.material as T.Material).dispose(); q.dispose();
 }
 
+/** what every material's lighting shares */
+export function lit(s: { uniforms: Record<string, unknown> }) { Object.assign(s.uniforms, { glint: shared.glint, open: shared.open, skyLight: shared.skyLight }); }
 /** the street lamps nearby, added to a material's own lighting: three's lights would cost far more for as many */
 export function lampLit(s: { uniforms: Record<string, unknown>; fragmentShader: string }) {
-  Object.assign(s.uniforms, { lamps: shared.lamps, lampCount: shared.lampCount, glint: shared.glint });
+  lit(s); Object.assign(s.uniforms, { lamps: shared.lamps, lampCount: shared.lampCount });
   s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform vec4 lamps[${LAMPS}]; uniform int lampCount;`).replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
     if (lampCount > 0) {
       vec3 place = cameraPosition - (vec4(vViewPosition, 0.) * viewMatrix).xyz, face = (vec4(normal, 0.) * viewMatrix).xyz, sum = vec3(0.);
@@ -155,7 +178,7 @@ export interface Textures { main?: T.Texture; mask?: T.Texture; normal?: T.Textu
 
 /** `floor`: how high a storey is, 0 for things without lit windows; `surface`: what the road's open parts show: the pavement, gravel or grass around it */
 export function material(f: Family, tex: Textures, ground: Ground3, tint: number[], surface: 'pavement' | 'gravel' | 'grass', floor: number, above = false): T.Material {
-  if (f === 'wire') return new T.MeshStandardMaterial({ color: 0x101010, roughness: 0.6, side: T.DoubleSide });
+  if (f === 'wire') { const w = new T.MeshStandardMaterial({ color: 0x101010, roughness: 0.6, side: T.DoubleSide }); w.onBeforeCompile = lit; return w; }
   const m = new T.MeshStandardMaterial({ map: tex.main ?? null, normalMap: tex.normal ?? null, roughness: 1, metalness: 0 });
   const own: Record<string, { value: unknown }> = { maskMap: { value: tex.mask ?? null }, night: shared.night, wornMap: { value: worn.texture } };
   const road = f === 'road' || f === 'bridge';
@@ -242,9 +265,9 @@ export function material(f: Family, tex: Textures, ground: Ground3, tint: number
         totalEmissiveRadiance += (on.x + on.y) * up * mix(vec3(1., .62, .3), vec3(.85, .92, 1.), warm * warm * .8) * (.25 + own.rgb) * .9;
       } else totalEmissiveRadiance += own.rgb * smoothstep(.02, .3, aci.b) * mix(.12, 2., night);`);
     // light goes through leaves: one lit from behind glows, and none is quite dark; nor do they shine like paint
-    if (f === 'tree') fs = fs.replace('#include <lights_physical_pars_fragment>', T.ShaderChunk.lights_physical_pars_fragment.replace('float dotNL = saturate( dot( geometryNormal, directLight.direction ) );', 'float dotNL = dot( geometryNormal, directLight.direction ); dotNL = .22 + ( dotNL > 0. ? .68 : -.5 ) * dotNL;'))
+    if (f === 'tree') fs = fs.replace('#include <lights_physical_pars_fragment>', swap(T.ShaderChunk.lights_physical_pars_fragment, 'float dotNL = saturate( dot( geometryNormal, directLight.direction ) );', 'float dotNL = dot( geometryNormal, directLight.direction ); dotNL = .22 + ( dotNL > 0. ? .68 : -.5 ) * dotNL;'))
       // and the sky, all at once, lights them the same on every side
-      .replace('#include <lights_fragment_begin>', T.ShaderChunk.lights_fragment_begin.replace('getLightProbeIrradiance( lightProbe, geometryNormal )', 'getLightProbeIrradiance( lightProbe, viewMatrix[ 1 ].xyz )'));
+      .replace('#include <lights_fragment_begin>', swap(T.ShaderChunk.lights_fragment_begin, 'fromSky(transformNormalByInverseViewMatrix(geometryNormal, viewMatrix))', 'fromSky(vec3(0., 1., 0.))'));
     s.fragmentShader = fs;
     lampLit(s);
   };
