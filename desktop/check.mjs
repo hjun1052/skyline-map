@@ -46,13 +46,13 @@ let failed = null;
 try {
   let said = '', closed = false; proc.stderr.on('data', (d) => { said += d; }); proc.on('exit', () => { closed = true; });
   const note = path.join(tmp, 'profile', 'DevToolsActivePort'); // written once the app listens
-  for (let i = 0; !fs.existsSync(note) && i < 300; i++) { assert(!closed, `the app closed: ${said.slice(-600)}`); await sleep(100); }
-  const at = `127.0.0.1:${fs.readFileSync(note, 'utf8').split('\n')[0]}`;
+  let port; for (let i = 0; !port && i < 300; i++) { assert(!closed, `the app closed: ${said.slice(-600)}`); try { port = /^\d+(?=\n)/.exec(fs.readFileSync(note, 'utf8'))?.[0]; } catch { /* not there, or Windows is still writing it */ } await sleep(100); }
+  const at = `127.0.0.1:${port}`;
   let page; for (let i = 0; !page && i < 100; i++) { page = (await (await fetch(`http://${at}/json`)).json()).find((t) => t.type === 'page' && t.url.startsWith('https://skylinemap.app/')); await sleep(100); }
   assert(page, 'the site is in the window');
   const ws = new WebSocket(page.webSocketDebuggerUrl); await new Promise((ok) => { ws.onopen = ok; });
   let id = 0; const waiting = new Map();
-  ws.onmessage = (e) => { const m = JSON.parse(e.data); waiting.get(m.id)?.(m.result); waiting.delete(m.id); };
+  ws.onmessage = (e) => { const m = JSON.parse(e.data); waiting.get(m.id)?.(m.result ?? { exceptionDetails: { exception: { description: m.error?.message } } }); /* an error: the page went to another meanwhile */ waiting.delete(m.id); };
   const run = (fn) => new Promise((ok, no) => { waiting.set(++id, (r) => r.exceptionDetails ? no(new Error(r.exceptionDetails.exception?.description)) : ok(r.result.value)); ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression: `(${fn})()`, awaitPromise: true, returnByValue: true } })); });
   const until = async (what, fn, ms = 40000) => { for (const t = Date.now(); Date.now() - t < ms; await sleep(200)) if (await run(fn).catch(() => false)) { console.log(`ok   ${what}`); return; } throw new Error(`${what}: ${await run(() => document.querySelector('#mineList')?.innerText ?? location.href)} ${await run(() => document.querySelector('#timelapse')?.innerText ?? '')}`); };
   await until('the city of the folder is there by itself', () => [...document.querySelectorAll('#mineList [data-found] b')].map((x) => x.textContent).join() === 'Port Haven');
