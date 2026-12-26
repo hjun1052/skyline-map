@@ -129,10 +129,11 @@ export class CityStore {
   setTalk(account: string, id: string, on: boolean): boolean {
     return !!this.sql('UPDATE city SET talk = ? WHERE id = ? AND account = ? RETURNING id', +on, id, account).length;
   }
-  like(account: string, id: string, on: boolean): 'ok' | 'not-found' | 'blocked' { return this.isBlocked(this.googleOf(account)) ? 'blocked' : this.talk.like(account, id, on); }
-  say(account: { id: string; name: string | null }, id: string, text: unknown, places: unknown, note: boolean, client: string, now: number): SayResult {
+  /** a city, or a comment (a number) */
+  like(account: string, id: string | number, on: boolean): 'ok' | 'not-found' | 'blocked' { return this.isBlocked(this.googleOf(account)) ? 'blocked' : typeof id === 'number' ? this.talk.likeComment(account, id, on) : this.talk.like(account, id, on); }
+  say(account: { id: string; name: string | null }, id: string, text: unknown, places: unknown, note: boolean, client: string, now: number, to: number | null = null): SayResult {
     const google = this.googleOf(account.id);
-    return !account.name || !google ? 'no-name' : this.isBlocked(google) ? 'blocked' : this.talk.say(account.id, google, id, text, places, note, client, now);
+    return !account.name || !google ? 'no-name' : this.isBlocked(google) ? 'blocked' : this.talk.say(account.id, google, id, text, places, note, client, now, to);
   }
   /** the newest first; `more` is where the next page begins */
   gallery(before: number | null): { cities: City[]; more: number | null } {

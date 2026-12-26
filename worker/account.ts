@@ -64,9 +64,9 @@ export class Accounts extends DurableObject<AccountEnv> {
     const owner = !!me && this.cities.owns(me.id, id);
     return r && { ...r, me: me && { name: me.name }, host: owner || (!!me && me.id === this.env.ADMIN), owner };
   }
-  like(session: string, id: string, on: boolean) { const me = this.who(session); return !me ? 'signed-out' : this.cities.like(me.id, id, on); }
-  async say(session: string, id: string, text: string, places: Place[] | undefined, note: boolean, client: string): Promise<SayResult | 'signed-out'> {
-    const me = this.who(session), r = me ? this.cities.say(me, id, text, places, note, client, Date.now()) : 'signed-out';
+  like(session: string, id: string | number, on: boolean) { const me = this.who(session); return !me ? 'signed-out' : this.cities.like(me.id, id, on); }
+  async say(session: string, id: string, text: string, places: Place[] | undefined, note: boolean, client: string, to: number | null): Promise<SayResult | 'signed-out'> {
+    const me = this.who(session), r = me ? this.cities.say(me, id, text, places, note, client, Date.now(), to) : 'signed-out';
     if (r === 'ok') await this.sweepSoon();
     return r;
   }

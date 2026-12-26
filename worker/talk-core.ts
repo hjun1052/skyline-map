@@ -3,7 +3,7 @@
 import type { Sql } from './account-core';
 import { placesIn } from '../src/places';
 
-export const TALK = { text: 500, places: 10, placeName: 80, notes: 30, page: 20, perAccountDay: 50, perClientDay: 100, perDay: 2000, reports: 20, lines: 30 };
+export const TALK = { text: 500, places: 10, placeName: 80, notes: 30, page: 20, replies: 50, perAccountDay: 50, perClientDay: 100, perDay: 2000, reports: 20, lines: 30 };
 const DAY = 86_400_000;
 
 /** text of people without what shows nothing, turns the text around it or piles up marks. A joiner stays between two visible
@@ -37,12 +37,13 @@ export function commentPlaces(raw: unknown, text: string): Place[] | null {
   return placesIn(text, out);
 }
 
-/** `mine`: the reader wrote it; `host`: whoever shared the city did; `staff`: whoever runs the site did */
-export interface Comment { id: number; by: string; text: string; places: Place[]; at: number; mine: boolean; host: boolean; staff: boolean }
+/** `mine`: the reader wrote it; `host`: whoever shared the city did; `staff`: whoever runs the site did; `loved`: whoever shared the city likes it;
+ *  `replies`: the oldest first, only at a comment that isn't one itself */
+export interface Comment { id: number; by: string; text: string; places: Place[]; at: number; mine: boolean; host: boolean; staff: boolean; likes: number; liked: boolean; loved: boolean; replies?: Comment[] }
 /** `notes`: what whoever shared the city put on its map, all of them on the first page, also with the comments off; `n` counts the comments */
 export interface Talk { on: boolean; likes: number; liked: boolean; n: number; notes: Comment[]; comments: Comment[]; more: number | null }
 export interface CommentReport { comment: number; text: string; by: string; city: string; name: string; reasons: string; n: number; at: number }
-export type SayResult = 'ok' | 'invalid' | 'not-found' | 'off' | 'no-name' | 'blocked' | 'today' | 'busy';
+export type SayResult = 'ok' | 'full' | 'invalid' | 'not-found' | 'off' | 'no-name' | 'blocked' | 'today' | 'busy';
 
 export class TalkStore {
   constructor(private sql: Sql) {
@@ -50,12 +51,15 @@ export class TalkStore {
     sql('CREATE INDEX IF NOT EXISTS liked_account ON liked (account)');
     // a number is never used again, so a report can't end up on another comment
     sql('CREATE TABLE IF NOT EXISTS comment (id INTEGER PRIMARY KEY AUTOINCREMENT, city TEXT NOT NULL, account TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL)');
-    // added later: the places as JSON, NULL for none; and whether it is a note of whoever shared the city
+    // added later: the places as JSON, NULL for none; and whether it is a note of whoever shared the city; the comment it answers
     const has = new Set(sql('PRAGMA table_info(comment)').map((c) => c.name));
-    for (const [name, type] of [['places', 'TEXT'], ['note', 'INTEGER NOT NULL DEFAULT 0']]) if (!has.has(name)) sql(`ALTER TABLE comment ADD COLUMN ${name} ${type}`);
+    for (const [name, type] of [['places', 'TEXT'], ['note', 'INTEGER NOT NULL DEFAULT 0'], ['parent', 'INTEGER']]) if (!has.has(name)) sql(`ALTER TABLE comment ADD COLUMN ${name} ${type}`);
     sql('DROP INDEX IF EXISTS comment_city'); // without the notes, before 2026-12-26
     sql('CREATE INDEX IF NOT EXISTS comment_page ON comment (city, note, id)');
     sql('CREATE INDEX IF NOT EXISTS comment_account ON comment (account)');
+    sql('CREATE INDEX IF NOT EXISTS comment_parent ON comment (parent) WHERE parent IS NOT NULL');
+    sql('CREATE TABLE IF NOT EXISTS comment_liked (comment INTEGER NOT NULL, account TEXT NOT NULL, PRIMARY KEY (comment, account)) WITHOUT ROWID');
+    sql('CREATE INDEX IF NOT EXISTS comment_liked_account ON comment_liked (account)');
     sql('CREATE TABLE IF NOT EXISTS comment_report (comment INTEGER NOT NULL, reason TEXT NOT NULL, at INTEGER NOT NULL)');
     sql('CREATE INDEX IF NOT EXISTS comment_report_comment ON comment_report (comment)');
     // for the daily limits, as `sent` in city-core.ts
@@ -69,13 +73,17 @@ export class TalkStore {
   read(city: string, reader: string | null, before: number | null, staff?: string): Talk | null {
     const c = this.sql('SELECT account, talk FROM city WHERE id = ?', city)[0];
     if (!c) return null;
-    const some = (note: number, limit: number) => this.sql('SELECT comment.id, comment.text, comment.places, comment.at, comment.account, account.name AS by FROM comment JOIN account ON account.id = comment.account WHERE comment.city = ? AND comment.note = ? AND comment.id < ? ORDER BY comment.id DESC LIMIT ?', city, note, before ?? Number.MAX_SAFE_INTEGER, limit);
-    const r = c.talk ? some(0, TALK.page + 1) : [], out = (x: Record<string, unknown>): Comment => ({ id: x.id as number, by: x.by as string, text: x.text as string, places: x.places ? JSON.parse(x.places as string) as Place[] : [], at: x.at as number, mine: x.account === reader, host: x.account === c.account, staff: x.account === staff });
+    const by = 'EXISTS (SELECT 1 FROM comment_liked AS l WHERE l.comment = comment.id AND l.account = ?)';
+    const rows = (where: string, ...v: (string | number)[]) => this.sql(`SELECT comment.id, comment.text, comment.places, comment.at, comment.account, account.name AS by, (SELECT COUNT(*) FROM comment_liked AS l WHERE l.comment = comment.id) AS likes, ${by} AS liked, ${by} AS loved
+      FROM comment JOIN account ON account.id = comment.account WHERE ${where}`, reader ?? '', c.account as string, ...v);
+    const some = (note: number, limit: number) => rows('comment.city = ? AND comment.note = ? AND comment.parent IS NULL AND comment.id < ? ORDER BY comment.id DESC LIMIT ?', city, note, before ?? Number.MAX_SAFE_INTEGER, limit);
+    const out = (x: Record<string, unknown>): Comment => ({ id: x.id as number, by: x.by as string, text: x.text as string, places: x.places ? JSON.parse(x.places as string) as Place[] : [], at: x.at as number, mine: x.account === reader, host: x.account === c.account, staff: x.account === staff, likes: x.likes as number, liked: !!x.liked, loved: !!x.loved && x.account !== c.account });
+    const r = c.talk ? some(0, TALK.page + 1) : [];
     return {
       on: !!c.talk, likes: this.count('SELECT COUNT(*) AS n FROM liked WHERE city = ?', city), liked: !!reader && !!this.sql('SELECT 1 FROM liked WHERE city = ? AND account = ?', city, reader).length,
       n: c.talk ? this.count('SELECT COUNT(*) AS n FROM comment WHERE city = ? AND note = 0', city) : 0,
       notes: before === null ? some(1, TALK.notes).map(out) : [],
-      comments: r.slice(0, TALK.page).map(out),
+      comments: r.slice(0, TALK.page).map((x) => ({ ...out(x), replies: rows('comment.parent = ? ORDER BY comment.id', x.id as number).map(out) })),
       more: r.length > TALK.page ? (r[TALK.page - 1].id as number) : null,
     };
   }
@@ -84,17 +92,28 @@ export class TalkStore {
     this.sql(on ? 'INSERT OR IGNORE INTO liked (city, account) VALUES (?, ?)' : 'DELETE FROM liked WHERE city = ? AND account = ?', city, account);
     return 'ok';
   }
-  /** `google`: as for uploads, a new account gives no new comments for the day. `note`: only whoever shared the city, with a place, so many for a city */
-  say(account: string, google: string, city: string, raw: unknown, named: unknown, note: boolean, client: string, now: number): SayResult {
+  /** one that is to be seen: with the comments off, only the notes are */
+  likeComment(account: string, id: number, on: boolean): 'ok' | 'not-found' {
+    if (!this.sql('SELECT 1 FROM comment JOIN city ON city.id = comment.city WHERE comment.id = ? AND (city.talk = 1 OR comment.note = 1)', id).length) return 'not-found';
+    this.sql(on ? 'INSERT OR IGNORE INTO comment_liked (comment, account) VALUES (?, ?)' : 'DELETE FROM comment_liked WHERE comment = ? AND account = ?', id, account);
+    return 'ok';
+  }
+  /** `google`: as for uploads, a new account gives no new comments for the day. `note`: only whoever shared the city, with a place, so many for a city.
+   *  `to`: the comment it answers; an answer to an answer stands under the same comment */
+  say(account: string, google: string, city: string, raw: unknown, named: unknown, note: boolean, client: string, now: number, to: number | null = null): SayResult {
     const c = this.sql('SELECT account, talk FROM city WHERE id = ?', city)[0], text = commentText(raw), places = text ? commentPlaces(named, text) : null;
     if (!c) return 'not-found';
     if (!c.talk && !note) return 'off';
     if (!text || !places || (note && (c.account !== account || !places.length || this.count('SELECT COUNT(*) AS n FROM comment WHERE city = ? AND note = 1', city) >= TALK.notes))) return 'invalid';
+    const over = to === null ? null : this.sql('SELECT COALESCE(parent, id) AS id FROM comment WHERE id = ? AND city = ? AND note = 0', to, city)[0]?.id as number | undefined;
+    if (over === undefined) return 'not-found';
+    if (over !== null && note) return 'invalid';
+    if (over !== null && this.count('SELECT COUNT(*) AS n FROM comment WHERE parent = ?', over) >= TALK.replies) return 'full';
     this.forget(now);
     if (this.count('SELECT COUNT(*) AS n FROM said WHERE google = ?', google) >= TALK.perAccountDay || this.count('SELECT COUNT(*) AS n FROM said WHERE client = ?', client) >= TALK.perClientDay) return 'today';
     if (this.count('SELECT COUNT(*) AS n FROM said') >= TALK.perDay) return 'busy';
     this.sql('INSERT INTO said (google, client, at) VALUES (?, ?, ?)', google, client, now);
-    this.sql('INSERT INTO comment (city, account, text, places, note, at) VALUES (?, ?, ?, ?, ?, ?)', city, account, text, places.length ? JSON.stringify(places) : null, +note, now);
+    this.sql('INSERT INTO comment (city, account, text, places, note, at, parent) VALUES (?, ?, ?, ?, ?, ?, ?)', city, account, text, places.length ? JSON.stringify(places) : null, +note, now, over);
     return 'ok';
   }
   writer = (id: number) => this.sql('SELECT account FROM comment WHERE id = ?', id)[0]?.account as string | undefined;
@@ -102,9 +121,14 @@ export class TalkStore {
   unsay(account: string | null, id: number): boolean {
     const c = this.sql('SELECT comment.account, city.account AS host FROM comment JOIN city ON city.id = comment.city WHERE comment.id = ?', id)[0];
     if (!c || (account !== null && c.account !== account && c.host !== account)) return false;
-    this.sql('DELETE FROM comment_report WHERE comment = ?', id);
-    this.sql('DELETE FROM comment WHERE id = ?', id);
+    this.drop('id = ?', id);
     return true;
+  }
+  /** comments with their answers, and what belongs to them */
+  private drop(where: string, value: string | number) {
+    const ids = `SELECT id FROM comment WHERE ${where} UNION SELECT id FROM comment WHERE parent IN (SELECT id FROM comment WHERE ${where})`;
+    for (const t of ['comment_report', 'comment_liked']) this.sql(`DELETE FROM ${t} WHERE comment IN (${ids})`, value, value);
+    this.sql(`DELETE FROM comment WHERE id IN (${ids})`, value, value);
   }
   /** as for cities: the first half and the newest half stay */
   report(id: number, reason: string, now: number): boolean {
@@ -120,13 +144,12 @@ export class TalkStore {
   settle(id: number) { this.sql('DELETE FROM comment_report WHERE comment = ?', id); }
 
   dropCity(city: string) {
-    this.sql('DELETE FROM comment_report WHERE comment IN (SELECT id FROM comment WHERE city = ?)', city);
-    this.sql('DELETE FROM comment WHERE city = ?', city);
+    this.drop('city = ?', city);
     this.sql('DELETE FROM liked WHERE city = ?', city);
   }
   dropAccount(account: string) {
-    this.sql('DELETE FROM comment_report WHERE comment IN (SELECT id FROM comment WHERE account = ?)', account);
-    this.sql('DELETE FROM comment WHERE account = ?', account);
+    this.drop('account = ?', account);
+    this.sql('DELETE FROM comment_liked WHERE account = ?', account);
     this.sql('DELETE FROM liked WHERE account = ?', account);
   }
   /** what was written counts for a day */
