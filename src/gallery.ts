@@ -170,9 +170,10 @@ export function gallery(d: GalleryDeps) {
     const report = el.closest<HTMLElement>('[data-report]')?.dataset.report, reported = cities.find((c) => c.id === report);
     if (reported) return d.report(reported);
     const to = el.closest('a')?.getAttribute('href');
-    if (!to || !d.inPlace || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; // a new tab stays a new tab
+    if (!to || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; // a new tab stays a new tab
     const c = cities.find((x) => to === `/c/${x.id}`);
-    if (c) { e.preventDefault(); d.open(c); } else if (/^\/gallery(\?|$)/.test(to)) { e.preventDefault(); if (box === d.section) d.all(to); else void browse(findOf(to.slice('/gallery'.length))); }
+    // a page that may not open cities in place still turns the pages of the panel
+    if (c ? d.inPlace : /^\/gallery(\?|$)/.test(to) && (d.inPlace || box !== d.section)) { e.preventDefault(); if (c) d.open(c); else if (box === d.section) d.all(to); else void browse(findOf(to.slice('/gallery'.length))); }
   });
   return {
     /** the start page's or /gallery's, from the newest on; how many there are */

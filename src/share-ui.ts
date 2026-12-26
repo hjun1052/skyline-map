@@ -25,6 +25,8 @@ export interface ShareDeps {
   /** the map as it is on screen */
   picture: () => Promise<Blob | null>;
   changed: (me: Me) => void;
+  /** it has a link now, or a newer file */
+  made: () => void;
 }
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const linkOf = (id: string) => `${location.origin}/c/${id}`;
@@ -100,7 +102,7 @@ export async function openShare(deps: ShareDeps) {
   /** its link, and who sees it: after sharing, and when this city was shared before */
   const done = (c: Shown, again: boolean) => {
     shared = c;
-    show(again ? t('This city is shared') : t('Your city is shared'), linkField(c.id) + listButton(c) + (again ? '' : `<p class="rp-note">${esc(t('Your cities and their links are in the menu under your nickname.'))}</p>`),
+    show(again ? t('This city is shared') : t('Your city is shared'), linkField(c.id) + listButton(c) + (again ? '' : `<p class="rp-note">${esc(t('Your cities and their links are in the menu of your account, at the top right.'))}</p>`),
       again ? `<button type="button" class="pill" data-as="${esc(c.id)}">${esc(t('Update it with this map'))}</button><button type="button" class="pill" data-as="">${esc(t('Make another link'))}</button>` : '');
     say(whoSees(c)); dlg.querySelector<HTMLElement>('[data-copy]')!.focus();
   };
@@ -144,6 +146,7 @@ export async function openShare(deps: ShareDeps) {
       say(t('Uploading {size} MB…', { size: (file.size / 1e6).toFixed(1) }));
       const { id } = await ask<{ id: string }>('save', form);
       try { localStorage.setItem(LINKS, JSON.stringify({ ...links(), [deps.city]: id })); } catch { /* storage blocked: found by its name */ }
+      deps.made();
       const old = cities.find((c) => c.id === as); done({ id, listed: old?.listed ?? true, declined: old?.declined, doubted: old?.doubted }, false);
     });
   });
@@ -158,7 +161,7 @@ export async function openMine(closed: () => void, at?: string) {
   const day = (ms: number) => new Date(ms).toLocaleDateString(locale(), { dateStyle: 'medium' });
   const list = async () => {
     const m = await ask<{ cities: SharedCity[]; reports?: Report[]; reported?: number; comments?: CommentReport[]; reportedComments?: number }>('mine'); ({ cities } = m); open = null;
-    show(t('Your cities'), (cities.length ? `<ul class="share-list">${cities.map((c) => `<li><button type="button" data-city="${esc(c.id)}"><b>${esc(c.name)}</b><span>${esc([day(c.updated), `${(c.size / 1e6).toFixed(1)} MB`, ...(c.likes ? [t('Likes: {n}', { n: c.likes })] : []), ...(c.comments ? [t('Comments: {n}', { n: c.comments })] : [])].join(' · '))}</span></button></li>`).join('')}</ul>` : `<p>${esc(t('You haven\'t shared a city yet. Open one and choose Share this city in the menu.'))}</p>`)
+    show(t('Your cities'), (cities.length ? `<ul class="share-list">${cities.map((c) => `<li><button type="button" data-city="${esc(c.id)}"><b>${esc(c.name)}</b><span>${esc([day(c.updated), `${(c.size / 1e6).toFixed(1)} MB`, ...(c.likes ? [t('Likes: {n}', { n: c.likes })] : []), ...(c.comments ? [t('Comments: {n}', { n: c.comments })] : [])].join(' · '))}</span></button></li>`).join('')}</ul>` : `<p>${esc(t('You haven\'t shared a city yet. Open one and press Share above the map.'))}</p>`)
       + (m.reports?.length ? `<h3>${esc(t('Reports'))} (${m.reported})</h3><ul class="share-list">${m.reports.map((r) => `<li class="share-report"><a href="${esc(linkOf(r.city))}" target="_blank" rel="noopener">${esc(r.name)}</a> (${esc(r.by)}, ${esc(day(r.at))}, ${r.n})${r.doubted ? `<p><b>${esc(t('Hidden from the gallery. "Dismiss" puts it back.'))}</b></p>` : ''}<p>${esc(r.reasons)}</p><button type="button" class="pill" data-decline="${esc(r.city)}">${esc(t('Keep out of the gallery'))}</button> <button type="button" class="pill danger" data-down="${esc(r.city)}">${esc(t('Take down'))}</button> <button type="button" class="pill danger" data-block="${esc(r.city)}" data-by="${esc(r.by)}">${esc(t('Block'))}</button> <button type="button" class="pill" data-fine="${esc(r.city)}">${esc(t('Dismiss'))}</button></li>`).join('')}</ul>` : '')
       + (m.comments?.length ? `<h3>${esc(t('Reported comments'))} (${m.reportedComments})</h3><ul class="share-list">${m.comments.map((r) => `<li class="share-report"><b>${esc(r.by)}</b> (<a href="${esc(linkOf(r.city))}" target="_blank" rel="noopener">${esc(r.name)}</a>, ${esc(day(r.at))}, ${r.n})<blockquote>${esc(r.text)}</blockquote><p>${esc(r.reasons)}</p><button type="button" class="pill danger" data-down="c:${r.comment}">${esc(t('Delete'))}</button> <button type="button" class="pill danger" data-block="c:${r.comment}" data-by="${esc(r.by)}">${esc(t('Block'))}</button> <button type="button" class="pill" data-fine="c:${r.comment}">${esc(t('Dismiss'))}</button></li>`).join('')}</ul>` : ''));
   };

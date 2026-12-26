@@ -349,7 +349,7 @@ function showCity(city: BuiltCity) {
   renderDrawer(city);
   void pricing.attach(city);
   schem.reset();
-  $('galleryChip').hidden = !shared;
+  shareLabel();
   setPins([]);
   if (shared) { const c = shared.city; void galleryUi().then((g) => { if (shared?.city === c && !target) g.opened(c); }); } else closeCity();
   if (!shared || !$('panel').hidden) closePanel();
@@ -437,16 +437,18 @@ const letter = (name: string) => `<i class="tile-letter" aria-hidden="true">${es
 let sharedByMe: SharedCity[] = [], linksMade: Record<string, string> = {}, drawn = 0, pictures: string[] = [];
 /** the cities kept in this browser, and those the reader shared. One that is both is one card, and opens from this browser */
 async function renderMine() {
-  if (!me?.signedIn || !me.name) sharedByMe = []; // signed out
+  if (!me?.signedIn || !me.name) { sharedByMe = []; shareLabel(); } // signed out
   const turn = ++drawn, [list, models] = await Promise.all([listRecent(), keptSize()]);
   if (turn === drawn) drawMine(list, models);
   if (!me?.signedIn || !me.name) return;
   try {
     const m = await shareUi(), { cities } = await m.ask<{ cities: SharedCity[] }>('mine'), before = sharedByMe.length;
     if (turn !== drawn) return;
-    sharedByMe = cities; linksMade = m.links(); if (before || cities.length) drawMine(list, models);
+    sharedByMe = cities; linksMade = m.links(); shareLabel(); if (before || cities.length) drawMine(list, models);
   } catch { /* offline: what is in this browser is there */ }
 }
+/** the shared city that was made from a map of this name: the same rule as in the dialog that shares one */
+const sharedOf = (name: string) => sharedByMe.find((c) => c.id === linksMade[name]) ?? sharedByMe.find((c) => c.name === name);
 function drawMine(list: Recent[], models: number) {
   for (const url of pictures) URL.revokeObjectURL(url);
   pictures = [];
@@ -457,8 +459,7 @@ function drawMine(list: Recent[], models: number) {
   const tile = (name: string, open: string, end: string, src: string | null, about: string[], more: string) => `<li data-name="${esc(name.normalize('NFC').toLowerCase())}">${open}<span class="shared-shot">${src ? `<img src="${esc(src)}" alt="" decoding="async">` : letter(name)}</span><b>${esc(name)}</b>${end}<div><p>${about.filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join('')}</p>${more}</div></li>`;
   const theirs = (c: SharedCity) => (c.picture ? `/city/picture/${c.rev}` : null), manageBtn = (c: SharedCity) => `<button type="button" class="recent-models" data-manage="${esc(c.id)}" aria-label="${esc(`${t('Manage')}: ${c.name}`)}">${esc(t('Manage'))}</button>`;
   const kept = list.map((r) => {
-    // the same rule as in the dialog that shares a city
-    const c = sharedByMe.find((x) => x.id === linksMade[r.name]) ?? sharedByMe.find((x) => x.name === r.name);
+    const c = sharedOf(r.name);
     return { c, html: tile(r.name, `<button type="button" class="tile" data-recent="${esc(r.id)}">`, '</button>', r.picture ? local(r.picture) : c ? theirs(c) : null,
       [t('Opened {date}', { date: fmtDate(r.opened) }), r.save ? t('with save') : '', r.format === 'cslmap' ? '' : `.${r.format}`, c ? t('Shared by you') : t('Only in this browser')],
       (c ? manageBtn(c) : '') + `<button type="button" class="forget" data-forget="${esc(r.id)}" title="${esc(t('Forget'))}" aria-label="${esc(t('Forget {city}', { city: label(r) }))}">${X}</button>`) };
@@ -508,21 +509,33 @@ $('welcome').addEventListener('click', (e) => {
   guide.close();
   if (how === 'steam') void street.askFolder(); else if (how === 'file') $('fileInput').click(); else if (how === 'sample') openSampleCity(); else guide.showModal();
 });
-// the two menus at the top
-const startMenus = [[$('addBtn'), $('addMenu')], [$('meBtn'), $('meMenu')]];
+// the account at the top right: on the start page, and the same over the map
+const meAt = document.querySelector<HTMLElement>('.me-at')!, meOnMap = meAt.cloneNode(true) as HTMLElement;
+meOnMap.querySelector('.lang-switch')!.remove(); // the map has its settings in the menu
+const mine = <T extends HTMLElement>(part: string) => [meAt, meOnMap].map((x) => x.querySelector<T>(`[data-me=${part}]`)!);
+// on a phone they stand where there is room: the account in the search field, the others first in the row under it
+const phone = matchMedia('(max-width: 640px)');
+const placeTools = () => {
+  const [share, all] = [$('shareCity'), $('galleryChip')];
+  if (phone.matches) $('chips').prepend(share, all); else $('mapTools').prepend(all, share);
+  $(phone.matches ? 'searchbox' : 'mapTools').append(meOnMap);
+};
+phone.addEventListener('change', placeTools); placeTools();
+const startMenus = [[$('addBtn'), $('addMenu')], ...mine('btn').map((b, i) => [b, mine('menu')[i]])];
 function showStartMenu(which?: HTMLElement) { for (const [b, m] of startMenus) { m.hidden = b !== which || !m.hidden; b.setAttribute('aria-expanded', String(!m.hidden)); } }
 document.addEventListener('click', (e) => {
-  const b = (e.target as HTMLElement).closest<HTMLElement>('#addBtn, #meBtn');
-  if (b?.id === 'meBtn' && !(me?.signedIn && me.name)) { showStartMenu(); $('accountBtn').click(); } else showStartMenu(b ?? undefined);
+  const b = (e.target as HTMLElement).closest<HTMLElement>('#addBtn, [data-me=btn]'), own = b?.dataset.me;
+  if (own) askMe();
+  if (own && !(me?.signedIn && me.name)) { showStartMenu(); openMe(); } else showStartMenu(b ?? undefined);
 });
 /** Esc: whether a menu was open */
 function closeStartMenu() { const open = startMenus.find(([, m]) => !m.hidden); showStartMenu(); open?.[0].focus(); return !!open; }
 $('startHome').onclick = (e) => { if (plain(e)) { e.preventDefault(); findField.value = ''; goHome(); } };
-$('mePage').onclick = (e) => { if (GUARDED && plain(e)) { e.preventDefault(); goGallery($('mePage').getAttribute('href')!); } };
+for (const a of mine('page')) a.onclick = (e) => { if (GUARDED && plain(e)) { e.preventDefault(); goGallery(a.getAttribute('href')!); } };
 $('footGallery').onclick = (e) => { if (GUARDED && plain(e)) { e.preventDefault(); goGallery(); } };
 $('footGallery').hidden = !ACCOUNTS;
-$('meAccount').onclick = () => $('accountBtn').click();
-$('meCities').onclick = () => void Promise.all([shareUi(), accountUi()]).then(([x, a]) => x.openMine(() => void a.whoAmI().then(accountChanged, () => {})));
+for (const b of mine('account')) b.onclick = () => openMe();
+for (const b of mine('cities')) b.onclick = () => void Promise.all([shareUi(), accountUi()]).then(([x, a]) => x.openMine(() => void a.whoAmI().then(accountChanged, () => {})));
 // Send to Phone: a page opened from the desktop's QR code receives the city and opens it like a recent one
 const receiveDeps = {
   open: async (map: Blob, file: string, save?: Recent['save']) => { dropSample(); state.currentFile = ''; pending = { blob: map, file, save }; await openBuffer(await map.arrayBuffer(), file); },
@@ -588,35 +601,42 @@ $('lineList').addEventListener('click', (e) => {
   closeDrawer();
   selectLine(id, true);
 });
-const openDrawer = () => { $('drawer').hidden = false; $('scrim').hidden = false; showAccount(); };
+const openDrawer = () => { $('drawer').hidden = false; $('scrim').hidden = false; };
 const closeDrawer = () => { $('drawer').hidden = true; $('scrim').hidden = true; };
-// who is signed in is asked for when the menu is opened, once a minute at most: opening the map alone asks the server nothing
+// who is signed in is asked for when the account's button is pressed, once a minute at most: opening the map alone asks the server nothing
 type Me = import('./account').Me;
 let me: Me | null = null, meAsked = 0;
-/** somebody has been signed in here: only then is the server asked without the menu having been opened */
+/** somebody has been signed in here: only then is the server asked without that */
 const SIGNED = 'atlas:signed-in', signedHere = () => { try { return localStorage.getItem(SIGNED) === '1'; } catch { return false; } };
 const accountUi = () => (ACCOUNTS ? import('./account') : Promise.reject(new Error('Accounts are not built in')));
 const accountLabel = (now: Me | null) => {
-  me = now; $('accountName').textContent = me?.signedIn ? (me.name ?? t('Your account')) + (me.todo ? ` (${me.todo})` : '') : t('Sign in');
+  me = now;
   const signed = !!me?.signedIn, news = me?.signedIn ? me.news ?? 0 : 0;
-  if (now) try { if (signed) localStorage.setItem(SIGNED, '1'); else localStorage.removeItem(SIGNED); } catch { /* storage blocked: asked when the menu is opened */ }
-  // the start page's: a letter when signed in, with a menu under it
-  const b = $('meBtn'), name = me?.signedIn ? me.name : null; b.hidden = !ACCOUNTS;
-  if (!name) { b.textContent = t('Sign in'); b.classList.add('add'); b.removeAttribute('aria-label'); b.title = ''; }
-  else void import('./gallery').then((g) => { if (me !== now) return; b.innerHTML = g.face(name); b.classList.remove('add'); b.setAttribute('aria-label', name); b.title = name; ($('mePage') as HTMLAnchorElement).href = g.mayorLink(name); });
-  $('meName').textContent = name ?? ''; $('meCities').textContent = t('Your cities') + (me?.signedIn && me.todo ? ` (${me.todo})` : '');
-  $('newsBtn').hidden = $('newsStart').hidden = !signed; $('newsCount').textContent = news ? ` (${news})` : '';
-  for (const id of ['menuBtn', 'newsStart']) if (news) $(id).dataset.news = String(news); else delete $(id).dataset.news;
+  if (now) try { if (signed) localStorage.setItem(SIGNED, '1'); else localStorage.removeItem(SIGNED); } catch { /* storage blocked: asked when the button is pressed */ }
+  // a letter when signed in, with a menu under it
+  const btns = mine('btn'), name = me?.signedIn ? me.name : null;
+  for (const b of btns) b.hidden = !ACCOUNTS;
+  if (!name) for (const b of btns) { b.innerHTML = `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 12a5 5 0 1 0 0-10 5 5 0 0 0 0 10zm0-8a3 3 0 1 1 0 6 3 3 0 0 1 0-6zm0 10c-4.4 0-9 2.2-9 6v2h18v-2c0-3.8-4.6-6-9-6zm-7 6c.2-1.9 3.5-4 7-4s6.8 2.1 7 4z"/></svg><span>${esc(t('Sign in'))}</span>`; b.classList.add('add'); b.removeAttribute('aria-label'); b.title = ''; }
+  else void import('./gallery').then((g) => {
+    if (me !== now) return;
+    for (const b of btns) { b.innerHTML = g.face(name); b.classList.remove('add'); b.setAttribute('aria-label', name); b.title = name; }
+    for (const a of mine<HTMLAnchorElement>('page')) a.href = g.mayorLink(name);
+  });
+  const say = (part: string, text: string) => { for (const x of mine(part)) x.textContent = text; };
+  say('name', name ?? ''); say('cities', t('Your cities') + (me?.signedIn && me.todo ? ` (${me.todo})` : '')); say('news', t('Notifications') + (news ? ` (${news})` : ''));
+  $('newsStart').hidden = !signed;
+  for (const b of [btns[1], $('newsStart')]) if (news) b.dataset.news = String(news); else delete b.dataset.news;
 };
+/** whose cities are shown. It may change in another tab */
+const who = (m: Me | null) => (m?.signedIn ? m.name : null);
 function askMe(every = 60_000) {
   if (!ACCOUNTS || (meAsked && Date.now() - meAsked < every)) return;
   meAsked = Date.now();
-  accountUi().then((m) => m.whoAmI()).then((now) => { const news = !me && now.signedIn; accountLabel(now); if (news && !$('welcome').hidden) void renderMine(); }).catch(() => { meAsked = 0; accountLabel(me); });
+  accountUi().then((m) => m.whoAmI()).then((now) => { const other = who(now) !== who(me); accountLabel(now); if (other) void renderMine(); }).catch(() => { meAsked = 0; accountLabel(me); });
 }
 if (signedHere()) askMe(); else accountLabel(null);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && signedHere()) askMe(300_000); });
-$('newsBtn').onclick = $('newsStart').onclick = () => {
-  closeDrawer();
+for (const b of [...mine('news'), $('newsStart')]) b.onclick = () => {
   void shareUi().then((m) => m.openNews({
     apart: !GUARDED && !!state.city, seen: () => { if (me?.signedIn) accountLabel({ ...me, news: 0 }); },
     open: (id, comment) => {
@@ -628,19 +648,19 @@ $('newsBtn').onclick = $('newsStart').onclick = () => {
     },
   }));
 };
-function showAccount() {
-  if (!ACCOUNTS) return;
-  // someone else's city, or the sample, isn't yours to share
-  $('shareCity').hidden = !state.city || !!shared || new URL(location.href).searchParams.has('sample');
-  accountLabel(me); askMe();
+/** what the button over the map does: share this city, show that it is shared, or copy the link of somebody else's. The sample isn't anyone's to share */
+function shareLabel() {
+  const b = $('shareCity'), own = shared ? cities?.own() === shared.city.id : !!state.city && !!sharedOf(state.city.meta.name);
+  b.hidden = !ACCOUNTS || !state.city || new URL(location.href).searchParams.has('sample');
+  b.classList.toggle('primary', !own && !shared);
+  b.querySelector('span')!.textContent = b.title = own ? t('Shared by you') : shared ? t('Copy link') : t('Share');
 }
-$('accountSection').hidden = !ACCOUNTS;
-$('accountBtn').onclick = () => {
+$('galleryChip').hidden = !ACCOUNTS;
+function openMe() {
   // an account belongs to the main address: Google sends people back there only. A new tab keeps the open city
   if (OLD_ADDRESS) { window.open(HOME, '_blank', 'noopener'); return; }
-  closeDrawer();
   void accountUi().then((m) => m.openAccount(accountChanged));
-};
+}
 // in the menu, and in the corner of the map
 document.addEventListener('click', (e) => {
   if (!shared || !(e.target as HTMLElement).closest(`#cityInfo [data-report], .maplibregl-ctrl-attrib [href="${REPORT}"]`)) return;
@@ -650,7 +670,7 @@ document.addEventListener('click', (e) => {
 /** the reader's own city, in the dialog that also lists the others */
 const manage = (c: SharedCity) => void Promise.all([shareUi(), accountUi()]).then(([s, a]) => s.openMine(() => void a.whoAmI().then(accountChanged, () => {}), c.id));
 /** the account dialogs were used: someone may have signed in, or deleted a comment there */
-const accountChanged = (now: Me) => { accountLabel(now); talks?.again(); if (!$('welcome').hidden) void renderMine(); };
+const accountChanged = (now: Me) => { accountLabel(now); talks?.again(); void renderMine(); };
 /** the places that comments name, on the map as long as the panel beside it is open */
 let pins: maplibregl.Marker[] = [];
 function setPins(list: import('./talk').Pin[]) {
@@ -689,7 +709,7 @@ async function talkUi() {
     report: (c) => void shareUi().then((m) => m.openReport(c)),
     counted: (id, likes, comments, own) => {
       const was = cities?.own(); cities?.counted(id, likes, comments, own);
-      if (state.city && was !== cities?.own()) renderDrawer(state.city);
+      if (state.city && was !== cities?.own()) { renderDrawer(state.city); shareLabel(); }
     },
     resized: () => citySheet.refresh(), bring, signed: () => { if (!me) askMe(); },
     wanted: () => { const u = new URL(location.href), c = +(u.searchParams.get('comment') ?? 0); if (c) { u.searchParams.delete('comment'); history.replaceState(null, '', u); } return c; },
@@ -764,15 +784,13 @@ if (GUARDED) window.addEventListener('popstate', () => {
   // "/" with a shared city open: that was the start page
   if (!here && (shared || atGallery() || !state.city)) openStart(atGallery() ? galleryTop : 0); else closeStart();
 });
-$('galleryChip').onclick = () => { if (!$('cityPanel').hidden) closeCity(); else if (shared) cities?.about(shared.city, false, 'half'); };
-if (!$('welcome').hidden) startPage();
-$('galleryBtn').onclick = async () => {
-  closeDrawer();
-  if (GUARDED) return shared ? cities?.browse() : goGallery();
-  const n = await showGallery().catch(() => null);
-  if (!n) return toast(n === 0 ? t('Nobody has put a city here yet. When you share yours, you can be the first.') : t('Couldn\'t reach the server. Check your connection and try again.'));
-  openStart(); $('gallery').scrollIntoView();
+$('galleryChip').onclick = () => {
+  const open = !$('cityPanel').hidden;
+  if (open && $('cityPanelBody').querySelector('.g-list')) closeCity();
+  else if (shared && !open) cities?.about(shared.city, false, 'half'); // its panel was closed: back to what is said there
+  else void galleryUi().then((g) => g.browse());
 };
+if (!$('welcome').hidden) startPage();
 /** the map as it is on screen, cut to a size. What lies beside the city is left out */
 const picture = (w: number, h: number) => new Promise<Blob | null>((done) => {
   // as for the PNG: the pixels can be read only inside the render event
@@ -791,7 +809,11 @@ const picture = (w: number, h: number) => new Promise<Blob | null>((done) => {
 });
 $('shareCity').onclick = () => {
   if (OLD_ADDRESS) { window.open(HOME, '_blank', 'noopener'); return; }
-  closeDrawer();
+  if (shared) {
+    if (cities?.own() === shared.city.id) manage(shared.city);
+    else { const at = `${location.origin}/c/${shared.city.id}`; void navigator.clipboard.writeText(at).then(() => toast(t('Link copied')), () => toast(at)); }
+    return;
+  }
   const city = state.city!;
   void shareUi().then((m) => m.openShare({
     city: city.meta.name, hasSave: sim.hasSave(), buildings: city.meta.stats.buildings ?? null, population: sim.population(), changed: accountLabel,
@@ -803,7 +825,7 @@ $('shareCity').onclick = () => {
       if (!b) throw new Error('could not pack');
       return b;
     },
-    picture: () => picture(1200, 630),
+    picture: () => picture(1200, 630), made: () => void renderMine(),
   }));
 };
 $('menuBtn').onclick = openDrawer; $('drawerClose').onclick = closeDrawer; $('scrim').onclick = closeDrawer;
@@ -1599,12 +1621,12 @@ worker.postMessage({ type: 'lang', lang: getLang() });
 onLang(() => {
   worker.postMessage({ type: 'lang', lang: getLang() });
   applyStatic(); renderLangSwitches(); renderUnitSwitches(); applyStyle();
-  if (state.city) { renderDrawer(state.city); cityTexts(state.city); credit(state.city); }
+  if (state.city) { renderDrawer(state.city); cityTexts(state.city); credit(state.city); shareLabel(); }
   cities?.relang(); cityRefresh?.();
   if (!$('panel').hidden) { if (panelRefresh) panelRefresh(); else closePanel(); }
   dir.relang(); nav.relang(); sim.relang(); measure.refresh(); pricingEd.refresh(); schem.relang(); discoveries.refresh(); closure.refresh();
   if (!$('welcome').hidden) { if (steamMaps.length) showSteamMaps(); else loadLocalList(); void renderMine(); }
-  if (me) accountLabel(me);
+  accountLabel(me);
 });
 renderLangSwitches();
 

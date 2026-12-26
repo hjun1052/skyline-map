@@ -64,13 +64,27 @@ svg { fill: currentColor; }
 .result mark { background: none; color: inherit; font-weight: 700; }
 .result-empty { padding: 14px 20px; color: var(--muted); font-size: 14px; }
 
-#chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 4px; }
+#chips { display: flex; gap: 8px; min-width: 0; overflow-x: auto; scrollbar-width: none; padding: 4px; }
 #chips::-webkit-scrollbar { display: none; }
 /* a chip or tab row being dragged sideways with the mouse (src/hscroll.ts) */
 .row-dragging { cursor: grabbing; user-select: none; }
 .chip { height: 32px; padding: 0 14px 0 10px; border-radius: 16px; background: var(--bg); box-shadow: var(--shadow); display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; font-weight: 500; white-space: nowrap; color: var(--fg); transition: background .15s, color .15s; }
 .chip svg { width: 18px; height: 18px; color: var(--muted); }
 .chip:hover { background: var(--hover); }
+.chip.primary, .chip.primary:hover { background: var(--accent); color: var(--bg); }
+.chip.primary svg { color: inherit; }
+/* what has to do with other people: at the right, above its panel */
+#mapTools { display: flex; align-items: center; gap: 8px; margin-left: auto; flex: none; }
+#topbar { --s-ink: var(--fg); --s-muted: var(--muted); --s-line: transparent; }
+#mapTools .start-round { min-width: 38px; height: 38px; background: var(--bg); box-shadow: var(--shadow); }
+#mapTools .start-round.add { height: 32px; padding: 0 14px; font-size: 13.5px; font-weight: 500; }
+#topbar .start-menu { background: var(--bg); }
+#topbar .start-menu .menu-item:hover { background: var(--hover); }
+@media (max-width: 1240px) {
+  .searchbox { width: 300px; }
+  #mapTools .chip:not(.primary) { padding: 0 9px; border-radius: 50%; height: 36px; }
+  #mapTools .chip:not(.primary) span { position: absolute; clip-path: inset(50%); } /* still read out */
+}
 .chip.on, .chip[aria-expanded='true'], body:has(#discover:not([hidden])) #discoverBtn, body:has(#cityPanel:not([hidden])) #galleryChip { background: var(--accent-soft); color: var(--accent); }
 .chip.on svg, .chip[aria-expanded='true'] svg, body:has(#discover:not([hidden])) #discoverBtn svg, body:has(#cityPanel:not([hidden])) #galleryChip svg { color: var(--accent); }
 
@@ -214,6 +228,7 @@ body.sat-on #tiltPop [data-view='boxes'] { display: none; }
 .start-round.add { display: flex; align-items: center; gap: 6px; padding: 0 16px; border: 1px solid var(--s-line); background: #fff; }
 .start-round.add > svg { width: 18px; height: 18px; margin-left: -4px; }
 .start-round .face { width: 34px; height: 34px; font-size: 16px; }
+.me-at .start-round > svg, .start-tools [data-me=news] { display: none; } /* the start page has a bell */
 .start-menu-at { position: relative; }
 .start-menu { position: absolute; right: 0; top: 48px; width: 300px; max-width: calc(100vw - 24px); box-sizing: border-box; padding: 6px 0; background: #fff; color: var(--s-ink); animation: slide .15s; }
 .start-menu .menu-item { box-sizing: border-box; min-height: 44px; padding: 10px 18px; gap: 14px; color: inherit; text-decoration: none; }
@@ -419,8 +434,8 @@ body.street-on .t-pin { display: none; }
   .start-top .g-find { order: 1; flex: 1 0 100%; max-width: none; }
   .start-back span { display: none; }
   .start-back { width: 40px; height: 40px; padding: 0; justify-content: center; margin-right: auto; }
-  .start-menu-at { position: static; }
-  .start-menu { right: 16px; top: 56px; }
+  .start .start-menu-at { position: static; }
+  .start .start-menu { right: 16px; top: 56px; }
   .start-banner { grid-template-columns: minmax(0, 1fr); gap: 22px; width: calc(100% - 32px); margin-top: 4px; padding: 24px 20px; }
   .start-title { font-size: 25px; padding-right: 28px; }
   .start-shot { display: none; }
@@ -993,7 +1008,10 @@ button.arr-row:hover { background: var(--hover); }
   :root { --safe-top: env(safe-area-inset-top, 0px); --safe-bottom: env(safe-area-inset-bottom, 0px); }
   #topbar { top: calc(10px + var(--safe-top)); left: 10px; right: 10px; gap: 8px; }
   .searchbox { height: 50px; border-radius: 25px; }
-  .searchbox .divider, #dirBtn { display: none; }
+  .searchbox .divider, #dirBtn, #mapTools { display: none; }
+  .searchbox .start-round.add { padding: 0; border: 0; background: none; justify-content: center; color: var(--muted); }
+  .searchbox .start-round.add > svg { display: block; width: 22px; height: 22px; margin: 0; }
+  .searchbox .start-round.add span { position: absolute; clip-path: inset(50%); } /* still read out */
   #chips { margin: 0 -10px; padding: 2px 10px 6px; }
   .chip { height: 34px; border-radius: 17px; }
 
