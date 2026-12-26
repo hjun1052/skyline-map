@@ -1432,6 +1432,8 @@ export const RU: Record<string, string> = {
   "Uploads the map: roads, buildings, lines, terrain, and the names you gave them. You can delete it at any time.": "Загружается карта: дороги, здания, линии, рельеф и данные вами названия. Удалить её можно в любой момент.",
   "Everyone can see it: shared cities are on the start page, with your nickname.": "Город увидят все: опубликованные города показаны на стартовой странице вместе с вашим ником.",
   "Add a place": "Добавить место",
+  "There are several places called “{name}”. Which one is it?": "Мест с названием «{name}» несколько. Какое из них?",
+  "“{name}” isn't a place on this map. Press “Add a place” to show where it is, or “Post” again to post it without a pin.": "Места «{name}» на этой карте нет. Нажмите «Добавить место», чтобы показать, где оно, или ещё раз «Отправить», чтобы отправить без метки.",
   "A comment can name ten places at most.": "В комментарии можно указать не больше десяти мест.",
   "The comment is too long for another place.": "Комментарий слишком длинный, ещё одно место не поместится.",
   "Choose a place on the map": "Выберите место на карте",

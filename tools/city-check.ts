@@ -15,6 +15,7 @@ import { WHOLE } from '../src/street/satellite';
 import { AccountStore, hash, random } from '../worker/account-core';
 import { CITY, CityStore, cityName, newId, newRev } from '../worker/city-core';
 import { TALK, commentText } from '../worker/talk-core';
+import { byHand } from '../src/places';
 import { signedClient } from '../worker/room-core';
 
 const ok = (c: unknown, what: string) => { if (!c) { console.error(`✗ ${what}`); process.exitCode = 1; } };
@@ -269,6 +270,9 @@ const sqlOf = (db: DatabaseSync) => (q: string, ...v: (string | number | null)[]
 }
 
 {
+  const hand = (text: string, places: string[] = []) => { const r = byHand(text, places.map((name) => ({ name })), ['Park', 'Park Avenue', 'Fort Charlotte', '서랑역', 'Pin']); return [r.text, r.found.join(), r.lost.join()].join('|'); };
+  ok(hand('📍Fort Charlotte') === '📍Fort Charlotte|Fort Charlotte|' && hand('Go: 📍 park avenue, 📍서랑역에서') === 'Go: 📍Park Avenue, 📍서랑역에서|Park Avenue,서랑역|', 'a place written by hand is found, in any letter case');
+  ok(hand('📍Parking') === '📍Parking||Parking' && hand('📍My house, nice\n📍') === '📍My house, nice\n📍||My house' && hand('📍Pin (2) 📍Park', ['Pin (2)']) === '📍Pin (2) 📍Park|Park|' && hand('no places') === 'no places||', 'and one that isn\'t there is told');
   const flood = 'a' + '\u0301'.repeat(50);
   ok(commentText('👍🏽 1️⃣ ก็ดี') === '👍🏽 1️⃣ ก็ดี'.normalize('NFC') && commentText(flood)!.length <= 6 && commentText('\u200b\u0301') === null && commentText('a\tb\u0000c') === 'a b c' && [...commentText('🏙'.repeat(TALK.text))!].length === TALK.text, 'emoji and other scripts stay, piles of marks and hidden characters don\'t');
   ok(['👨‍👩‍👧 🏳️‍🌈', 'می‌خواهم', 'क्‍ष'].every((x) => commentText(x) === x.normalize('NFC')) && commentText('a \u200d\u200d b\u200c') === 'a  b' && ['\u3164', '\u2800\n\u2800', '\u115f\u200d'].every((x) => commentText(x) === null), 'joiners stay where they join something; what looks empty is empty');

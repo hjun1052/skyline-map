@@ -344,7 +344,8 @@ body.g-opening #loading { padding-right: 396px; } /* in the middle of what the p
 .t-pin:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 body.street-on .t-pin { display: none; }
 .t-say { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
-.t-say:empty { display: none; }
+.t-say:empty, .t-which:empty { display: none; }
+.t-which { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .t-none { margin: 10px 0 0; color: var(--muted); }
 .g-talk ol { list-style: none; margin: 14px 0 0; padding: 0; }
 .g-talk li { padding: 12px 0; border-top: 1px solid var(--line); }

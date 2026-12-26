@@ -603,6 +603,7 @@ async function talkUi() {
       if (state.city && was !== cities?.own()) renderDrawer(state.city);
     },
     resized: () => citySheet.refresh(),
+    known: () => (state.city?.search ?? []).map((s) => { const [x, z] = fromLngLat(...s.center); return { name: s.name.replace(/\s+/g, ' ').trim(), kind: kindOf(s), x, z }; }).filter((s) => s.name),
     pins: setPins,
     go: (p, n) => {
       markPin(n); citySheet.to('peek');
@@ -1238,6 +1239,8 @@ const KIND_ORDER: Record<string, number> = { district: 0, station: 1, park: 2, l
 let results: SearchEntry[] = [];
 let active = -1;
 const searchInput = $('search') as HTMLInputElement;
+/** what something found in search is, in words */
+const kindOf = (s: SearchEntry) => s.kind === 'station' ? t('{mode} station', { mode: modeName(s.sub) }) : s.kind === 'district' ? t('District') : s.kind === 'road' ? t(s.sub) : s.kind === 'line' ? t('{mode} line', { mode: modeName(s.sub) }) : s.kind === 'park' ? (s.sub === 'Generic' ? t('Park') : L(s.sub.toLowerCase()) ?? s.sub.replace(/([a-z])([A-Z])/g, '$1 $2')) : L(s.sub) ?? s.sub;
 function runSearch() {
   const q = searchInput.value.trim().toLowerCase();
   $('searchClear').hidden = !q;
@@ -1263,8 +1266,7 @@ function runSearch() {
   box.innerHTML = results.length ? results.map((s, i) => {
     const line = s.kind === 'line' ? state.city!.meta.lines.find((l) => l.name === s.name) : null;
     const icon = s.kind === 'station' ? `<img src="${iconDataUrl(s.sub)}" alt="">` : s.kind === 'poi' ? `<img src="${iconDataUrl(s.sub)}" alt="">` : s.kind === 'park' ? `<img src="${iconDataUrl(/Nature/.test(s.sub) ? 'nature' : /Airport/.test(s.sub) ? 'airport' : 'park')}" alt="">` : line ? `<img src="${iconDataUrl(line.type, line.color)}" alt="">` : `<span class="ricon">${s.kind === 'road' ? road : pin}</span>`;
-    const sub = s.kind === 'station' ? t('{mode} station', { mode: modeName(s.sub) }) : s.kind === 'district' ? t('District') : s.kind === 'road' ? t(s.sub) : s.kind === 'line' ? t('{mode} line', { mode: modeName(s.sub) }) : s.kind === 'park' ? (s.sub === 'Generic' ? t('Park') : L(s.sub.toLowerCase()) ?? s.sub.replace(/([a-z])([A-Z])/g, '$1 $2')) : L(s.sub) ?? s.sub;
-    return `<div class="result${i === active ? ' active' : ''}" data-i="${i}" role="option">${icon}<div style="min-width:0"><div class="rname">${hl(s.name)}</div><div class="rsub">${esc(sub)}</div></div></div>`;
+    return `<div class="result${i === active ? ' active' : ''}" data-i="${i}" role="option">${icon}<div style="min-width:0"><div class="rname">${hl(s.name)}</div><div class="rsub">${esc(kindOf(s))}</div></div></div>`;
   }).join('') : `<div class="result-empty">${esc(t('No results for “{q}”', { q: searchInput.value }))}</div>`;
   $('searchbox').classList.add('open');
 }
