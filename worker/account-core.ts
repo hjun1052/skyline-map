@@ -6,6 +6,8 @@ import { b64 } from './room-core';
 
 export const GOOGLE = { auth: 'https://accounts.google.com/o/oauth2/v2/auth', keys: 'https://www.googleapis.com/oauth2/v3/certs' };
 export const SESSION_MS = 90 * 86400_000;
+/** how long the desktop app has to come for its session */
+export const PICK_MS = 2 * 60_000;
 /** devices signed in to one account at a time; the oldest is signed out first */
 export const SESSIONS = 10;
 
@@ -15,8 +17,8 @@ export const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 /** what is stored or sent instead of a secret: its hash, made for one purpose only */
 export const hash = async (purpose: string, secret: string) => b64(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${purpose}:${secret}`)));
 
-export function cookie(header: string | null, name: string): string {
-  for (const c of (header ?? '').split(';')) { const i = c.indexOf('='); if (c.slice(0, i).trim() === name) { const v = c.slice(i + 1).trim(); return TOKEN_RE.test(v) ? v : ''; } }
+export function cookie(header: string | null, name: string, like = TOKEN_RE): string {
+  for (const c of (header ?? '').split(';')) { const i = c.indexOf('='); if (c.slice(0, i).trim() === name) { const v = c.slice(i + 1).trim(); return like.test(v) ? v : ''; } }
   return '';
 }
 
@@ -94,13 +96,17 @@ export class AccountStore {
     sql('CREATE INDEX IF NOT EXISTS session_account ON session (account, expires)');
     sql('CREATE INDEX IF NOT EXISTS session_expires ON session (expires)');
   }
-  /** the account of this Google user (made on the first visit), with a new session */
-  signIn(google: string, session: string, now: number) {
+  /** the account of this Google user (made on the first visit), with a new session, or with what `pick` turns into one */
+  signIn(google: string, session: string, now: number, lasts = SESSION_MS) {
     this.sql('DELETE FROM session WHERE expires <= ?', now);
     let id = this.sql('SELECT id FROM account WHERE google = ?', google)[0]?.id as string | undefined;
     if (!id) { id = crypto.randomUUID(); this.sql('INSERT INTO account (id, google, created) VALUES (?, ?, ?)', id, google, now); }
-    this.sql('INSERT INTO session (hash, account, expires) VALUES (?, ?, ?)', session, id, now + SESSION_MS);
-    this.sql('DELETE FROM session WHERE account = ? AND hash NOT IN (SELECT hash FROM session WHERE account = ? ORDER BY expires DESC, rowid DESC LIMIT ?)', id, id, SESSIONS);
+    this.sql('INSERT INTO session (hash, account, expires) VALUES (?, ?, ?)', session, id, now + lasts);
+    this.sql('DELETE FROM session WHERE account = ? AND hash NOT IN (SELECT hash FROM session WHERE account = ? ORDER BY rowid DESC LIMIT ?)', id, id, SESSIONS);
+  }
+  /** the desktop app comes for its session: once, and not late */
+  pick(code: string, session: string, now: number): boolean {
+    return !!this.sql('UPDATE session SET hash = ?, expires = ? WHERE hash = ? AND expires > ? RETURNING 1', session, now + SESSION_MS, code, now).length;
   }
   who(session: string, now: number): { id: string; name: string | null } | null {
     const r = this.sql('SELECT account.id, account.name FROM session JOIN account ON account.id = session.account WHERE session.hash = ? AND session.expires > ?', session, now)[0];

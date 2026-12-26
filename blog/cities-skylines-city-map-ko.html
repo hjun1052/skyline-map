@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>시티즈: 스카이라인 도시를 지도로 보는 방법</title>
+  <meta name="description" content="시티즈: 스카이라인에서 만든 도시를 구글 지도처럼 보는 방법. CSLMapView 모드로 내보낸 파일을 브라우저에서 열면 길 찾기, 노선도, 위성 지도까지 무료로 볼 수 있습니다." />
+  <link rel="canonical" href="https://skylinemap.app/blog/cities-skylines-city-map-ko" />
+  <link rel="alternate" hreflang="ko" href="https://skylinemap.app/blog/cities-skylines-city-map-ko" />
+  <link rel="alternate" hreflang="en" href="https://skylinemap.app/blog/cities-skylines-city-map" />
+  <link rel="alternate" hreflang="x-default" href="https://skylinemap.app/blog/cities-skylines-city-map" />
+  <meta name="theme-color" content="#1a73e8" />
+  <meta name="color-scheme" content="light" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="alternate" type="application/rss+xml" title="Skyline Map blog" href="/blog/feed.xml" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="Skyline Map" />
+  <meta property="og:title" content="시티즈: 스카이라인 도시를 지도로 보는 방법" />
+  <meta property="og:description" content="시티즈: 스카이라인에서 만든 도시를 구글 지도처럼 보는 방법. CSLMapView 모드로 내보낸 파일을 브라우저에서 열면 길 찾기, 노선도, 위성 지도까지 무료로 볼 수 있습니다." />
+  <meta property="og:url" content="https://skylinemap.app/blog/cities-skylines-city-map-ko" />
+  <meta property="og:image" content="https://skylinemap.app/showcase/d-korean-2400.webp" />
+  <meta property="og:locale" content="ko_KR" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="시티즈: 스카이라인 도시를 지도로 보는 방법" />
+  <meta name="twitter:description" content="시티즈: 스카이라인에서 만든 도시를 구글 지도처럼 보는 방법. CSLMapView 모드로 내보낸 파일을 브라우저에서 열면 길 찾기, 노선도, 위성 지도까지 무료로 볼 수 있습니다." />
+  <meta name="twitter:image" content="https://skylinemap.app/showcase/d-korean-2400.webp" />
+  <script type="application/ld+json">[{"@context": "https://schema.org", "@type": "BlogPosting", "@id": "https://skylinemap.app/blog/cities-skylines-city-map-ko#post", "mainEntityOfPage": "https://skylinemap.app/blog/cities-skylines-city-map-ko", "headline": "시티즈: 스카이라인 도시를 지도로 보는 방법", "description": "시티즈: 스카이라인에서 만든 도시를 구글 지도처럼 보는 방법. CSLMapView 모드로 내보낸 파일을 브라우저에서 열면 길 찾기, 노선도, 위성 지도까지 무료로 볼 수 있습니다.", "image": "https://skylinemap.app/showcase/d-korean-2400.webp", "datePublished": "2026-12-26", "dateModified": "2026-12-26", "inLanguage": "ko", "author": {"@type": "Organization", "name": "Skyline Map", "url": "https://skylinemap.app/", "logo": {"@type": "ImageObject", "url": "https://skylinemap.app/icon-512.png"}}, "publisher": {"@type": "Organization", "name": "Skyline Map", "url": "https://skylinemap.app/", "logo": {"@type": "ImageObject", "url": "https://skylinemap.app/icon-512.png"}}, "about": {"@type": "VideoGame", "name": "Cities: Skylines"}, "isPartOf": {"@type": "Blog", "@id": "https://skylinemap.app/blog/#blog", "name": "Skyline Map blog", "url": "https://skylinemap.app/blog/"}}, {"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Skyline Map", "item": "https://skylinemap.app/"}, {"@type": "ListItem", "position": 2, "name": "블로그", "item": "https://skylinemap.app/blog/"}, {"@type": "ListItem", "position": 3, "name": "내 도시를 지도로 보기", "item": "https://skylinemap.app/blog/cities-skylines-city-map-ko"}]}]</script>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%231a73e8' d='M16 2C10.5 2 6 6.4 6 11.9 6 19.3 16 30 16 30s10-10.7 10-18.1C26 6.4 21.5 2 16 2z'/%3E%3Ccircle cx='16' cy='12' r='4' fill='white'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Chivo+Mono:wght@500;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/src/showcase/showcase.css" />
+  <link rel="stylesheet" href="/src/blog/blog.css" />
+  <script type="module" src="/src/consent.ts"></script>
+</head>
+<body>
+  <a class="skip" href="#main">본문으로 건너뛰기</a>
+  <header class="top blog-top">
+    <div class="top-in">
+      <a class="mark" href="/"><span class="mark-pin" aria-hidden="true"></span>Skyline Map</a>
+      <nav aria-label="Site"><a href="/blog/">블로그</a><a href="/showcase">둘러보기</a></nav>
+      <a class="btn btn-primary btn-sm" href="/">내 도시 열기</a>
+    </div>
+  </header>
+
+  <main id="main" class="container post">
+    <article>
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="/blog/">블로그</a> / 내 도시를 지도로 보기</nav>
+      <h1>시티즈: 스카이라인 도시를 지도로 보는 방법</h1>
+      <p class="lead">게임 화면으로는 도시를 한 번에 한 구석씩만 볼 수 있습니다. 모드 하나와 브라우저만 있으면 도로, 건물, 노선이 다 나오는 진짜 지도로 볼 수 있습니다.</p>
+      <p class="meta"><time datetime="2026-12-26">2026년 12월 26일</time> / <a href="/blog/cities-skylines-city-map" hreflang="en" lang="en">Read this guide in English</a></p>
+      <div class="answer"><h2>짧은 답</h2><p>CSLMapView 모드에서 &quot;내보내기(Export)&quot;를 누르고, 생긴 .cslmap 파일을 skylinemap.app에 끌어다 놓으면 됩니다. 무료이고 윈도우, 맥, 리눅스에서 다 됩니다. 도시를 공유하지 않는 한 파일은 업로드되지 않습니다.</p></div>
+      <div class="prose">
+        <figure class="frame">
+          <img data-shot="d-korean" data-sizes="(min-width: 50rem) 720px, 100vw" alt="한국어로 연 스카이라인 지도: 시티즈 스카이라인 도시의 도로, 지하철 노선, 역 이름" />
+          <figcaption>한국어 화면. 게임에서 붙인 이름이 그대로 나옵니다.</figcaption>
+        </figure>
+
+        <h2>준비물</h2>
+        <ul>
+          <li><b>시티즈: 스카이라인 1편.</b> 2편은 지원하지 않습니다.</li>
+          <li><b>CSLMapView 모드.</b> <a target="_blank" rel="noopener" href="https://steamcommunity.com/sharedfiles/filedetails/?id=845665815">스팀 창작마당</a>에서 구독합니다.</li>
+          <li><b>요즘 브라우저.</b> 크롬, 엣지, 파이어폭스, 사파리 중 아무거나 됩니다.</li>
+        </ul>
+
+        <h2>1. 게임에서 내보내기</h2>
+        <ol>
+          <li>창작마당에서 CSLMapView를 구독하고, 게임의 콘텐츠 매니저에서 켭니다.</li>
+          <li>도시를 불러옵니다.</li>
+          <li>모드 옵션을 열고 <b>내보내기(Export)</b>를 누릅니다.</li>
+        </ol>
+        <p>모드 설정에서 저장할 때마다 내보내도록 켜 두면 늘 최신 파일이 생깁니다.</p>
+
+        <h2>2. 파일 찾기</h2>
+        <p>파일은 게임 설치 폴더 안의 <code>CSLMapView</code> 폴더에 있습니다.</p>
+        <ul>
+          <li>윈도우: <code>C:\Program Files (x86)\Steam\steamapps\common\Cities_Skylines\CSLMapView</code></li>
+          <li>맥: <code>~/Library/Application Support/Steam/steamapps/common/Cities_Skylines/CSLMapView</code></li>
+          <li>리눅스: <code>~/.local/share/Steam/steamapps/common/Cities_Skylines/CSLMapView</code></li>
+        </ul>
+        <p>게임을 다른 드라이브에 깔았다면 스팀 라이브러리에서 게임을 오른쪽 클릭하고 <b>관리</b>, <b>로컬 파일 보기</b>를 누르면 설치 폴더가 열립니다.</p>
+
+        <h2>3. 지도로 열기</h2>
+        <p><a target="_blank" rel="noopener" href="/">skylinemap.app</a>에 파일을 끌어다 놓습니다. 큰 도시는 몇 초 걸립니다. 화면은 브라우저 언어에 맞춰 한국어로 나옵니다.</p>
+
+        <h2>지도로 할 수 있는 것</h2>
+        <ul>
+          <li><b>길 찾기:</b> 자동차, 대중교통, 자전거, 도보 경로를 도시의 실제 도로와 노선으로 찾습니다.</li>
+          <li><b>노선도:</b> 지하철, 철도, 트램, 페리, 버스 노선을 지하철 노선도처럼 자동으로 그립니다.</li>
+          <li><b>도달 범위:</b> 한 지점에서 15~60분 안에 갈 수 있는 곳을 보여 줍니다.</li>
+          <li><b>타임랩스:</b> 예전에 내보낸 파일로 도시가 자란 과정을 봅니다.</li>
+          <li><b>교통량과 도시 통계:</b> 세이브 파일(<code>.crp</code>)을 더하면 교통량, 노선 이용객, 땅값, 이동 중인 시민까지 볼 수 있습니다.</li>
+          <li><b>위성 지도와 스트리트 뷰:</b> 내 컴퓨터에 있는 게임의 모델로 그립니다. 게임이 설치된 컴퓨터에서 됩니다.</li>
+          <li><b>공유:</b> 링크를 보내면 게임도 계정도 없는 사람이 브라우저로 내 도시를 봅니다.</li>
+        </ul>
+        <figure class="frame">
+          <img data-shot="d-satellite" data-sizes="(min-width: 50rem) 720px, 100vw" alt="시티즈: 스카이라인 도시의 위성 지도. 경기장, 고층 건물, 지하철 노선, 강이 보인다" />
+          <figcaption>위성 지도. 세이브에 있는 건물, 나무, 차량을 그대로 그립니다.</figcaption>
+        </figure>
+
+        <h2>자주 묻는 질문</h2>
+        <h3>맥에서도 되나요?</h3>
+        <p>됩니다. CSLMapView에 들어 있는 뷰어(CSLMapView.exe)는 윈도우에서만 돌아가지만, 내보낸 파일은 맥 브라우저에서도 열립니다.</p>
+        <h3>파일이 업로드되나요?</h3>
+        <p>아니요. 브라우저가 내 컴퓨터에서 읽습니다. 로그인해서 직접 공유한 도시만 업로드됩니다.</p>
+        <h3>시티즈: 스카이라인 2도 되나요?</h3>
+        <p>안 됩니다. 1편의 내보내기 파일만 읽습니다.</p>
+        <h3>돈을 내야 하나요?</h3>
+        <p>아니요. 무료이고 <a target="_blank" rel="noopener" href="https://github.com/hjun1052/skyline-map">소스 코드도 공개</a>되어 있습니다.</p>
+      </div>
+    </article>
+    <aside class="cta" aria-labelledby="cta-h">
+      <h2 id="cta-h">내 도시를 지도로 열어 보세요.</h2>
+      <p>브라우저에서 무료로 씁니다. 파일은 내 컴퓨터에서 읽고, 도시를 공유하지 않는 한 업로드하지 않습니다.</p>
+      <a class="btn btn-primary" href="/" target="_blank" rel="noopener">내 도시 열기</a>
+    </aside>
+    <aside class="related" aria-labelledby="rel-h">
+      <h2 id="rel-h">다른 가이드 (영어)</h2>
+      <ul class="related-list">
+        <li><a class="card" href="/blog/where-cslmapview-saves-files">
+          <img data-shot="e-welcome" data-sizes="(min-width: 50rem) 360px, 100vw" alt="" />
+          <div class="card-body"><h3>Where CSLMapView saves your .cslmap files (Windows, macOS, Linux)</h3><p>The folder CSLMapView exports to on Windows, macOS and Linux, how the files are named, and the fastest way to open that folder from a file picker.</p></div>
+        </a></li><li><a class="card" href="/blog/cities-skylines-transit-map">
+          <img data-shot="d-schem" data-sizes="(min-width: 50rem) 360px, 100vw" alt="" />
+          <div class="card-body"><h3>Make a metro-style transit map of your Cities: Skylines city</h3><p>Generate a schematic transit map of your Cities: Skylines metro, train, tram, ferry and bus lines automatically, in the style of the London and Seoul maps, from a CSLMapView export.</p></div>
+        </a></li>
+      </ul>
+    </aside>
+  </main>
+  <footer class="foot">
+    <div class="container foot-in">
+      <a class="mark" href="/"><span class="mark-pin" aria-hidden="true"></span>Skyline Map</a>
+      <p>A free map viewer for Cities: Skylines CSLMapView exports. Screenshots are the live app; place names in them are shown in English.</p>
+      <nav aria-label="Footer"><a href="/">Open the app</a><a href="/blog/">Blog</a><a href="/showcase">Tour</a><a href="/privacy">Privacy</a><a href="https://github.com/hjun1052/skyline-map">GitHub</a></nav>
+    </div>
+  </footer>
+</body>
+</html>

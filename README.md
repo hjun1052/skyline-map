@@ -68,7 +68,7 @@ The dev server also lists the exports in your CSLMapView folder on the start scr
 Street view puts you on a street of your city, with the buildings, roads, trees and props of the game. The models are read from the Cities: Skylines and Workshop files on your computer, by your browser, and never leave it. Skyline Map neither contains nor uploads any of them.
 
 1. Open a `.cslmap` export and add the save it was made from (**City data**).
-2. Click the person button at the right edge. The first time it asks for your game: drop Steam's `steamapps` folder on the page. To find it, right-click Cities: Skylines in Steam, choose **Manage → Browse local files** and go up two folders. The game's own folder and Steam's `workshop` folder, dropped one after the other, work as well. On a Mac, drop `~/Library/Application Support` instead: your exports, saves and the game are all in it, and each map then finds its own save.
+2. Click the person button at the right edge. The first time it asks for your game: drop Steam's `steamapps` folder on the page. To find it, right-click Cities: Skylines in Steam, choose **Manage → Browse local files** and go up three folders. The game's own folder and Steam's `workshop` folder, dropped one after the other, work as well. On a Mac, drop `~/Library/Application Support` instead: your exports, saves and the game are all in it, and each map then finds its own save.
 
 What your city needs of the game is kept in your browser (1.3 GB for a city full of Workshop items), so the next visit needs no folder. The start screen says how much it is and can remove it. You are only asked again when the city has something new in it.
 3. Click a street on the map.
@@ -85,7 +85,7 @@ The city stands as it was when the game was saved. There are no vehicles or peop
 
 ### Desktop app (trial)
 
-`desktop/` is a small app for Windows and macOS with the site in its window. It finds the game by itself, so your exported cities, their saves and the game's models are there when it opens; a new export shows up on its own; and it works without the internet. Signing in works in the browser only for now. It isn't released yet. To try it from the source:
+`desktop/` is a small app for Windows and macOS with the site in its window. It finds the game by itself, so your exported cities, their saves and the game's models are there when it opens; a new export shows up on its own; and it works without the internet. To sign in it opens your browser. It isn't released yet. To try it from the source:
 
 ```
 npm ci && npm run build

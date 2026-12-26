@@ -1,8 +1,10 @@
 # -*- coding: utf-8 -*- (said outright: Python 3.9 misreads a long Korean line without it)
 """Writes blog/*.html, public/blog/feed.xml and public/sitemap.xml from tools/blog/posts.py. Run: python3 tools/blog/gen.py"""
 import json, html, os, sys
+from datetime import date, datetime, timezone
+from email.utils import format_datetime
 sys.path.insert(0, os.path.dirname(__file__))
-from posts import POSTS, DATE, DATE_H
+from posts import POSTS, DATE, NEW
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..') + '/'
 SITE = 'https://skylinemap.app'
@@ -15,15 +17,31 @@ def img_url(shot):
     return f"{SITE}/showcase/{shot}-{MAN[shot]['widths'][-1]}.webp"
 
 
-def head(title, desc, url, image, ld, og_type='article'):
+# the words around a post, by its language
+WORDS = {
+    'en': dict(skip='Skip to content', blog='Blog', tour='Tour', open='Open your export', quick='Quick answer', updated='updated', cta='Open your city as a map.', locale='en_US',
+               note='Free, in your browser. Your file is read on your computer. Nothing is uploaded unless you share your city.', more='More guides', other='이 글을 한국어로 읽기'),
+    'ko': dict(skip='본문으로 건너뛰기', blog='블로그', tour='둘러보기', open='내 도시 열기', quick='짧은 답', updated='수정', cta='내 도시를 지도로 열어 보세요.', locale='ko_KR',
+               note='브라우저에서 무료로 씁니다. 파일은 내 컴퓨터에서 읽고, 도시를 공유하지 않는 한 업로드하지 않습니다.', more='다른 가이드 (영어)', other='Read this guide in English'),
+}
+
+
+def day(iso, lang):
+    d = date.fromisoformat(iso)
+    return f'{d.year}년 {d.month}월 {d.day}일' if lang == 'ko' else f'{d:%B} {d.day}, {d.year}'
+
+
+def head(title, desc, url, image, ld, og_type='article', lang='en', langs=None):
+    w = WORDS[lang]
+    alternates = ''.join(f'\n  <link rel="alternate" hreflang="{l}" href="{u}" />' for l, u in (langs or {}).items())
     return f'''<!doctype html>
-<html lang="en">
+<html lang="{lang}">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>{e(title)}</title>
   <meta name="description" content="{e(desc)}" />
-  <link rel="canonical" href="{url}" />
+  <link rel="canonical" href="{url}" />{alternates}
   <meta name="theme-color" content="#1a73e8" />
   <meta name="color-scheme" content="light" />
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
@@ -35,7 +53,7 @@ def head(title, desc, url, image, ld, og_type='article'):
   <meta property="og:description" content="{e(desc)}" />
   <meta property="og:url" content="{url}" />
   <meta property="og:image" content="{image}" />
-  <meta property="og:locale" content="en_US" />
+  <meta property="og:locale" content="{w['locale']}" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="{e(title)}" />
   <meta name="twitter:description" content="{e(desc)}" />
@@ -50,12 +68,12 @@ def head(title, desc, url, image, ld, og_type='article'):
   <script type="module" src="/src/consent.ts"></script>
 </head>
 <body>
-  <a class="skip" href="#main">Skip to content</a>
+  <a class="skip" href="#main">{w['skip']}</a>
   <header class="top blog-top">
     <div class="top-in">
       <a class="mark" href="/"><span class="mark-pin" aria-hidden="true"></span>Skyline Map</a>
-      <nav aria-label="Site"><a href="/blog/"{' aria-current="page"' if url.endswith('/blog/') else ''}>Blog</a><a href="/showcase">Tour</a></nav>
-      <a class="btn btn-primary btn-sm" href="/">Open your export</a>
+      <nav aria-label="Site"><a href="/blog/"{' aria-current="page"' if url.endswith('/blog/') else ''}>{w['blog']}</a><a href="/showcase">{w['tour']}</a></nav>
+      <a class="btn btn-primary btn-sm" href="/">{w['open']}</a>
     </div>
   </header>
 '''
@@ -76,7 +94,8 @@ PUBLISHER = {"@type": "Organization", "name": "Skyline Map", "url": SITE + "/", 
 
 
 def card(p, tag='h2', sizes='(min-width: 50rem) 300px, 100vw'):
-    return f'''<li><a class="card" href="/blog/{p['slug']}">
+    lang = f' lang="{p["lang"]}"' if 'lang' in p else ''
+    return f'''<li><a class="card" href="/blog/{p['slug']}"{lang}>
           <img data-shot="{p['shot']}" data-sizes="{sizes}" alt="" />
           <div class="card-body"><{tag}>{e(p['title'])}</{tag}><p>{e(p['desc'])}</p></div>
         </a></li>'''
@@ -89,34 +108,40 @@ def new_tab(h):
 
 for i, p in enumerate(POSTS):
     url = f"{SITE}/blog/{p['slug']}"
+    lang = p.get('lang', 'en'); w = WORDS[lang]; first = p.get('date', DATE); last = p.get('updated', first)
+    other = next((o for o in POSTS if o['slug'] == p.get('other')), None)
+    langs = {o.get('lang', 'en'): f"{SITE}/blog/{o['slug']}" for o in (p, other)} if other else {}
+    if langs: langs['x-default'] = langs['en']
     ld = [
         {"@context": "https://schema.org", "@type": "BlogPosting", "@id": url + "#post", "mainEntityOfPage": url, "headline": p['title'],
-         "description": p['desc'], "image": img_url(p['shot']), "datePublished": DATE, "dateModified": DATE, "inLanguage": "en",
+         "description": p['desc'], "image": img_url(p['shot']), "datePublished": first, "dateModified": last, "inLanguage": lang,
          "author": PUBLISHER, "publisher": PUBLISHER, "about": {"@type": "VideoGame", "name": "Cities: Skylines"},
          "isPartOf": {"@type": "Blog", "@id": SITE + "/blog/#blog", "name": "Skyline Map blog", "url": SITE + "/blog/"}},
         {"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [
             {"@type": "ListItem", "position": 1, "name": "Skyline Map", "item": SITE + "/"},
-            {"@type": "ListItem", "position": 2, "name": "Blog", "item": SITE + "/blog/"},
+            {"@type": "ListItem", "position": 2, "name": w['blog'], "item": SITE + "/blog/"},
             {"@type": "ListItem", "position": 3, "name": p['short'], "item": url}]},
     ]
-    related = [POSTS[(i + k) % len(POSTS)] for k in (1, 2)]
-    page = head(p['title'], p['desc'], url, img_url(p['shot']), ld) + f'''
+    english = [q for q in POSTS if q.get('lang', 'en') == 'en' and q is not p and q is not other]
+    related = [english[(i + k) % len(english)] for k in (0, 1)]
+    page = head(p['title'], p['desc'], url, img_url(p['shot']), ld, lang=lang, langs=langs) + f'''
   <main id="main" class="container post">
     <article>
-      <nav class="crumbs" aria-label="Breadcrumb"><a href="/blog/">Blog</a> / {e(p['short'])}</nav>
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="/blog/">{w['blog']}</a> / {e(p['short'])}</nav>
       <h1>{e(p['title'])}</h1>
       <p class="lead">{e(p['lead'])}</p>
-      <p class="meta"><time datetime="{DATE}">{DATE_H}</time></p>
+      <p class="meta"><time datetime="{first}">{day(first, lang)}</time>{f', {w["updated"]} <time datetime="{last}">{day(last, lang)}</time>' if last != first else ''}{f' / <a href="/blog/{other["slug"]}" hreflang="{other.get("lang", "en")}" lang="{other.get("lang", "en")}">{w["other"]}</a>' if other else ''}</p>
+      {f'<div class="answer"><h2>{w["quick"]}</h2><p>{e(p["answer"])}</p></div>' if 'answer' in p else ''}
       <div class="prose">{new_tab(p['body']).rstrip()}
       </div>
     </article>
     <aside class="cta" aria-labelledby="cta-h">
-      <h2 id="cta-h">Open your city as a map.</h2>
-      <p>Free, in your browser. Your file is read on your computer. Nothing is uploaded unless you share your city.</p>
-      <a class="btn btn-primary" href="/" target="_blank" rel="noopener">Open your export</a>
+      <h2 id="cta-h">{w['cta']}</h2>
+      <p>{w['note']}</p>
+      <a class="btn btn-primary" href="/" target="_blank" rel="noopener">{w['open']}</a>
     </aside>
     <aside class="related" aria-labelledby="rel-h">
-      <h2 id="rel-h">More guides</h2>
+      <h2 id="rel-h">{w['more']}</h2>
       <ul class="related-list">
         {''.join(card(r, 'h3', '(min-width: 50rem) 360px, 100vw') for r in related)}
       </ul>
@@ -128,9 +153,9 @@ for i, p in enumerate(POSTS):
 # index
 url = SITE + '/blog/'
 title = 'Skyline Map blog: guides for Cities: Skylines maps'
-desc = 'Guides to mapping your Cities: Skylines city: exporting with CSLMapView, finding your files, transit maps, directions, tolls and fares, and what an export contains.'
+desc = 'Guides to mapping your Cities: Skylines city: exporting it, opening .cslmap files, satellite and street view, transit maps, directions, time-lapses and sharing it with a link.'
 ld = {"@context": "https://schema.org", "@type": "Blog", "@id": url + "#blog", "url": url, "name": "Skyline Map blog", "description": desc, "inLanguage": "en", "publisher": PUBLISHER,
-      "blogPost": [{"@type": "BlogPosting", "headline": p['title'], "url": f"{SITE}/blog/{p['slug']}", "datePublished": DATE, "image": img_url(p['shot'])} for p in POSTS]}
+      "blogPost": [{"@type": "BlogPosting", "headline": p['title'], "url": f"{SITE}/blog/{p['slug']}", "datePublished": p.get('date', DATE), "inLanguage": p.get('lang', 'en'), "image": img_url(p['shot'])} for p in POSTS]}
 page = head(title, desc, url, SITE + '/og-image.jpg', ld, 'website') + f'''
   <main id="main" class="container post">
     <h1>Guides</h1>
@@ -144,7 +169,7 @@ open(ROOT + 'blog/index.html', 'w').write(page)
 
 # RSS feed (public/, copied as-is)
 items = ''.join(f'''
-    <item><title>{e(p['title'])}</title><link>{SITE}/blog/{p['slug']}</link><guid>{SITE}/blog/{p['slug']}</guid><pubDate>Mon, 09 Nov 2026 00:00:00 GMT</pubDate><description>{e(p['desc'])}</description></item>''' for p in POSTS)
+    <item><title>{e(p['title'])}</title><link>{SITE}/blog/{p['slug']}</link><guid>{SITE}/blog/{p['slug']}</guid><pubDate>{format_datetime(datetime.fromisoformat(p.get('date', DATE) + 'T00:00:00+00:00').astimezone(timezone.utc), usegmt=True)}</pubDate><description>{e(p['desc'])}</description></item>''' for p in POSTS)
 os.makedirs(ROOT + 'public/blog', exist_ok=True)
 open(ROOT + 'public/blog/feed.xml', 'w').write(f'''<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0">
@@ -155,14 +180,13 @@ open(ROOT + 'public/blog/feed.xml', 'w').write(f'''<?xml version="1.0" encoding=
 ''')
 
 # sitemap
-urls = [(SITE + '/', '1.0', ['og-image.jpg']), (SITE + '/showcase', '0.8', ['showcase/d-hero-2400.webp', 'showcase/d-follow-2400.webp', 'showcase/d-3d-buildings-2400.webp', 'showcase/d-schem-2400.webp', 'showcase/d-transit-2400.webp', 'showcase/d-terrain-3d-2400.webp']),
-        (SITE + '/blog/', '0.7', [])] + [(f"{SITE}/blog/{p['slug']}", '0.7', [img_url(p['shot'])[len(SITE) + 1:]]) for p in POSTS]
+urls = [(SITE + '/', NEW, ['og-image.jpg']), (SITE + '/showcase', NEW, ['showcase/d-hero-2400.webp', 'showcase/d-follow-2400.webp', 'showcase/d-3d-buildings-2400.webp', 'showcase/d-schem-2400.webp', 'showcase/d-transit-2400.webp', 'showcase/d-terrain-3d-2400.webp']),
+        (SITE + '/gallery', NEW, []), (SITE + '/blog/', NEW, [])] + [(f"{SITE}/blog/{p['slug']}", p.get('updated', p.get('date', DATE)), [img_url(p['shot'])[len(SITE) + 1:]]) for p in POSTS]
 body = ''.join(f'''
   <url>
     <loc>{u}</loc>
-    <lastmod>{'2026-12-26' if u.endswith('/showcase') else DATE}</lastmod>
-    <priority>{pr}</priority>{''.join(f"{chr(10)}    <image:image><image:loc>{SITE}/{im}</image:loc></image:image>" for im in ims)}
-  </url>''' for u, pr, ims in urls)
+    <lastmod>{day_}</lastmod>{''.join(f"{chr(10)}    <image:image><image:loc>{SITE}/{im}</image:loc></image:image>" for im in ims)}
+  </url>''' for u, day_, ims in urls)
 open(ROOT + 'public/sitemap.xml', 'w').write(f'''<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">{body}
 </urlset>
@@ -227,7 +251,7 @@ page = head(title, desc, url, SITE + '/og-image.jpg', ld, 'website') + '''
       <p>The site is delivered by Cloudflare, which also counts page views and measures how fast pages load, whatever you chose above. Its small script sets no cookies and stores nothing in your browser. It shows us totals only: which pages were opened, from which site and country, and with what kind of device, browser and operating system. See <a href="https://www.cloudflare.com/web-analytics/" rel="noopener">Cloudflare Web Analytics</a>.</p>
 ''' + ACCOUNTS_EN + '''
       <h2>Other things kept in your browser</h2>
-      <p>The last twelve cities you opened from a file are kept in your browser's own storage, each with the save you loaded and a small picture of the map, so that they open again with one click. When you open your Steam folder on the start page, the newest export of each city in it is kept there too, up to thirty. The start page shows them all under "Your cities", where you can remove each of them.</p>
+      <p>The last thirty cities you opened from a file are kept in your browser's own storage, each with a small picture of the map and the last twelve also with the save you loaded, so that they open again with one click. When you open your Steam folder on the start page, the newest export of each city in it is kept there too, up to thirty. The start page shows them all under "Your cities", where you can remove each of them.</p>
       <p>Your language, map options, the prices you set for tolls and fares, which link you made for which city, whether you closed the introduction, and your cookie choice are saved in your browser's own storage so they are there next time. They stay on your device and are never sent to us.</p>
 
       <h2>Change your choice</h2>

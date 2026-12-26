@@ -13,6 +13,12 @@ import { Streets, type Spot } from './streets';
 import { at as onCurve, bend, passes, Roads, type Bent, type Piece, type V3 } from './roads';
 
 export type CityScene = Scenery & Terrain;
+/** what the ground is made of (SaveGrids.soil); ordinary ground everywhere when the save doesn't say */
+function soilTexture(soil: Uint8Array | null): T.DataTexture {
+  const t = soil ? new T.DataTexture(soil, 512, 512) : new T.DataTexture(new Uint8Array([128, 128, 0, 0]), 1, 1);
+  t.magFilter = T.LinearFilter; t.minFilter = T.LinearFilter; t.needsUpdate = true;
+  return t;
+}
 const CELL = 128, HALF = 8640;
 /** how far out each kind of thing is loaded, metres */
 const FAR = { road: 1100, building: 1500, item: 300, tree: 1500 };
@@ -84,7 +90,7 @@ export class City {
   private roads!: Roads; private lanes = new Map<number, number[]>();
   /** taking pictures from straight above: half the width of the square, and the metres one pixel shows; null in the street */
   above: { half: number; fine: number } | null = null; private going = 0; private pools: T.InstancedMesh | null = null;
-  private land: T.Texture | null = null; private wide = { value: 1 };
+  private land: T.Texture | null = null; private soil: T.Texture | null = null; private wide = { value: 1 };
   private fixed: string[] = []; private swept = new T.Vector3(1e9, 0, 0); private filled = 0; private pause = 120;
   private ground!: Ground3; ready = false; private stop = false;
   private seen = new T.Vector3(1e9, 0, 0); private stale = true; private eye = new T.Vector3();
@@ -111,14 +117,14 @@ export class City {
   async open(above = false) {
     if (this.flat) {
       const p = this.plain(0x808080);
-      this.queue = new Queue(48); this.ground = { grass: p, pavement: p, gravel: p, ruined: p, cliff: p, road: p, tiling: {} } as unknown as Ground3; this.ready = true; return;
+      this.queue = new Queue(48); this.ground = { grass: p, pavement: p, gravel: p, ruined: p, cliff: p, sand: p, road: p, tiling: {} } as unknown as Ground3; this.ready = true; return;
     }
-    if (above) { this.queue = new Queue(48); /* nobody walks here: what comes in may keep the page busy */ this.above = { half: 0, fine: 1 }; this.land = this.survey(); }
+    if (above) { this.queue = new Queue(48); /* nobody walks here: what comes in may keep the page busy */ this.above = { half: 0, fine: 1 }; this.land = this.survey(); this.soil = soilTexture(this.s.soil); }
     const g = await groundOf(this.s.environment);
     const tex = async (k: string | null, fallback: number) => k ? this.texture(k, true, 2048) : this.plain(fallback);
-    const [grass, pavement, gravel, ruined, cliff, road] = await Promise.all([tex(g.tex.grass, 0x5d6f35), tex(g.tex.pavement, 0x8b8982), tex(g.tex.gravel, 0x8a8071), tex(g.tex.ruined, 0x6a5a44), tex(g.tex.cliff, 0x77706a), tex(g.tex.road, 0x55565a)]);
+    const [grass, pavement, gravel, ruined, cliff, sand, road] = await Promise.all([tex(g.tex.grass, 0x5d6f35), tex(g.tex.pavement, 0x8b8982), tex(g.tex.gravel, 0x8a8071), tex(g.tex.ruined, 0x6a5a44), tex(g.tex.cliff, 0x77706a), tex(g.tex.sand, 0x8b7b52), tex(g.tex.road, 0x55565a)]);
     this.fixed = Object.values(g.tex).filter((k) => k !== null).map((k) => k + '@2048');
-    this.ground = { grass, pavement, gravel, ruined, cliff, road, tiling: g.tiling };
+    this.ground = { grass, pavement, gravel, ruined, cliff, sand, road, tiling: g.tiling };
     this.grass = new Grass(this.ground); this.waterLook = waterMaterial(g.water, above); this.group.add(this.grass.mesh);
     const names = this.s.net.prefabNames, used = new Set<number>();
     for (let i = 1; i < this.s.net.segCount; i++) if (this.s.net.segFlags[i] & 1) used.add(this.s.net.segPrefab[i]);
@@ -170,7 +176,7 @@ export class City {
     return t;
   }
   close() {
-    this.stop = true; this.queue.clear(); this.land?.dispose(); this.shade.dispose();
+    this.stop = true; this.queue.clear(); this.land?.dispose(); this.soil?.dispose(); this.shade.dispose();
     for (const t of this.textures.values()) void t.then((x) => x.dispose(), () => {});
     this.group.traverse((o) => { const m = o as T.Mesh; m.geometry?.dispose(); });
     for (const s of this.shapes.values()) { s.geometry?.dispose(); s.material?.dispose(); s.depth?.dispose(); }
@@ -499,7 +505,7 @@ export class City {
     mask.magFilter = T.LinearFilter; mask.minFilter = T.LinearMipmapLinearFilter; mask.generateMipmaps = true; mask.needsUpdate = true;
     const geo = new T.BufferGeometry();
     geo.setAttribute('position', new T.BufferAttribute(pos, 3)); geo.setAttribute('normal', new T.BufferAttribute(nor, 3)); geo.setAttribute('uv', new T.BufferAttribute(uv, 2)); geo.setIndex(idx);
-    const m = groundMaterial(this.ground, mask, this.land);
+    const m = groundMaterial(this.ground, mask, this.land, this.soil);
     m.userData.mask = mask;
     const mesh = new T.Mesh(geo, m);
     mesh.receiveShadow = true; mesh.renderOrder = 5000;

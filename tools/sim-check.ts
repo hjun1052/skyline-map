@@ -272,6 +272,7 @@ async function main() {
     on += g.noise[z * 256 + x]; flip += g.noise[(255 - z) * 256 + x]; n++;
   }
   check(on > flip * 2, `noise is higher on buildings than on the same cells mirrored north-south (${(on / n).toFixed(1)} vs ${(flip / n).toFixed(1)}), so rows run along +z`);
+  check(g.soil.length === 4 * 512 * 512 && g.soil.some((v, i) => i % 4 === 0 && v !== 128) && g.groundPollution.every((v, i) => !v || g.soil[4 * i + 2] > 0 || v < 5), 'the soil map is read, and polluted where the pollution grid is');
 
   console.log('\n3b. Routing rules from the save');
   {
