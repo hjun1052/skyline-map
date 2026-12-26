@@ -1419,6 +1419,8 @@ export const KO: Record<string, string> = {
   "Show {n} more replies": "답글 {n}개 더 보기",
   "New": "새 알림",
   "Notifications": "알림",
+  "Skyline Map has moved to skylinemap.app. Your recent cities are kept at this address only: open their files once more at the new one.": "Skyline Map 주소가 skylinemap.app으로 바뀌었어요. 최근 도시는 이 주소에만 저장돼 있으니, 새 주소에서 파일을 한 번 더 열어 주세요.",
+  "Go to skylinemap.app": "skylinemap.app으로 가기",
   "Search cities and mayors": "도시나 시장 검색",
   "No city or mayor matches “{q}”.": "“{q}” 검색 결과가 없어요.",
   "{name} has no cities here.": "{name}님이 공유한 도시가 없어요.",

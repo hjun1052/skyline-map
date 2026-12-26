@@ -53,6 +53,8 @@ const SEND_TO_PHONE = import.meta.env.VITE_SEND_TO_PHONE === '1';
 const ACCOUNTS = import.meta.env.VITE_ACCOUNTS === '1';
 /** the address of a shared city */
 const LINK = /^\/c\/([A-Za-z0-9_-]{10})$/;
+/** the address the site had before. Accounts work at the new one only, and shared cities are sent on to it (worker/index.ts) */
+const HOME = 'https://skylinemap.app', OLD_ADDRESS = location.hostname === 'skyline.codz.me';
 /** The server sends /c/* and /gallery with rules that keep a stranger's upload from running scripts, and without analytics
  *  (worker/city.ts, consent.ts). Only a page that came with them opens one shared city after another in place. */
 const GUARDED = ACCOUNTS && /^\/(c\/|gallery$)/.test(location.pathname);
@@ -476,6 +478,8 @@ const receiveDeps = {
 const phoneUi = () => (SEND_TO_PHONE ? import('./phone/ui') : Promise.reject(new Error('Send to Phone is not built in')));
 const receiving = !!pairingHash;
 if (receiving) void phoneUi().then((m) => m.receiveFromHash(pairingHash, receiveDeps));
+// a browser keeps cities apart by address: whoever has some at the old one stays and is told, everyone else goes on to the new one
+else if (OLD_ADDRESS) void listRecent().then((kept) => { if (kept.length) $('moved').hidden = false; else location.replace(HOME + location.pathname + location.search + location.hash); });
 // the page may already be open in this tab when the QR code is scanned: the browser then only changes the hash
 if (SEND_TO_PHONE) window.addEventListener('hashchange', () => {
   if (!location.hash.startsWith('#phone=') || document.getElementById('receivePhone')) return;
@@ -574,7 +578,7 @@ function showAccount() {
 $('accountSection').hidden = !ACCOUNTS;
 $('accountBtn').onclick = () => {
   // an account belongs to the main address: Google sends people back there only. A new tab keeps the open city
-  if (location.hostname === 'skyline.codz.me') { window.open('https://skylinemap.app/', '_blank', 'noopener'); return; }
+  if (OLD_ADDRESS) { window.open(HOME, '_blank', 'noopener'); return; }
   closeDrawer();
   void accountUi().then((m) => m.openAccount(accountChanged));
 };
@@ -622,10 +626,7 @@ async function talkUi() {
   const { talk } = await import('./talk');
   let before = citySheet.snap; // how high the sheet was while writing
   return (talks ??= talk({
-    signIn: (city) => {
-      if (location.hostname === 'skyline.codz.me') window.open(`https://skylinemap.app/c/${city}`, '_blank', 'noopener');
-      else void accountUi().then((m) => m.openAccount(accountChanged));
-    },
+    signIn: () => void accountUi().then((m) => m.openAccount(accountChanged)),
     report: (c) => void shareUi().then((m) => m.openReport(c)),
     counted: (id, likes, comments, own) => {
       const was = cities?.own(); cities?.counted(id, likes, comments, own);
@@ -708,7 +709,7 @@ $('galleryBtn').onclick = async () => {
   openStart(); $('gallery').scrollIntoView();
 };
 $('shareCity').onclick = () => {
-  if (location.hostname === 'skyline.codz.me') { window.open('https://skylinemap.app/', '_blank', 'noopener'); return; }
+  if (OLD_ADDRESS) { window.open(HOME, '_blank', 'noopener'); return; }
   closeDrawer();
   const city = state.city!;
   void shareUi().then((m) => m.openShare({

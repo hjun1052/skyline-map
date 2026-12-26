@@ -14,7 +14,7 @@ interface Talk { on: boolean; likes: number; liked: boolean; n: number; notes?: 
 export interface Pin { n: number; place: Place; note: boolean }
 export interface TalkDeps {
   /** the sign-in dialog, also for choosing a nickname; `again` is called afterwards */
-  signIn: (city: string) => void;
+  signIn: () => void;
   report: (c: Comment) => void;
   /** the numbers under a city, for the list, and whether the reader shared it */
   counted: (city: string, likes: number, comments: number, own: boolean) => void;
@@ -214,13 +214,13 @@ export function talk(d: TalkDeps) {
       for (const x of el.querySelectorAll<HTMLElement>('[data-sure]')) if (x !== b) { delete x.dataset.sure; x.textContent = t('Delete'); }
       if (!b) return;
       if (b.dataset.t === 'again') void load();
-      else if (b.dataset.t === 'account' || (b.dataset.t === 'like' && !now?.me)) d.signIn(city!.id);
+      else if (b.dataset.t === 'account' || (b.dataset.t === 'like' && !now?.me)) d.signIn();
       else if (b.dataset.t === 'like' && c) void during(async (_, here) => {
         const was = { likes: c.likes ?? 0, liked: !!c.liked, loved: c.loved }, on = !was.liked, focus = () => el.querySelector<HTMLElement>(`[data-comment="${c.id}"] > .t-do > .t-heart`)?.focus({ preventScroll: true });
         Object.assign(c, { liked: on, likes: was.likes + (on ? 1 : -1), loved: now!.owner && !c.host ? on : was.loved }); draw(); focus();
         try { await ask('like', { comment: c.id, on }); } catch (err) { if (here()) { Object.assign(c, was); draw(); focus(); } throw err; }
       });
-      else if (b.dataset.t === 'reply' && c) { if (now!.me?.name) answer(c); else d.signIn(city!.id); }
+      else if (b.dataset.t === 'reply' && c) { if (now!.me?.name) answer(c); else d.signIn(); }
       else if (b.dataset.t === 'cancel') answer(null);
       else if (b.dataset.t === 'open' && c) { const at = SHOWN; open.add(c.id); draw(); el.querySelectorAll<HTMLElement>(`[data-comment="${c.id}"] > ol > li`)[at]?.querySelector<HTMLElement>('button')?.focus(); }
       else if (b.dataset.t === 'like') void during(async (id, here) => {
