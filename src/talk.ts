@@ -84,8 +84,10 @@ export function talk(d: TalkDeps) {
       if (picked.length >= PLACES) return ask(t('A comment can name ten places at most.'));
       if (all.length === 1) { add(name, all[0]); continue; }
       unplaced = name;
+      // two stations of the same name would be two buttons that say the same: those are chosen on the map
+      if (new Set(all.map((p) => p.kind)).size < all.length) return ask(t('There are several places called “{name}”. Press “Add a place” to choose yours on the map, or “Post” again to post it without a pin.', { name }));
       ask(t('There are several places called “{name}”. Which one is it?', { name }));
-      if (new Set(all.map((p) => p.kind)).size === all.length) for (const p of all) {
+      for (const p of all) {
         const b = document.createElement('button'); b.type = 'button'; b.className = 'pill'; b.textContent = p.kind;
         b.onclick = () => { add(name, p); unplaced = warned = ''; showPins(); $<HTMLFormElement>('form').requestSubmit(); };
         $('.t-which').append(b);
@@ -237,7 +239,7 @@ export function talk(d: TalkDeps) {
       if (!box || box.readOnly) return;
       picked = written();
       if (unplaced && picked.length < PLACES && placesIn(text, [...picked, { name: unplaced }]).length > picked.length) { // it was asked for
-        add(unplaced, p); unplaced = ''; point(false); say(''); showPins(); box.focus({ preventScroll: true });
+        add(unplaced, p); unplaced = warned = ''; point(false); say(''); showPins(); box.focus({ preventScroll: true });
         return;
       }
       // another one of the same name gets a number

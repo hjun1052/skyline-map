@@ -1433,6 +1433,7 @@ export const KO: Record<string, string> = {
   "Everyone can see it: shared cities are on the start page, with your nickname.": "누구나 볼 수 있어요. 공유한 도시는 닉네임과 함께 시작 화면에 나와요.",
   "Add a place": "장소 넣기",
   "There are several places called “{name}”. Which one is it?": "“{name}” 이름의 장소가 여러 곳이에요. 어디인가요?",
+  "There are several places called “{name}”. Press “Add a place” to choose yours on the map, or “Post” again to post it without a pin.": "“{name}” 이름의 장소가 여러 곳이에요. “장소 넣기”를 누르고 지도에서 고르거나, “올리기”를 한 번 더 누르면 핀 없이 올라가요.",
   "“{name}” isn't a place on this map. Press “Add a place” to show where it is, or “Post” again to post it without a pin.": "이 지도에는 “{name}” 이름의 장소가 없어요. “장소 넣기”로 위치를 표시하거나, “올리기”를 한 번 더 누르면 핀 없이 올라가요.",
   "A comment can name ten places at most.": "댓글 하나에 장소는 10개까지 넣을 수 있어요.",
   "The comment is too long for another place.": "댓글이 길어서 장소를 더 넣을 수 없어요.",
