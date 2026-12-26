@@ -31,7 +31,7 @@ import { keptSize } from './street/keep';
 import { forgetKept } from './street/models';
 import { saveOf } from './street/folder';
 import { exportTime } from './history';
-import { listRecent, rememberMap, rememberSave, forget, recentId, type Recent, type MapFormat } from './recent';
+import { listRecent, rememberMap, rememberPicture, rememberSave, forget, recentId, type Recent, type MapFormat } from './recent';
 import { loadContext, saveContext, sanitizeContext, type CityContext } from './context';
 import { showDistrictGlow, clearDistrictGlow } from './district-glow';
 import { t, tn, initLang, setLang, onLang, applyStatic, getLang, LANGS, locale, fmtFixed, type Lang } from './i18n';
@@ -359,6 +359,10 @@ function showCity(city: BuiltCity) {
     const format: MapFormat = city.meta.source?.format ?? 'cslmap';
     state.recentId = recentId(format, city.meta.name);
     void rememberMap(format, city.meta.name, p.file, city.meta.generated, p.blob);
+    // drawn whole, before anything is moved: that is its picture on the start page
+    const id = state.recentId;
+    // (idle before the city's data is in would be an empty map)
+    void styleReady.then(() => map.once('idle', () => { if (state.recentId === id) void picture(600, 315).then((b) => { if (b && state.recentId === id) void rememberPicture(id, b); }); }));
     if (p.save) void sim.load(new File([p.save.blob], p.save.file));
   }
   if (shared?.save) void sim.load(new File([shared.save as BlobPart], 'shared.skysave'));
@@ -428,47 +432,97 @@ async function loadLocalList() {
 
 const forgetModels = () => { void setReal(false); satellite.reset(); leaveSatellite(); return forgetKept(); };
 const fmtDate = (ms: number) => new Date(ms).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' });
-async function renderRecent() {
-  const box = $('recentMaps'), [list, models] = await Promise.all([listRecent(), keptSize()]);
-  box.hidden = !list.length;
-  // a first visit has no cities yet: a shorter top, so "Need your file?" shows above the fold
-  $('startHero').classList.toggle('first', !list.length);
-  if (!list.length) { box.innerHTML = ''; return; }
-  const palette = ['#188038', '#1a73e8', '#e37400', '#a142f4', '#d93025'];
-  const X = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
-  const meta = (r: Recent) => esc(t('Opened {date}', { date: fmtDate(r.opened) })) + (r.save ? ' · ' + esc(t('with save')) : '') + (r.format === 'cslmap' ? '' : ` · .${r.format}`);
-  /** the city, and the format when it is not a .cslmap (a .cslmap of the same city is a separate entry) */
-  const label = (r: Recent) => (r.format === 'cslmap' ? r.name : `${r.name} (.${r.format})`);
-  const initial = (r: Recent) => esc([...r.name][0] ?? '?');
-  const forgetBtn = (r: Recent, small = '') => `<button type="button" class="forget${small}" data-forget="${esc(r.id)}" title="${esc(t('Forget'))}" aria-label="${esc(t('Forget {city}', { city: label(r) }))}">${X}</button>`;
-  const [latest, ...rest] = list;
-  box.innerHTML = `
-    <div class="recent-latest">
-      <span class="avatar" style="background:${palette[0]}" aria-hidden="true">${initial(latest)}</span>
-      <div class="recent-who"><div class="recent-label">${esc(t('Continue where you left off'))}</div><div class="recent-name">${esc(latest.name)}</div><div class="recent-when">${meta(latest)}</div></div>
-      <button type="button" class="start-btn ghost small" data-recent="${esc(latest.id)}" aria-label="${esc(t('Open {city}', { city: label(latest) }))}">${esc(t('Open'))}</button>
-      ${forgetBtn(latest)}
-    </div>
-    ${rest.length ? `<div class="recent-more"><div class="recent-more-label">${esc(t('Other recent cities'))}</div>
-      <ul class="recent-list${rest.length > 2 ? ' two' : ''}">${rest.map((r, i) => `<li class="recent-city">
-        <button type="button" class="recent-open" data-recent="${esc(r.id)}"><span class="mini" style="background:${palette[(i + 1) % palette.length]}" aria-hidden="true">${initial(r)}</span><span class="recent-text"><span class="recent-cname">${esc(r.name)}</span><span class="recent-cwhen">${meta(r)}</span></span></button>
-        ${forgetBtn(r, ' small')}</li>`).join('')}</ul></div>` : ''}
-    <p class="recent-note">${esc(t('Kept in this browser only. Forget a city to remove it.'))}</p>
-    ${models ? `<p class="recent-note">${esc(t('Models from your game, for street view and satellite: {size}.', { size: models < 1e9 ? `${Math.ceil(models / 1e6)} MB` : `${fmtFixed(models / 1e9, 1)} GB` }))} <button type="button" class="recent-models" data-models>${esc(t('Remove'))}</button></p>` : ''}`;
-  box.onclick = async (e) => {
-    const el = e.target as HTMLElement;
-    const f = (el.closest('[data-forget]') as HTMLElement | null)?.dataset.forget;
-    if (f !== undefined) { e.stopPropagation(); await forget(f); if (list.length < 2) await forgetModels(); return renderRecent(); }
-    if (el.closest('[data-models]')) { await forgetModels(); return renderRecent(); }
-    const n = (el.closest('[data-recent]') as HTMLElement | null)?.dataset.recent;
-    const r = n !== undefined && list.find((x) => x.id === n);
-    if (r) void openRecent(r);
-  };
+// a city's picture when there is none: its first letter
+const letter = (name: string) => `<i class="tile-letter" aria-hidden="true">${esc([...name][0] ?? '?')}</i>`;
+let sharedByMe: SharedCity[] = [], linksMade: Record<string, string> = {}, drawn = 0, pictures: string[] = [];
+/** the cities kept in this browser, and those the reader shared. One that is both is one card, and opens from this browser */
+async function renderMine() {
+  if (!me?.signedIn || !me.name) sharedByMe = []; // signed out
+  const turn = ++drawn, [list, models] = await Promise.all([listRecent(), keptSize()]);
+  if (turn === drawn) drawMine(list, models);
+  if (!me?.signedIn || !me.name) return;
+  try {
+    const m = await shareUi(), { cities } = await m.ask<{ cities: SharedCity[] }>('mine'), before = sharedByMe.length;
+    if (turn !== drawn) return;
+    sharedByMe = cities; linksMade = m.links(); if (before || cities.length) drawMine(list, models);
+  } catch { /* offline: what is in this browser is there */ }
 }
-// on a computer the folder comes first: it has the maps and the models. Phones and tablets have no game
-if (detectOS()) { $('steamBtn').hidden = false; $('dropzone').classList.replace('primary', 'ghost'); }
-$('steamBtn').onclick = () => void street.askFolder();
-$('sampleBtn').onclick = () => { dropSample(); const u = new URL(location.href); u.searchParams.set('sample', ''); history.replaceState(null, '', u); void openSample(); };
+function drawMine(list: Recent[], models: number) {
+  for (const url of pictures) URL.revokeObjectURL(url);
+  pictures = [];
+  const X = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+  /** the format when it is not a .cslmap: a .cslmap of the same city is a separate entry */
+  const label = (r: Recent) => (r.format === 'cslmap' ? r.name : `${r.name} (.${r.format})`);
+  const local = (b: Blob) => { const url = URL.createObjectURL(b); pictures.push(url); return url; };
+  const tile = (name: string, open: string, end: string, src: string | null, about: string[], more: string) => `<li data-name="${esc(name.normalize('NFC').toLowerCase())}">${open}<span class="shared-shot">${src ? `<img src="${esc(src)}" alt="" decoding="async">` : letter(name)}</span><b>${esc(name)}</b>${end}<div><p>${about.filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join('')}</p>${more}</div></li>`;
+  const theirs = (c: SharedCity) => (c.picture ? `/city/picture/${c.rev}` : null), manageBtn = (c: SharedCity) => `<button type="button" class="recent-models" data-manage="${esc(c.id)}" aria-label="${esc(`${t('Manage')}: ${c.name}`)}">${esc(t('Manage'))}</button>`;
+  const kept = list.map((r) => {
+    // the same rule as in the dialog that shares a city
+    const c = sharedByMe.find((x) => x.id === linksMade[r.name]) ?? sharedByMe.find((x) => x.name === r.name);
+    return { c, html: tile(r.name, `<button type="button" class="tile" data-recent="${esc(r.id)}">`, '</button>', r.picture ? local(r.picture) : c ? theirs(c) : null,
+      [t('Opened {date}', { date: fmtDate(r.opened) }), r.save ? t('with save') : '', r.format === 'cslmap' ? '' : `.${r.format}`, c ? t('Shared by you') : t('Only in this browser')],
+      (c ? manageBtn(c) : '') + `<button type="button" class="forget" data-forget="${esc(r.id)}" title="${esc(t('Forget'))}" aria-label="${esc(t('Forget {city}', { city: label(r) }))}">${X}</button>`) };
+  });
+  const others = sharedByMe.filter((c) => !kept.some((k) => k.c === c)).map((c) => tile(c.name, `<a class="tile" href="/c/${esc(c.id)}">`, '</a>', theirs(c), [t('Shared by you')], manageBtn(c)));
+  $('mineList').innerHTML = kept.map((k) => k.html).join('') + others.join('')
+    + `<li class="tile-add"><button type="button" class="tile" data-open="${detectOS() ? 'steam' : 'file'}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><b>${esc(t('Open a city'))}</b><small>${esc(t('or drop it anywhere on this page'))}</small></button></li>`;
+  $('modelsNote').hidden = !models;
+  $('modelsNote').innerHTML = models ? `${esc(t('Models from your game, for street view and satellite: {size}.', { size: models < 1e9 ? `${Math.ceil(models / 1e6)} MB` : `${fmtFixed(models / 1e9, 1)} GB` }))} <button type="button" class="recent-models" data-models>${esc(t('Remove'))}</button>` : '';
+  findMine();
+}
+$('mine').onclick = async (e) => {
+  const el = e.target as HTMLElement, of = (what: string) => el.closest<HTMLElement>(`[data-${what}]`)?.dataset[what];
+  const gone = of('forget'), open = of('recent'), own = of('manage');
+  if (gone !== undefined) { await forget(gone); if (!(await listRecent()).length) await forgetModels(); void renderMine(); }
+  else if (el.closest('[data-models]')) { await forgetModels(); void renderMine(); }
+  else if (own) manage(sharedByMe.find((c) => c.id === own)!);
+  else if (open !== undefined) { const r = (await listRecent()).find((x) => x.id === open); if (r) void openRecent(r); }
+  // a city that is only shared opens like one of the gallery's
+  else { const a = el.closest('a'), c = a && sharedByMe.find((x) => a.getAttribute('href') === `/c/${x.id}`); if (c && GUARDED && plain(e)) { e.preventDefault(); history.pushState(null, '', `/c/${c.id}`); void openShared(c); } }
+};
+/** what is typed at the top narrows one's own cities right away; the gallery follows (gallery.ts) */
+const findField = $('startFind').querySelector('input')!;
+function findMine() {
+  const q = findField.value.trim().normalize('NFC').toLowerCase();
+  $('welcome').classList.toggle('finding', !!q);
+  let n = 0;
+  for (const li of $('mineList').children as HTMLCollectionOf<HTMLElement>) { li.hidden = !!q && !li.dataset.name?.includes(q); if (!li.hidden) n++; }
+  $('mine').hidden = !n && ACCOUNTS; // the gallery says that there is nothing
+}
+$('startFind').addEventListener('input', findMine);
+$('startFind').addEventListener('submit', (e) => e.preventDefault());
+/** a click that stays in this tab */
+const plain = (e: MouseEvent) => !(e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey);
+
+// the ways to open a city: the banner, the + menu, the last card, the guide. On a computer the folder comes first: it has
+// the maps and the models. Phones and tablets have no game
+const banner = $('startHero'), INTRO = 'atlas:intro', guide = $<HTMLDialogElement>('guide');
+if (!detectOS()) { document.querySelectorAll<HTMLElement>('[data-open=steam]').forEach((b) => (b.hidden = true)); banner.querySelector<HTMLElement>('[data-open=file]')!.hidden = false; }
+try { banner.hidden = localStorage.getItem(INTRO) === 'closed'; } catch { /* storage blocked: it stays */ }
+$('introClose').onclick = () => { banner.hidden = true; try { localStorage.setItem(INTRO, 'closed'); } catch { /* closed for now */ } findField.focus({ preventScroll: true }); };
+$('guideClose').onclick = () => guide.close();
+const openSampleCity = () => { dropSample(); const u = new URL(location.href); u.searchParams.set('sample', ''); history.replaceState(null, '', u); void openSample(); };
+$('welcome').addEventListener('click', (e) => {
+  const how = (e.target as HTMLElement).closest<HTMLElement>('[data-open]')?.dataset.open;
+  if (!how) return;
+  guide.close();
+  if (how === 'steam') void street.askFolder(); else if (how === 'file') $('fileInput').click(); else if (how === 'sample') openSampleCity(); else guide.showModal();
+});
+// the two menus at the top
+const startMenus = [[$('addBtn'), $('addMenu')], [$('meBtn'), $('meMenu')]];
+function showStartMenu(which?: HTMLElement) { for (const [b, m] of startMenus) { m.hidden = b !== which || !m.hidden; b.setAttribute('aria-expanded', String(!m.hidden)); } }
+document.addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>('#addBtn, #meBtn');
+  if (b?.id === 'meBtn' && !(me?.signedIn && me.name)) { showStartMenu(); $('accountBtn').click(); } else showStartMenu(b ?? undefined);
+});
+/** Esc: whether a menu was open */
+function closeStartMenu() { const open = startMenus.find(([, m]) => !m.hidden); showStartMenu(); open?.[0].focus(); return !!open; }
+$('startHome').onclick = (e) => { if (plain(e)) { e.preventDefault(); findField.value = ''; goHome(); } };
+$('mePage').onclick = (e) => { if (GUARDED && plain(e)) { e.preventDefault(); goGallery($('mePage').getAttribute('href')!); } };
+$('footGallery').onclick = (e) => { if (GUARDED && plain(e)) { e.preventDefault(); goGallery(); } };
+$('footGallery').hidden = !ACCOUNTS;
+$('meAccount').onclick = () => $('accountBtn').click();
+$('meCities').onclick = () => void Promise.all([shareUi(), accountUi()]).then(([x, a]) => x.openMine(() => void a.whoAmI().then(accountChanged, () => {})));
 // Send to Phone: a page opened from the desktop's QR code receives the city and opens it like a recent one
 const receiveDeps = {
   open: async (map: Blob, file: string, save?: Recent['save']) => { dropSample(); state.currentFile = ''; pending = { blob: map, file, save }; await openBuffer(await map.arrayBuffer(), file); },
@@ -546,15 +600,20 @@ const accountLabel = (now: Me | null) => {
   me = now; $('accountName').textContent = me?.signedIn ? (me.name ?? t('Your account')) + (me.todo ? ` (${me.todo})` : '') : t('Sign in');
   const signed = !!me?.signedIn, news = me?.signedIn ? me.news ?? 0 : 0;
   if (now) try { if (signed) localStorage.setItem(SIGNED, '1'); else localStorage.removeItem(SIGNED); } catch { /* storage blocked: asked when the menu is opened */ }
+  // the start page's: a letter when signed in, with a menu under it
+  const b = $('meBtn'), name = me?.signedIn ? me.name : null; b.hidden = !ACCOUNTS;
+  if (!name) { b.textContent = t('Sign in'); b.classList.add('add'); b.removeAttribute('aria-label'); b.title = ''; }
+  else void import('./gallery').then((g) => { if (me !== now) return; b.innerHTML = g.face(name); b.classList.remove('add'); b.setAttribute('aria-label', name); b.title = name; ($('mePage') as HTMLAnchorElement).href = g.mayorLink(name); });
+  $('meName').textContent = name ?? ''; $('meCities').textContent = t('Your cities') + (me?.signedIn && me.todo ? ` (${me.todo})` : '');
   $('newsBtn').hidden = $('newsStart').hidden = !signed; $('newsCount').textContent = news ? ` (${news})` : '';
   for (const id of ['menuBtn', 'newsStart']) if (news) $(id).dataset.news = String(news); else delete $(id).dataset.news;
 };
 function askMe(every = 60_000) {
   if (!ACCOUNTS || (meAsked && Date.now() - meAsked < every)) return;
   meAsked = Date.now();
-  accountUi().then((m) => m.whoAmI()).then(accountLabel).catch(() => { meAsked = 0; });
+  accountUi().then((m) => m.whoAmI()).then((now) => { const news = !me && now.signedIn; accountLabel(now); if (news && !$('welcome').hidden) void renderMine(); }).catch(() => { meAsked = 0; accountLabel(me); });
 }
-if (signedHere()) askMe();
+if (signedHere()) askMe(); else accountLabel(null);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && signedHere()) askMe(300_000); });
 $('newsBtn').onclick = $('newsStart').onclick = () => {
   closeDrawer();
@@ -591,7 +650,7 @@ document.addEventListener('click', (e) => {
 /** the reader's own city, in the dialog that also lists the others */
 const manage = (c: SharedCity) => void Promise.all([shareUi(), accountUi()]).then(([s, a]) => s.openMine(() => void a.whoAmI().then(accountChanged, () => {}), c.id));
 /** the account dialogs were used: someone may have signed in, or deleted a comment there */
-const accountChanged = (now: Me) => { accountLabel(now); talks?.again(); };
+const accountChanged = (now: Me) => { accountLabel(now); talks?.again(); if (!$('welcome').hidden) void renderMine(); };
 /** the places that comments name, on the map as long as the panel beside it is open */
 let pins: maplibregl.Marker[] = [];
 function setPins(list: import('./talk').Pin[]) {
@@ -654,7 +713,7 @@ let cities: ReturnType<typeof import('./gallery').gallery> | null = null;
 async function galleryUi() {
   const { gallery } = await import('./gallery');
   return (cities ??= gallery({
-    section: $('gallery'), body: $('cityPanelBody'), inPlace: GUARDED, all: goGallery, isAll: atGallery, toast,
+    section: $('gallery'), search: $<HTMLFormElement>('startFind'), body: $('cityPanelBody'), inPlace: GUARDED, all: goGallery, isAll: atGallery, toast,
     open: (c) => {
       if (atGallery()) galleryTop = $('welcome').scrollTop;
       if (c.id === (target ?? shared?.city.id)) { closeStart(); if (!target) cities!.about(c, false, 'half'); return; }
@@ -674,12 +733,18 @@ async function galleryUi() {
   }));
 }
 const showGallery = async () => (await galleryUi()).show();
+const TITLE = location.pathname === '/' ? document.title : 'Skyline Map';
 /** the start page with the gallery, if there is one, or the gallery alone at its own address */
 function startPage() {
   $('welcome').hidden = false; $('welcome').classList.toggle('only-gallery', atGallery());
-  if (atGallery()) document.title = `${new URLSearchParams(location.search).get('by') ?? t('Gallery')} · Skyline Map`;
+  if (atGallery()) {
+    const p = new URLSearchParams(location.search), by = p.get('by');
+    document.title = `${by ?? t('Gallery')} · Skyline Map`; findField.value = by ? '' : p.get('q') ?? '';
+  } else if (state.city) cityTexts(state.city); else document.title = TITLE;
   if (ACCOUNTS) showGallery().catch(() => {});
 }
+/** the start page, from wherever the reader is */
+function goHome() { giveUp(); if (location.pathname !== '/') history.pushState(null, '', '/'); openStart(); }
 function goGallery(at = '/gallery') { giveUp(); if (location.pathname + location.search !== at) history.pushState(null, '', at); openStart(); }
 /** how far the gallery was read before a city was opened from it */
 let galleryTop = 0;
@@ -708,6 +773,22 @@ $('galleryBtn').onclick = async () => {
   if (!n) return toast(n === 0 ? t('Nobody has put a city here yet. When you share yours, you can be the first.') : t('Couldn\'t reach the server. Check your connection and try again.'));
   openStart(); $('gallery').scrollIntoView();
 };
+/** the map as it is on screen, cut to a size. What lies beside the city is left out */
+const picture = (w: number, h: number) => new Promise<Blob | null>((done) => {
+  // as for the PNG: the pixels can be read only inside the render event
+  map.once('render', () => {
+    const from = map.getCanvas(), to = document.createElement('canvas'), dpr = from.width / from.clientWidth, [[x0, y0], [x1, y1]] = state.city!.meta.bounds;
+    const at = [[x0, y0], [x0, y1], [x1, y0], [x1, y1]].map((c) => map.project(c as [number, number]));
+    /** what of the city is on screen: from, to */
+    const seen = (v: number[], size: number) => { const a = Math.max(0, Math.min(...v) * dpr), b = Math.min(size, Math.max(...v) * dpr); return b - a > size / 10 ? [a, b] : [0, size]; };
+    const [l, r] = seen(at.map((p) => p.x), from.width), [t, b] = seen(at.map((p) => p.y), from.height), k = Math.max(w / (r - l), h / (b - t)), sw = w / k, sh = h / k;
+    to.width = w; to.height = h;
+    const ctx = to.getContext('2d')!; ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(from, (l + r - sw) / 2, (t + b - sh) / 2, sw, sh, 0, 0, w, h);
+    to.toBlob(done, 'image/jpeg', 0.82);
+  });
+  map.triggerRepaint();
+});
 $('shareCity').onclick = () => {
   if (OLD_ADDRESS) { window.open(HOME, '_blank', 'noopener'); return; }
   closeDrawer();
@@ -722,16 +803,7 @@ $('shareCity').onclick = () => {
       if (!b) throw new Error('could not pack');
       return b;
     },
-    picture: () => new Promise((done) => {
-      // as for the PNG: the pixels can be read only inside the render event
-      map.once('render', () => {
-        const from = map.getCanvas(), to = document.createElement('canvas'), k = Math.max(1200 / from.width, 630 / from.height), w = 1200 / k, h = 630 / k;
-        to.width = 1200; to.height = 630;
-        to.getContext('2d')!.drawImage(from, (from.width - w) / 2, (from.height - h) / 2, w, h, 0, 0, 1200, 630);
-        to.toBlob(done, 'image/jpeg', 0.82);
-      });
-      map.triggerRepaint();
-    }),
+    picture: () => picture(1200, 630),
   }));
 };
 $('menuBtn').onclick = openDrawer; $('drawerClose').onclick = closeDrawer; $('scrim').onclick = closeDrawer;
@@ -745,7 +817,7 @@ $('sendPhone').onclick = () => {
     skysave: () => sim.skysave(false),
   }));
 };
-const openStart = (at = 0) => { closeDrawer(); void renderRecent(); $('startBack').hidden = !state.city; startPage(); if (state.city) $('startBack').focus({ preventScroll: true }); $('welcome').scrollTop = at; };
+const openStart = (at = 0) => { closeDrawer(); void renderMine(); $('startBack').hidden = !state.city; startPage(); if (state.city) $('startBack').focus({ preventScroll: true }); $('welcome').scrollTop = at; };
 $('openOther').onclick = () => openStart();
 // reopened over a map: a way back to it (button or Esc)
 $('startBack').onclick = closeStart;
@@ -1162,7 +1234,7 @@ async function saveIn() { await finding; await sim.settled(); }
 const street = createStreet(map, $('streetBtn'), {
   worker, toast, city: () => state.city?.meta.name ?? null, saved: saveIn, saveDate: () => sim.saveDate(), openSave: () => sim.pick(), onModels: () => { satellite.reset(); leaveSatellite(); },
   onSaves: (l) => { saves = l; if (state.city) finding = findSave(); },
-  atStart: () => !$('welcome').hidden, onMaps: (maps) => { steamMaps = maps; showSteamMaps(); $('localMaps').scrollIntoView({ block: 'center', behavior: 'smooth' }); $('localMaps').querySelector<HTMLElement>('.city-row')?.focus({ preventScroll: true }); },
+  atStart: () => !$('welcome').hidden, onMaps: (maps) => { if (atGallery()) goHome(); steamMaps = maps; showSteamMaps(); $('localMaps').scrollIntoView({ block: 'center', behavior: 'smooth' }); $('localMaps').querySelector<HTMLElement>('.city-row')?.focus({ preventScroll: true }); },
   onOpen: () => { sim.close(); closeDrawer(); closePanel(); hideCtx(); if (dir.isOpen()) dir.close(); if (reach.isActive()) reach.close(); if (measure.isActive()) measure.close(); if (timelapse.isActive()) timelapse.close(); discoveries.close(); closure.close(); },
 });
 const satellite = createSatellite(map, { able: () => street.able(t('Satellite')), scene: async () => { const s = await street.scene(); if (!s) street.explain(t('Satellite')); return s; }, busy: street.isOpen, onHour: () => syncStanding(), toast });
@@ -1349,6 +1421,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key === '/' && !(e.target as HTMLElement).closest?.('input, textarea, select') && state.city) { e.preventDefault(); searchInput.focus(); }
   if (e.key === 'Escape') {
     if (document.querySelector('dialog[open]')) return; // it closes itself, and only itself
+    if (closeStartMenu()) return;
     // the start screen reopened over a map: Esc goes back to it (not while a map is loading)
     if (!$('welcome').hidden && state.city && $('loading').hidden) { closeStart(); return; }
     if (talks?.pointing()) { talks.stop(); return; }
@@ -1530,7 +1603,8 @@ onLang(() => {
   cities?.relang(); cityRefresh?.();
   if (!$('panel').hidden) { if (panelRefresh) panelRefresh(); else closePanel(); }
   dir.relang(); nav.relang(); sim.relang(); measure.refresh(); pricingEd.refresh(); schem.relang(); discoveries.refresh(); closure.refresh();
-  if (!$('welcome').hidden) { if (steamMaps.length) showSteamMaps(); else loadLocalList(); void renderRecent(); }
+  if (!$('welcome').hidden) { if (steamMaps.length) showSteamMaps(); else loadLocalList(); void renderMine(); }
+  if (me) accountLabel(me);
 });
 renderLangSwitches();
 
@@ -1557,6 +1631,6 @@ renderUnitSwitches();
 
 syncUi();
 loadLocalList();
-void renderRecent();
+void renderMine();
 
 export type { FC };

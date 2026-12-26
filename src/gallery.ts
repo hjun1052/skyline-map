@@ -19,11 +19,13 @@ const findOf = (search: string): Find => { const p = new URLSearchParams(search)
 const query = (f: Find) => (f.by ? `?by=${encodeURIComponent(f.by)}` : f.q ? `?q=${encodeURIComponent(f.q)}` : '');
 export const mayorLink = (name: string) => `/gallery${query({ q: '', by: name })}`;
 const BACK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/></svg>';
-/** how many the start page shows before "See all" */
-const FEW = 6;
+/** how many the start page shows before "Show more" */
+const FEW = 12;
 
 export interface GalleryDeps {
   section: HTMLElement; body: HTMLElement;
+  /** the search field at the top of the start page and of /gallery */
+  search: HTMLFormElement;
   /** whether a city opens in this page (main.ts, GUARDED); elsewhere its link is followed */
   inPlace: boolean;
   open: (c: SharedCity) => void;
@@ -43,8 +45,8 @@ export interface GalleryDeps {
 }
 
 export function gallery(d: GalleryDeps) {
-  const list = d.section.querySelector('ul')!, more = d.section.querySelector<HTMLButtonElement>('[data-more]')!, note = d.section.querySelector<HTMLElement>('.g-empty')!, field = d.section.querySelector<HTMLInputElement>('.g-find input')!;
-  let cities: SharedCity[] = [], next: number | null = null, trouble = false, scroll = 0;
+  const list = d.section.querySelector('ul')!, more = d.section.querySelector<HTMLButtonElement>('[data-more]')!, note = d.section.querySelector<HTMLElement>('.g-empty')!, field = d.search.querySelector('input')!;
+  let cities: SharedCity[] = [], next: number | null = null, trouble = false, scroll = 0, few = true;
   /** what `cities` was asked for, and before a mayor's page was opened; `turn`: an answer to an earlier question is dropped */
   let find = ALL, before = ALL, mayor: Mayor | null = null, turn = 0, timer = 0;
   const narrow = (f: Find) => {
@@ -71,10 +73,10 @@ export function gallery(d: GalleryDeps) {
   };
   const draw = () => {
     const all = d.isAll();
-    list.innerHTML = (all ? cities : cities.slice(0, FEW)).map((c) => item(c, true)).join('');
+    list.innerHTML = (all || !few ? cities : cities.slice(0, FEW)).map((c) => item(c, true)).join('');
     const top = d.section.querySelector<HTMLElement>('.g-top')!;
     d.section.classList.toggle('g-one', all && !!find.by); top.innerHTML = all && find.by ? `<a class="g-back" href="/gallery${esc(query(before))}">${BACK}${esc(t('Gallery'))}</a>${head()}` : '';
-    d.section.hidden = !cities.length && !all; more.hidden = !all || next === null;
+    d.section.hidden = !cities.length && !all && !find.q; more.hidden = next === null && (all || !few || cities.length <= FEW);
     note.hidden = !!cities.length; note.textContent = empty();
   };
   const load = async (from: number | null) => {
@@ -99,14 +101,25 @@ export function gallery(d: GalleryDeps) {
   /** what is typed is looked for once the typing pauses */
   const seek = (input: HTMLInputElement, now: boolean, then: () => void) => {
     clearTimeout(timer);
-    timer = window.setTimeout(() => { const q = input.value.trim(); if (q === find.q && !find.by) return; narrow({ q, by: '' }); void load(null).catch(() => {}).then(() => { if (find.q === q) then(); }); }, now ? 0 : 350);
+    timer = window.setTimeout(() => { const q = input.value.trim(); if (find.by ? !q : q === find.q) return; narrow({ q, by: '' }); void load(null).catch(() => {}).then(() => { if (find.q === q) then(); }); }, now ? 0 : 350);
   };
   const onFind = (form: HTMLElement, then: () => void) => {
     const input = form.querySelector('input')!;
     form.oninput = () => seek(input, false, then); form.onsubmit = (e) => { e.preventDefault(); seek(input, true, then); };
   };
-  onFind(d.section.querySelector<HTMLElement>('.g-find')!, () => { if (d.isAll()) history.replaceState(null, '', `/gallery${query(find)}${location.hash}`); });
-  more.onclick = () => void loadMore(more, () => list);
+  // from a mayor's page the search goes back to the gallery: the page before stays a step back
+  onFind(d.search, () => {
+    if (!d.isAll()) return;
+    // the address tells, not "find": an earlier search may have changed that and been overtaken by this one
+    const wasBy = !!findOf(location.search).by;
+    history[wasBy ? 'pushState' : 'replaceState'](null, '', `/gallery${query(find)}`);
+    if (wasBy) document.title = `${t('Gallery')} · Skyline Map`;
+  });
+  more.onclick = () => {
+    const rest = few && !d.isAll() && cities.length > FEW;
+    few = false;
+    if (rest) { draw(); list.children[FEW].querySelector('a')?.focus(); } else void loadMore(more, () => list);
+  };
 
   // ---------------------------------------------------------------- the panel beside the map
   const listed = () => d.body.querySelector('.g-list');
@@ -163,7 +176,7 @@ export function gallery(d: GalleryDeps) {
   });
   return {
     /** the start page's or /gallery's, from the newest on; how many there are */
-    show: async () => { narrow(d.isAll() ? findOf(location.search) : ALL); if (document.activeElement !== field) field.value = find.q; await load(null); return cities.length; },
+    show: async () => { narrow(d.isAll() ? findOf(location.search) : { q: field.value.trim(), by: '' }); await load(null); return cities.length; },
     relang: draw,
     find: (id: string) => cities.find((c) => c.id === id),
     counted: (id: string, likes: number, comments: number, mine: boolean) => {

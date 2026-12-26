@@ -1,4 +1,4 @@
-// "Where is my file?" on the start screen: the folder CSLMapView exports to on this computer's OS, a button
+// "Where is my file?" behind the start page: the folder CSLMapView exports to on this computer's OS, a button
 // to copy it, and how to jump straight there in the system's file picker.
 //
 // CSLMapView writes its exports into a CSLMapView folder inside the game's install folder
@@ -11,24 +11,24 @@ import { EXPORT_DIRS, BRIDGE_DIRS, OS_NAMES, detectOS, type OS } from './findfil
 
 const kbd = (...keys: string[]) => keys.map((k) => `<kbd>${k}</kbd>`).join('');
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
-/** the start screen's file button, named in the steps */
+/** the file button under it, named in the steps */
 const btn = () => `<b>${esc(t('Choose a .cslmap file'))}</b>`;
 
 /** Numbered steps for jumping to a folder in each OS's file picker (HTML; keys as <kbd>). */
 function steps(os: OS): string[] {
   if (os === 'mac') return [
     t('Copy the folder path above.'),
-    t('Click {button} at the top of the page. In the window that opens, press {keys}.', { button: btn(), keys: kbd('⌘', '⇧', 'G') }),
+    t('Click {button} below. In the window that opens, press {keys}.', { button: btn(), keys: kbd('⌘', '⇧', 'G') }),
     t('Paste with {keys}, press {enter}, then pick the newest file.', { keys: kbd('⌘', 'V'), enter: kbd('Return') }),
   ];
   if (os === 'windows') return [
     t('Copy the folder path above.'),
-    t('Click {button} at the top of the page. In the window that opens, press {keys} to jump to the address bar.', { button: btn(), keys: kbd('Alt', 'D') }),
+    t('Click {button} below. In the window that opens, press {keys} to jump to the address bar.', { button: btn(), keys: kbd('Alt', 'D') }),
     t('Paste with {keys}, press {enter}, then pick the newest file.', { keys: kbd('Ctrl', 'V'), enter: kbd('Enter') }),
   ];
   return [
     t('Copy the folder path above.'),
-    t('Click {button} at the top of the page. In the window that opens, press {keys} to type a location.', { button: btn(), keys: kbd('Ctrl', 'L') }),
+    t('Click {button} below. In the window that opens, press {keys} to type a location.', { button: btn(), keys: kbd('Ctrl', 'L') }),
     t('Paste with {keys}, press {enter}, then pick the newest file.', { keys: kbd('Ctrl', 'V'), enter: kbd('Enter') }),
   ];
 }

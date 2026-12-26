@@ -16,13 +16,15 @@ export interface Recent {
   opened: number; // ms, last opened here
   map: Blob;
   save?: { file: string; blob: Blob };
+  /** the map as it was drawn when it was opened, small (JPEG). Not there for cities last opened before these were kept */
+  picture?: Blob;
 }
 
 /** the entry a map belongs to */
 export const recentId = (format: MapFormat, name: string) => `${format}:${name}`;
 
 // v1 kept one entry per city name (store 'cities', keyed by name); v2 keys them by format and name (store 'maps')
-const DB = 'skyline-atlas-cities', STORE = 'maps', OLD_STORE = 'cities', KEEP = 5;
+const DB = 'skyline-atlas-cities', STORE = 'maps', OLD_STORE = 'cities', KEEP = 12;
 
 function db(): Promise<IDBDatabase> {
   return new Promise((res, rej) => {
@@ -77,7 +79,7 @@ async function rememberMapNow(format: MapFormat, name: string, file: string, gen
     const id = recentId(format, name);
     const old = (await req('readonly', (s) => s.get(id))) as Recent | undefined;
     const same = !!old && old.generated === generated;
-    const rec: Recent = { id, format, name, file, generated, opened: Date.now(), map: same ? old!.map : await gzipped(map), save: same ? old!.save : undefined };
+    const rec: Recent = { id, format, name, file, generated, opened: Date.now(), map: same ? old!.map : await gzipped(map), save: same ? old!.save : undefined, picture: old?.picture };
     await req('readwrite', (s) => s.put(rec));
     for (const r of (await listNow()).slice(KEEP)) await forgetNow(r.id);
   } catch { /* storage blocked or full: the city simply isn't remembered */ }
@@ -85,12 +87,15 @@ async function rememberMapNow(format: MapFormat, name: string, file: string, gen
 
 /** remember the save loaded over a remembered map (`id`: the map's entry, taken when the save was loaded) */
 export const rememberSave = (id: string, file: string, save: Blob) => serial(() => rememberSaveNow(id, file, save));
-async function rememberSaveNow(id: string, file: string, save: Blob): Promise<void> {
+const rememberSaveNow = async (id: string, file: string, save: Blob) => add(id, { save: { file, blob: await gzipped(save) } });
+
+/** and what the map looks like, for the start page */
+export const rememberPicture = (id: string, picture: Blob) => serial(() => add(id, { picture }));
+
+async function add(id: string, more: Pick<Recent, 'save' | 'picture'>): Promise<void> {
   try {
     const rec = (await req('readonly', (s) => s.get(id))) as Recent | undefined;
-    if (!rec) return;
-    rec.save = { file, blob: await gzipped(save) };
-    await req('readwrite', (s) => s.put(rec));
+    if (rec) await req('readwrite', (s) => s.put({ ...rec, ...more }));
   } catch { /* ignore */ }
 }
 
