@@ -9,6 +9,7 @@
 //   POST /city/news          { news }: what others did with the signed-in person's cities and comments; seen from then on
 //   GET  /city/talk/<id>[/<n>]  likes and comments (talk-core.ts); `more` is the next page's <n>
 //   POST /city/rename, /city/list, /city/comments   { id, … }
+//   POST /city/helper        { name, on }: whoever runs the site gives a mayor the badge of those who helped to build it
 //   POST /city/say           { id, text, places, note, to }: `to` is the comment it answers
 //   POST /city/like, /city/delete, /city/settle, /city/block, /city/report   { id, … } for a city, { comment, … } for a comment
 import { signedClient } from './room-core';
@@ -34,7 +35,7 @@ const findOf = (url: URL): Find | null => {
   const q = url.searchParams.get('q')?.trim() ?? '', by = url.searchParams.get('by')?.trim() ?? '';
   return q.length > CITY.find || by.length > CITY.find ? null : by ? { by } : q ? { q } : {};
 };
-const METHOD = new Map([['of', 'GET'], ['file', 'GET'], ['picture', 'GET'], ['gallery', 'GET'], ['mine', 'GET'], ['news', 'POST'], ['talk', 'GET'], ['like', 'POST'], ['say', 'POST'], ['comments', 'POST'], ['save', 'POST'], ['list', 'POST'], ['rename', 'POST'], ['delete', 'POST'], ['settle', 'POST'], ['block', 'POST'], ['report', 'POST']]);
+const METHOD = new Map([['of', 'GET'], ['file', 'GET'], ['picture', 'GET'], ['gallery', 'GET'], ['mine', 'GET'], ['news', 'POST'], ['talk', 'GET'], ['like', 'POST'], ['say', 'POST'], ['comments', 'POST'], ['save', 'POST'], ['list', 'POST'], ['rename', 'POST'], ['delete', 'POST'], ['settle', 'POST'], ['block', 'POST'], ['report', 'POST'], ['helper', 'POST']]);
 
 export async function city(req: Request, env: CityEnv, url: URL): Promise<Response> {
   try { return await answer(req, env, url); } catch (e) { console.error('city', e); return fail(503, 'busy'); }
@@ -90,6 +91,11 @@ async function answer(req: Request, env: CityEnv, url: URL): Promise<Response> {
   if (what === 'news') { const news = await store(env).news(key); return news ? json({ news }) : fail(401, 'signed-out'); }
   if (what === 'save') return save(req, env, key);
   const b = await body(req), about = aim(b), name = cityName(b?.name), s = store(env), on = b?.on === true;
+  if (what === 'helper') {
+    const r = typeof b?.name === 'string' && typeof b.on === 'boolean' ? await s.helper(key, b.name, on) : 'invalid';
+    if (r === 'ok') await emptyShelf(req);
+    return said(r);
+  }
   if (typeof about === 'number') {
     if (what === 'like' && typeof b?.on === 'boolean') return said(await s.like(key, about, on));
     if (what !== 'delete' && what !== 'block' && what !== 'settle') return fail(400, 'invalid');

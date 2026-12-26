@@ -1500,4 +1500,10 @@ export const RU: Record<string, string> = {
   "Street view of your city": "Просмотр улиц вашего города",
   "Share your city with a link": "Поделиться городом по ссылке",
   "How to open a .cslmap file": "Как открыть файл .cslmap",
+  "Early mayor no. {n}: one of the first 100 to share a city": "Один из первых мэров, № {n}: среди первых 100, кто поделился городом",
+  "Contributor: helped to build Skyline Map": "Участник: помогал создавать Skyline Map",
+  "Metropolis: {n} people or more": "Мегаполис: не менее {n} жителей",
+  "Built up: {n} buildings or more": "Плотная застройка: не менее {n} зданий",
+  "Give the contributor badge": "Дать значок участника",
+  "Take back the contributor badge": "Забрать значок участника",
 };

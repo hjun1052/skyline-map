@@ -90,6 +90,9 @@ export class AccountStore {
     const has = new Set(sql('PRAGMA table_info(account)').map((c) => c.name));
     if (!has.has('looks')) sql('ALTER TABLE account ADD COLUMN looks TEXT');
     if (!has.has('seen')) sql('ALTER TABLE account ADD COLUMN seen INTEGER NOT NULL DEFAULT 0'); // when the notifications were last opened
+    // badges: the number of an early mayor (city-core.ts), and whether they helped to build the site
+    if (!has.has('early')) sql('ALTER TABLE account ADD COLUMN early INTEGER');
+    if (!has.has('helper')) sql('ALTER TABLE account ADD COLUMN helper INTEGER NOT NULL DEFAULT 0');
     for (const r of sql('SELECT id, name FROM account WHERE looks IS NULL AND name IS NOT NULL')) sql('UPDATE account SET looks = ? WHERE id = ?', looks(r.name as string), r.id as string);
     sql('CREATE INDEX IF NOT EXISTS account_looks ON account (looks)');
     sql('CREATE TABLE IF NOT EXISTS session (hash TEXT PRIMARY KEY, account TEXT NOT NULL, expires INTEGER NOT NULL)');

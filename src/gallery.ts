@@ -1,6 +1,7 @@
 // The cities people chose to show: on the start page, on a page of their own (/gallery), and in the panel beside the map, where
 // one city is changed for another. The server is worker/city.ts (/city/gallery). Loaded only in a build with VITE_ACCOUNTS=1.
 import { locale, t } from './i18n';
+import { cityBadges, mayorBadges, type MayorSigns } from './badges';
 import type { SharedCity } from './share-ui';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -13,7 +14,7 @@ const FACES = ['#1967d2', '#c5221f', '#188038', '#9334e6', '#a85500', '#00796b',
 export const face = (name: string) => `<i class="face" aria-hidden="true" style="background:${FACES[[...name].reduce((h, c) => (h * 31 + c.codePointAt(0)!) >>> 0, 0) % FACES.length]}">${esc([...name][0]?.toUpperCase() ?? '')}</i>`;
 /** what the gallery is narrowed to: words, or one mayor's cities. It stands in the address of /gallery */
 export interface Find { q: string; by: string }
-interface Mayor { name: string; cities: number; population: number | null; likes: number }
+interface Mayor extends MayorSigns { name: string; cities: number; population: number | null; likes: number }
 const ALL: Find = { q: '', by: '' };
 const findOf = (search: string): Find => { const p = new URLSearchParams(search), by = p.get('by')?.trim() ?? ''; return { q: by ? '' : p.get('q')?.trim() ?? '', by }; };
 const query = (f: Find) => (f.by ? `?by=${encodeURIComponent(f.by)}` : f.q ? `?q=${encodeURIComponent(f.q)}` : '');
@@ -32,6 +33,8 @@ export interface GalleryDeps {
   /** go to /gallery (`at`), and whether it is what is shown */
   all: (at: string) => void; isAll: () => boolean;
   report: (c: SharedCity) => void;
+  /** for whoever runs the site: gives a mayor the badge of a contributor, or takes it back; null for everybody else */
+  helper: () => ((name: string, on: boolean) => Promise<unknown>) | null;
   /** the reader's own city: rename, comments on or off, delete */
   manage: (c: SharedCity) => void;
   /** `snap`: how high it stands on a phone; left out, it stays where it is */
@@ -59,15 +62,15 @@ export function gallery(d: GalleryDeps) {
   let own = '';
   const empty = () => (trouble ? t('Couldn\'t reach the server. Check your connection and try again.') : find.q ? t('No city or mayor matches “{q}”.', { q: find.q }) : find.by ? t('{name} has no cities here.', { name: find.by }) : t('Nobody has put a city here yet. When you share yours, you can be the first.'));
   const count = (icon: string, v: number, text: string) => (v ? `<span class="g-count" role="img" aria-label="${esc(text)}">${icon}${n(v)}</span>` : '');
-  const sharer = (c: SharedCity) => `<a class="g-by" href="${esc(mayorLink(c.by))}">${esc(t('Shared by {name}', { name: c.by }))}</a>`;
+  const sharer = (c: SharedCity) => `<span class="g-with"><a class="g-by" href="${esc(mayorLink(c.by))}">${esc(t('Shared by {name}', { name: c.by }))}</a>${mayorBadges(c)}</span>`;
   /** the top of a mayor's page */
   const head = () => {
     const fact = (k: string, v: number) => `<span>${esc(k)} <b>${n(v)}</b></span>`;
-    return `<div class="g-mayor">${face(find.by)}<div><h2 class="p-title" tabindex="-1">${esc(find.by)}</h2>${mayor ? `<div class="g-facts">${fact(t('Cities'), mayor.cities)}${mayor.population === null ? '' : fact(t('Population'), mayor.population)}${fact(t('Likes'), mayor.likes)}</div>` : ''}</div></div>`;
+    return `<div class="g-mayor">${face(find.by)}<div><h2 class="p-title" tabindex="-1">${esc(find.by)}${mayor ? mayorBadges(mayor) : ''}</h2>${mayor ? `<div class="g-facts">${fact(t('Cities'), mayor.cities)}${mayor.population === null ? '' : fact(t('Population'), mayor.population)}${fact(t('Likes'), mayor.likes)}</div>${d.helper() ? `<button type="button" class="pill" data-helper>${esc(mayor.helper ? t('Take back the contributor badge') : t('Give the contributor badge'))}</button>` : ''}` : ''}</div></div>`;
   };
   const item = (c: SharedCity, report: boolean) => {
     const size = c.population !== null ? t('Population {n}', { n: n(c.population) }) : c.buildings !== null ? t('Buildings: {n}', { n: n(c.buildings) }) : '';
-    const facts = `<p>${find.by ? '' : sharer(c)}${size && `<span>${esc(size)}</span>`}${count(HEART, c.likes, t('Likes: {n}', { n: n(c.likes) }))}${count(BUBBLE, c.comments, t('Comments: {n}', { n: n(c.comments) }))}</p>`;
+    const facts = `<p>${find.by ? '' : sharer(c)}${size && `<span class="g-with">${esc(size)}${cityBadges(c)}</span>`}${count(HEART, c.likes, t('Likes: {n}', { n: n(c.likes) }))}${count(BUBBLE, c.comments, t('Comments: {n}', { n: n(c.comments) }))}</p>`;
     return `<li><a href="/c/${esc(c.id)}"${c.id === d.current()?.id ? ' aria-current="true"' : ''}><span class="shared-shot">${c.picture ? `<img src="/city/picture/${esc(c.rev)}" width="1200" height="630" alt="" loading="lazy" decoding="async">` : ''}</span><b>${esc(c.name)}</b></a>
       ${report ? `<div>${facts}<button type="button" class="recent-models" data-report="${esc(c.id)}" aria-label="${esc(t('Report {city}', { city: c.name }))}">${esc(t('Report'))}</button></div>` : facts}</li>`;
   };
@@ -132,7 +135,7 @@ export function gallery(d: GalleryDeps) {
     d.panel(`<div class="g-view"><button type="button" class="link-btn g-back" data-g="list">${BACK}${esc(find.by || t('Gallery'))}</button>
       <div class="p-head"><div><h2 class="p-title">${esc(c.name)}</h2><div class="p-sub">${sharer(c)}</div></div></div>
       ${opening && c.picture ? `<span class="shared-shot"><img src="/city/picture/${esc(c.rev)}" width="1200" height="630" alt=""></span>` : ''}
-      <div class="g-facts">${fact(t('Population'), population === null ? null : n(population))}${fact(t('Buildings'), buildings === null ? null : n(buildings))}${fact(t('Shared'), day(c.created))}${c.updated > c.created ? fact(t('Updated'), day(c.updated)) : ''}</div>
+      <div class="g-facts">${fact(t('Population'), population === null ? null : n(population))}${fact(t('Buildings'), buildings === null ? null : n(buildings))}${fact(t('Shared'), day(c.created))}${c.updated > c.created ? fact(t('Updated'), day(c.updated)) : ''}<span class="g-with">${cityBadges({ population, buildings })}</span></div>
       <div data-g="talk"><div class="p-actions"><button type="button" class="pill" data-g="copy">${esc(t('Copy link'))}</button><button type="button" class="pill" data-g="report">${esc(own === c.id ? t('Manage') : t('Report'))}</button></div></div></div>`, () => about(c, opening), snap);
     d.talk(d.body.querySelector<HTMLElement>('[data-g=talk]')!, c);
     // drawn anew where it was, not opened: whoever reads or writes there goes on
@@ -167,6 +170,9 @@ export function gallery(d: GalleryDeps) {
   document.addEventListener('click', (e) => {
     const el = e.target as HTMLElement, box = el.closest('.g-view') ?? (d.section.contains(el) ? d.section : null);
     if (!box) return;
+    const sign = el.closest<HTMLElement>('[data-badge]'); if (sign) return d.toast(sign.title);
+    const give = el.closest<HTMLButtonElement>('[data-helper]');
+    if (give && mayor) { const m = mayor; give.disabled = true; void d.helper()?.(m.name, !m.helper).then(() => { m.helper = !m.helper; for (const c of cities) if (c.by === m.name) c.helper = m.helper; if (box === d.section) draw(); else drawList(); }, () => { give.disabled = false; d.toast(t('Couldn\'t reach the server. Check your connection and try again.')); }); return; }
     const report = el.closest<HTMLElement>('[data-report]')?.dataset.report, reported = cities.find((c) => c.id === report);
     if (reported) return d.report(reported);
     const to = el.closest('a')?.getAttribute('href');
