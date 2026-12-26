@@ -2,14 +2,12 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
   <url>
     <loc>https://skylinemap.app/</loc>
-    <lastmod>2026-11-09</lastmod>
-    <priority>1.0</priority>
+    <lastmod>2026-12-26</lastmod>
     <image:image><image:loc>https://skylinemap.app/og-image.jpg</image:loc></image:image>
   </url>
   <url>
     <loc>https://skylinemap.app/showcase</loc>
     <lastmod>2026-12-26</lastmod>
-    <priority>0.8</priority>
     <image:image><image:loc>https://skylinemap.app/showcase/d-hero-2400.webp</image:loc></image:image>
     <image:image><image:loc>https://skylinemap.app/showcase/d-follow-2400.webp</image:loc></image:image>
     <image:image><image:loc>https://skylinemap.app/showcase/d-3d-buildings-2400.webp</image:loc></image:image>
@@ -18,68 +16,86 @@
     <image:image><image:loc>https://skylinemap.app/showcase/d-terrain-3d-2400.webp</image:loc></image:image>
   </url>
   <url>
+    <loc>https://skylinemap.app/gallery</loc>
+    <lastmod>2026-12-26</lastmod>
+  </url>
+  <url>
     <loc>https://skylinemap.app/blog/</loc>
-    <lastmod>2026-11-09</lastmod>
-    <priority>0.7</priority>
+    <lastmod>2026-12-26</lastmod>
+  </url>
+  <url>
+    <loc>https://skylinemap.app/blog/cities-skylines-satellite-view</loc>
+    <lastmod>2026-12-26</lastmod>
+    <image:image><image:loc>https://skylinemap.app/showcase/d-satellite-2400.webp</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://skylinemap.app/blog/cities-skylines-street-view</loc>
+    <lastmod>2026-12-26</lastmod>
+    <image:image><image:loc>https://skylinemap.app/showcase/d-street-view-2400.webp</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://skylinemap.app/blog/share-cities-skylines-city</loc>
+    <lastmod>2026-12-26</lastmod>
+    <image:image><image:loc>https://skylinemap.app/showcase/d-city-2400.webp</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://skylinemap.app/blog/open-cslmap-file</loc>
+    <lastmod>2026-12-26</lastmod>
+    <image:image><image:loc>https://skylinemap.app/showcase/d-hero-night-2400.webp</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://skylinemap.app/blog/cities-skylines-city-map-ko</loc>
+    <lastmod>2026-12-26</lastmod>
+    <image:image><image:loc>https://skylinemap.app/showcase/d-korean-2400.webp</image:loc></image:image>
   </url>
   <url>
     <loc>https://skylinemap.app/blog/cities-skylines-city-map</loc>
-    <lastmod>2026-11-09</lastmod>
-    <priority>0.7</priority>
+    <lastmod>2026-12-26</lastmod>
     <image:image><image:loc>https://skylinemap.app/showcase/d-hero-2400.webp</image:loc></image:image>
   </url>
   <url>
     <loc>https://skylinemap.app/blog/where-cslmapview-saves-files</loc>
-    <lastmod>2026-11-09</lastmod>
-    <priority>0.7</priority>
+    <lastmod>2026-12-26</lastmod>
     <image:image><image:loc>https://skylinemap.app/showcase/e-welcome-1360.webp</image:loc></image:image>
   </url>
   <url>
     <loc>https://skylinemap.app/blog/cities-skylines-transit-map</loc>
-    <lastmod>2026-11-09</lastmod>
-    <priority>0.7</priority>
+    <lastmod>2026-12-26</lastmod>
     <image:image><image:loc>https://skylinemap.app/showcase/d-schem-2400.webp</image:loc></image:image>
   </url>
   <url>
     <loc>https://skylinemap.app/blog/cities-skylines-route-planner</loc>
     <lastmod>2026-11-09</lastmod>
-    <priority>0.7</priority>
     <image:image><image:loc>https://skylinemap.app/showcase/d-drive-2400.webp</image:loc></image:image>
   </url>
   <url>
     <loc>https://skylinemap.app/blog/cities-skylines-travel-time-map</loc>
     <lastmod>2026-11-09</lastmod>
-    <priority>0.7</priority>
     <image:image><image:loc>https://skylinemap.app/showcase/d-reach-drive-2400.webp</image:loc></image:image>
   </url>
   <url>
     <loc>https://skylinemap.app/blog/cities-skylines-time-lapse</loc>
     <lastmod>2026-11-09</lastmod>
-    <priority>0.7</priority>
     <image:image><image:loc>https://skylinemap.app/showcase/d-lapse-late-2400.webp</image:loc></image:image>
   </url>
   <url>
     <loc>https://skylinemap.app/blog/cities-skylines-city-records</loc>
     <lastmod>2026-11-09</lastmod>
-    <priority>0.7</priority>
     <image:image><image:loc>https://skylinemap.app/showcase/d-discover-2400.webp</image:loc></image:image>
   </url>
   <url>
     <loc>https://skylinemap.app/blog/cities-skylines-road-closure</loc>
     <lastmod>2026-11-09</lastmod>
-    <priority>0.7</priority>
     <image:image><image:loc>https://skylinemap.app/showcase/d-closure-2400.webp</image:loc></image:image>
   </url>
   <url>
     <loc>https://skylinemap.app/blog/cities-skylines-tolls-and-fares</loc>
     <lastmod>2026-11-09</lastmod>
-    <priority>0.7</priority>
     <image:image><image:loc>https://skylinemap.app/showcase/d-toll-2400.webp</image:loc></image:image>
   </url>
   <url>
     <loc>https://skylinemap.app/blog/whats-in-a-cslmapview-export</loc>
     <lastmod>2026-11-09</lastmod>
-    <priority>0.7</priority>
     <image:image><image:loc>https://skylinemap.app/showcase/d-building-asset-2400.webp</image:loc></image:image>
   </url>
 </urlset>

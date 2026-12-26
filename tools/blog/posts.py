@@ -1,7 +1,8 @@
 """Blog posts for skylinemap.app/blog. Run gen.py to write blog/*.html in the project."""
 
+from posts_new import NEW, posts
+
 DATE = '2026-11-09'
-DATE_H = 'November 9, 2026'
 
 
 def fig(shot, alt, cap, sizes='(min-width: 50rem) 720px, 100vw'):
@@ -11,13 +12,15 @@ def fig(shot, alt, cap, sizes='(min-width: 50rem) 720px, 100vw'):
         </figure>'''
 
 
-POSTS = [
+POSTS = posts(fig) + [
 # ------------------------------------------------------------------------------------------------
 dict(
 slug='cities-skylines-city-map',
 title='How to turn your Cities: Skylines city into an interactive map',
 short='Turn your city into an interactive map',
 desc='Export your Cities: Skylines city with the CSLMapView mod and open it as a detailed, interactive map in your browser, on Windows, Mac or Linux. Step by step.',
+updated=NEW, other='cities-skylines-city-map-ko',
+answer='Press Export in the CSLMapView mod, then drop the .cslmap file it writes on skylinemap.app. You get an interactive map with search, directions and a transit diagram, free, on Windows, Mac or Linux. Nothing is installed besides the mod, and nothing is uploaded unless you share the city.',
 lead='Cities: Skylines shows your city one camera angle at a time. With the CSLMapView mod and a browser you can see all of it as a proper map: every road, building and transit line, with directions and a transit diagram on top.',
 shot='d-hero',
 body=f'''
@@ -69,14 +72,20 @@ body=f'''
         <p>Right-click any spot and the map shades everywhere you can reach in 15 to 60 minutes. See <a href="/blog/cities-skylines-travel-time-map">travel-time maps</a>.</p>
         <h3>Watch it grow</h3>
         <p>Load older exports and drag a slider through your city's history. See <a href="/blog/cities-skylines-time-lapse">making a time-lapse</a>.</p>
-        <h3>Measure, search and share</h3>
+        <h3>Look at it from above, or from the street</h3>
+        <p>With your save and your own game on the same computer, the map turns into <a href="/blog/cities-skylines-satellite-view">satellite pictures of your city</a>, and <a href="/blog/cities-skylines-street-view">street view</a> puts you on any road.</p>
+        <h3>See traffic and people</h3>
+        <p>Add the save (<code>.crp</code>) the export was made from under <b>City data</b>. The map then shows traffic, line ridership, land value, and who was on the move at the moment you saved.</p>
+        <h3>Share it</h3>
+        <p><b>Share</b> gives you a link that opens your city in any browser, without the game or an account. See <a href="/blog/share-cities-skylines-city">sharing your city</a>.</p>
+        <h3>Measure and search</h3>
         <p>The measure tool gives distance, area and an elevation profile. Search finds stations, roads and landmarks. You can also save the current view as a PNG.</p>
 
         <h2>Common questions</h2>
         <h3>Does it work with Cities: Skylines II?</h3>
         <p>No. CSLMapView is a mod for the first game, and Skyline Map reads its export format.</p>
         <h3>Do I need the mod's Windows viewer?</h3>
-        <p>No. Skyline Map only needs the <code>.cslmap</code> file, so the viewer doesn't matter on a Mac or Linux machine.</p>
+        <p>No. Skyline Map only needs the <code>.cslmap</code> file, so the viewer doesn't matter on a Mac or Linux machine. <a href="/blog/open-cslmap-file">The viewers compared</a>.</p>
         <h3>The map looks out of date</h3>
         <p>An export is a snapshot. Export again after you build, or turn on export on save, and open the newest file.</p>
 '''),
@@ -86,6 +95,8 @@ slug='where-cslmapview-saves-files',
 title='Where CSLMapView saves your .cslmap files (Windows, macOS, Linux)',
 short='Where CSLMapView saves your files',
 desc='The folder CSLMapView exports to on Windows, macOS and Linux, how the files are named, and the fastest way to open that folder from a file picker.',
+updated=NEW,
+answer='Look in the CSLMapView folder inside the game: steamapps/common/Cities_Skylines/CSLMapView. The quickest way there is Steam: right-click Cities: Skylines, choose Manage, then Browse local files.',
 lead='CSLMapView writes each export into a folder inside the Cities: Skylines install, which is a few levels deep on every system. Here is where to look and how to get there in a couple of keystrokes.',
 shot='e-welcome',
 body=f'''
@@ -143,6 +154,8 @@ slug='cities-skylines-transit-map',
 title='Make a metro-style transit map of your Cities: Skylines city',
 short='Make a metro-style transit map',
 desc='Generate a schematic transit map of your Cities: Skylines metro, train, tram, ferry and bus lines automatically, in the style of the London and Seoul maps, from a CSLMapView export.',
+updated=NEW,
+answer='Export your city with the CSLMapView mod, open the file at skylinemap.app and click Transit map. The diagram is drawn from your lines in a few seconds, with your line names, colours and stations. It is free.',
 lead='Real cities explain their transit with a diagram, not a street map. Skyline Map draws one for your Cities: Skylines network automatically, with your line names, colours and stations.',
 shot='d-schem',
 body=f'''
