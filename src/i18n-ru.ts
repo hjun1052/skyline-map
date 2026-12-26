@@ -1427,6 +1427,7 @@ export const RU: Record<string, string> = {
   "{n} person likes {city}": "{city}: {n} отметка «Нравится»",
   "{n} people like {city}": "{city}: отметок «Нравится»: {n}",
   "Nothing yet. Comments and likes on your cities, and replies to your comments, will be here.": "Пока ничего нет. Здесь появятся комментарии и отметки «Нравится» к вашим городам и ответы на ваши комментарии.",
+  "That comment is further down. Press “Show more” to go on.": "Этот комментарий ниже. Нажмите «Показать ещё», чтобы продолжить.",
   "That comment isn't there any more.": "Этого комментария больше нет.",
   "Post": "Отправить",
   "Sign in to write a comment": "Войдите, чтобы написать комментарий",

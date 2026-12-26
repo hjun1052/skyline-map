@@ -1435,6 +1435,7 @@ export const ZH: Record<string, string> = {
   "{n} person likes {city}": "{n} 人赞了 {city}",
   "{n} people like {city}": "{n} 人赞了 {city}",
   "Nothing yet. Comments and likes on your cities, and replies to your comments, will be here.": "还没有通知。你的城市收到的评论和赞，以及对你评论的回复，都会显示在这里。",
+  "That comment is further down. Press “Show more” to go on.": "这条评论在更下面。按“显示更多”继续查找。",
   "That comment isn't there any more.": "这条评论已不存在。",
   "Post": "发布",
   "Sign in to write a comment": "登录后写评论",

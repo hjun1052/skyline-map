@@ -1427,6 +1427,7 @@ export const KO: Record<string, string> = {
   "{n} person likes {city}": "{city}: {n}명이 좋아해요",
   "{n} people like {city}": "{city}: {n}명이 좋아해요",
   "Nothing yet. Comments and likes on your cities, and replies to your comments, will be here.": "아직 없어요. 내 도시에 달린 댓글과 좋아요, 내 댓글에 달린 답글이 여기에 나와요.",
+  "That comment is further down. Press “Show more” to go on.": "이 댓글은 더 아래에 있어요. “더 보기”를 눌러 계속 찾아보세요.",
   "That comment isn't there any more.": "이 댓글은 이제 없어요.",
   "Post": "올리기",
   "Sign in to write a comment": "로그인하고 댓글 쓰기",

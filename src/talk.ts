@@ -188,7 +188,8 @@ export function talk(d: TalkDeps) {
   const seek = async (id: string, here: () => boolean) => {
     const want = d.wanted(), top = () => [...now!.notes ?? [], ...now!.comments].find((c) => c.id === want || c.replies?.some((r) => r.id === want));
     if (!want) return;
-    for (let i = 0; i < 5 && !top() && now!.more !== null; i++) {
+    // the server takes 60 requests a minute
+    for (let i = 0; i < 40 && !top() && now!.more !== null; i++) {
       const r = await ask<Talk>(`talk/${id}/${now!.more}`);
       if (!here()) return;
       now = { ...r, notes: now!.notes, comments: [...now!.comments, ...r.comments] };
@@ -197,7 +198,7 @@ export function talk(d: TalkDeps) {
     if (c) open.add(c.id);
     draw();
     const li = el.querySelector<HTMLElement>(`[data-comment="${want}"]`);
-    if (li) { li.classList.add('on'); d.bring(li); } else say(t('That comment isn\'t there any more.'));
+    if (li) { li.classList.add('on'); d.bring(li); } else say(now!.more === null ? t('That comment isn\'t there any more.') : t('That comment is further down. Press “Show more” to go on.'));
   };
 
   const make = () => {
