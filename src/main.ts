@@ -31,7 +31,7 @@ import { keptSize } from './street/keep';
 import { forgetKept } from './street/models';
 import { saveOf } from './street/folder';
 import { exportTime } from './history';
-import { listRecent, rememberMap, rememberPicture, rememberSave, forget, listFolder, keepFolder, forgetFolder, recentId, type Recent, type FromFolder, type MapFormat } from './recent';
+import { listRecent, rememberMap, rememberPicture, rememberSave, forget, listFolder, keepFolder, forgetFolder, pictureFolder, recentId, type Recent, type FromFolder, type MapFormat } from './recent';
 import { loadContext, saveContext, sanitizeContext, type CityContext } from './context';
 import { showDistrictGlow, clearDistrictGlow } from './district-glow';
 import { t, tn, initLang, setLang, onLang, applyStatic, getLang, LANGS, locale, fmtFixed, type Lang } from './i18n';
@@ -120,12 +120,13 @@ const map = new maplibregl.Map({
   fadeDuration: 200,
 });
 // route shields are drawn the first time the map asks for one ("shield:<style>:<ref>", see shields.ts)
-map.setMissingStyleImageResolver((id) => {
+const shields = (map: maplibregl.Map) => map.setMissingStyleImageResolver((id) => {
   const s = parseImageId(id);
   if (!s || map.hasImage(id)) return;
   const img = drawShield(s, 2);
   if (img) map.addImage(id, img, { pixelRatio: 2 });
 });
+shields(map);
 (window as any).__map = map;
 const styleReady = new Promise<void>((res) => (map.loaded() ? res() : map.once('load', () => res())));
 const scaleBar = new maplibregl.ScaleControl({ maxWidth: 110, unit: imperial() ? 'imperial' : 'metric' });
@@ -186,7 +187,8 @@ function applyStyle() {
 }
 
 // ------------------------------------------------------------------ worker / loading
-const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+const newWorker = () => new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+const worker = newWorker();
 let loadT0 = 0;
 worker.onmessage = (e) => {
   const m = e.data;
@@ -211,6 +213,7 @@ worker.onmessage = (e) => {
 function requestContours() { state.contoursLoaded = true; worker.postMessage({ type: 'contours', interval: 10, major: 50 }); }
 
 async function openBuffer(buf: ArrayBuffer, label: string) {
+  stopPictures(); // the city that is opened comes first
   $('loading').hidden = false; $('loadingTitle').textContent = label; $('loadingBar').style.width = '2%'; $('loadingStep').textContent = t('Reading file…');
   loadT0 = performance.now(); parsing = true;
   worker.postMessage({ type: 'load', buffer: buf }, [buf]);
@@ -379,7 +382,7 @@ function cityTexts(city: BuiltCity) {
 // ------------------------------------------------------------------ welcome screen
 /** the exports on this computer, newest first, by city: cards among one's own cities. Those in the folder that is open, and the ones kept from it */
 interface Export { file: string; mtime: number; open: () => void }
-interface Found { name: string; maps: Export[]; kept: boolean }
+interface Found { name: string; maps: Export[]; kept: boolean; picture?: Blob }
 let folder: Export[] = [], found: Found[] = [], shown: Export[] = [], arrived = false;
 const cityOf = (file: string) => file.normalize('NFC').replace(/\.(cslmap(\.gz)?|vellummap|cmm(\.gz)?)$/i, '').replace(/-\d{8}-\d{6}$/, '');
 const formatOf = (file: string): MapFormat => (/\.vellummap$/i.test(file) ? 'vellummap' : /\.cmm(\.gz)?$/i.test(file) ? 'cmm' : 'cslmap');
@@ -388,8 +391,8 @@ function findCities(kept: FromFolder[]): Found[] {
   for (const m of folder) add(cityOf(m.file), m);
   for (const k of kept) {
     const c = cities.get(k.name);
-    if (c?.maps.some((m) => m.file === k.file)) c.kept = true;
-    else add(k.name, { file: k.file, mtime: k.mtime, open: () => void openFile(new File([k.map], k.file)) }).kept = true;
+    const at = c?.maps.some((m) => m.file === k.file) ? c : add(k.name, { file: k.file, mtime: k.mtime, open: () => void openFile(new File([k.map], k.file)) });
+    at.kept = true; at.picture = k.picture;
   }
   for (const c of cities.values()) c.maps.sort((a, b) => b.mtime - a.mtime);
   return [...cities.values()].sort((a, b) => b.maps[0].mtime - a.maps[0].mtime);
@@ -462,21 +465,22 @@ function drawMine(list: Recent[], models: number) {
   /** the format when it is not a .cslmap: a .cslmap of the same city is a separate entry */
   const label = (r: Recent) => (r.format === 'cslmap' ? r.name : `${r.name} (.${r.format})`);
   const local = (b: Blob) => { const url = URL.createObjectURL(b); pictures.push(url); return url; };
-  const tile = (name: string, open: string, end: string, src: string | null, about: string[], more: string) => `<li data-name="${esc(name.normalize('NFC').toLowerCase())}">${open}<span class="shared-shot">${src ? `<img src="${esc(src)}" alt="" decoding="async">` : letter(name)}</span><b>${esc(name)}</b>${end}<div><p>${about.filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join('')}</p>${more}</div></li>`;
+  /** `take`: what its picture can be taken of (takePictures) */
+  const tile = (name: string, open: string, end: string, src: string | null, about: string[], more: string, take = '') => `<li data-name="${esc(name.normalize('NFC').toLowerCase())}">${open}<span class="shared-shot"${src || !take ? '' : ` ${take}`}>${src ? `<img src="${esc(src)}" alt="" decoding="async">` : letter(name)}</span><b>${esc(name)}</b>${end}<div><p>${about.filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join('')}</p>${more}</div></li>`;
   const theirs = (c: SharedCity) => (c.picture ? `/city/picture/${c.rev}` : null), manageBtn = (c: SharedCity) => `<button type="button" class="recent-models" data-manage="${esc(c.id)}" aria-label="${esc(`${t('Manage')}: ${c.name}`)}">${esc(t('Manage'))}</button>`;
   const forgetBtn = (name: string, r?: Recent, f?: Found) => `<button type="button" class="forget" data-forget="${esc(r?.id ?? '')}"${f ? ` data-from="${esc(f.name)}"` : ''} title="${esc(t('Forget'))}" aria-label="${esc(t('Forget {city}', { city: name }))}">${X}</button>`;
   // a city that was opened here and is in the folder too is one card, and opens the newest export (a minute: the file is written after the time in it)
   const inFolder = found.map((f, i) => {
-    const r = list.find((r) => r.name.normalize('NFC') === f.name && r.format === formatOf(f.maps[0].file)), at = r ? exportTime(r.generated) : 0, newer = at > f.maps[0].mtime + 6e4, c = sharedOf(r?.name ?? f.name), n = f.maps.length;
-    return { r, c, html: tile(f.name, `<button type="button" class="tile" ${newer ? `data-recent="${esc(r!.id)}"` : `data-found="${i}"`}>`, '</button>', r?.picture ? local(r.picture) : c ? theirs(c) : null,
+    const r = list.find((r) => r.name.normalize('NFC') === f.name && r.format === formatOf(f.maps[0].file)), at = r ? exportTime(r.generated) : 0, newer = at > f.maps[0].mtime + 6e4, c = sharedOf(r?.name ?? f.name), n = f.maps.length, pic = newer ? r!.picture ?? f.picture : f.picture ?? r?.picture;
+    return { r, c, html: tile(f.name, `<button type="button" class="tile" ${newer ? `data-recent="${esc(r!.id)}"` : `data-found="${i}"`}>`, '</button>', pic ? local(pic) : c ? theirs(c) : null,
       [t('Latest {date}', { date: fmtDate(newer ? at : f.maps[0].mtime) }), c ? t('Shared by you') : ''],
-      (n > 1 ? `<button type="button" class="recent-models" data-history="${i}" aria-label="${esc(`${t('History')}: ${f.name}`)}">${esc(tn(n, '{n} save', '{n} saves'))}</button>` : '') + (c ? manageBtn(c) : '') + (r || f.kept ? forgetBtn(f.name, r, f) : '')) };
+      (n > 1 ? `<button type="button" class="recent-models" data-history="${i}" aria-label="${esc(`${t('History')}: ${f.name}`)}">${esc(tn(n, '{n} save', '{n} saves'))}</button>` : '') + (c ? manageBtn(c) : '') + (r || f.kept ? forgetBtn(f.name, r, f) : ''), f.kept ? `data-shoot-folder="${esc(f.name)}"` : r ? `data-shoot="${esc(r.id)}"` : '') };
   });
   const kept = list.filter((r) => !inFolder.some((f) => f.r === r)).map((r) => {
     const c = sharedOf(r.name);
     return { c, html: tile(r.name, `<button type="button" class="tile" data-recent="${esc(r.id)}">`, '</button>', r.picture ? local(r.picture) : c ? theirs(c) : null,
       [t('Opened {date}', { date: fmtDate(r.opened) }), r.save ? t('with save') : '', r.format === 'cslmap' ? '' : `.${r.format}`, c ? t('Shared by you') : t('Only in this browser')],
-      (c ? manageBtn(c) : '') + forgetBtn(label(r), r)) };
+      (c ? manageBtn(c) : '') + forgetBtn(label(r), r), `data-shoot="${esc(r.id)}"`) };
   });
   const others = sharedByMe.filter((c) => ![...inFolder, ...kept].some((k) => k.c === c)).map((c) => tile(c.name, `<a class="tile" href="/c/${esc(c.id)}">`, '</a>', theirs(c), [t('Shared by you')], manageBtn(c)));
   const tiles = () => [...$('mineList').querySelectorAll<HTMLElement>('.tile')], at = tiles().indexOf(document.activeElement as HTMLElement);
@@ -488,7 +492,36 @@ function drawMine(list: Recent[], models: number) {
   if (arrived) $('mine').scrollIntoView();
   if (arrived || at >= 0) tiles()[arrived ? 0 : at]?.focus({ preventScroll: true });
   arrived = false;
+  void takePictures();
 }
+let shooting: AbortController | null = null;
+/** the cities whose picture could not be taken: not again until the page is loaded anew */
+const noPicture = new Set<string>();
+/** pictures of the cities that show a letter, one after another from the top, for as long as the start page is shown */
+async function takePictures() {
+  if (shooting) return;
+  const stop = shooting = new AbortController(), skip = new Set(noPicture);
+  const wanted = () => [...$('mineList').querySelectorAll<HTMLElement>('[data-shoot], [data-shoot-folder]')];
+  const keyOf = (el: HTMLElement) => JSON.stringify([el.dataset.shoot, el.dataset.shootFolder]);
+  try {
+    for (let el; !stop.signal.aborted && !$('welcome').hidden && !atGallery() && (el = wanted().find((x) => !skip.has(keyOf(x))));) {
+      const key = keyOf(el), { shoot: id, shootFolder: name } = el.dataset;
+      const r = id ? (await listRecent()).find((x) => x.id === id) : undefined, f = name ? (await listFolder()).find((x) => x.name === name) : undefined, of = f ?? r;
+      skip.add(key);
+      if (!of) continue;
+      const { shoot } = await import('./shot');
+      const got = await shoot(of.map, newWorker, buildStyle({ ...styleOpts(), satellite: false }, fontBase), shields, (m, c) => picture(600, 315, m, c.meta.bounds), stop.signal)
+        .catch((err) => { if (!stop.signal.aborted) { noPicture.add(key); console.warn('[atlas] no picture', err); } return null; });
+      if (stop.signal.aborted || !got) continue;
+      if (f) await pictureFolder(f, got); else await rememberPicture(r!.id, got);
+      // the list may have been drawn again meanwhile
+      const now = wanted().find((x) => keyOf(x) === key);
+      if (now) { const url = URL.createObjectURL(got); pictures.push(url); now.innerHTML = `<img src="${url}" alt="" decoding="async">`; delete now.dataset.shoot; delete now.dataset.shootFolder; }
+    }
+  } finally { if (shooting === stop) shooting = null; }
+}
+/** the start page is left: the picture that is being taken is given up */
+function stopPictures() { shooting?.abort(); shooting = null; }
 $('mine').onclick = async (e) => {
   const el = e.target as HTMLElement, of = (what: string) => el.closest<HTMLElement>(`[data-${what}]`)?.dataset[what];
   const gone = of('forget'), open = of('recent'), own = of('manage'), here = of('found'), older = of('history');
@@ -790,6 +823,7 @@ function goGallery(at = '/gallery') { giveUp(); if (location.pathname + location
 let galleryTop = 0;
 /** from the start page back to the open map */
 function closeStart() {
+  stopPictures();
   $('welcome').hidden = true;
   if (atGallery() || (shared && location.pathname === '/')) history.pushState(null, '', shared ? `/c/${shared.city.id}` : '/');
   if (state.city) cityTexts(state.city);
@@ -812,11 +846,11 @@ $('galleryChip').onclick = () => {
 };
 if (!$('welcome').hidden) startPage();
 /** the map as it is on screen, cut to a size. What lies beside the city is left out */
-const picture = (w: number, h: number) => new Promise<Blob | null>((done) => {
+const picture = (w: number, h: number, m = map, bounds = state.city!.meta.bounds) => new Promise<Blob | null>((done) => {
   // as for the PNG: the pixels can be read only inside the render event
-  map.once('render', () => {
-    const from = map.getCanvas(), to = document.createElement('canvas'), dpr = from.width / from.clientWidth, [[x0, y0], [x1, y1]] = state.city!.meta.bounds;
-    const at = [[x0, y0], [x0, y1], [x1, y0], [x1, y1]].map((c) => map.project(c as [number, number]));
+  m.once('render', () => {
+    const from = m.getCanvas(), to = document.createElement('canvas'), dpr = from.width / from.clientWidth, [[x0, y0], [x1, y1]] = bounds;
+    const at = [[x0, y0], [x0, y1], [x1, y0], [x1, y1]].map((c) => m.project(c as [number, number]));
     /** what of the city is on screen: from, to */
     const seen = (v: number[], size: number) => { const a = Math.max(0, Math.min(...v) * dpr), b = Math.min(size, Math.max(...v) * dpr); return b - a > size / 10 ? [a, b] : [0, size]; };
     const [l, r] = seen(at.map((p) => p.x), from.width), [t, b] = seen(at.map((p) => p.y), from.height), k = Math.max(w / (r - l), h / (b - t)), sw = w / k, sh = h / k;
@@ -825,7 +859,7 @@ const picture = (w: number, h: number) => new Promise<Blob | null>((done) => {
     ctx.drawImage(from, (l + r - sw) / 2, (t + b - sh) / 2, sw, sh, 0, 0, w, h);
     to.toBlob(done, 'image/jpeg', 0.82);
   });
-  map.triggerRepaint();
+  m.triggerRepaint();
 });
 $('shareCity').onclick = () => {
   if (OLD_ADDRESS) { window.open(HOME, '_blank', 'noopener'); return; }

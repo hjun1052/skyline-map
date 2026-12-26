@@ -19,7 +19,7 @@ names.forEach((n, i) => { const f = path.join(game, 'CSLMapView', n); put(f, fs.
 for (const f of ['CSLMapView/CSLMapView.exe', 'CSLMapView/Styles/a.cslmap', 'Cities.exe', 'Cities_Data/resources.assets', 'Cities_Data/level0', 'Cities_Data/Managed/a.dll']) put(path.join(game, f));
 put(path.join(apps, 'workshop', 'content', '255710', '123', 'a.crp')); put(path.join(apps, 'common', 'Another Game', 'data.bin')); put(path.join(tmp, 'nothing', 'a.txt'));
 
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
 const server = http.createServer((q, r) => {
   const u = decodeURIComponent(new URL(q.url, 'http://x').pathname), f = path.join(dist, u.endsWith('/') ? `${u}index.html` : u);
   if (!f.startsWith(dist) || !fs.existsSync(f)) { r.writeHead(404).end(); return; }
@@ -32,13 +32,14 @@ try {
   const ws = new WebSocket(await new Promise((ok, no) => { let s = ''; proc.stderr.on('data', (d) => { s += d; const m = /ws:\/\/\S+/.exec(s); if (m) ok(m[0]); }); proc.on('exit', () => no(new Error(`the browser closed: ${s.slice(-400)}`))); }));
   await new Promise((ok) => { ws.onopen = ok; });
   let id = 0; const waiting = new Map();
-  ws.onmessage = (e) => { const m = JSON.parse(e.data), w = waiting.get(m.id); if (w) { waiting.delete(m.id); if (m.error) w.no(new Error(`${w.method}: ${m.error.message}`)); else w.ok(m.result); } };
+  const said = []; // the page's console, told when something fails
+  ws.onmessage = (e) => { const m = JSON.parse(e.data), w = waiting.get(m.id); if (m.method === 'Runtime.consoleAPICalled') said.push(m.params.args.map((a) => a.value ?? a.description).join(' ')); if (m.method === 'Runtime.exceptionThrown') said.push(m.params.exceptionDetails.exception?.description); if (w) { waiting.delete(m.id); if (m.error) w.no(new Error(`${w.method}: ${m.error.message}`)); else w.ok(m.result); } };
   const raw = (method, params = {}, sessionId) => new Promise((ok, no) => { waiting.set(++id, { ok, no, method }); ws.send(JSON.stringify({ id, method, params, sessionId })); });
   const { targetInfos } = await raw('Target.getTargets'), { sessionId } = await raw('Target.attachToTarget', { targetId: targetInfos.find((t) => t.type === 'page').targetId, flatten: true });
   const send = (method, params) => raw(method, params, sessionId);
   const run = async (fn, ...a) => { const r = await send('Runtime.evaluate', { expression: `(${fn})(...${JSON.stringify(a)})`, awaitPromise: true, returnByValue: true, userGesture: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text); return r.result.value; };
-  const until = async (what, fn, ms = 30000) => { for (const t = Date.now(); Date.now() - t < ms; await sleep(100)) if (await run(fn).catch(() => false)) return; throw new Error(`${what}: ${await run(() => document.querySelector('dialog[open]')?.innerText ?? 'no dialog')}`); };
-  await send('Page.enable'); await send('DOM.enable');
+  const until = async (what, fn, ms = 30000) => { for (const t = Date.now(); Date.now() - t < ms; await sleep(100)) if (await run(fn).catch(() => false)) return; throw new Error(`${what}: ${await run(() => document.querySelector('dialog[open]')?.innerText ?? 'no dialog')}\n${await run(() => document.querySelector('#mineList')?.innerHTML.slice(0, 1500))}\n${said.slice(-20).join('\n')}`); };
+  await send('Page.enable'); await send('DOM.enable'); await send('Runtime.enable');
   const start = async () => { await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/` }); await until('page', () => document.readyState === 'complete' && document.querySelector('#steamBtn') && !document.querySelector('#steamBtn').hidden); await sleep(300); };
   const drop = async (dir) => { for (const type of ['dragEnter', 'dragOver', 'drop']) await send('Input.dispatchDragEvent', { type, x: 300, y: 300, data: { items: [], files: [dir], dragOperationsMask: 1 } }); };
   const listed = async (how) => {
@@ -53,7 +54,8 @@ try {
   await start();
   assert(await run(() => document.querySelector('#steamBtn').classList.contains('primary')), 'the folder is the first button');
   await drop(apps); await listed('steamapps dropped'); await until('kept', () => document.querySelectorAll('#mineList [data-from]').length === 2); await opens('a map from the dropped folder');
-  await start(); await until('there without the folder', () => document.querySelectorAll('#mineList [data-found]').length === 2); assert(!await run(() => !!document.querySelector('#mineList [data-history]')), 'one export of each'); await opens('a map kept from the folder');
+  await start(); await until('there without the folder', () => document.querySelectorAll('#mineList [data-found]').length === 2); assert(!await run(() => !!document.querySelector('#mineList [data-history]')), 'one export of each');
+  await until('pictures of both', () => [...document.querySelectorAll('#mineList [data-found] img')].filter((x) => x.naturalWidth === 600).length === 2, 60000); await opens('a map kept from the folder');
   await start(); await drop(path.join(game, 'CSLMapView')); await listed('CSLMapView dropped');
   await start(); await drop(path.join(tmp, 'nothing')); await until('another folder', () => document.querySelector('dialog[open] .sv-found') && !document.querySelector('dialog.sv-busy')); assert(!await run(() => !!document.querySelector('#mineList [data-history]'))); console.log('ok   another folder is told apart');
   await start(); await run(() => document.querySelector('#steamBtn').click());

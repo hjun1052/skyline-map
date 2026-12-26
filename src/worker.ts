@@ -102,6 +102,11 @@ self.onmessage = async (e: MessageEvent) => {
       }
       const drawAs = est ? new Map(est.city.segs.flatMap((s) => { const st = est!.city.segTypes.get(s.name); return st && !s.path ? [[s.id, st] as const] : []; })) : undefined;
       const built = buildCity(city, p, oneway, tolls, drawAs);
+      if (msg.shot) { // only its picture is wanted (shot.ts): the whole city, from too far away for houses
+        const { buildings: _b, grid: _g, ...sources } = built.sources;
+        self.postMessage({ type: 'city', city: { meta: built.meta, dem: built.dem, sources } }, { transfer: [built.dem.surface.buffer] });
+        return;
+      }
       progress('Finding discoveries', 92);
       // a record that throws must not stop the city from opening
       try { built.discoveries = discover(city, built); } catch (err) { console.warn('[atlas] discoveries failed', err); built.discoveries = null; }
