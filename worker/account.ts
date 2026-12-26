@@ -48,16 +48,15 @@ export class Accounts extends DurableObject<AccountEnv> {
   stopMail(secret: string) { this.store.unmail('stop', secret); }
   // the daily run (sendMails)
   // ponytail: looks at everybody who wants mail; with tens of thousands of them, note who has something new when it happens
-  due(): Due[] {
-    const now = Date.now(), list: Due[] = [];
-    for (const { id, since, ...to } of this.store.waiting(now, MAIL.gap)) {
+  next(last: Due | null): Due | null {
+    const now = Date.now();
+    for (const { id, since, ...to } of this.store.waiting(now, MAIL.gap, last)) {
       const what = this.cities.talk.since(id, since);
-      if (what) list.push({ account: id, ...to, ...what });
-      if (list.length === MAIL.perDay) break;
+      if (what) return this.store.claim(id, now, MAIL.perDay) ? { account: id, ...to, ...what, claimed: now } : null;
     }
-    return list;
+    return null;
   }
-  mailed(account: string) { this.store.mailed(account, Date.now()); }
+  back(d: Due) { this.store.unclaim(d.account, d.claimed, d.before); }
   unmail(account: string) { this.store.unmail('id', account); }
   /** the account goes, and its cities with it */
   async remove(session: string) {

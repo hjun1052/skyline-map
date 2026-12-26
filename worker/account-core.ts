@@ -97,6 +97,7 @@ export class AccountStore {
     // mail: where to, in which language, when the last one went out, and the secret in the link that stops it
     if (!has.has('mail')) { for (const c of ['mail TEXT', 'lang TEXT', 'mailed INTEGER NOT NULL DEFAULT 0', 'stop TEXT']) sql(`ALTER TABLE account ADD COLUMN ${c}`); }
     sql('CREATE INDEX IF NOT EXISTS account_stop ON account (stop)');
+    sql('CREATE TABLE IF NOT EXISTS mails (day INTEGER PRIMARY KEY, n INTEGER NOT NULL)'); // how many today (UTC)
     sql('CREATE INDEX IF NOT EXISTS account_looks ON account (looks)');
     sql('CREATE TABLE IF NOT EXISTS session (hash TEXT PRIMARY KEY, account TEXT NOT NULL, expires INTEGER NOT NULL)');
     sql('CREATE INDEX IF NOT EXISTS session_account ON session (account, expires)');
@@ -134,10 +135,19 @@ export class AccountStore {
   mailOf = (id: string) => (this.sql('SELECT mail FROM account WHERE id = ?', id)[0]?.mail ?? null) as string | null;
   /** the address is forgotten, by its owner's wish; `by`: their account, or the secret of a link */
   unmail(by: 'id' | 'stop', value: string) { this.sql(`UPDATE account SET mail = NULL, lang = NULL, stop = NULL WHERE ${by} = ?`, value); }
-  mailed(id: string, now: number) { this.sql('UPDATE account SET mailed = ? WHERE id = ?', now, id); }
-  /** who wants mail and has had none for `gap`, those who wait longest first, and since when they haven't looked */
-  waiting(now: number, gap: number) {
-    return this.sql('SELECT id, mail, lang, stop, MAX(seen, mailed) AS since FROM account WHERE mail IS NOT NULL AND mailed <= ? ORDER BY mailed', now - gap) as { id: string; mail: string; lang: Lang; stop: string; since: number }[];
+  /** one of the day's mails for this account; false when they are used up */
+  claim(id: string, now: number, perDay: number): boolean {
+    const day = Math.floor(now / 86400_000);
+    this.sql('DELETE FROM mails WHERE day != ?', day);
+    if (!this.sql('INSERT INTO mails (day, n) VALUES (?, 1) ON CONFLICT (day) DO UPDATE SET n = n + 1 WHERE n < ? RETURNING n', day, perDay).length) return false;
+    this.sql('UPDATE account SET mailed = ? WHERE id = ?', now, id);
+    return true;
+  }
+  /** it didn't go out */
+  unclaim(id: string, claimed: number, before: number) { this.sql('UPDATE account SET mailed = ? WHERE id = ? AND mailed = ?', before, id, claimed); }
+  /** who wants mail and has had none for `gap`, those who wait longest first, after the one that is given, and since when they haven't looked */
+  waiting(now: number, gap: number, after: { before: number; account: string } | null = null) {
+    return this.sql('SELECT id, mail, lang, stop, mailed AS before, MAX(seen, mailed) AS since FROM account WHERE mail IS NOT NULL AND mailed <= ? AND (mailed, id) > (?, ?) ORDER BY mailed, id', now - gap, after?.before ?? -1, after?.account ?? '') as { id: string; mail: string; lang: Lang; stop: string; before: number; since: number }[];
   }
   signOut(session: string) { this.sql('DELETE FROM session WHERE hash = ?', session); }
   /** the account and everything kept about it */

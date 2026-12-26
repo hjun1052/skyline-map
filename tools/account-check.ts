@@ -106,7 +106,7 @@ console.log('accounts and sessions');
 
 console.log('mail');
 {
-  const due = (more: Partial<Due> = {}): Due => ({ account: 'a1', mail: 'mina@example.com', lang: 'en', stop: 's'.repeat(43), comments: '2', likes: 3, city: 'Port <b> & "Co"', ...more });
+  const due = (more: Partial<Due> = {}): Due => ({ account: 'a1', mail: 'mina@example.com', lang: 'en', stop: 's'.repeat(43), comments: '2', likes: 3, city: 'Port <b> & "Co"', before: 1, claimed: 2, ...more });
   const m = letter(due()), url = `https://skylinemap.app/account/stop?t=${'s'.repeat(43)}&l=en`;
   ok(m.subject === 'New reactions to Port <b> & "Co"' && m.html.includes('Port &lt;b&gt; &amp; &quot;Co&quot;') && !m.html.includes('<b>') && m.text.includes('Comments and replies: 2\nLikes: 3\n') && m.text.includes(url), 'how many comments and likes, the city\'s name made safe, and how to stop it');
   ok(m.headers['List-Unsubscribe'] === `<${url}>` && m.headers['List-Unsubscribe-Post'] === 'List-Unsubscribe=One-Click' && m.to === 'mina@example.com', 'mail programs can stop it too');
@@ -114,13 +114,13 @@ console.log('mail');
   ok(letter(due({ city: '$& {n}' })).subject === 'New reactions to $& {n}', 'a name is only a name');
   const run = async (fails: Record<string, string>) => {
     const log: string[] = [], error = console.error; console.error = (...a) => { log.push('error:' + a.join()); };
-    const book = { due: async () => ['a', 'b', 'c'].map((x) => due({ account: x, mail: x + '@x.y' })), mailed: async (x: string) => { log.push('mailed:' + x); }, unmail: async (x: string) => { log.push('off:' + x); } };
-    const n = await sendMails(book, { send: async (x) => { const code = fails[x.to[0]]; if (code) throw Object.assign(new Error(`to ${x.to}`), { code }); } });
+    const book = { next: async (d: Due | null) => { const x = 'abc'['abc'.indexOf(d?.account ?? '-') + 1]; return x ? due({ account: x, mail: x + '@x.y' }) : null; }, back: async (d: Due) => { log.push('back:' + d.account); }, unmail: async (x: string) => { log.push('off:' + x); } };
+    const n = await sendMails(book, { send: async (x) => { const code = fails[x.to[0]]; if (code) throw Object.assign(new Error(`to ${x.to}`), { code }); log.push(x.to[0]); } });
     console.error = error; return `${n} ${log.join(' ')}`;
   };
-  ok((await run({})) === '3 mailed:a mailed:b mailed:c', 'everybody gets theirs, and it is noted');
-  ok((await run({ a: 'E_RECIPIENT_SUPPRESSED', b: 'E_DELIVERY_FAILED' })) === '1 error:mail,E_RECIPIENT_SUPPRESSED off:a error:mail,E_DELIVERY_FAILED mailed:c', 'an address that refuses is dropped, one that fails today is tried again, and no address is logged');
-  ok((await run({ b: 'E_DAILY_LIMIT_EXCEEDED' })) === '1 mailed:a error:mail,E_DAILY_LIMIT_EXCEEDED', 'when the day\'s mails are used up, the rest wait');
+  ok((await run({})) === '3 a b c', 'everybody gets theirs');
+  ok((await run({ a: 'E_RECIPIENT_SUPPRESSED', b: 'E_DELIVERY_FAILED' })) === '1 error:mail,E_RECIPIENT_SUPPRESSED off:a error:mail,E_DELIVERY_FAILED back:b c', 'an address that refuses is dropped, one that fails today is tried again, and no address is logged');
+  ok((await run({ b: 'E_DAILY_LIMIT_EXCEEDED' })) === '1 a error:mail,E_DAILY_LIMIT_EXCEEDED back:b', 'when the day\'s mails are used up, the rest wait');
   const page = async (q: string, stopped = false) => { const r = stopPage(new URL('https://x/account/stop?' + q), stopped); return { t: await r.text(), h: r.headers }; };
   ok((await page('l=ko')).t.includes('<form method="post">') && !(await page('l=ko', true)).t.includes('<form') && (await page('l=<script>')).t.includes('lang="en"') && /default-src 'none'/.test((await page('')).h.get('Content-Security-Policy')!), 'the page with the button, and after it');
 }

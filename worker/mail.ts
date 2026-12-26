@@ -9,8 +9,8 @@ export const MAIL = {
   /** none sooner than this after the last one, also when the daily run comes twice */
   gap: 20 * 3_600_000,
 };
-/** what somebody hasn't seen. `city`: the name of the reader's own city, when it is all about that one */
-export interface Due { account: string; mail: string; lang: Lang; stop: string; comments: string; likes: number; city: string | null }
+/** what somebody hasn't seen. `claimed`: when that was worked out, which counts as their last mail; `before`: when that was until then. `city`: the name of the reader's own city, when it is all about that one */
+export interface Due { account: string; mail: string; lang: Lang; stop: string; comments: string; likes: number; city: string | null; before: number; claimed: number }
 /** Cloudflare's Email Service */
 export interface Mailer { send(m: { to: string; from: { email: string; name: string }; subject: string; html: string; text: string; headers: Record<string, string> }): Promise<unknown> }
 
@@ -49,17 +49,19 @@ export function stopPage(url: URL, stopped: boolean): Response {
   } });
 }
 
-interface Book { due(): Promise<Due[]>; mailed(account: string): Promise<void>; unmail(account: string): Promise<void> }
-/** the daily run */
+/** `next`: whoever comes after `last`, claimed at that moment, so that no other run takes them too; null when nobody is left or the day's mails are used up. `back`: it didn't go out, their turn comes again */
+interface Book { next(last: Due | null): Promise<Due | null>; back(d: Due): Promise<void>; unmail(account: string): Promise<void> }
+/** the daily run. One at a time: who has switched it off meanwhile gets none, and what is new meanwhile is in the next one */
 export async function sendMails(book: Book, mailer: Mailer): Promise<number> {
   let n = 0;
-  for (const d of await book.due()) {
-    try { await mailer.send(letter(d)); n++; await book.mailed(d.account); }
+  for (let d = await book.next(null); d; d = await book.next(d)) {
+    try { await mailer.send(letter(d)); n++; }
     catch (e) {
       const code = (e as { code?: string }).code ?? 'unknown';
       console.error('mail', code); // never the address
-      if (code === 'E_RECIPIENT_SUPPRESSED') await book.unmail(d.account); // it bounced, or was called spam
-      else if (code !== 'E_DELIVERY_FAILED' && code !== 'E_VALIDATION_ERROR') break; // the day's limit, or nothing works: the rest tomorrow
+      if (code === 'E_RECIPIENT_SUPPRESSED') { await book.unmail(d.account); continue; } // it bounced, or was called spam
+      await book.back(d);
+      if (code !== 'E_DELIVERY_FAILED' && code !== 'E_VALIDATION_ERROR') break; // the day's limit, or nothing works: the rest tomorrow
     }
   }
   return n;
