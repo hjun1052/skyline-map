@@ -83,6 +83,15 @@ When you run Skyline Map on your computer, `npm run local` (after `npm ci` and `
 
 The city stands as it was when the game was saved. There are no vehicles or people yet, and anything whose Workshop item you don't have is listed instead of drawn.
 
+### Desktop app (trial)
+
+`desktop/` is a small app for Windows and macOS with the site in its window. It finds the game by itself, so your exported cities, their saves and the game's models are there when it opens; a new export shows up on its own; and it works without the internet. Signing in works in the browser only for now. It isn't released yet. To try it from the source:
+
+```
+npm ci && npm run build
+cd desktop && npm ci && npm start
+```
+
 ## Project layout
 
 | Path | What's there |
@@ -90,6 +99,7 @@ The city stands as it was when the game was saved. There are no vehicles or peop
 | `src/` | The app. Parsing, map building and routing run in a Web Worker (`worker.ts`, `build.ts`, `router.ts`); the page handles the map and UI (`main.ts` and the `*-ui.ts` files) |
 | `src/sim/` | Readers for game saves (`.crp`) and TM:PE data |
 | `src/street/` | Street view and satellite pictures: roads, buildings and ground in 3D (three.js) |
+| `desktop/` | The desktop app (Electron): the window, finding the game's folders, the copy of the site for when there is no internet |
 | `local/` | Reads the game's own model files, in the browser or for `npm run local` |
 | `tools/` | Check scripts and the blog generator |
 | `docs/` | How features work ([architecture.md](docs/architecture.md)), save-file data ([sim-data.md](docs/sim-data.md)) and research notes |

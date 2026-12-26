@@ -1,0 +1,58 @@
+{
+  "name": "skyline-map-desktop",
+  "productName": "Skyline Map",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "main.js",
+  "description": "Skyline Map with your Steam folder already open",
+  "author": "Skyline Map contributors",
+  "scripts": {
+    "start": "electron .",
+    "check": "node check.mjs",
+    "pack": "electron-builder --publish never"
+  },
+  "build": {
+    "appId": "app.skylinemap.desktop",
+    "files": [
+      "main.js",
+      "steam.js"
+    ],
+    "extraResources": [
+      {
+        "from": "../dist",
+        "to": "site"
+      }
+    ],
+    "artifactName": "Skyline-Map-${version}-${os}-${arch}.${ext}",
+    "mac": {
+      "category": "public.app-category.utilities",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "identity": "-",
+      "hardenedRuntime": false
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "icon": "../public/icon-512.png"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  }
+}

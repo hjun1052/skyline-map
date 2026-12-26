@@ -419,9 +419,9 @@ async function findSave(kept?: ReturnType<typeof rememberMap>) {
   if (f && city === state.city && !sim.busy() && sim.saveDate() === null) void sim.load(f);
 }
 /** the maps of the folder that was dropped or chosen on the start screen. The newest of each city is kept in this browser */
-async function showSteamMaps(maps: File[]) {
+async function showSteamMaps(maps: File[], quiet = false) {
   folder = maps.map((f) => ({ file: f.name, mtime: f.lastModified, open: () => void openFile(f) }));
-  arrived = true; await renderMine();
+  arrived = !quiet; await renderMine();
   const newest = findCities([]).map((c) => ({ name: c.name, map: maps.find((f) => f.name === c.maps[0].file)! }));
   if (await keepFolder(newest) && !$('welcome').hidden) void renderMine(); // now they can be removed, too
 }
@@ -1310,7 +1310,7 @@ async function saveIn() { await finding; await sim.settled(); }
 const street = createStreet(map, $('streetBtn'), {
   worker, toast, city: () => state.city?.meta.name ?? null, saved: saveIn, saveDate: () => sim.saveDate(), openSave: () => sim.pick(), onModels: () => { satellite.reset(); leaveSatellite(); },
   onSaves: (l) => { saves = l; if (state.city) finding = findSave(); },
-  atStart: () => !$('welcome').hidden, onMaps: (maps) => { if (atGallery()) goHome(); void showSteamMaps(maps); },
+  atStart: () => !$('welcome').hidden, onMaps: (maps, quiet) => { if (atGallery() && !quiet) goHome(); void showSteamMaps(maps, quiet); },
   onOpen: () => { sim.close(); closeDrawer(); closePanel(); hideCtx(); if (dir.isOpen()) dir.close(); if (reach.isActive()) reach.close(); if (measure.isActive()) measure.close(); if (timelapse.isActive()) timelapse.close(); discoveries.close(); closure.close(); },
 });
 const satellite = createSatellite(map, { able: () => street.able(t('Satellite')), scene: async () => { const s = await street.scene(); if (!s) street.explain(t('Satellite')); return s; }, busy: street.isOpen, onHour: () => syncStanding(), toast });

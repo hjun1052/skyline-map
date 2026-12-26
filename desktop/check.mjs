@@ -1,0 +1,52 @@
+// The app with an invented Steam folder and no internet: the cities are there by themselves, one opens, and what the game exports or saves meanwhile shows up.
+//   node check.mjs [the packed app]      (after npm run build in the folder above)
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { folders } from './steam.js';
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), sample = fs.readFileSync('../public/samples/seorang.cslmap.gz');
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'skyline-desktop-')), steam = path.join(tmp, 'Steam'), other = path.join(tmp, 'Games "2"'.replaceAll('"', process.platform === 'win32' ? '' : '"')), own = path.join(tmp, 'own');
+const put = (file, data = 'x') => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, data); };
+// the game is in a second library, as on another disk
+put(path.join(steam, 'steamapps', 'libraryfolders.vdf'), `"libraryfolders"\n{\n"0"\n{\n"path"\t\t${JSON.stringify(steam)}\n}\n"1"\n{\n"path"\t\t${JSON.stringify(other)}\n}\n}\n`);
+const game = path.join(other, 'steamapps', 'common', 'Cities_Skylines'), maps = path.join(game, 'CSLMapView');
+put(path.join(maps, 'Port Haven-20260101-101500.cslmap.gz'), sample); put(path.join(game, 'Cities.exe')); put(path.join(steam, 'steamapps', 'common', 'Another Game', 'data.bin'));
+put(path.join(other, 'steamapps', 'workshop', 'content', '255710', '123', 'a.crp')); put(path.join(own, 'Saves', 'a.crp'));
+assert.deepEqual(folders(steam, own), { game, fresh: [maps, path.join(own, 'Saves')], all: [game, path.join(other, 'steamapps', 'workshop', 'content', '255710'), path.join(own, 'Saves')] });
+assert.deepEqual(folders(path.join(tmp, 'none'), path.join(tmp, 'none')), { game: undefined, fresh: [], all: [] });
+console.log('ok   folders are found, in a second library too');
+
+const exe = process.argv[2] ? path.resolve(process.argv[2]) : createRequire(import.meta.url)('electron');
+const proc = spawn(exe, [...(process.argv[2] ? [] : ['.']), '--host-resolver-rules=MAP * ~NOTFOUND', `--steam=${steam}`, `--own=${own}`, `--user-data-dir=${path.join(tmp, 'profile')}`, '--remote-debugging-port=0', '--remote-allow-origins=*'], { stdio: ['ignore', 'pipe', 'pipe'] });
+const limit = setTimeout(() => { console.error('took too long'); proc.kill(); process.exit(1); }, 150000);
+let failed = null;
+try {
+  let said = '', closed = false; proc.stderr.on('data', (d) => { said += d; }); proc.on('exit', () => { closed = true; });
+  const note = path.join(tmp, 'profile', 'DevToolsActivePort'); // written once the app listens
+  for (let i = 0; !fs.existsSync(note) && i < 300; i++) { assert(!closed, `the app closed: ${said.slice(-600)}`); await sleep(100); }
+  const at = `127.0.0.1:${fs.readFileSync(note, 'utf8').split('\n')[0]}`;
+  let page; for (let i = 0; !page && i < 100; i++) { page = (await (await fetch(`http://${at}/json`)).json()).find((t) => t.type === 'page' && t.url.startsWith('https://skylinemap.app/')); await sleep(100); }
+  assert(page, 'the site is in the window');
+  const ws = new WebSocket(page.webSocketDebuggerUrl); await new Promise((ok) => { ws.onopen = ok; });
+  let id = 0; const waiting = new Map();
+  ws.onmessage = (e) => { const m = JSON.parse(e.data); waiting.get(m.id)?.(m.result); waiting.delete(m.id); };
+  const run = (fn) => new Promise((ok, no) => { waiting.set(++id, (r) => r.exceptionDetails ? no(new Error(r.exceptionDetails.exception?.description)) : ok(r.result.value)); ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression: `(${fn})()`, awaitPromise: true, returnByValue: true } })); });
+  const until = async (what, fn, ms = 40000) => { for (const t = Date.now(); Date.now() - t < ms; await sleep(200)) if (await run(fn).catch(() => false)) { console.log(`ok   ${what}`); return; } throw new Error(`${what}: ${await run(() => document.querySelector('#mineList')?.innerText ?? location.href)}`); };
+  await until('the city of the folder is there by itself', () => [...document.querySelectorAll('#mineList [data-found] b')].map((x) => x.textContent).join() === 'Port Haven');
+  assert(await run(() => scrollY === 0 && !document.querySelector('dialog[open]') && typeof require === 'undefined'), 'nothing asks, and the page has no powers');
+  put(path.join(maps, '서랑시-20260102-101500.cslmap.gz'), sample);
+  await until('a new export shows up', () => [...document.querySelectorAll('#mineList [data-found] b')].map((x) => x.textContent.normalize('NFC')).sort().join() === 'Port Haven,서랑시');
+  await until('a city gets its picture', () => document.querySelectorAll('#mineList [data-found] img').length === 2, 60000);
+  await run(() => document.querySelector('#mineList [data-found]').click());
+  await until('a city opens', () => document.querySelector('#welcome').hidden && !document.querySelector('#topbar').hidden);
+  console.log('desktop checks passed');
+} catch (e) { failed = e; } finally {
+  clearTimeout(limit); proc.kill(); await sleep(1500);
+  fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+}
+if (failed) { console.error(failed); process.exit(1); }
+process.exit(0);
