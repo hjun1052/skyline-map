@@ -6,7 +6,7 @@ import { mailLine, openAccount, whoAmI, type Me } from './account';
 import { unpackCity, type FromAbove } from './skycity';
 import type { Comment } from './talk';
 
-export interface SharedCity { id: string; name: string; by: string; rev: string; size: number; picture: boolean; created: number; updated: number; listed: boolean; buildings: number | null; population: number | null; talk: boolean; likes: number; comments: number; declined?: boolean; doubted?: boolean }
+export interface SharedCity { id: string; name: string; by: string; rev: string; size: number; picture: boolean; created: number; updated: number; listed: boolean; buildings: number | null; population: number | null; talk: boolean; likes: number; comments: number; early: number | null; helper: boolean; declined?: boolean; doubted?: boolean }
 interface CommentReport { comment: number; text: string; by: string; city: string; name: string; reasons: string; n: number; at: number }
 interface Report { city: string; name: string; by: string; reasons: string; n: number; at: number; doubted: number }
 /** as in worker/talk-core.ts */

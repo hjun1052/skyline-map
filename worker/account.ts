@@ -135,6 +135,9 @@ export class Accounts extends DurableObject<AccountEnv> {
   }
   settle(session: string, id: string | number) { const me = this.who(session); if (!me) return 'signed-out'; if (me.id !== this.env.ADMIN) return 'not-found'; typeof id === 'number' ? this.cities.talk.settle(id) : this.cities.settle(id); return 'ok'; }
 
+  /** whoever runs the site says who helped to build it */
+  helper(session: string, name: string, on: boolean) { const me = this.who(session); return !me ? 'signed-out' : me.id === this.env.ADMIN && this.cities.helper(name, on) ? 'ok' : 'not-found'; }
+
   /** files nobody can reach any more are deleted by the alarm; when that fails, it tries again every minute */
   private async sweepSoon() { const at = this.cities.nextDue(); if (at !== null) await this.ctx.storage.setAlarm(Math.max(at, Date.now())); }
   async alarm() {

@@ -93,6 +93,9 @@ export class AccountStore {
     const has = new Set(sql('PRAGMA table_info(account)').map((c) => c.name));
     if (!has.has('looks')) sql('ALTER TABLE account ADD COLUMN looks TEXT');
     if (!has.has('seen')) sql('ALTER TABLE account ADD COLUMN seen INTEGER NOT NULL DEFAULT 0'); // when the notifications were last opened
+    // badges: the number of an early mayor (city-core.ts), and whether they helped to build the site
+    if (!has.has('early')) sql('ALTER TABLE account ADD COLUMN early INTEGER');
+    if (!has.has('helper')) sql('ALTER TABLE account ADD COLUMN helper INTEGER NOT NULL DEFAULT 0');
     for (const r of sql('SELECT id, name FROM account WHERE looks IS NULL AND name IS NOT NULL')) sql('UPDATE account SET looks = ? WHERE id = ?', looks(r.name as string), r.id as string);
     // mail: where to, in which language, when the last one went out, and the secret in the link that stops it
     if (!has.has('mail')) { for (const c of ['mail TEXT', 'lang TEXT', 'mailed INTEGER NOT NULL DEFAULT 0', 'stop TEXT']) sql(`ALTER TABLE account ADD COLUMN ${c}`); }

@@ -121,12 +121,8 @@ svg { fill: currentColor; }
 .menu-item:hover { background: var(--hover); }
 .menu-item svg { width: 20px; height: 20px; color: var(--muted); flex: none; }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; letter-spacing: -.01em; }
-.brand .logo { width: 26px; height: 26px; border-radius: 8px; background: conic-gradient(from 210deg, #34a853 0 25%, #fbbc04 0 50%, #ea4335 0 75%, #4285f4 0); position: relative; }
-.brand .logo::after { content: ''; position: absolute; inset: 7px; border-radius: 50%; background: #fff; }
-.brand.big { font-size: 26px; gap: 12px; }
+.brand .logo { width: 26px; height: 26px; background: url(/icon.svg) center / contain; }
 h1.brand { margin: 0; }
-.brand.big .logo { width: 34px; height: 34px; border-radius: 10px; }
-.brand.big .logo::after { inset: 9px; }
 .city-title { font-size: 20px; font-weight: 700; margin: 4px 20px 2px; }
 .city-meta { margin: 0 20px 10px; font-size: 12.5px; color: var(--muted); }
 .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 0 16px 6px; }
@@ -217,7 +213,6 @@ body.sat-on #tiltPop [data-view='boxes'] { display: none; }
 .start-top { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: 12px; width: 100%; max-width: 1280px; margin: 0 auto; padding: 14px 32px; box-sizing: border-box; background: #f2f0eb; }
 .start-top .brand { white-space: nowrap; }
 .start-top .brand a { display: flex; align-items: center; gap: 10px; color: inherit; text-decoration: none; border-radius: 8px; }
-.start-top .brand .logo::after { background: #f2f0eb; }
 .start-top .g-find { flex: 1; max-width: 560px; margin: 0 auto; }
 .start-top .g-find input { height: 44px; border-color: var(--s-line); background: #fff; color: var(--s-ink); font-size: 15px; border-radius: 22px; }
 .start-top .g-find input:focus-visible { outline-color: var(--s-accent); }
@@ -306,7 +301,7 @@ body.sat-on #tiltPop [data-view='boxes'] { display: none; }
 .shared-cities a:hover b { text-decoration: underline; }
 .shared-cities p { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; margin: 2px 0 0; font-size: 13px; color: var(--s-muted); overflow-wrap: anywhere; }
 .shared-cities li div { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.shared-cities li div button { flex: none; padding: 0 4px; min-height: 24px; font-size: 13px; color: var(--s-muted); }
+.shared-cities li div [data-report] { flex: none; padding: 0 4px; min-height: 24px; font-size: 13px; color: var(--s-muted); }
 .only-gallery main > :not(#gallery), .finding .start-banner { display: none; }
 .only-gallery #gallery .g-only { display: block; margin-bottom: 28px; }
 .g-only a { color: var(--s-accent); }
@@ -327,6 +322,15 @@ body.sat-on #tiltPop [data-view='boxes'] { display: none; }
 .shared-cities .g-mayor h2 { margin: 0; }
 .shared-cities .g-mayor b { display: inline; margin: 0; font-size: inherit; color: var(--s-ink); }
 .shared-cities .g-facts { font-size: 14px; color: var(--s-muted); }
+/* src/badges.ts; the area to press is larger than what is seen */
+.badge { position: relative; z-index: 1; flex: none; display: inline-grid; place-items: center; vertical-align: middle; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%; color: #fff; background: #1967d2; cursor: pointer; }
+.badge::before { content: ''; position: absolute; inset: -4px; }
+.badge svg { width: 12px; height: 12px; fill: currentColor; }
+.badge.early { background: #a85500; } .badge.helper { background: #188038; } .badge.buildings { background: #7b4bb7; }
+.badge:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.g-mayor .badge { width: 22px; height: 22px; margin-left: 6px; } .g-mayor .badge svg { width: 15px; height: 15px; }
+.g-mayor .pill { margin-top: 10px; }
+.g-with { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 5px; }
 .face { flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; color: #fff; font-size: 11.5px; font-weight: 600; font-style: normal; line-height: 1; }
 .only-gallery .shared-cities h2 { margin-bottom: 8px; }
 /* and beside the map */
