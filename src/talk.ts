@@ -146,7 +146,7 @@ export function talk(d: TalkDeps) {
     if (!now.me?.name) to = null;
     const kind = !now.on ? (now.owner ? 'notes' : 'off') : !now.me ? 'out' : !now.me.name ? 'nameless' : 'write', slot = $('.t-write');
     if (slot.dataset.kind !== kind) {
-      slot.dataset.kind = kind;
+      slot.dataset.kind = kind; slot.after($('.t-to')); // it stays when the form goes
       const off = `<p class="t-none">${esc(t('Comments are off for this city.'))}</p>`, label = esc(kind === 'notes' ? t('Write a note') : t('Write a comment'));
       slot.innerHTML = kind === 'off' ? off
         : kind !== 'write' && kind !== 'notes' ? `<button type="button" class="pill" data-t="account">${esc(kind === 'out' ? t('Sign in to write a comment') : t('Choose a nickname to write a comment'))}</button>`
