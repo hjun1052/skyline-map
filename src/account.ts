@@ -1,5 +1,5 @@
 // The account dialog: sign in with Google, choose a nickname, sign out, delete the account. The server is worker/account.ts.
-// Loaded only when the menu is opened, and only in a build with VITE_ACCOUNTS=1.
+// Loaded only when somebody presses "Sign in" or is signed in, and only in a build with VITE_ACCOUNTS=1.
 import { t } from './i18n';
 import { mayorLink } from './gallery';
 
