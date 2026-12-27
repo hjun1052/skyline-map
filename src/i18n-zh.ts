@@ -1436,7 +1436,7 @@ export const ZH: Record<string, string> = {
   "{n} people like your comment in {city}": "{n} 人赞了你在 {city} 的评论",
   "{n} person likes {city}": "{n} 人赞了 {city}",
   "{n} people like {city}": "{n} 人赞了 {city}",
-  "Nothing yet. Comments and likes on your cities, and replies to your comments, will be here.": "还没有通知。你的城市收到的评论和赞，以及对你评论的回复，都会显示在这里。",
+  "Nothing yet. Comments and likes on your cities, replies to your comments and new maps of cities you like will be here.": "还没有通知。你的城市收到的评论和赞、对你评论的回复，以及你点赞的城市的更新，都会显示在这里。",
   "That didn't work. Please try again.": "操作未成功，请重试。",
   "That comment is further down. Press “Show more” to go on.": "这条评论在更下面。按“显示更多”继续查找。",
   "That comment isn't there any more.": "这条评论已不存在。",
@@ -1547,7 +1547,7 @@ export const ZH: Record<string, string> = {
   "Required": "必选",
   "Optional": "可选",
   "I agree to the use of my data": "我同意收集和使用我的数据",
-  "Mail me about comments and likes": "通过邮件接收评论和点赞通知",
+  "Mail me what is new": "通过邮件接收新消息",
   "Once a day at most. You can join without it.": "每天最多一封，不勾选也能加入。",
   "Agree once to go on sharing, liking and commenting.": "同意一次即可继续分享、点赞和评论。",
   "2 to 20 letters or numbers. Everyone can see it.": "2 到 20 个字母或数字，所有人可见。",
@@ -1596,4 +1596,5 @@ export const ZH: Record<string, string> = {
   "To keep them, add the folder with your game.": "要保留这些内容，请添加游戏所在的文件夹。",
   "Add the folder": "添加文件夹",
   "Update without them": "不保留并更新",
+  "{city}, a city you like, has been updated": "你点赞的城市 {city} 有更新",
 };

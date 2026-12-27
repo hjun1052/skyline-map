@@ -290,17 +290,25 @@ const sqlOf = (db: DatabaseSync) => (q: string, ...v: (string | number | null)[]
       const n = fresh(ned); ok(n === 4 && s.talk.look(ned.id, day8 + 20).filter((x) => x.fresh).length === n && !fresh(ned) && told(ned).startsWith('loved1') && fresh(mia) === 4, 'new until the reader has looked, then still there');
       { // what a mail would say
         const J = JSON.stringify, since = (w: typeof mia, at: number) => J(s.talk.since(w.id, day8 + at));
-        ok(since(mia, 0) === J({ comments: '3', likes: 2, votes: 0, city: 'Newtown' }) && since(mia, 5) === J({ comments: '0', likes: 2, votes: 0, city: 'Newtown' }) && since(mia, 7) === 'null', 'how many comments and likes since then, on one\'s own city');
-        ok(since(ned, 3) === J({ comments: '1', likes: 2, votes: 0, city: null }) && since(ola, 5) === 'null', 'somebody else\'s city isn\'t named');
-        const two = put8(mia); s.like(ned.id, two, true, day8 + 8); ok(since(mia, 5) === J({ comments: '0', likes: 3, votes: 0, city: null }), 'nor one of several'); s.remove(mia.id, two, day8);
+        ok(since(mia, 0) === J({ comments: '3', likes: 2, votes: 0, updates: 0, city: 'Newtown' }) && since(mia, 5) === J({ comments: '0', likes: 2, votes: 0, updates: 0, city: 'Newtown' }) && since(mia, 7) === 'null', 'how many comments and likes since then, on one\'s own city');
+        ok(since(ned, 3) === J({ comments: '1', likes: 2, votes: 0, updates: 0, city: null }) && since(ola, 5) === 'null', 'somebody else\'s city isn\'t named');
+        const two = put8(mia); s.like(ned.id, two, true, day8 + 8); ok(since(mia, 5) === J({ comments: '0', likes: 3, votes: 0, updates: 0, city: null }), 'nor one of several'); s.remove(mia.id, two, day8);
         a.mail('sn1', 'mia@x.y', 'ko', day8 - 10); const w = () => a.waiting(day8 + 100, 50).map((x) => x.id + x.since).join();
         ok(w() === `${mia.id}${day8 - 10}` && a.mailOf(ned.id) === null, 'only who asked, from then on'); ok(a.claim(mia.id, day8 + 60, 9) && w() === '', 'no two mails close together'); a.unclaim(mia.id, day8 + 59, 1); ok(w() === '', 'only what was claimed is given back'); a.unclaim(mia.id, day8 + 60, day8 + 30); ok(w() === `${mia.id}${day8 + 30}`, 'after a mail only what is newer');
         s.talk.look(mia.id, day8 + 40); ok(w() === `${mia.id}${day8 + 40}`, 'nor what was seen on the site'); sql('UPDATE account SET seen = 0 WHERE id = ?', mia.id); a.unmail('id', mia.id); ok(w() === '' && !J(sql('SELECT * FROM account')).includes('mia@x.y'), 'off');
       }
       say8(ola, 'again', 21, first); ok(fresh(ned) === 1 && s.talk.news(ned.id)[0].text === 'again', 'what comes later is new');
       s.like(mia.id, first, false, day8 + 22); s.talk.unsay(ola.id, late); ok(!told(ned).includes('loved') && !s.talk.news(ned.id).some((x) => x.comment === late), 'taken back or deleted, it is gone from here');
+      { // a newer file for a city somebody likes
+        const update = (at: number) => { const r = start(mia, c, day8 + at); if (!r.ok) throw new Error(r.error); ok(s.finish(mia.id, c, r.rev, false, 'Newtown', 9, true, day8 + at), 'updated'); }, of = (w: typeof mia) => s.talk.news(w.id).filter((x) => x.kind === 'updated').map((x) => `${x.name}@${x.at - day8}${x.fresh ? '!' : ''}`).join();
+        ok(of(ned) === '', 'none before'); update(23); ok(of(ned) === 'Newtown@23!' && of(ola) === 'Newtown@23!' && of(mia) === '', 'whoever likes a city hears of its newer map, its mayor doesn\'t');
+        ok(JSON.stringify(s.talk.since(ned.id, day8 + 22)) === JSON.stringify({ comments: '0', likes: 0, votes: 0, updates: 1, city: null }) && s.talk.since(ned.id, day8 + 23) === null, 'and in a mail, without its name');
+        update(24); ok(of(ned) === 'Newtown@24!', 'once, with the last one'); s.like(ned.id, c, false, day8 + 25); ok(of(ned) === '', 'not without the like'); s.like(ned.id, c, true, day8 + 26); ok(of(ned) === '', 'nor what was there before it');
+        sql('UPDATE city SET listed = -2 WHERE id = ?', c); ok(of(ola) === '' && s.talk.since(ola.id, day8 + 23) === null, 'nor of one that is hidden'); sql('UPDATE city SET listed = 1 WHERE id = ?', c);
+        sql('UPDATE liked SET at = 0'); ok(of(ned) === 'Newtown@24!', 'a like from before times were kept counts from the start');
+      }
       sql('UPDATE liked SET at = 0'); ok(!told(mia).includes('city-liked'), 'a like from before times were kept is no news');
-      s.setTalk(mia.id, c, false); ok(told(ned) === '' && !told(mia).includes('comment'), 'nothing of comments that are switched off'); s.setTalk(mia.id, c, true);
+      s.setTalk(mia.id, c, false); ok(told(ned) === 'updated' && !told(mia).includes('comment'), 'nothing of comments that are switched off'); s.setTalk(mia.id, c, true);
       for (let i = 0; i < TALK.news + 5; i++) say8(ola, 'more', 30 + i); ok(s.talk.news(mia.id).length === TALK.news && s.talk.news(mia.id).every((x) => x.text === 'more'), 'the newest so many'); ok(s.talk.since(mia.id, day8 + 25)!.comments === `${TALK.news}+`, 'a mail counts no further either');
       const plan = (q: string, ...v: string[]) => sql('EXPLAIN QUERY PLAN ' + q, ...v).map((r) => r.detail).join(); ok(!/SCAN comment\b/.test(plan('SELECT id FROM comment WHERE parent IN (SELECT COALESCE(parent, id) FROM comment WHERE account = ?)', ned.id)), 'answers are found by an index');
       for (const w of [mia, ned, ola]) s.removeAll(w.id, day8); sql('DELETE FROM said');
@@ -375,7 +383,7 @@ const sqlOf = (db: DatabaseSync) => (q: string, ...v: (string | number | null)[]
   ok(vote(bob, 1) === 'ok' && vote(cat, 1, 21) === 'ok' && vote(eve, 0, 22) === 'ok' && vote(ann, 0) === 'invalid' && [2, -1, 0.5].every((o) => vote(bob, o) === 'invalid') && vote(bob, 0, 20, 9) === 'not-found' && s.vote(bob.id, 'nothing', 10, 0, 20) === 'not-found', 'one vote each, none for whoever asks, none in another poll');
   ok(J(of(bob).votes) === '[1,2]' && of(bob).mine === 1 && of(null).votes === null && of(null).n === 3 && J(of(ann).votes) === '[1,2]' && of(ann).mine === null, 'whoever has voted sees how it stands, and whoever asks');
   const news = () => s.talk.news(ann.id).map((x) => `${x.kind}${x.n}@${x.at}:${x.text}`).join();
-  ok(news() === 'voted3@22:Where next?' && !J(s.talk.news(ann.id)).includes('P2') && J(s.talk.since(ann.id, 20)) === J({ comments: '0', likes: 0, votes: 2, city: 'C' }) && !s.talk.news(bob.id).length, 'told of votes by their number, on the site and by mail');
+  ok(news() === 'voted3@22:Where next?' && !J(s.talk.news(ann.id)).includes('P2') && J(s.talk.since(ann.id, 20)) === J({ comments: '0', likes: 0, votes: 2, updates: 0, city: 'C' }) && !s.talk.news(bob.id).length, 'told of votes by their number, on the site and by mail');
   ok(vote(eve, 1, 99) === 'ok' && J(of(eve).votes) === '[0,3]' && news().includes('@22:') && s.talk.since(ann.id, 22) === null, 'a changed vote is no news');
   s.setTalk(ann.id, id, false); ok(!!s.talk.read(id, null, null)!.poll, 'it stays with the comments off');
   s.removeAll(cat.id, 100); ok(of(ann).n === 2, 'with an account goes its vote'); s.block(put(eve), 100); ok(of(ann).n === 1 && s.vote(eve.id, id, 10, 0, 101) === 'blocked' && ask(eve) === 'blocked', 'a block takes it too');

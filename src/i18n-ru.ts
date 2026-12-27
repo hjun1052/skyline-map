@@ -1428,7 +1428,7 @@ export const RU: Record<string, string> = {
   "{n} people like your comment in {city}": "Ваш комментарий к городу {city}: отметок «Нравится»: {n}",
   "{n} person likes {city}": "{city}: {n} отметка «Нравится»",
   "{n} people like {city}": "{city}: отметок «Нравится»: {n}",
-  "Nothing yet. Comments and likes on your cities, and replies to your comments, will be here.": "Пока ничего нет. Здесь появятся комментарии и отметки «Нравится» к вашим городам и ответы на ваши комментарии.",
+  "Nothing yet. Comments and likes on your cities, replies to your comments and new maps of cities you like will be here.": "Пока ничего нет. Здесь появятся комментарии и отметки «Нравится» к вашим городам, ответы на ваши комментарии и обновления городов, которые вам нравятся.",
   "That didn't work. Please try again.": "Не получилось. Попробуйте ещё раз.",
   "That comment is further down. Press “Show more” to go on.": "Этот комментарий ниже. Нажмите «Показать ещё», чтобы продолжить.",
   "That comment isn't there any more.": "Этого комментария больше нет.",
@@ -1539,7 +1539,7 @@ export const RU: Record<string, string> = {
   "Required": "Обязательно",
   "Optional": "По желанию",
   "I agree to the use of my data": "Обработка моих данных",
-  "Mail me about comments and likes": "Письма о комментариях и отметках",
+  "Mail me what is new": "Присылать новости письмом",
   "Once a day at most. You can join without it.": "Не чаще раза в день. Можно и без них.",
   "Agree once to go on sharing, liking and commenting.": "Примите их один раз, чтобы и дальше делиться городами, ставить отметки и писать комментарии.",
   "2 to 20 letters or numbers. Everyone can see it.": "От 2 до 20 букв или цифр. Никнейм виден всем.",
@@ -1588,4 +1588,5 @@ export const RU: Record<string, string> = {
   "To keep them, add the folder with your game.": "Чтобы сохранить это, добавьте папку с игрой.",
   "Add the folder": "Добавить папку",
   "Update without them": "Обновить без этого",
+  "{city}, a city you like, has been updated": "Город {city}, который вам нравится, обновился",
 };

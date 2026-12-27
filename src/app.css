@@ -1669,6 +1669,7 @@ body.nav-on .dir-pin-b { pointer-events: none; }
 .news .face svg { width: 17px; height: 17px; fill: currentColor; }
 .news .heart { background: #c5221f; }
 .news .poll { background: #1967d2; }
+.news .newer { background: #137333; }
 .news q { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--muted); quotes: none; }
 .news small { display: block; margin-top: 2px; color: var(--muted); font-size: 12.5px; }
 .news .dot { flex: none; align-self: center; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }

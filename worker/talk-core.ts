@@ -66,9 +66,9 @@ export interface Comment { id: number; by: string; text: string; places: Place[]
 /** `notes`: what whoever shared the city put on its map, all of them on the first page, also with the comments off; `n` counts the comments; `poll`: also there with them off */
 export interface Talk { poll?: Poll; on: boolean; likes: number; liked: boolean; n: number; notes: Comment[]; comments: Comment[]; more: number | null }
 export interface CommentReport { comment: number; text: string; by: string; city: string; name: string; reasons: string; n: number; at: number }
-/** what others did with the reader's cities and comments. Who likes something stays unsaid, but for the mayor of the city: that is shown under the comment too.
+/** what others did with the reader's cities and comments, and which cities the reader likes got a newer map. Who likes something stays unsaid, but for the mayor of the city: that is shown under the comment too.
  *  `by`, `text`: of a comment or a reply, or a poll's question; `n`: how many like it, or voted; `fresh`: since the notifications were last opened */
-export interface News { kind: 'comment' | 'reply' | 'city-liked' | 'liked' | 'loved' | 'voted'; city: string; name: string; at: number; fresh: boolean; comment?: number; by?: string; text?: string; n?: number }
+export interface News { kind: 'comment' | 'reply' | 'city-liked' | 'liked' | 'loved' | 'voted' | 'updated'; city: string; name: string; at: number; fresh: boolean; comment?: number; by?: string; text?: string; n?: number }
 export type SayResult = 'ok' | 'full' | 'invalid' | 'not-found' | 'off' | 'no-name' | 'blocked' | 'today' | 'busy';
 
 export class TalkStore {
@@ -174,6 +174,8 @@ export class TalkStore {
         AND comment.account != ? AND city.talk = 1 AND (mine OR answer) ORDER BY comment.id DESC LIMIT ?`, me, me, me, me, me, TALK.news)
       .map((r) => ({ mine: !!r.mine, kind: r.answer ? 'reply' : 'comment', city: r.city, name: r.name, at: r.at, comment: r.comment, by: r.by, text: r.text }));
   }
+  /** cities somebody likes that got a newer file after that; one that is hidden is no news. `created`: for likes from before their time was kept */
+  private static UPDATED = 'city.id AS city, city.name, city.updated AS at FROM liked JOIN city ON city.id = liked.city WHERE liked.account = ? AND city.account != ? AND city.listed >= 0 AND city.updated > MAX(liked.at, city.created)';
   /** the newest first. Nothing is kept for this but when a like was given and when the reader last looked: what is taken back or deleted is gone from here too */
   // ponytail: found anew each time, from the reader's own cities and comments; a table of its own if someone ever has tens of thousands of comments under theirs
   news(me: string): News[] {
@@ -186,10 +188,11 @@ export class TalkStore {
       .map(({ mayor, ...r }) => ({ kind: mayor ? 'loved' : 'liked', ...r }));
     const voted = this.sql(`SELECT 'voted' AS kind, city.id AS city, city.name, poll.question AS text, COUNT(*) AS n, MAX(vote.at) AS at
       FROM city JOIN poll ON poll.city = city.id JOIN vote ON vote.city = city.id WHERE city.account = ? GROUP BY city.id`, me);
-    return ([...said.map(({ mine: _, ...r }) => r), ...city, ...comment, ...voted] as Omit<News, 'fresh'>[]).sort((a, b) => b.at - a.at).slice(0, TALK.news).map((x) => ({ ...x, fresh: x.at > seen }));
+    const updated = this.sql(`SELECT 'updated' AS kind, ${TalkStore.UPDATED} ORDER BY at DESC LIMIT ?`, me, me, TALK.news);
+    return ([...said.map(({ mine: _, ...r }) => r), ...city, ...comment, ...voted, ...updated] as Omit<News, 'fresh'>[]).sort((a, b) => b.at - a.at).slice(0, TALK.news).map((x) => ({ ...x, fresh: x.at > seen }));
   }
   /** how much of that is newer than `at`, for a mail; `city`: the reader's own city, when it is all about that one */
-  since(me: string, at: number): { comments: string; likes: number; votes: number; city: string | null } | null {
+  since(me: string, at: number): { comments: string; likes: number; votes: number; updates: number; city: string | null } | null {
     const said = this.answers(me).filter((x) => (x.at as number) > at), about = new Map<string, string | null>(said.map((x) => [x.city as string, x.mine ? x.name as string : null]));
     let likes = 0;
     for (const r of this.sql(`SELECT city.id, city.name, city.account = ? AS mine, COUNT(*) AS n FROM (
@@ -198,7 +201,9 @@ export class TalkStore {
       ) AS x JOIN city ON city.id = x.city WHERE x.account != ? AND x.at > ? GROUP BY city.id`, me, me, me, me, at)) { likes += r.n as number; about.set(r.id as string, r.mine ? r.name as string : null); }
     let votes = 0;
     for (const r of this.sql('SELECT city.id, city.name, COUNT(*) AS n FROM city JOIN vote ON vote.city = city.id WHERE city.account = ? AND vote.at > ? GROUP BY city.id', me, at)) { votes += r.n as number; about.set(r.id as string, r.name as string); }
-    return about.size ? { comments: said.length < TALK.news ? String(said.length) : `${TALK.news}+`, likes, votes, city: about.size === 1 ? [...about.values()][0] : null } : null;
+    const updated = this.sql(`SELECT ${TalkStore.UPDATED} AND city.updated > ?`, me, me, at);
+    for (const r of updated) about.set(r.city as string, null);
+    return about.size ? { comments: said.length < TALK.news ? String(said.length) : `${TALK.news}+`, likes, votes, updates: updated.length, city: about.size === 1 ? [...about.values()][0] : null } : null;
   }
   /** the notifications, which count as seen from now on */
   look(me: string, now: number): News[] { const news = this.news(me); this.sql('UPDATE account SET seen = ? WHERE id = ?', now, me); return news; }

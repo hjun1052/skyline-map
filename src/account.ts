@@ -27,11 +27,11 @@ function askMail(done: (ok: boolean) => void) {
   if (!window.open(path, 'account', 'popup,width=480,height=680')) location.assign(path);
 }
 
-/** the switch for mail about new comments and likes: one line, wherever it fits */
+/** the switch for the mail about what is new: one line, wherever it fits */
 export function mailLine(at: Element | null, me: Me, changed: (me: Me) => void = () => {}) {
   if (!at || !me.signedIn || !canMail(me)) return;
   at.className = 'mail-line';
-  at.innerHTML = `<div><b id="acMail">${esc(t('Mail me about comments and likes'))}</b><small role="status">${esc(me.mail ? me.mail : t('Once a day at most. Google asks you which address; we delete it when you switch this off.'))}</small></div>
+  at.innerHTML = `<div><b id="acMail">${esc(t('Mail me what is new'))}</b><small role="status">${esc(me.mail ? me.mail : t('Once a day at most. Google asks you which address; we delete it when you switch this off.'))}</small></div>
     <button type="button" role="switch" aria-checked="${!!me.mail}" aria-labelledby="acMail"></button>`;
   const b = at.querySelector('button')!, say = (s: string) => { at.querySelector('small')!.textContent = s; };
   const again = (now: Me) => { changed(now); mailLine(at, now, changed); at.querySelector('button')?.focus(); };
@@ -67,7 +67,7 @@ export function openAccount(changed: (me: Me, entered?: boolean) => void, closed
     show(me.was ? t('We have terms of use now') : t('Choose a nickname'), `<form class="join"><p id="acHint">${esc(me.was ? t('Agree once to go on sharing, liking and commenting.') : t('2 to 20 letters or numbers. Everyone can see it.'))}</p>
         <input id="acName" name="name" required minlength="2" maxlength="20" autocomplete="off" spellcheck="false" placeholder="${esc(t('Nickname'))}" aria-label="${esc(t('Nickname'))}" aria-describedby="acHint" value="${esc(me.was ?? '')}">
         <div class="agree all"><input type="checkbox" id="ac-all"><label for="ac-all">${esc(t('Select all'))}</label></div>
-        ${box('age', t('I am at least 14 years old'), true)}${box('terms', t('I agree to the terms of use'), true, '/terms')}${box('privacy', t('I agree to the use of my data'), true, '/privacy')}${mails ? box('mail', t('Mail me about comments and likes'), false, '', t('Once a day at most. You can join without it.')) : ''}
+        ${box('age', t('I am at least 14 years old'), true)}${box('terms', t('I agree to the terms of use'), true, '/terms')}${box('privacy', t('I agree to the use of my data'), true, '/privacy')}${mails ? box('mail', t('Mail me what is new'), false, '', t('Once a day at most. You can join without it.')) : ''}
         <button class="pill primary">${esc(t('Agree and continue'))}</button></form>`, '', LEAVE);
     dlg.querySelector('.join .primary')!.before(dlg.querySelector('.sp-status')!);
     const all = dlg.querySelector<HTMLInputElement>('#ac-all')!, each = [...dlg.querySelectorAll<HTMLInputElement>('.agree input[name]')];

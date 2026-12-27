@@ -1428,7 +1428,7 @@ export const KO: Record<string, string> = {
   "{n} people like your comment in {city}": "{city}에 쓴 댓글을 {n}명이 좋아해요",
   "{n} person likes {city}": "{city}: {n}명이 좋아해요",
   "{n} people like {city}": "{city}: {n}명이 좋아해요",
-  "Nothing yet. Comments and likes on your cities, and replies to your comments, will be here.": "아직 없어요. 내 도시에 달린 댓글과 좋아요, 내 댓글에 달린 답글이 여기에 나와요.",
+  "Nothing yet. Comments and likes on your cities, replies to your comments and new maps of cities you like will be here.": "아직 없어요. 내 도시에 달린 댓글과 좋아요, 내 댓글에 달린 답글, 좋아요한 도시의 업데이트가 여기에 나와요.",
   "That didn't work. Please try again.": "실패했어요. 다시 시도해 주세요.",
   "That comment is further down. Press “Show more” to go on.": "이 댓글은 더 아래에 있어요. “더 보기”를 눌러 계속 찾아보세요.",
   "That comment isn't there any more.": "이 댓글은 이제 없어요.",
@@ -1539,7 +1539,7 @@ export const KO: Record<string, string> = {
   "Required": "필수",
   "Optional": "선택",
   "I agree to the use of my data": "개인정보 수집·이용 동의",
-  "Mail me about comments and likes": "댓글·좋아요 소식 메일로 받기",
+  "Mail me what is new": "새 소식 메일로 받기",
   "Once a day at most. You can join without it.": "하루 한 번까지만 보내요. 안 받아도 가입돼요.",
   "Agree once to go on sharing, liking and commenting.": "한 번만 동의하면 공유, 좋아요, 댓글을 계속 쓸 수 있어요.",
   "2 to 20 letters or numbers. Everyone can see it.": "글자나 숫자 2~20자. 누구나 볼 수 있어요.",
@@ -1588,4 +1588,5 @@ export const KO: Record<string, string> = {
   "To keep them, add the folder with your game.": "그대로 두려면 게임이 있는 폴더를 넣어 주세요.",
   "Add the folder": "폴더 넣기",
   "Update without them": "빼고 업데이트",
+  "{city}, a city you like, has been updated": "좋아요한 도시가 업데이트됐어요: {city}",
 };
