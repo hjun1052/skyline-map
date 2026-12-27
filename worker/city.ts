@@ -1,7 +1,7 @@
 // Shared cities: /c/<id> is the page a link opens, /city/* what it and the share dialog ask. Rules and lists are in city-core.ts.
 //   GET  /c/<id>             the map's page, with the city's name and picture for link previews
 //   GET  /city/of/<id>       { name, by, rev, size, … }
-//   GET  /city/file/<rev>, /city/picture/<rev>
+//   GET  /city/file/<rev>, /city/picture/<rev>, /city/photo/<rev>
 //   GET  /gallery[?q=…|?by=…]  the same page, with the gallery alone, or a mayor's cities
 //   GET  /city/gallery[/<n>][?q=<words>|?by=<nickname>]  { cities, more }: a page of the gallery, `more` is the next one's <n>; with `by` also { mayor }
 //   GET  /city/mine          the signed-in person's cities (for whoever runs the site also the reports, and what waits for the gallery)
@@ -14,11 +14,15 @@
 //   POST /city/say           { id, text, places, note, to }: `to` is the comment it answers
 //   POST /city/poll          { id, question, options: [{ text, x, z }] }: one for a city, only from its owner; /city/unpoll { id } takes it away
 //   POST /city/vote          { id, poll, option }: `poll` is the one that was seen, `option` counts from 0. Both answer { poll }
-//   POST /city/like, /city/delete, /city/settle, /city/block, /city/report   { id, … } for a city, { comment, … } for a comment
+//   POST /city/snap          a form: id, photo (a JPEG): a screenshot for one's own city, looked at before it is kept (look.ts). Answers { photo }, its number
+//   POST /city/caption       { photo, text, place: { name, x, z } | null, cover }
+//   POST /city/like, /city/delete, /city/settle, /city/block, /city/report   { id, … } for a city, { comment, … } for a comment, but for a like { photo, … } for a photo
 import { signedClient } from './room-core';
 import { TOKEN_RE, cookie, hash } from './account-core';
 import { SESSION, allowed, fail, json, type AccountEnv } from './account';
-import { CITY, cityName, type City, type Find } from './city-core';
+import { CITY, cityName, type About, type City, type Find } from './city-core';
+import { look } from './look';
+import { jpegSize, PHOTO } from './photo-core';
 import type { Place } from './talk-core';
 
 export interface CityEnv extends AccountEnv { ASSETS: Fetcher }
@@ -38,7 +42,7 @@ const findOf = (url: URL): Find | null => {
   const q = url.searchParams.get('q')?.trim() ?? '', by = url.searchParams.get('by')?.trim() ?? '';
   return q.length > CITY.find || by.length > CITY.find ? null : by ? { by } : q ? { q } : {};
 };
-const METHOD = new Map([['of', 'GET'], ['file', 'GET'], ['picture', 'GET'], ['gallery', 'GET'], ['mine', 'GET'], ['liked', 'GET'], ['news', 'POST'], ['talk', 'GET'], ['like', 'POST'], ['say', 'POST'], ['comments', 'POST'], ['poll', 'POST'], ['unpoll', 'POST'], ['vote', 'POST'], ['save', 'POST'], ['list', 'POST'], ['rename', 'POST'], ['delete', 'POST'], ['settle', 'POST'], ['block', 'POST'], ['report', 'POST'], ['helper', 'POST']]);
+const METHOD = new Map([['of', 'GET'], ['file', 'GET'], ['picture', 'GET'], ['photo', 'GET'], ['snap', 'POST'], ['caption', 'POST'], ['gallery', 'GET'], ['mine', 'GET'], ['liked', 'GET'], ['news', 'POST'], ['talk', 'GET'], ['like', 'POST'], ['say', 'POST'], ['comments', 'POST'], ['poll', 'POST'], ['unpoll', 'POST'], ['vote', 'POST'], ['save', 'POST'], ['list', 'POST'], ['rename', 'POST'], ['delete', 'POST'], ['settle', 'POST'], ['block', 'POST'], ['report', 'POST'], ['helper', 'POST']]);
 
 export async function city(req: Request, env: CityEnv, url: URL): Promise<Response> {
   try { return await answer(req, env, url); } catch (e) { console.error('city', e); return fail(503, 'busy'); }
@@ -51,8 +55,8 @@ async function answer(req: Request, env: CityEnv, url: URL): Promise<Response> {
   if (!open(env)) return fail(503, 'off');
   if (post && req.headers.get('Origin') !== url.origin) return fail(403, 'origin');
 
-  if (!(await allowed(req, env, post ? 'city:' : what === 'file' || what === 'picture' || what === 'talk' ? `${what}:` : 'view:'))) return fail(429, 'slow-down');
-  if (what === 'file' || what === 'picture') {
+  if (!(await allowed(req, env, post ? 'city:' : what === 'file' || what === 'picture' || what === 'photo' || what === 'talk' ? `${what}:` : 'view:'))) return fail(429, 'slow-down');
+  if (what === 'file' || what === 'picture' || what === 'photo') {
     // browsers get these only for the map's own page, so that this is no place to host files or pictures for other sites.
     // Whoever makes the preview of a link asks without this header.
     const from = req.headers.get('Sec-Fetch-Site');
@@ -98,10 +102,16 @@ async function answer(req: Request, env: CityEnv, url: URL): Promise<Response> {
   }
   if (what === 'news') { const news = await store(env).news(key); return news ? json({ news }) : fail(401, 'signed-out'); }
   if (what === 'save') return save(req, env, key);
+  if (what === 'snap') return snap(req, env, key);
   const b = await body(req), about = aim(b), name = cityName(b?.name), s = store(env), on = b?.on === true;
   if (what === 'helper') {
     const r = typeof b?.name === 'string' && typeof b.on === 'boolean' ? await s.helper(key, b.name, on) : 'invalid';
     if (r === 'ok') await emptyShelf(req);
+    return said(r);
+  }
+  if (typeof about === 'object' && about) {
+    const { photo } = about, r = what === 'caption' ? await s.editPhoto(key, photo, { text: b!.text, place: b!.place, cover: b!.cover }) : what === 'delete' ? await s.removePhoto(key, photo) : what === 'block' ? await s.block(key, about) : what === 'settle' ? await s.settle(key, about) : 'invalid';
+    if (r === 'ok') await emptyShelf(req); // it may be the city's picture in the gallery
     return said(r);
   }
   if (typeof about === 'number') {
@@ -125,11 +135,30 @@ async function answer(req: Request, env: CityEnv, url: URL): Promise<Response> {
   return said(r);
 }
 const said = (r: string) => (r === 'ok' ? json({}) : fail({ 'signed-out': 401, 'no-name': 409, off: 409, full: 409, blocked: 403, today: 429, busy: 429, reports: 429, invalid: 400 }[r] ?? 404, r));
-/** what a request is about: a comment by its number, or a city by its id */
-const aim = (b: Ask | null): number | string | null => (Number.isSafeInteger(b?.comment) && (b!.comment as number) > 0 ? (b!.comment as number) : b?.comment === undefined && CITY.id.test(String(b?.id)) ? String(b!.id) : null);
+/** what a request is about: a photo or a comment by its number, or a city by its id */
+const aim = (b: Ask | null): About | null => (b?.photo !== undefined ? (Number.isSafeInteger(b.photo) && (b.photo as number) > 0 ? { photo: b.photo as number } : null) : Number.isSafeInteger(b?.comment) && (b!.comment as number) > 0 ? (b!.comment as number) : b?.comment === undefined && CITY.id.test(String(b?.id)) ? String(b!.id) : null);
 
-interface Ask { id?: unknown; name?: unknown; reason?: unknown; on?: unknown; text?: unknown; places?: unknown; note?: unknown; to?: unknown; comment?: unknown; question?: unknown; options?: unknown; poll?: unknown; option?: unknown }
+interface Ask { photo?: unknown; place?: unknown; cover?: unknown; id?: unknown; name?: unknown; reason?: unknown; on?: unknown; text?: unknown; places?: unknown; note?: unknown; to?: unknown; comment?: unknown; question?: unknown; options?: unknown; poll?: unknown; option?: unknown }
 const body = async (req: Request) => (Number(req.headers.get('Content-Length') ?? Infinity) > 8192 ? null : ((await req.json().catch(() => null)) as Ask | null));
+
+async function snap(req: Request, env: AccountEnv & { CITIES: R2Bucket }, key: string): Promise<Response> {
+  if (!env.OPENROUTER_KEY) return fail(503, 'off');
+  if (Number(req.headers.get('Content-Length') ?? Infinity) > PHOTO.bytes + 8192) return fail(413, 'too-large');
+  if (!(await store(env).who(key))) return fail(401, 'signed-out');
+  const form = await req.formData().catch(() => null), file = form?.get('photo'), id = String(form?.get('id'));
+  if (!(file instanceof Blob) || !CITY.id.test(id)) return fail(400, 'invalid');
+  if (file.size > PHOTO.bytes) return fail(413, 'too-large');
+  const bytes = new Uint8Array(await file.arrayBuffer()), size = jpegSize(bytes);
+  if (!size || Math.min(size.w, size.h) < PHOTO.min || Math.max(size.w, size.h) > PHOTO.max) return fail(400, 'invalid');
+  const s = await store(env).startPhoto(key, id, await client(req, env));
+  if (!s.ok) return said(s.error);
+  // nothing is kept, and nobody sees it, before this says so
+  const seen = await look(bytes, env);
+  if (seen !== 'ok') return fail(seen === 'unchecked' ? 503 : 422, seen);
+  await env.CITIES.put(`photo/${s.rev}`, file);
+  const photo = await store(env).finishPhoto(key, id, s.rev, file.size, size.w, size.h);
+  return photo === null ? fail(409, 'gone') : json({ photo });
+}
 
 async function save(req: Request, env: AccountEnv & { CITIES: R2Bucket }, key: string): Promise<Response> {
   if (Number(req.headers.get('Content-Length') ?? Infinity) > CITY.file + CITY.picture + 8192) return fail(413, 'too-large');
@@ -166,13 +195,19 @@ function pageAbout(html: string, title: string, about: string, at: string): stri
   for (const p of ['description', 'og:description', 'twitter:description']) html = setMeta(html, p, about);
   return setMeta(html, 'og:url', at);
 }
+/** the picture in a link's preview: the photo that stands for the city, or its map */
+function withPicture(html: string, origin: string, c: City): string {
+  if (!c.cover && !c.picture) return html;
+  if (c.cover) html = html.replace(/<meta property="og:image:(width|height)"[^>]*>\s*/g, ''); // a screenshot has another shape
+  for (const p of ['og:image', 'twitter:image']) html = setMeta(html, p, `${origin}/city/${c.cover ? `photo/${c.cover}` : `picture/${c.rev}`}`);
+  return html;
+}
 /** the page of a city, with its picture */
 export function cityPage(html: string, origin: string, c: City | null): string {
   html = html.replace(/<link rel="canonical"[^>]*>/, '<meta name="robots" content="noindex">'); // whoever has the link; search engines don't
   if (!c) return html;
   html = setMeta(pageAbout(html, `${c.name} · Skyline Map`, `A Cities: Skylines city by ${c.by}, on an interactive map.`, `${origin}/c/${c.id}`), 'og:image:alt', c.name);
-  if (c.picture) for (const p of ['og:image', 'twitter:image']) html = setMeta(html, p, `${origin}/city/picture/${c.rev}`);
-  return html;
+  return withPicture(html, origin, c);
 }
 
 /** The link's address is for whoever was given it: other pages, the site's own included, are told only the site it came from. */
@@ -201,8 +236,8 @@ export async function galleryPage(req: Request, env: CityEnv, url: URL): Promise
     let html = (await index(env, url)).replace(/<link rel="canonical"[^>]*>/, '<meta name="robots" content="noindex">');
     if (g?.mayor) {
       html = pageAbout(html, `${g.mayor.name} · Skyline Map`, `Cities: Skylines cities by ${g.mayor.name}, on interactive maps in your browser.`, `${at}?by=${encodeURIComponent(g.mayor.name)}`);
-      const c = g.cities.find((x) => x.picture);
-      if (c) { html = setMeta(html, 'og:image:alt', c.name); for (const p of ['og:image', 'twitter:image']) html = setMeta(html, p, `${url.origin}/city/picture/${c.rev}`); }
+      const c = g.cities.find((x) => x.cover || x.picture);
+      if (c) html = withPicture(setMeta(html, 'og:image:alt', c.name), url.origin, c);
     }
     return guarded(html, 200);
   }

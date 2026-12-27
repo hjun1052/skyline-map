@@ -13,10 +13,12 @@ import { isLang, type Lang } from '../src/lang';
 import { MAIL, stopPage, type Due, type Mailer } from './mail';
 import { clientOf, networkOf } from './room-core';
 import { AccountStore, GOOGLE, PICK_MS, SESSION_MS, TOKEN_RE, cookie, hash, random, signInUrl, verifyIdToken, type Jwk, type NameResult } from './account-core';
-import { CityStore, type About, type City, type Report, type StartResult, type Find } from './city-core';
+import { CityStore, type About, type Figures, type City, type Report, type StartResult, type Find } from './city-core';
+import type { Photo, PhotoReport } from './photo-core';
+import type { LookEnv } from './look';
 import type { CommentReport, Place, Poll, SayResult, Talk, News } from './talk-core';
 
-export interface AccountEnv {
+export interface AccountEnv extends LookEnv {
   ACCOUNTS: DurableObjectNamespace<Accounts>;
   /** the public client id of the Google project; without it accounts are switched off and every request here is refused */
   GOOGLE_CLIENT_ID?: string;
@@ -75,19 +77,19 @@ export class Accounts extends DurableObject<AccountEnv> {
   /** who is signed in, where their mail goes (null: they want none), and how many notifications are new; for whoever runs the site also how much waits for them */
   me(session: string): { name: string | null; was?: string; news: number; todo?: number; mail?: string | null } | null {
     const me = this.who(session), was = me && !me.name && this.store.was(me.id);
-    return me && { name: me.name, ...(was && { was }), news: this.cities.talk.news(me.id).filter((x) => x.fresh).length, ...(this.env.EMAIL && { mail: this.store.mailOf(me.id) }), ...(me.id === this.env.ADMIN && { todo: this.cities.reported() + this.cities.talk.reported() }) };
+    return me && { name: me.name, ...(was && { was }), news: this.cities.talk.news(me.id).filter((x) => x.fresh).length, ...(this.env.EMAIL && { mail: this.store.mailOf(me.id) }), ...(me.id === this.env.ADMIN && { todo: this.cities.reported() + this.cities.talk.reported() + this.cities.photos.reported() }) };
   }
-  mine(session: string): { cities: City[]; reports?: Report[]; reported?: number; comments?: CommentReport[]; reportedComments?: number } | null {
+  mine(session: string): { cities: City[]; reports?: Report[]; reported?: number; comments?: CommentReport[]; reportedComments?: number; photos?: PhotoReport[]; reportedPhotos?: number } | null {
     const me = this.who(session);
-    return me && { cities: this.cities.of(me.id), ...(me.id === this.env.ADMIN && { reports: this.cities.reports(), reported: this.cities.reported(), comments: this.cities.talk.reports(), reportedComments: this.cities.talk.reported() }) };
+    return me && { cities: this.cities.of(me.id), ...(me.id === this.env.ADMIN && { reports: this.cities.reports(), reported: this.cities.reported(), comments: this.cities.talk.reports(), reportedComments: this.cities.talk.reported(), photos: this.cities.photos.reports(), reportedPhotos: this.cities.photos.reported() }) };
   }
 
   // likes and comments (talk-core.ts)
-  /** `me` null: nobody is signed in; `host`: may delete every comment here */
-  talk(session: string, id: string, before: number | null): (Talk & { me: { name: string | null } | null; host: boolean; owner: boolean }) | null {
+  /** `me` null: nobody is signed in; `host`: may delete every comment here; `adds`: may add photos */
+  talk(session: string, id: string, before: number | null): (Talk & { me: { name: string | null } | null; host: boolean; owner: boolean; photos?: Photo[]; adds?: boolean }) | null {
     const me = session ? this.who(session) : null, r = this.cities.talk.read(id, me?.id ?? null, before, this.env.ADMIN);
     const owner = !!me && this.cities.owns(me.id, id);
-    return r && { ...r, me: me && { name: me.name }, host: owner || (!!me && me.id === this.env.ADMIN), owner };
+    return r && { ...r, me: me && { name: me.name }, host: owner || (!!me && me.id === this.env.ADMIN), owner, ...(before === null && { photos: this.cities.photos.of(id, owner), adds: owner && !!this.env.OPENROUTER_KEY }) };
   }
   like(session: string, id: string | number, on: boolean) { const me = this.who(session); return !me ? 'signed-out' : !me.name ? 'no-name' : this.cities.like(me.id, id, on, Date.now()); }
   news(session: string): News[] | null { const me = this.who(session); return me && this.cities.talk.look(me.id, Date.now()); }
@@ -117,6 +119,23 @@ export class Accounts extends DurableObject<AccountEnv> {
     const me = this.who(session);
     return !me ? 'signed-out' : this.cities.list(me.id === this.env.ADMIN && !on ? null : me.id, id, on) ? 'ok' : 'not-found';
   }
+  // photos (photo-core.ts, look.ts)
+  async startPhoto(session: string, city: string, client: string): Promise<StartResult | { ok: false; error: 'signed-out' }> {
+    const me = this.who(session);
+    if (!me) return { ok: false, error: 'signed-out' };
+    const r = this.cities.startPhoto(me, city, client, Date.now());
+    if (r.ok) await this.sweepSoon();
+    return r;
+  }
+  finishPhoto(session: string, city: string, rev: string, size: number, w: number, h: number) { const me = this.who(session); return me && this.cities.finishPhoto(me.id, city, rev, size, w, h, Date.now()); }
+  editPhoto(session: string, id: number, b: { text?: unknown; place?: unknown; cover?: unknown }) { const me = this.who(session); return !me ? 'signed-out' : this.cities.photos.edit(me.id, id, b); }
+  async removePhoto(session: string, id: number) {
+    const me = this.who(session);
+    if (!me) return 'signed-out';
+    const ok = this.cities.removePhoto(me.id === this.env.ADMIN ? null : me.id, id, Date.now());
+    await this.sweepSoon();
+    return ok ? 'ok' : 'not-found';
+  }
   async startCity(session: string, id: string | null, client: string): Promise<StartResult | { ok: false; error: 'signed-out' }> {
     const me = this.who(session);
     if (!me) return { ok: false, error: 'signed-out' };
@@ -124,7 +143,7 @@ export class Accounts extends DurableObject<AccountEnv> {
     if (r.ok) await this.sweepSoon();
     return r;
   }
-  async finishCity(session: string, id: string, rev: string, fresh: boolean, name: string, size: number, picture: boolean, about: About) {
+  async finishCity(session: string, id: string, rev: string, fresh: boolean, name: string, size: number, picture: boolean, about: Figures) {
     const me = this.who(session), ok = !!me && this.cities.finish(me.id, id, rev, fresh, name, size, picture, Date.now(), about);
     await this.sweepSoon();
     return ok;
@@ -137,16 +156,16 @@ export class Accounts extends DurableObject<AccountEnv> {
     await this.sweepSoon();
     return ok ? 'ok' : 'not-found';
   }
-  /** a city, or a comment (a number); so for `block` and `settle` */
-  async report(id: string | number, reason: string, client: string) { const r = this.cities.tell(id, reason, client, Date.now()); if (r === 'ok') await this.sweepSoon(); return r; }
-  async block(session: string, id: string | number) {
+  /** a city, a comment (a number) or a photo; so for `block` and `settle` */
+  async report(id: About, reason: string, client: string) { const r = this.cities.tell(id, reason, client, Date.now()); if (r === 'ok') await this.sweepSoon(); return r; }
+  async block(session: string, id: About) {
     const me = this.who(session);
     if (!me) return 'signed-out';
     const ok = me.id === this.env.ADMIN && this.cities.block(id, Date.now(), me.id);
     await this.sweepSoon();
     return ok ? 'ok' : 'not-found';
   }
-  settle(session: string, id: string | number) { const me = this.who(session); if (!me) return 'signed-out'; if (me.id !== this.env.ADMIN) return 'not-found'; typeof id === 'number' ? this.cities.talk.settle(id) : this.cities.settle(id); return 'ok'; }
+  settle(session: string, id: About) { const me = this.who(session); if (!me) return 'signed-out'; if (me.id !== this.env.ADMIN) return 'not-found'; typeof id === 'object' ? this.cities.photos.settle(id.photo) : typeof id === 'number' ? this.cities.talk.settle(id) : this.cities.settle(id); return 'ok'; }
 
   /** whoever runs the site says who helped to build it */
   helper(session: string, name: string, on: boolean) { const me = this.who(session); return !me ? 'signed-out' : me.id === this.env.ADMIN && this.cities.helper(name, on) ? 'ok' : 'not-found'; }
@@ -157,7 +176,7 @@ export class Accounts extends DurableObject<AccountEnv> {
     this.cities.forget(Date.now());
     const revs = this.cities.due(Date.now());
     if (!this.env.CITIES) return;
-    try { if (revs.length) await this.env.CITIES.delete(revs.flatMap((r) => [`file/${r}`, `picture/${r}`])); }
+    try { if (revs.length) await this.env.CITIES.delete(revs.flatMap((r) => [`file/${r}`, `picture/${r}`, `photo/${r}`])); }
     catch (e) { console.error('city files', e); return this.ctx.storage.setAlarm(Date.now() + 60_000); }
     this.cities.gone(revs);
     await this.sweepSoon();

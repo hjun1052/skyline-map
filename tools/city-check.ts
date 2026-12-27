@@ -15,6 +15,8 @@ import { WHOLE } from '../src/street/satellite';
 import { AccountStore, hash, random } from '../worker/account-core';
 import { CITY, CityStore, cityName, newId, newRev } from '../worker/city-core';
 import { TALK, commentText } from '../worker/talk-core';
+import { jpegSize, PHOTO } from '../worker/photo-core';
+import { judge } from '../worker/look';
 import { byHand } from '../src/places';
 import { MAIL, sendMails } from '../worker/mail';
 import { signedClient } from '../worker/room-core';
@@ -382,6 +384,53 @@ const sqlOf = (db: DatabaseSync) => (q: string, ...v: (string | number | null)[]
   ok(ask(ann, 'q', two, 300 + 86_400_000) === 'ok' && vote(bob, 0, 400, 300 + 86_400_000) === 'ok' && s.remove(ann.id, id, 1e9) && !sql('SELECT 1 FROM poll').length && !sql('SELECT 1 FROM vote').length, 'nothing is left of it when the city goes');
 }
 
+/** the header of a JPEG of that size, with something in front of it */
+const jpeg = (w: number, h: number, more = 0) => new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 2, 0xff, 0xc0, 0, 17, 8, h >> 8, h & 255, w >> 8, w & 255, 3, ...new Array(20 + more).fill(0)]);
+{
+  // photos
+  const sql = sqlOf(new DatabaseSync(':memory:')), a = new AccountStore(sql), s = new CityStore(sql), J = JSON.stringify, DAY = 86_400_000;
+  const person = (g: string, name: string | null = 'P' + g) => { a.signIn(g, 's' + g, 1); if (name) a.rename('s' + g, name, 1, true); return a.who('s' + g, 1)!; };
+  const ann = person('1'), bob = person('2');
+  const put = (who: typeof ann) => { const r = s.start(who, null, who.id, 1); if (!r.ok) throw new Error(r.error); s.finish(who.id, r.id, r.rev, true, 'C', 1, true, 1, { listed: true, buildings: null, population: null }); return r.id; };
+  const id = put(ann), other = put(ann), snap = (who: typeof ann, now = 10, city = id, client = who.id) => { const r = s.startPhoto(who, city, client, now); return r.ok ? s.finishPhoto(who.id, city, r.rev, 5, 1500, 800, now)! : r.error; };
+  ok(J(jpegSize(jpeg(1568, 882))) === J({ h: 882, w: 1568 }) && [new Uint8Array(0), new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1]), new TextEncoder().encode('<svg>'), jpeg(9, 9).slice(0, 12)].every((b) => jpegSize(b) === null), 'the size of a JPEG, and nothing of what is none');
+  ok(snap(bob) === 'not-found' && snap(person('3', null)) === 'no-name' && s.photos.of(id, true).length === 0, 'only whoever shared the city');
+  const one = snap(ann) as number, two = snap(ann) as number, all = () => s.photos.of(id, false);
+  ok(all().map((p) => p.id).join() === `${one},${two}` && all()[0].w === 1500 && all()[0].place === null && !s.due(Infinity).length && !J(all()).includes(ann.id), 'the first one first');
+  { const r = s.startPhoto(ann, id, 'a', 20); ok(r.ok && s.due(20 + 3_600_000).join() === r.rev && s.finishPhoto(ann.id, id, r.rev, 5, 1500, 800, 20 + 3_600_000) === null, 'one that was refused or never came leaves nothing'); s.gone(s.due(Infinity)); }
+  const full = { text: ' The old\n harbour ', place: { name: ' Pier 4 ', x: 10, z: -20 }, cover: true };
+  ok(s.photos.edit(ann.id, two, full) === 'ok' && J(all()[1]) === J({ id: two, rev: all()[1].rev, w: 1500, h: 800, text: 'The old harbour', place: { name: 'Pier 4', x: 10, z: -20 }, cover: true }) && s.get(id)!.cover === all()[1].rev && s.gallery(null).cities.find((c) => c.id === id)!.cover === all()[1].rev, 'text, place, and the city\'s picture');
+  ok(s.photos.edit(ann.id, one, { text: '', place: null, cover: true }) === 'ok' && all().map((p) => p.cover).join() === 'true,false' && s.photos.edit(ann.id, one, { text: '', place: { name: '', x: 1, z: 1 }, cover: false }) === 'ok' && s.get(id)!.cover === null, 'one picture for a city, or none');
+  for (const b of [{}, { ...full, text: 5 }, { ...full, text: 'x'.repeat(PHOTO.text + 1) }, { ...full, text: '?!' }, { ...full, cover: 1 }, { ...full, place: undefined }, { ...full, place: { name: 'a', x: 1.5, z: 1 } }, { ...full, place: { name: 'a', x: 1 } }, { ...full, place: { name: 5, x: 1, z: 1 } }, { ...full, place: { name: 'a', x: 1, z: 10_001 } }]) ok(s.photos.edit(ann.id, two, b) === 'invalid', `refused: ${J(b).slice(0, 60)}`);
+  ok(s.photos.edit(bob.id, two, full) === 'not-found' && s.photos.edit(ann.id, 999, full) === 'not-found' && all()[1].text === 'The old harbour', 'nobody else\'s, and a refused change changes nothing');
+  s.photos.edit(ann.id, two, full);
+  const tell = (client: string, why = 'no') => s.tell({ photo: two }, why, client, 30);
+  ok(tell('x') === 'ok' && tell('x') === 'ok' && all().length === 2 && s.photos.reported() === 1 && s.photos.reports()[0].n === 2 && s.photos.reports()[0].by === 'P1', 'reported by one person, however often, it stays');
+  ok(tell('y') === 'ok' && all().map((p) => p.id).join() === `${one}` && s.photos.of(id, true)[1].hidden === true && s.get(id)!.cover === null && s.photos.reports()[0].hidden === 1, 'by a second one, only its mayor sees it');
+  s.photos.settle(two); ok(all().length === 2 && !s.photos.reports().length && !!s.get(id)!.cover, 'found harmless, it is back');
+  tell('z'); tell('w'); tell('v'); ok(all().length === 2 && s.photos.reports()[0].n === 3, 'and stays'); s.photos.edit(ann.id, two, { ...full, text: 'Something else' }); tell('z'); tell('w'); ok(all().length === 1, 'but not with another text');
+  for (let i = 0; i < PHOTO.reports * 2; i++) s.photos.report(two, 'r' + i, 'c', 40); ok(s.photos.reports()[0].n === PHOTO.reports && s.photos.reports()[0].reasons.endsWith(`r${PHOTO.reports * 2 - 1}`), 'so many reports are kept');
+  s.photos.report(999, 'x', 'c', 40); ok(sql('SELECT * FROM photo_report WHERE photo = 999').length === 0, 'none of what isn\'t there');
+  const rev = s.photos.of(id, true)[1].rev;
+  ok(!s.removePhoto(bob.id, two, 50) && s.removePhoto(ann.id, two, 50) && s.due(50).join() === rev && !sql('SELECT * FROM photo_report').length && !sql('SELECT * FROM photo_doubt').length && s.removePhoto(null, one, 50) && !s.removePhoto(null, one, 50), 'deleted by whoever shared it or whoever runs the site, with its file and reports'); s.gone(s.due(Infinity));
+  let n = 0; while (typeof snap(ann, 60) === 'number') n++; ok(n === PHOTO.perCity && snap(ann, 60) === 'full' && snap(ann, 60, other) === n + 3, 'so many for a city');
+  { // the last place is taken while another one is looked at
+    for (const p of s.photos.of(other, true)) s.removePhoto(ann.id, p.id, 60); s.gone(s.due(Infinity)); const r = Array.from({ length: PHOTO.perCity + 1 }, () => s.startPhoto(ann, other, 'a', 60)); let kept = 0;
+    for (const x of r) if (x.ok && s.finishPhoto(ann.id, other, x.rev, 5, 1500, 800, 61) !== null) kept++; ok(kept === PHOTO.perCity && s.due(Infinity).length === 1, 'also at the same time'); s.gone(s.due(Infinity)); }
+  for (const p of s.photos.of(id, true)) s.removePhoto(ann.id, p.id, 70); s.gone(s.due(Infinity)); let more = 0, last: unknown; for (; typeof (last = snap(ann, 70)) === 'number'; more++) s.removePhoto(ann.id, last, 70);
+  ok(last === 'today' && sql('SELECT * FROM snapped WHERE google = ?', '1').length === PHOTO.perAccountDay && typeof snap(ann, 70 + DAY) === 'number', 'so many a day, also of those that were deleted again');
+  s.gone(s.due(Infinity)); ok(s.nextDue() !== null, 'what is kept to count them is cleared away'); s.forget(70 + 9 * DAY); ok(!sql('SELECT * FROM snapped').length, 'after a day');
+  { let same = 0, all2 = 0; const at = 100 * DAY; for (let i = 0; i < 3; i++) { const u = person(`v${i}`), c = put(u); for (let k = 0; k < PHOTO.perAccountDay; k++) { const r = snap(u, at, c, 'one address'); if (typeof r === 'number') { same++; s.removePhoto(u.id, r, at); } } }
+    ok(same === PHOTO.perClientDay, 'nor do many accounts at one address give more'); for (let i = 3; i < 20; i++) { const u = person(`v${i}`), c = put(u); for (let k = 0; k < PHOTO.perAccountDay; k++) { const r = snap(u, at, c); if (typeof r === 'number') { all2++; s.removePhoto(u.id, r, at); } } }
+    ok(same + all2 === PHOTO.perDay && snap(bob, at, put(bob)) === 'busy', 'so many a day in all'); s.forget(at + DAY); s.gone(s.due(Infinity)); }
+  const theirs = put(bob), bad = snap(bob, 200 * DAY, theirs) as number, half = s.startPhoto(bob, theirs, 'b', 200 * DAY);
+  ok(!s.block({ photo: 999 }, 200 * DAY) && !s.block({ photo: bad }, 200 * DAY, bob.id) && s.block({ photo: bad }, 200 * DAY) && !s.get(theirs) && !s.photos.of(theirs, true).length && s.startPhoto(bob, id, 'b', 200 * DAY).ok === false && half.ok && s.finishPhoto(bob.id, theirs, half.rev, 5, 1500, 800, 200 * DAY) === null, 'someone blocked for a photo loses everything, and one on its way isn\'t kept');
+  s.gone(s.due(Infinity)); s.removeAll(ann.id, 201 * DAY); ok(!sql('SELECT * FROM photo WHERE city = ? OR city = ?', id, other).length && s.due(201 * DAY).length === 2 + 1 + PHOTO.perCity, 'with an account go its photos and their files');
+
+  const said = (city_game: unknown, bad: unknown) => ({ answers: { kind: { probabilities: { city_game } }, bad: { noul: bad } } });
+  ok(judge(said(0.95, 0)) === 'ok' && judge(said(0.1, 0.05)) === 'ok' && judge(said(0.09, 0)) === 'not-game' && judge(said(0.95, 0.1)) === 'bad' && judge(said(0, 0.9)) === 'bad' && [null, {}, said('1', 0), said(1, undefined), { answers: {} }].every((x) => judge(x) === 'unchecked'), 'what is let through, and no answer lets nothing through');
+}
+
 console.log('requests');
 registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'data:text/javascript,export class DurableObject { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }', shortCircuit: true } : next(s, x)) });
 {
@@ -434,7 +483,7 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
   // likes and comments
   {
     const post = (path: string, who: { cookie: string } | undefined, b: object, init = {}) => send(`/city/${path}`, who, { body: J(b), ...init }), talk = async (who?: { cookie: string }) => (await (await send(`/city/talk/${id}`, who)).json()) as { likes: number; liked: boolean; me: { name: string | null } | null; host: boolean; comments: { id: number; text: string; mine: boolean }[] };
-    ok(J(await talk()) === J({ on: true, likes: 0, liked: false, n: 0, notes: [], comments: [], more: null, me: null, host: false, owner: false }), 'anyone reads them');
+    ok(J(await talk()) === J({ on: true, likes: 0, liked: false, n: 0, notes: [], comments: [], more: null, me: null, host: false, owner: false, photos: [], adds: false }), 'anyone reads them');
     ok((await post('say', joon, { id, text: '📍X', places: [{ name: 'X', x: 1, z: 1 }], note: true })).status === 400, 'a note only from whoever shared the city');
     ok((await post('like', joon, { id, on: true })).status === 200 && (await post('say', joon, { id, text: '<img src=x onerror=alert(1)>' })).status === 200, 'signed in, people like and write');
     const j = await talk(joon), m = await talk(mina), c = j.comments[0].id;
@@ -551,6 +600,32 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
     own('UPDATE account SET mailed = 1 WHERE mail IS NOT NULL'); const error = console.error; console.error = () => {}; let tries = 0;
     await sendMails(box, { send: async () => { tries++; throw Object.assign(new Error(), { code: 'E_DELIVERY_FAILED' }); } }); console.error = error;
     ok(tries === 3 && own('SELECT COUNT(*) AS n FROM account WHERE mailed = 1 AND mail IS NOT NULL')[0].n === 3, 'one that fails is tried once in a run, and again the next day');
+  }
+  { // photos: every one is looked at first, by a stand-in for the model
+    const real = globalThis.fetch, on = { OPENROUTER_KEY: 'secret' }, asked: { url: string; auth: string; body: any }[] = []; let answer = (): Response => new Response('');
+    globalThis.fetch = (async (u: string, i: RequestInit) => { asked.push({ url: u, auth: new Headers(i.headers).get('Authorization')!, body: JSON.parse(i.body as string) }); return answer(); }) as typeof fetch;
+    const says = (city_game: number, bad: number) => () => new Response(J({ answers: { kind: { probabilities: { city_game } }, bad: { noul: bad } } }));
+    const theirs = (await mine(mina)).cities[0].id, pic = (f: Record<string, string | Uint8Array | null> = {}) => { const d = new FormData(); for (const [k, v] of Object.entries({ id: theirs, photo: jpeg(1568, 882, 500), ...f })) if (v !== null) d.set(k, typeof v === 'string' ? v : new Blob([v as BlobPart])); return d; };
+    const snap = async (who = mina, f = {}, init = {}, more: object = on) => { const r = await send('/city/snap', who, { body: pic(f), ...init }, more); return `${r.status} ${((await r.json()) as { error?: string }).error ?? ''}`; };
+    const seen = async (who?: { cookie: string }, more: object = on) => (await (await send(`/city/talk/${theirs}`, who, {}, more)).json()) as { photos: { id: number; rev: string; text: string }[]; adds: boolean }, files = () => [...r2.keys()].filter((k) => k.startsWith('photo/'));
+    answer = says(0.99, 0);
+    ok((await snap(mina, {}, {}, {})) === '503 off' && !(await seen(mina, {})).adds, 'without a key for the model nobody adds any, and nobody is asked to');
+    for (const [what, got, want] of [['signed out', await snap(undefined as never), '200 '], ['somebody else\'s city', await snap(joon), '404 not-found'], ['from another site', await snap(mina, {}, { origin: 'https://evil.example' }), '403 origin'], ['no city', await snap(mina, { id: null }), '400 invalid'], ['no photo', await snap(mina, { photo: null }), '400 invalid'], ['not a JPEG', await snap(mina, { photo: new TextEncoder().encode('<svg onload=alert(1)>') }), '400 invalid'],
+      ['too small', await snap(mina, { photo: jpeg(1568, 200) }), '400 invalid'], ['too wide', await snap(mina, { photo: jpeg(4000, 900) }), '400 invalid'], ['too many bytes', await snap(mina, { photo: jpeg(1568, 882, PHOTO.bytes) }), '413 too-large'], ['said to be huge', await snap(mina, {}, { length: '99999999' }), '413 too-large']] as const) if (what !== 'signed out') ok(got === want, `${what}: ${got}`);
+    { const r = await send('/city/snap', undefined, { body: pic() }, on); ok(r.status === 401, 'signed out: refused'); }
+    ok(asked.length === 1 && files().length === 1, 'none of those costs anything');
+    ok(asked[0].url === 'https://openrouter.ai/api/v1/decisions' && asked[0].auth === 'Bearer secret' && asked[0].body.provider.zdr === true && asked[0].body.state[1].image_url.url === 'data:image/jpeg;base64,' + Buffer.from(jpeg(1568, 882, 500)).toString('base64') && !J(asked[0].body).includes(mina.id) && !J(asked[0].body).includes(theirs), 'the model gets the picture and the question, nothing about whose it is');
+    const log = console.error; let logged = 0; console.error = (...x) => { if (x[0] === 'photo check') logged++; else log(...x); };
+    for (const [what, a, want] of [['a cat', says(0.02, 0), '422 not-game'], ['something lewd', says(0.9, 0.7), '422 bad'], ['no money left', () => new Response('{}', { status: 402 }), '503 unchecked'], ['nonsense', () => new Response('<html>'), '503 unchecked'], ['no connection', () => { throw new TypeError('down'); }, '503 unchecked']] as [string, () => Response, string][]) { answer = a; const got = await snap(); ok(got === want, `${what}: ${got}`); }
+    console.error = log; ok(logged === 3 && files().length === 1, 'refused or not looked at: nothing is kept'); answer = says(0.4, 0);
+    const [p] = (await seen()).photos, get = (await send(`/city/photo/${p.rev}`)); ok(get.status === 200 && get.headers.get('Content-Type') === 'image/jpeg' && get.headers.get('X-Content-Type-Options') === 'nosniff' && (await send(`/city/photo/${p.rev}`, undefined, { site: 'cross-site' })).status === 403 && (await seen(mina)).adds && !(await seen()).adds && !(await seen(joon)).adds, 'everyone sees it on the map\'s page, only its mayor adds more');
+    const cap = async (who: { cookie: string }, b: object) => (await send('/city/caption', who, { body: J({ photo: p.id, text: 'Harbour', place: { name: 'Pier', x: 1, z: 2 }, cover: true, ...b }) })).status;
+    ok((await cap(joon, {})) === 404 && (await cap(mina, { place: 5 })) === 400 && (await cap(mina, { photo: 'x' })) === 400 && (await cap(mina, {})) === 200 && (await seen()).photos[0].text === 'Harbour', 'its mayor says what it shows');
+    const page = await (await send(`/c/${theirs}`)).text(); ok(page.includes(`content="${base}/city/photo/${p.rev}"`) && !page.includes('og:image:width') && (await (await send('/gallery')).text()).includes(`/city/photo/${p.rev}`), 'it is the picture in the link\'s preview');
+    ok((await send('/city/like', mina, { body: J({ photo: p.id, on: true }) })).status === 400 && (await send('/city/report', undefined, { body: J({ photo: p.id, reason: 'not theirs' }), ip: '9.9.9.1' })).status === 200 && (await store.me(joon.key)).todo === 1 && ((await mine(joon)) as { photos?: { photo: number }[] }).photos![0].photo === p.id, 'a report reaches whoever runs the site');
+    ok((await send('/city/settle', mina, { body: J({ photo: p.id }) })).status === 404 && (await send('/city/settle', joon, { body: J({ photo: p.id }) })).status === 200 && (await store.me(joon.key)).todo === 0, 'who settles it');
+    ok((await send('/city/delete', none, { body: J({ photo: p.id }) })).status === 404 && (await send('/city/delete', mina, { body: J({ photo: p.id }) })).status === 200 && !(await seen()).photos.length, 'deleted'); await store.alarm(); ok(!files().length, 'and its file');
+    ok((await snap()) === '200 ' && files().length === 1, 'another one, which goes with its city'); globalThis.fetch = real;
   }
   const troll = await person('9', 'Troll'), bad = ((await (await send('/city/save', troll, { body: form() })).json()) as { id: string }).id;
   ok((await send('/city/block', joon, { body: J({ id: bad }) })).status === 200 && (await send(`/city/of/${bad}`)).status === 404 && (await send('/city/save', troll, { body: form() })).status === 403, 'whoever runs the site blocks someone');
