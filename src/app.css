@@ -443,8 +443,8 @@ body.street-on .ph-pin { display: none; }
 .t-field { position: relative; width: 100%; }
 .t-field textarea { display: block; position: relative; background: none; }
 .t-shade { position: absolute; inset: 1px auto 1px 1px; box-sizing: border-box; padding: 10px 14px; overflow: hidden; color: transparent; white-space: pre-wrap; overflow-wrap: break-word; pointer-events: none; }
-.t-shade b { color: transparent; border-radius: 4px; background: color-mix(in srgb, var(--accent) 24%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 24%, transparent); font-weight: inherit; }
-.t-name { color: var(--accent); font-weight: 600; }
+.t-shade b { border-radius: 4px; background: color-mix(in srgb, var(--accent) 24%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 24%, transparent); font-weight: inherit; }
+.t-name { border-radius: 4px; color: var(--accent); font-weight: 600; text-decoration: none; }
 .g-talk :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .t-row { display: flex; justify-content: space-between; gap: 8px; width: 100%; }
 .t-row [aria-pressed='true'] { background: var(--accent-soft); border-color: transparent; }
@@ -490,6 +490,8 @@ button.t-opt { cursor: pointer; } button.t-opt:hover, .t-opt[aria-pressed='true'
 .g-talk li .t-do { margin-left: -4px; }
 .t-by { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; font-size: 13px; }
 .t-by b { font-weight: 600; overflow-wrap: anywhere; }
+.t-who { display: inline-flex; align-items: center; gap: 8px; min-width: 0; color: inherit; text-decoration: none; border-radius: 4px; }
+.t-who:hover b, .t-name:hover { text-decoration: underline; }
 .t-by time { color: var(--muted); font-size: 12px; }
 .t-host { padding: 1px 7px; border-radius: 9px; background: var(--accent-soft); color: var(--fg); font-size: 11.5px; }
 .g-talk .t-text { margin: 4px 0 2px; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }

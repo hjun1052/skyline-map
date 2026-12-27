@@ -51,7 +51,7 @@ export interface GalleryDeps {
   /** the reader's nickname, once it is known */
   me: () => string | null;
   /** `snap`: how high it stands on a phone; left out, it stays where it is */
-  panel: (html: string, refresh: () => void, snap?: 'peek' | 'half') => void;
+  panel: (html: string, refresh: () => void, snap?: 'peek' | 'half' | 'full') => void;
   current: () => SharedCity | null;
   /** what the open map and save say, where the server doesn't know */
   figures: () => { buildings: number | null; population: number | null };
@@ -69,6 +69,8 @@ export function gallery(d: GalleryDeps) {
   let cities: SharedCity[] = [], next: number | null = null, trouble = false, out = false, scroll = 0, few = true;
   /** what `cities` was asked for, and before a mayor's page was opened; `turn`: an answer to an earlier question is dropped */
   let find = ALL, before = ALL, mayor: Mayor | null = null, turn = 0, timer = 0;
+  /** the city beside whose map a name was pressed: from that person's page one goes back to where one was reading */
+  let came: { city: SharedCity; find: Find; at: number; link: HTMLElement } | null = null, shown: SharedCity | null = null;
   const narrow = (f: Find) => {
     clearTimeout(timer); // what was typed before it no longer counts
     if (query(f) === query(find)) return;
@@ -151,9 +153,10 @@ export function gallery(d: GalleryDeps) {
   // ---------------------------------------------------------------- the panel beside the map
   const listed = () => d.body.querySelector('.g-list');
   /** a city; `opening`: its map is still on the way */
-  const about = (c: SharedCity, opening = false, snap?: 'peek' | 'half') => {
+  const about = (c: SharedCity, opening = false, snap?: 'peek' | 'half' | 'full') => {
     const box = d.body.parentElement!, at = box.scrollTop, held = document.activeElement as HTMLElement | null, writing = held?.closest('.g-talk');
     if (listed()) scroll = at;
+    shown = c;
     const f = opening ? { buildings: null, population: null } : d.figures(), fact = (k: string, v: string | null) => (v ? `<span>${esc(k)} <b>${esc(v)}</b></span>` : '');
     const population = c.population ?? f.population, buildings = c.buildings ?? f.buildings;
     d.panel(`<div class="g-view"><button type="button" class="link-btn g-back" data-g="list">${BACK}${esc(titleOf(query(find)))}</button>
@@ -172,12 +175,16 @@ export function gallery(d: GalleryDeps) {
     d.body.querySelector<HTMLElement>('[data-g=list]')!.onclick = () => void browse();
   };
   const drawList = (snap?: 'half') => {
-    d.panel(`<div class="g-view">${apart(find) ? `<button type="button" class="link-btn g-back" data-g="all">${BACK}${esc(t('Gallery'))}</button>${head()}` : `<div class="p-head"><div><h2 class="p-title" tabindex="-1">${esc(t('Gallery'))}</h2></div></div>
+    d.panel(`<div class="g-view">${apart(find) ? `<button type="button" class="link-btn g-back" data-g="all">${BACK}${esc(came ? came.city.name : t('Gallery'))}</button>${head()}` : `<div class="p-head"><div><h2 class="p-title" tabindex="-1">${esc(t('Gallery'))}</h2></div></div>
       <form class="g-find" role="search"><input type="search" maxlength="60" autocomplete="off" spellcheck="false" enterkeyhint="search" value="${esc(find.q)}" placeholder="${esc(t('Search cities and mayors'))}" aria-label="${esc(t('Search cities and mayors'))}"></form>`}
       <div class="g-found"></div></div>`, () => drawList(), snap);
     fill();
     const all = d.body.querySelector<HTMLElement>('[data-g=all]'), form = d.body.querySelector<HTMLElement>('.g-find');
-    if (all) all.onclick = () => void browse(before);
+    if (all) all.onclick = () => {
+      if (!came) return void browse(before);
+      const { city, find: was, at, link } = came; came = null; narrow(was); about(city, false, at ? 'full' : undefined); // on a phone it is scrolled only when it is all open
+      d.body.parentElement!.scrollTop = at; link.focus({ preventScroll: true });
+    };
     if (form) onFind(form, () => { if (form.isConnected) fill(); });
   };
   /** the cities under it: the field above stays, somebody may be typing in it */
@@ -187,8 +194,8 @@ export function gallery(d: GalleryDeps) {
     const b = d.body.querySelector<HTMLButtonElement>('[data-g=more]');
     if (b) b.onclick = () => void loadMore(b, () => { fill(); return listed()!; });
   };
-  const browse = async (f = find) => {
-    narrow(f);
+  const browse = async (f = find, from: typeof came = null) => {
+    came = from; narrow(f);
     if (!cities.length) await load(null).catch(() => {});
     drawList('half'); d.body.querySelector<HTMLElement>('.p-title')!.focus({ preventScroll: true });
     d.body.parentElement!.scrollTop = scroll;
@@ -208,7 +215,7 @@ export function gallery(d: GalleryDeps) {
     if (!to || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; // a new tab stays a new tab
     const c = known.find((x) => to === `/c/${x.id}`);
     // a page that may not open cities in place still turns the pages of the panel
-    if (c ? d.inPlace : /^\/gallery(\?|$)/.test(to) && (d.inPlace || box.matches('.g-view'))) { e.preventDefault(); if (c) d.open(c); else if (!box.matches('.g-view')) d.all(to); else void browse(findOf(to.slice('/gallery'.length))); }
+    if (c ? d.inPlace : /^\/gallery(\?|$)/.test(to) && (d.inPlace || box.matches('.g-view'))) { e.preventDefault(); if (c) d.open(c); else if (!box.matches('.g-view')) d.all(to); else void browse(findOf(to.slice('/gallery'.length)), listed() || !shown ? null : { city: shown, find, at: d.body.parentElement!.scrollTop, link: el.closest('a')! }); }
   });
   return {
     /** the start page's or /gallery's, from the newest on; how many there are */
