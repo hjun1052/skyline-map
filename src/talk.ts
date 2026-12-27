@@ -2,7 +2,7 @@
 // Anyone reads them; liking and writing need an account. Loaded only in a build with VITE_ACCOUNTS=1.
 import { ago, locale, t, tn } from './i18n';
 import { face, HEART } from './gallery';
-import { byHand, cutPlaces, MARK, placesIn } from './places';
+import { byHand, cutPeople, cutPlaces, MARK, placesIn } from './places';
 import { draftHtml, letterOf, newDraft, PIN, pollHtml, type Draft, type Poll } from './poll';
 import type { Photo } from './photos';
 import { ask, Refused, why, type SharedCity } from './share-ui';
@@ -43,9 +43,10 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 const n = (v: number) => v.toLocaleString(locale());
 const PLACES = 10, NOTES = 30; // as TALK in worker/talk-core.ts
 const apart = (a: Place, b: Place) => Math.hypot(a.x - b.x, a.z - b.z);
-/** the text, its places as buttons with the number of their pin */
-const textOf = (c: Comment, pin: (p: Place) => Pin | undefined) => cutPlaces(c.text, c.places ?? []).map((s, i) => {
-  if (!(i % 2)) return esc(s);
+const people = (s: string, names: string[]) => cutPeople(s, names).map((x, i) => (i % 2 ? `<b class="t-name">${esc(x)}</b>` : esc(x))).join('');
+/** the text, its places as buttons with the number of their pin, and the people of this conversation */
+const textOf = (c: Comment, pin: (p: Place) => Pin | undefined, names: string[]) => cutPlaces(c.text, c.places ?? []).map((s, i) => {
+  if (!(i % 2)) return people(s, names);
   const k = c.places.findIndex((p) => p.name === s), p = pin(c.places[k]);
   return `<button type="button" class="t-place" data-t="go" data-place="${k}" data-n="${p?.n}"><i class="t-num${p?.note ? ' note' : ''}">${p?.n}</i>${esc(s)}</button>`;
 }).join('');
@@ -92,7 +93,16 @@ export function talk(d: TalkDeps) {
   const written = () => placesIn(text, picked);
   const pollPins = (): Pin[] => (draft ? draft.options.map((o) => o.place) : now?.poll?.options.map((o) => (o.x === undefined ? undefined : { name: o.text, x: o.x, z: o.z! })) ?? [])
     .flatMap((place, i) => (place ? [{ n: letterOf(i), place, note: true }] : []));
-  const showPins = () => d.pins([...pollPins(), ...pins, ...written().filter((p) => !pinAt(p)).map((place) => ({ n: 0, place, note: false }))]);
+  /** whoever wrote here, or shared the city: an `@` before their names stands for them */
+  let names: string[] = [];
+  /** a field can't colour its text, so what is named in it is shaded by a copy that lies under it */
+  const shade = () => {
+    const box = el.querySelector<HTMLTextAreaElement>('.t-write textarea'), under = box?.previousElementSibling as HTMLElement | null;
+    if (!box || !under) return;
+    under.innerHTML = cutPlaces(text, written()).map((s, i) => (i % 2 ? `<b>${MARK}${esc(s)}</b>` : people(s, names))).join('') + '\n';
+    under.style.font = getComputedStyle(box).font; under.style.width = `${box.clientWidth}px`; under.scrollTop = box.scrollTop;
+  };
+  const showPins = () => { shade(); d.pins([...pollPins(), ...pins, ...written().filter((p) => !pinAt(p)).map((place) => ({ n: 0, place, note: false }))]); };
   const $ = <T extends HTMLElement>(s: string) => el.querySelector<T>(s)!;
   const say = (text: string) => { $('.t-told').textContent = ''; $('.t-say').textContent = text; $('.t-which').replaceChildren(); d.resized(); };
   /** about the poll: where that is */
@@ -128,7 +138,7 @@ export function talk(d: TalkDeps) {
   };
 
   const item = (c: Comment, hidden = false): string => `<li${hidden ? ' hidden' : ''} data-comment="${c.id}"><p class="t-by">${face(c.by)}<b>${esc(c.by)}</b>${c.host && !now!.notes?.includes(c) ? `<span class="t-host">${esc(t('Mayor'))}</span>` : ''}${c.staff ? `<span class="t-host">${esc(t('Site admin'))}</span>` : ''}<time datetime="${new Date(c.at).toISOString()}" title="${esc(new Date(c.at).toLocaleString(locale()))}">${esc(ago(c.at))}</time></p>
-    <p class="t-text">${textOf(c, pinAt)}</p><p class="t-do"><button type="button" class="t-heart" data-t="like" aria-pressed="${!!c.liked}" aria-label="${esc(t('Like'))}${c.likes ? ` ${n(c.likes)}` : ''}">${HEART}<span>${c.likes ? n(c.likes) : ''}</span></button>${c.loved ? `<span class="t-loved" title="${esc(t('The mayor likes this'))}">${HEART}${esc(t('Mayor'))}</span>` : ''}${now!.on && !now!.notes?.includes(c) ? `<button type="button" class="recent-models" data-t="reply">${esc(t('Reply'))}</button>` : ''}${c.mine || now!.host ? `<button type="button" class="recent-models" data-t="delete">${esc(t('Delete'))}</button>` : ''}${c.mine ? '' : `<button type="button" class="recent-models" data-t="report">${esc(t('Report'))}</button>`}</p>${answers(c)}</li>`;
+    <p class="t-text">${textOf(c, pinAt, names)}</p><p class="t-do"><button type="button" class="t-heart" data-t="like" aria-pressed="${!!c.liked}" aria-label="${esc(t('Like'))}${c.likes ? ` ${n(c.likes)}` : ''}">${HEART}<span>${c.likes ? n(c.likes) : ''}</span></button>${c.loved ? `<span class="t-loved" title="${esc(t('The mayor likes this'))}">${HEART}${esc(t('Mayor'))}</span>` : ''}${now!.on && !now!.notes?.includes(c) ? `<button type="button" class="recent-models" data-t="reply">${esc(t('Reply'))}</button>` : ''}${c.mine || now!.host ? `<button type="button" class="recent-models" data-t="delete">${esc(t('Delete'))}</button>` : ''}${c.mine ? '' : `<button type="button" class="recent-models" data-t="report">${esc(t('Report'))}</button>`}</p>${answers(c)}</li>`;
   const answers = (c: Comment) => {
     const r = c.replies ?? [], more = open.has(c.id) ? 0 : Math.max(0, r.length - SHOWN);
     return r.length ? `<ol>${r.map((x, i) => item(x, i >= r.length - more)).join('')}</ol>${more ? `<button type="button" class="recent-models t-open" data-t="open">${esc(tn(more, 'Show {n} more reply', 'Show {n} more replies'))}</button>` : ''}` : '';
@@ -178,7 +188,7 @@ export function talk(d: TalkDeps) {
     if (!now) return;
     const like = $<HTMLButtonElement>('[data-t=like]');
     like.setAttribute('aria-pressed', String(now.liked)); like.querySelector('span')!.textContent = `${t('Like')}${now.likes ? ` ${n(now.likes)}` : ''}`; like.disabled = false;
-    number();
+    number(); names = [...new Set([city!.by, ...all().map((c) => c.by)])];
     $('.t-head').textContent = t('Comments') + (now.n ? ` (${n(now.n)})` : '');
     if (!now.me?.name) to = null;
     const kind = !now.on ? (now.owner ? 'notes' : 'off') : !now.me ? 'out' : !now.me.name ? 'nameless' : 'write', slot = $('.t-write');
@@ -187,7 +197,7 @@ export function talk(d: TalkDeps) {
       const off = `<p class="t-none">${esc(t('Comments are off for this city.'))}</p>`, label = esc(kind === 'notes' ? t('Write a note') : t('Write a comment'));
       slot.innerHTML = kind === 'off' ? off
         : kind !== 'write' && kind !== 'notes' ? `<button type="button" class="pill" data-t="account">${esc(kind === 'out' ? t('Sign in to write a comment') : t('Choose a nickname to write a comment'))}</button>`
-        : `${kind === 'notes' ? off : ''}<form><textarea rows="2" maxlength="500" required data-label="${label}" aria-label="${label}" placeholder="${label}"></textarea><label class="t-note"><input type="checkbox"${kind === 'notes' ? ' checked disabled' : ''}> ${esc(t('Put it on the map as my note'))}</label><div class="t-row"><button type="button" class="pill" data-t="place" aria-pressed="false">${PIN}${esc(t('Add a place'))}</button><button class="pill primary">${esc(t('Post'))}</button></div></form>`;
+        : `${kind === 'notes' ? off : ''}<form><div class="t-field"><div class="t-shade" aria-hidden="true"></div><textarea rows="2" maxlength="500" required data-label="${label}" aria-label="${label}" placeholder="${label}"></textarea></div><label class="t-note"><input type="checkbox"${kind === 'notes' ? ' checked disabled' : ''}> ${esc(t('Put it on the map as my note'))}</label><div class="t-row"><button type="button" class="pill" data-t="place" aria-pressed="false">${PIN}${esc(t('Add a place'))}</button><button class="pill primary">${esc(t('Post'))}</button></div></form>`;
     }
     // another account may have signed in while the form stayed
     const note = slot.querySelector<HTMLLabelElement>('.t-note');
@@ -334,8 +344,9 @@ export function talk(d: TalkDeps) {
       const field = e.target as HTMLInputElement | HTMLTextAreaElement;
       if (field.closest('.t-poll')) { if (field.dataset.o) draft!.options[+field.dataset.o].text = field.value; else draft!.question = field.value; return; }
       if (field.type === 'checkbox') { ticked = (field as HTMLInputElement).checked; return; }
-      text = field.value; unfold(); if (picked.length) showPins();
+      text = field.value; unfold(); if (picked.length) showPins(); else shade();
     });
+    el.addEventListener('scroll', (e) => { if ((e.target as HTMLElement).matches?.('.t-write textarea')) shade(); }, true);
     el.addEventListener('focusin', (e) => { if ((e.target as HTMLElement).matches('.t-write textarea')) unfold(); });
     el.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing && (e.target as HTMLElement).matches('textarea')) { e.preventDefault(); $<HTMLFormElement>('.t-write form').requestSubmit(); }
