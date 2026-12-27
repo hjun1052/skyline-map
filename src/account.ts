@@ -54,18 +54,20 @@ export function openAccount(changed: (me: Me) => void, closed?: () => void) {
   };
   const say = (text: string) => { const s = dlg.querySelector('.sp-status'); if (s) s.textContent = text; };
   const trouble = (status: number) => say(status === 429 ? t('Too many attempts. Wait a minute and try again.') : t('Couldn\'t reach the server. Check your connection and try again.'));
-  const LEAVE = () => `<button type="button" class="pill danger" data-ac="ask">${esc(t('Delete account'))}</button><button type="button" class="pill" data-ac="logout">${esc(t('Sign out'))}</button>`;
+  const LEAVE = `<button type="button" class="pill danger" data-ac="ask">${esc(t('Delete account'))}</button><button type="button" class="pill" data-ac="logout">${esc(t('Sign out'))}</button>`;
   /** the first visit, or the first since there are (new) terms. Nothing is ticked beforehand, and what isn't needed to join says so */
   const join = (me: Me & { signedIn: true }) => {
-    const box = (name: string, text: string, need: boolean, link = '') => `<div class="share-check"><input type="checkbox" id="ac-${name}" name="${name}"${need ? ' required' : ''}><label for="ac-${name}">${esc(text)} <small>(${esc(need ? t('required') : t('optional'))})</small></label>${link && `<a href="${link}${getLang() === 'ko' ? '#ko' : ''}" target="_blank" rel="noopener" aria-label="${esc(`${t('Read')}: ${text}`)}">${esc(t('Read'))}</a>`}</div>`;
+    const box = (name: string, text: string, need: boolean, link = '', more = '') => `<div class="agree"><input type="checkbox" id="ac-${name}" name="${name}"${need ? ' required' : ''}><label for="ac-${name}"><b${need ? ' class="need"' : ''}>${esc(need ? t('Required') : t('Optional'))}</b> ${esc(text)}${more && `<small>${esc(more)}</small>`}</label>${link && `<a href="${link}${getLang() === 'ko' ? '#ko' : ''}" target="_blank" rel="noopener" aria-label="${esc(`${t('Read')}: ${text}`)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></a>`}</div>`;
     const mails = me.mail === null && !navigator.userAgent.includes('Electron'); // as in mailLine
-    show(me.was ? t('We have terms of use now') : t('Choose a nickname'), `${me.was ? `<p>${esc(t('Agree to them to go on sharing, liking and commenting. What you shared stays as it is.'))}</p>` : ''}<form class="join"><label for="acName">${esc(t('Nickname'))}</label>
-        <input id="acName" name="name" required minlength="2" maxlength="20" autocomplete="off" spellcheck="false" value="${esc(me.was ?? '')}">
-        <p class="rp-note">${esc(t('2 to 20 letters or numbers. Everyone can see it, so don\'t use your real name if you don\'t want to.'))}</p>
-        <div class="share-check all"><input type="checkbox" id="ac-all"><label for="ac-all">${esc(t('Select all'))}</label></div>
-        ${box('age', t('I am at least 14 years old'), true)}${box('terms', t('I agree to the terms of use'), true, '/terms')}${box('privacy', t('I agree to my data being collected and used as the privacy page says'), true, '/privacy')}${mails ? box('mail', t('Mail me about new comments and likes, once a day at most'), false) : ''}
-        ${mails ? `<p class="rp-note">${esc(t('You can join without the optional one. If you tick it, Google asks you next which address.'))}</p>` : ''}<button class="pill primary">${esc(t('Agree and continue'))}</button></form>`, LEAVE());
-    const all = dlg.querySelector<HTMLInputElement>('#ac-all')!, each = [...dlg.querySelectorAll<HTMLInputElement>('.join input[type=checkbox][name]')];
+    dlg.innerHTML = `<button type="button" class="join-x" data-ac="close" aria-label="${esc(t('Close'))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      <h2 id="acTitle">${esc(me.was ? t('We have terms of use now') : t('Choose a nickname'))}</h2>
+      <form class="join"><p id="acHint">${esc(me.was ? t('Agree once to go on sharing, liking and commenting.') : t('2 to 20 letters or numbers. Everyone can see it.'))}</p>
+        <input id="acName" name="name" required minlength="2" maxlength="20" autocomplete="off" spellcheck="false" placeholder="${esc(t('Nickname'))}" aria-label="${esc(t('Nickname'))}" aria-describedby="acHint" value="${esc(me.was ?? '')}">
+        <div class="agree all"><input type="checkbox" id="ac-all"><label for="ac-all">${esc(t('Select all'))}</label></div>
+        ${box('age', t('I am at least 14 years old'), true)}${box('terms', t('I agree to the terms of use'), true, '/terms')}${box('privacy', t('I agree to the use of my data'), true, '/privacy')}${mails ? box('mail', t('Mail me about comments and likes'), false, '', t('Once a day at most. You can join without it.')) : ''}
+        <p class="sp-status" role="status"></p><button class="pill primary">${esc(t('Agree and continue'))}</button></form>
+      <div class="join-out"><button type="button" data-ac="logout">${esc(t('Sign out'))}</button><button type="button" data-ac="ask">${esc(t('Delete account'))}</button></div>`;
+    const all = dlg.querySelector<HTMLInputElement>('#ac-all')!, each = [...dlg.querySelectorAll<HTMLInputElement>('.agree input[name]')];
     all.onchange = () => each.forEach((b) => (b.checked = all.checked));
     each.forEach((b) => (b.onchange = () => { all.checked = each.every((x) => x.checked); }));
     if (!me.was) dlg.querySelector<HTMLInputElement>('#acName')!.focus();
@@ -83,7 +85,7 @@ export function openAccount(changed: (me: Me) => void, closed?: () => void) {
         <input id="acName" name="name" required minlength="2" maxlength="20" autocomplete="off" spellcheck="false" value="${esc(me.name)}">
         <button class="pill primary">${esc(t('Save'))}</button></form>
         <p class="rp-note">${esc(t('2 to 20 letters or numbers. Everyone can see it, so don\'t use your real name if you don\'t want to.'))}</p><div data-mail></div>`,
-      LEAVE());
+      LEAVE);
     dlg.querySelector('form')!.insertAdjacentHTML('beforebegin', `<button type="button" class="pill" data-ac="cities">${esc(t('Your cities'))}</button> <a class="pill" href="${esc(mayorLink(me.name))}" target="_blank" rel="noopener">${esc(t('Your page'))}</a>`);
     mailLine(dlg.querySelector('[data-mail]'), me, (now) => { shown = now; changed(now); });
   };
