@@ -6,11 +6,11 @@ import { mailLine, openAccount, whoAmI, type Me } from './account';
 import { unpackCity, type FromAbove } from './skycity';
 import type { Comment } from './talk';
 
-export interface SharedCity { id: string; name: string; by: string; rev: string; size: number; picture: boolean; created: number; updated: number; listed: boolean; buildings: number | null; population: number | null; talk: boolean; likes: number; comments: number; early: number | null; helper: boolean; declined?: boolean; doubted?: boolean }
+export interface SharedCity { id: string; name: string; by: string; rev: string; size: number; picture: boolean; created: number; updated: number; listed: boolean; buildings: number | null; population: number | null; talk: boolean; likes: number; comments: number; early: number | null; helper: boolean; /** what its mayor asks */ poll?: string | null; declined?: boolean; doubted?: boolean }
 interface CommentReport { comment: number; text: string; by: string; city: string; name: string; reasons: string; n: number; at: number }
 interface Report { city: string; name: string; by: string; reasons: string; n: number; at: number; doubted: number }
 /** as in worker/talk-core.ts */
-interface News { kind: 'comment' | 'reply' | 'city-liked' | 'liked' | 'loved'; city: string; name: string; at: number; fresh: boolean; comment?: number; by?: string; text?: string; n?: number }
+interface News { kind: 'comment' | 'reply' | 'city-liked' | 'liked' | 'loved' | 'voted'; city: string; name: string; at: number; fresh: boolean; comment?: number; by?: string; text?: string; n?: number }
 export interface ShareDeps {
   city: string;
   /** a save is loaded over the map */
@@ -209,6 +209,7 @@ export async function openMine(closed: () => void, at?: string) {
 export async function openNews(d: { open: (city: string, comment?: number) => boolean; apart: boolean; seen: () => void }) {
   const { dlg, show, during } = dialog(t('Notifications'));
   const says = (x: News) => x.kind === 'comment' ? t('{name} commented on {city}', { name: x.by!, city: x.name }) : x.kind === 'reply' ? t('{name} replied to you in {city}', { name: x.by!, city: x.name })
+    : x.kind === 'voted' ? tn(x.n!, '{n} person voted in your poll in {city}', '{n} people voted in your poll in {city}', { city: x.name })
     : x.kind === 'loved' ? t('The mayor of {city} likes your comment', { city: x.name })
     : x.kind === 'liked' ? tn(x.n!, '{n} person likes your comment in {city}', '{n} people like your comment in {city}', { city: x.name }) : tn(x.n!, '{n} person likes {city}', '{n} people like {city}', { city: x.name });
   let news: News[] = [];

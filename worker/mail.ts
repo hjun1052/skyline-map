@@ -10,22 +10,22 @@ export const MAIL = {
   gap: 20 * 3_600_000,
 };
 /** what somebody hasn't seen. `claimed`: when that was worked out, which counts as their last mail; `before`: when that was until then. `city`: the name of the reader's own city, when it is all about that one */
-export interface Due { account: string; mail: string; lang: Lang; stop: string; comments: string; likes: number; city: string | null; before: number; claimed: number }
+export interface Due { account: string; mail: string; lang: Lang; stop: string; comments: string; likes: number; votes: number; city: string | null; before: number; claimed: number }
 /** Cloudflare's Email Service */
 export interface Mailer { send(m: { to: string; from: { email: string; name: string }; subject: string; html: string; text: string; headers: Record<string, string> }): Promise<unknown> }
 
-const TEXT: Record<Lang, { one: string; many: string; comments: string; likes: string; go: string; why: string; stop: string; ask: string; button: string; off: string }> = {
-  en: { one: 'New reactions to {city}', many: 'New reactions on Skyline Map', comments: 'Comments and replies: {n}', likes: 'Likes: {n}', go: 'See them', why: 'You asked for this mail on skylinemap.app. It comes once a day at most, and only when there is something new.', stop: 'Stop these mails', ask: 'Stop the mails about new comments and likes?', button: 'Stop the mails', off: 'No more mails. Your address has been deleted.' },
-  ko: { one: '{city}에 새 반응이 있어요', many: 'Skyline Map에 새 반응이 있어요', comments: '댓글과 답글 {n}개', likes: '좋아요 {n}개', go: '보러 가기', why: 'skylinemap.app에서 메일 알림을 켜서 보내 드려요. 새 소식이 있을 때만, 하루에 한 번까지만 보냅니다.', stop: '메일 그만 받기', ask: '새 댓글과 좋아요 메일을 그만 받을까요?', button: '그만 받기', off: '이제 메일을 보내지 않아요. 메일 주소도 지웠어요.' },
-  ru: { one: 'Новые отклики: {city}', many: 'Новые отклики на Skyline Map', comments: 'Комментарии и ответы: {n}', likes: 'Отметки «нравится»: {n}', go: 'Посмотреть', why: 'Вы включили эти письма на skylinemap.app. Они приходят не чаще раза в день и только когда есть что-то новое.', stop: 'Отписаться', ask: 'Больше не присылать письма о новых комментариях и отметках?', button: 'Отписаться', off: 'Писем больше не будет. Ваш адрес удалён.' },
-  zh: { one: '{city} 有新的反馈', many: 'Skyline Map 上有新的反馈', comments: '评论和回复：{n}', likes: '点赞：{n}', go: '去看看', why: '您在 skylinemap.app 开启了邮件通知。仅在有新消息时发送，每天最多一封。', stop: '不再接收', ask: '不再接收有关新评论和点赞的邮件？', button: '不再接收', off: '不会再发送邮件，您的邮箱地址已删除。' },
+const TEXT: Record<Lang, { one: string; many: string; comments: string; likes: string; votes: string; go: string; why: string; stop: string; ask: string; button: string; off: string }> = {
+  en: { one: 'New reactions to {city}', many: 'New reactions on Skyline Map', comments: 'Comments and replies: {n}', likes: 'Likes: {n}', votes: 'Votes in your polls: {n}', go: 'See them', why: 'You asked for this mail on skylinemap.app. It comes once a day at most, and only when there is something new.', stop: 'Stop these mails', ask: 'Stop the mails about new comments and likes?', button: 'Stop the mails', off: 'No more mails. Your address has been deleted.' },
+  ko: { one: '{city}에 새 반응이 있어요', many: 'Skyline Map에 새 반응이 있어요', comments: '댓글과 답글 {n}개', likes: '좋아요 {n}개', votes: '투표 참여 {n}명', go: '보러 가기', why: 'skylinemap.app에서 메일 알림을 켜서 보내 드려요. 새 소식이 있을 때만, 하루에 한 번까지만 보냅니다.', stop: '메일 그만 받기', ask: '새 댓글과 좋아요 메일을 그만 받을까요?', button: '그만 받기', off: '이제 메일을 보내지 않아요. 메일 주소도 지웠어요.' },
+  ru: { one: 'Новые отклики: {city}', many: 'Новые отклики на Skyline Map', comments: 'Комментарии и ответы: {n}', likes: 'Отметки «нравится»: {n}', votes: 'Голоса в опросах: {n}', go: 'Посмотреть', why: 'Вы включили эти письма на skylinemap.app. Они приходят не чаще раза в день и только когда есть что-то новое.', stop: 'Отписаться', ask: 'Больше не присылать письма о новых комментариях и отметках?', button: 'Отписаться', off: 'Писем больше не будет. Ваш адрес удалён.' },
+  zh: { one: '{city} 有新的反馈', many: 'Skyline Map 上有新的反馈', comments: '评论和回复：{n}', likes: '点赞：{n}', votes: '投票：{n}', go: '去看看', why: '您在 skylinemap.app 开启了邮件通知。仅在有新消息时发送，每天最多一封。', stop: '不再接收', ask: '不再接收有关新评论和点赞的邮件？', button: '不再接收', off: '不会再发送邮件，您的邮箱地址已删除。' },
 };
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const put = (s: string, v: string | number) => s.replace(/\{\w+\}/, () => String(v));
 
 export function letter(d: Due) {
   const T = TEXT[d.lang], subject = d.city ? put(T.one, d.city) : T.many, stop = `${MAIL.site}/account/stop?t=${d.stop}&l=${d.lang}`, go = `${MAIL.site}/?news`;
-  const lines = [...(d.comments !== '0' ? [put(T.comments, d.comments)] : []), ...(d.likes ? [put(T.likes, d.likes)] : [])];
+  const lines = [...(d.comments !== '0' ? [put(T.comments, d.comments)] : []), ...(d.likes ? [put(T.likes, d.likes)] : []), ...(d.votes ? [put(T.votes, d.votes)] : [])];
   return {
     to: d.mail, from: MAIL.from, subject,
     text: `${subject}\n\n${lines.join('\n')}\n\n${T.go}: ${go}\n\n${T.why}\n${T.stop}: ${stop}\n`,

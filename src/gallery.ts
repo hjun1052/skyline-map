@@ -78,9 +78,9 @@ export function gallery(d: GalleryDeps) {
   };
   const item = (c: SharedCity, report: boolean) => {
     const size = c.population !== null ? t('Population {n}', { n: n(c.population) }) : c.buildings !== null ? t('Buildings: {n}', { n: n(c.buildings) }) : '';
-    const facts = `<p>${find.by ? '' : sharer(c)}${size && `<span class="g-with">${esc(size)}${cityBadges(c)}</span>`}${count(HEART, c.likes, t('Likes: {n}', { n: n(c.likes) }))}${count(BUBBLE, c.comments, t('Comments: {n}', { n: n(c.comments) }))}</p>`;
+    const facts = `<p>${find.by ? '' : sharer(c)}${size && `<span class="g-with">${esc(size)}${cityBadges(c)}</span>`}${count(HEART, c.likes, t('Likes: {n}', { n: n(c.likes) }))}${count(BUBBLE, c.comments, t('Comments: {n}', { n: n(c.comments) }))}</p>`, poll = c.poll ? `<p class="g-poll"><b>${esc(t('Poll'))}</b> ${esc(c.poll)}</p>` : '';
     return `<li><a href="/c/${esc(c.id)}"${c.id === d.current()?.id ? ' aria-current="true"' : ''}><span class="shared-shot">${c.picture ? `<img src="/city/picture/${esc(c.rev)}" width="1200" height="630" alt="" loading="lazy" decoding="async">` : ''}</span><b>${esc(c.name)}</b></a>
-      ${report ? `<div>${facts}<button type="button" class="recent-models" data-report="${esc(c.id)}" aria-label="${esc(t('Report {city}', { city: c.name }))}">${esc(t('Report'))}</button></div>` : facts}</li>`;
+      ${report ? `<div>${facts}<button type="button" class="recent-models" data-report="${esc(c.id)}" aria-label="${esc(t('Report {city}', { city: c.name }))}">${esc(t('Report'))}</button></div>` : facts}${poll}</li>`;
   };
   const draw = () => {
     const all = d.isAll();
@@ -202,8 +202,8 @@ export function gallery(d: GalleryDeps) {
       if (mine === likes) { loved = now; drawLoved(); }
     },
     find: (id: string) => [...cities, ...loved].find((c) => c.id === id),
-    counted: (id: string, likes: number, comments: number, mine: boolean) => {
-      for (const c of [...cities, ...loved]) if (c.id === id) { c.likes = likes; c.comments = comments; }
+    counted: (id: string, likes: number, comments: number, mine: boolean, poll: string | null) => {
+      for (const c of [...cities, ...loved]) if (c.id === id) { c.likes = likes; c.comments = comments; c.poll = poll; }
       if (mine !== (own === id)) own = mine ? id : '';
       const b = d.body.querySelector('[data-g=report]'); if (b && d.current()?.id === id) b.textContent = mine ? t('Manage') : t('Report');
     },

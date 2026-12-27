@@ -1,9 +1,9 @@
-// Likes and comments on shared cities: what is kept, and who may do what with it. A part of CityStore (city-core.ts), in the
+// Likes, comments and polls on shared cities: what is kept, and who may do what with it. A part of CityStore (city-core.ts), in the
 // same database, so that a city or an account and what belongs to it go in one step. No Cloudflare types here either.
 import type { Sql } from './account-core';
 import { placesIn } from '../src/places';
 
-export const TALK = { text: 500, places: 10, placeName: 80, notes: 30, page: 20, replies: 50, perAccountDay: 50, perClientDay: 100, perDay: 2000, reports: 20, lines: 30, news: 30 };
+export const TALK = { text: 500, places: 10, placeName: 80, notes: 30, page: 20, replies: 50, perAccountDay: 50, perClientDay: 100, perDay: 2000, reports: 20, lines: 30, news: 30, question: 120, option: 60, options: 4 };
 const DAY = 86_400_000;
 
 /** text of people without what shows nothing, turns the text around it or piles up marks. A joiner stays between two visible
@@ -22,16 +22,39 @@ export function commentText(raw: unknown): string | null {
   return s && [...s].length <= TALK.text ? s : null;
 }
 
+/** one line of so many characters at most, with something to read in it */
+export function oneLine(raw: unknown, max: number): string | null {
+  if (typeof raw !== 'string' || raw.length > 4 * max + 160) return null;
+  const s = visible(raw).replace(/\s+/g, ' ');
+  return s && /[\p{L}\p{N}\p{S}]/u.test(s) && [...s].length <= max ? s : null;
+}
+
+/** an answer to choose, and where on the map it is, if it is anywhere */
+export interface PollOption { text: string; x?: number; z?: number }
+/** `id`: when it was put there, so that a vote can't end up in the one after it. `mine`: the reader's own vote. `votes`: for each option, null until the reader has voted; whoever shared the city sees them at once */
+export interface Poll { id: number; question: string; options: PollOption[]; n: number; mine: number | null; votes: number[] | null }
+export function pollOptions(raw: unknown): PollOption[] | null {
+  if (!Array.isArray(raw) || raw.length < 2 || raw.length > TALK.options) return null;
+  const out: PollOption[] = [];
+  for (const o of raw as (Partial<PollOption> | null)[]) {
+    const text = oneLine(o?.text, TALK.option), placed = o?.x !== undefined || o?.z !== undefined;
+    if (!text || out.some((p) => p.text === text) || (placed && !(metres(o!.x) && metres(o!.z)))) return null;
+    out.push(placed ? { text, x: o!.x, z: o!.z } : { text });
+  }
+  return out;
+}
+const metres = (v: unknown): v is number => Number.isInteger(v) && Math.abs(v as number) <= 10_000;
+
 /** a place a comment names: 📍 and its name stand in the text; where it is, in the game's metres from the middle of the map */
 export interface Place { name: string; x: number; z: number }
 /** those that the text really names; null: something that isn't a list of places */
 export function commentPlaces(raw: unknown, text: string): Place[] | null {
   if (raw === undefined) return [];
   if (!Array.isArray(raw) || raw.length > TALK.places) return null;
-  const at = (v: unknown): v is number => Number.isInteger(v) && Math.abs(v as number) <= 10_000, out: Place[] = [];
+  const out: Place[] = [];
   for (const p of raw as (Partial<Place> | null)[]) {
     const name = commentText(p?.name);
-    if (!name || name.includes('\n') || [...name].length > TALK.placeName || !at(p!.x) || !at(p!.z)) return null;
+    if (!name || name.includes('\n') || [...name].length > TALK.placeName || !metres(p!.x) || !metres(p!.z)) return null;
     if (!out.some((q) => q.name === name)) out.push({ name, x: p!.x, z: p!.z });
   }
   return placesIn(text, out);
@@ -40,12 +63,12 @@ export function commentPlaces(raw: unknown, text: string): Place[] | null {
 /** `mine`: the reader wrote it; `host`: whoever shared the city did; `staff`: whoever runs the site did; `loved`: whoever shared the city likes it;
  *  `replies`: the oldest first, only at a comment that isn't one itself */
 export interface Comment { id: number; by: string; text: string; places: Place[]; at: number; mine: boolean; host: boolean; staff: boolean; likes: number; liked: boolean; loved: boolean; replies?: Comment[] }
-/** `notes`: what whoever shared the city put on its map, all of them on the first page, also with the comments off; `n` counts the comments */
-export interface Talk { on: boolean; likes: number; liked: boolean; n: number; notes: Comment[]; comments: Comment[]; more: number | null }
+/** `notes`: what whoever shared the city put on its map, all of them on the first page, also with the comments off; `n` counts the comments; `poll`: also there with them off */
+export interface Talk { poll?: Poll; on: boolean; likes: number; liked: boolean; n: number; notes: Comment[]; comments: Comment[]; more: number | null }
 export interface CommentReport { comment: number; text: string; by: string; city: string; name: string; reasons: string; n: number; at: number }
 /** what others did with the reader's cities and comments. Who likes something stays unsaid, but for the mayor of the city: that is shown under the comment too.
- *  `by`, `text`: of a comment or a reply; `n`: how many like it; `fresh`: since the notifications were last opened */
-export interface News { kind: 'comment' | 'reply' | 'city-liked' | 'liked' | 'loved'; city: string; name: string; at: number; fresh: boolean; comment?: number; by?: string; text?: string; n?: number }
+ *  `by`, `text`: of a comment or a reply, or a poll's question; `n`: how many like it, or voted; `fresh`: since the notifications were last opened */
+export interface News { kind: 'comment' | 'reply' | 'city-liked' | 'liked' | 'loved' | 'voted'; city: string; name: string; at: number; fresh: boolean; comment?: number; by?: string; text?: string; n?: number }
 export type SayResult = 'ok' | 'full' | 'invalid' | 'not-found' | 'off' | 'no-name' | 'blocked' | 'today' | 'busy';
 
 export class TalkStore {
@@ -67,6 +90,10 @@ export class TalkStore {
     for (const t of ['liked', 'comment_liked']) if (!sql(`PRAGMA table_info(${t})`).some((c) => c.name === 'at')) sql(`ALTER TABLE ${t} ADD COLUMN at INTEGER NOT NULL DEFAULT 0`);
     sql('CREATE TABLE IF NOT EXISTS comment_report (comment INTEGER NOT NULL, reason TEXT NOT NULL, at INTEGER NOT NULL)');
     sql('CREATE INDEX IF NOT EXISTS comment_report_comment ON comment_report (comment)');
+    // one for a city; the options as JSON. A changed vote keeps the time of the first one: it is no news
+    sql('CREATE TABLE IF NOT EXISTS poll (city TEXT PRIMARY KEY, question TEXT NOT NULL, options TEXT NOT NULL, at INTEGER NOT NULL) WITHOUT ROWID');
+    sql('CREATE TABLE IF NOT EXISTS vote (city TEXT NOT NULL, account TEXT NOT NULL, option INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (city, account)) WITHOUT ROWID');
+    sql('CREATE INDEX IF NOT EXISTS vote_account ON vote (account)');
     // for the daily limits, as `sent` in city-core.ts
     sql('CREATE TABLE IF NOT EXISTS said (google TEXT NOT NULL, client TEXT NOT NULL, at INTEGER NOT NULL)');
     sql('CREATE INDEX IF NOT EXISTS said_at ON said (at)');
@@ -83,14 +110,48 @@ export class TalkStore {
       FROM comment JOIN account ON account.id = comment.account WHERE ${where}`, reader ?? '', c.account as string, ...v);
     const some = (note: number, limit: number) => rows('comment.city = ? AND comment.note = ? AND comment.parent IS NULL AND comment.id < ? ORDER BY comment.id DESC LIMIT ?', city, note, before ?? Number.MAX_SAFE_INTEGER, limit);
     const out = (x: Record<string, unknown>): Comment => ({ id: x.id as number, by: x.by as string, text: x.text as string, places: x.places ? JSON.parse(x.places as string) as Place[] : [], at: x.at as number, mine: x.account === reader, host: x.account === c.account, staff: x.account === staff, likes: x.likes as number, liked: !!x.liked, loved: !!x.loved && x.account !== c.account });
-    const r = c.talk ? some(0, TALK.page + 1) : [];
+    const r = c.talk ? some(0, TALK.page + 1) : [], poll = this.poll(city, reader);
     return {
+      ...(poll && { poll }),
       on: !!c.talk, likes: this.count('SELECT COUNT(*) AS n FROM liked WHERE city = ?', city), liked: !!reader && !!this.sql('SELECT 1 FROM liked WHERE city = ? AND account = ?', city, reader).length,
       n: c.talk ? this.count('SELECT COUNT(*) AS n FROM comment WHERE city = ? AND note = 0', city) : 0,
       notes: before === null ? some(1, TALK.notes).map(out) : [],
       comments: r.slice(0, TALK.page).map((x) => ({ ...out(x), replies: rows('comment.parent = ? ORDER BY comment.id', x.id as number).map(out) })),
       more: r.length > TALK.page ? (r[TALK.page - 1].id as number) : null,
     };
+  }
+  poll(city: string, reader: string | null): Poll | null {
+    const p = this.sql('SELECT poll.*, city.account FROM poll JOIN city ON city.id = poll.city WHERE city = ?', city)[0];
+    if (!p) return null;
+    const options = JSON.parse(p.options as string) as PollOption[], votes = options.map(() => 0);
+    for (const r of this.sql('SELECT option, COUNT(*) AS n FROM vote WHERE city = ? GROUP BY option', city)) votes[r.option as number] = r.n as number;
+    const mine = (reader && (this.sql('SELECT option FROM vote WHERE city = ? AND account = ?', city, reader)[0]?.option as number | undefined)) ?? null;
+    return { id: p.at as number, question: p.question as string, options, n: votes.reduce((a, b) => a + b, 0), mine: mine as number | null, votes: mine !== null || reader === p.account ? votes : null };
+  }
+  /** only whoever shared the city, one at a time. It counts as something written: a poll could be put up and taken down all day */
+  ask(account: string, google: string, city: string, question: unknown, raw: unknown, client: string, now: number): SayResult {
+    if (this.sql('SELECT account FROM city WHERE id = ?', city)[0]?.account !== account) return 'not-found';
+    const q = oneLine(question, TALK.question), options = pollOptions(raw);
+    if (!q || !options) return 'invalid';
+    if (this.sql('SELECT 1 FROM poll WHERE city = ?', city).length) return 'full';
+    const no = this.tired(google, client, now);
+    if (no) return no;
+    this.sql('INSERT INTO poll (city, question, options, at) VALUES (?, ?, ?, ?)', city, q, JSON.stringify(options), now);
+    return 'ok';
+  }
+  /** one for each person, to be changed at will, but not by whoever asks */
+  vote(account: string, city: string, poll: number, option: number, now: number): 'ok' | 'not-found' | 'invalid' {
+    const p = this.sql('SELECT poll.options, city.account FROM poll JOIN city ON city.id = poll.city WHERE city = ? AND at = ?', city, poll)[0];
+    if (!p) return 'not-found';
+    if (p.account === account || !Number.isInteger(option) || option < 0 || option >= JSON.parse(p.options as string).length) return 'invalid';
+    this.sql('INSERT INTO vote (city, account, option, at) VALUES (?, ?, ?, ?) ON CONFLICT (city, account) DO UPDATE SET option = excluded.option', city, account, option, now);
+    return 'ok';
+  }
+  /** the poll goes, with its votes; `account` null: whoever runs the site */
+  unask(account: string | null, city: string): boolean {
+    if (account !== null && this.sql('SELECT account FROM city WHERE id = ?', city)[0]?.account !== account) return false;
+    this.sql('DELETE FROM vote WHERE city = ?', city);
+    return !!this.sql('DELETE FROM poll WHERE city = ? RETURNING city', city).length;
   }
   like(account: string, city: string, on: boolean, now: number): 'ok' | 'not-found' {
     if (!this.sql('SELECT 1 FROM city WHERE id = ?', city).length) return 'not-found';
@@ -123,17 +184,21 @@ export class TalkStore {
       FROM comment JOIN comment_liked AS l ON l.comment = comment.id JOIN city ON city.id = comment.city
       WHERE comment.account = ? AND l.account != ? AND (city.talk = 1 OR comment.note = 1) GROUP BY comment.id, mayor HAVING MAX(l.at) > 0 ORDER BY at DESC LIMIT ?`, me, me, TALK.news)
       .map(({ mayor, ...r }) => ({ kind: mayor ? 'loved' : 'liked', ...r }));
-    return ([...said.map(({ mine: _, ...r }) => r), ...city, ...comment] as Omit<News, 'fresh'>[]).sort((a, b) => b.at - a.at).slice(0, TALK.news).map((x) => ({ ...x, fresh: x.at > seen }));
+    const voted = this.sql(`SELECT 'voted' AS kind, city.id AS city, city.name, poll.question AS text, COUNT(*) AS n, MAX(vote.at) AS at
+      FROM city JOIN poll ON poll.city = city.id JOIN vote ON vote.city = city.id WHERE city.account = ? GROUP BY city.id`, me);
+    return ([...said.map(({ mine: _, ...r }) => r), ...city, ...comment, ...voted] as Omit<News, 'fresh'>[]).sort((a, b) => b.at - a.at).slice(0, TALK.news).map((x) => ({ ...x, fresh: x.at > seen }));
   }
   /** how much of that is newer than `at`, for a mail; `city`: the reader's own city, when it is all about that one */
-  since(me: string, at: number): { comments: string; likes: number; city: string | null } | null {
+  since(me: string, at: number): { comments: string; likes: number; votes: number; city: string | null } | null {
     const said = this.answers(me).filter((x) => (x.at as number) > at), about = new Map<string, string | null>(said.map((x) => [x.city as string, x.mine ? x.name as string : null]));
     let likes = 0;
     for (const r of this.sql(`SELECT city.id, city.name, city.account = ? AS mine, COUNT(*) AS n FROM (
         SELECT liked.city, liked.account, liked.at FROM liked JOIN city ON city.id = liked.city WHERE city.account = ?
         UNION ALL SELECT comment.city, l.account, l.at FROM comment JOIN comment_liked AS l ON l.comment = comment.id JOIN city ON city.id = comment.city WHERE comment.account = ? AND (city.talk = 1 OR comment.note = 1)
       ) AS x JOIN city ON city.id = x.city WHERE x.account != ? AND x.at > ? GROUP BY city.id`, me, me, me, me, at)) { likes += r.n as number; about.set(r.id as string, r.mine ? r.name as string : null); }
-    return about.size ? { comments: said.length < TALK.news ? String(said.length) : `${TALK.news}+`, likes, city: about.size === 1 ? [...about.values()][0] : null } : null;
+    let votes = 0;
+    for (const r of this.sql('SELECT city.id, city.name, COUNT(*) AS n FROM city JOIN vote ON vote.city = city.id WHERE city.account = ? AND vote.at > ? GROUP BY city.id', me, at)) { votes += r.n as number; about.set(r.id as string, r.name as string); }
+    return about.size ? { comments: said.length < TALK.news ? String(said.length) : `${TALK.news}+`, likes, votes, city: about.size === 1 ? [...about.values()][0] : null } : null;
   }
   /** the notifications, which count as seen from now on */
   look(me: string, now: number): News[] { const news = this.news(me); this.sql('UPDATE account SET seen = ? WHERE id = ?', now, me); return news; }
@@ -148,12 +213,18 @@ export class TalkStore {
     if (over === undefined) return 'not-found';
     if (over !== null && note) return 'invalid';
     if (over !== null && this.count('SELECT COUNT(*) AS n FROM comment WHERE parent = ?', over) >= TALK.replies) return 'full';
+    const no = this.tired(google, client, now);
+    if (no) return no;
+    this.sql('INSERT INTO comment (city, account, text, places, note, at, parent) VALUES (?, ?, ?, ?, ?, ?, ?)', city, account, text, places.length ? JSON.stringify(places) : null, +note, now, over);
+    return 'ok';
+  }
+  /** whether the day's limits are reached; if not, this counts as one more */
+  private tired(google: string, client: string, now: number): 'today' | 'busy' | null {
     this.forget(now);
     if (this.count('SELECT COUNT(*) AS n FROM said WHERE google = ?', google) >= TALK.perAccountDay || this.count('SELECT COUNT(*) AS n FROM said WHERE client = ?', client) >= TALK.perClientDay) return 'today';
     if (this.count('SELECT COUNT(*) AS n FROM said') >= TALK.perDay) return 'busy';
     this.sql('INSERT INTO said (google, client, at) VALUES (?, ?, ?)', google, client, now);
-    this.sql('INSERT INTO comment (city, account, text, places, note, at, parent) VALUES (?, ?, ?, ?, ?, ?, ?)', city, account, text, places.length ? JSON.stringify(places) : null, +note, now, over);
-    return 'ok';
+    return null;
   }
   writer = (id: number) => this.sql('SELECT account FROM comment WHERE id = ?', id)[0]?.account as string | undefined;
   /** by whoever wrote it, whoever shared the city, or (`account` null) whoever runs the site */
@@ -184,12 +255,11 @@ export class TalkStore {
 
   dropCity(city: string) {
     this.drop('city = ?', city);
-    this.sql('DELETE FROM liked WHERE city = ?', city);
+    for (const t of ['liked', 'vote', 'poll']) this.sql(`DELETE FROM ${t} WHERE city = ?`, city);
   }
   dropAccount(account: string) {
     this.drop('account = ?', account);
-    this.sql('DELETE FROM comment_liked WHERE account = ?', account);
-    this.sql('DELETE FROM liked WHERE account = ?', account);
+    for (const t of ['comment_liked', 'liked', 'vote']) this.sql(`DELETE FROM ${t} WHERE account = ?`, account);
   }
   /** what was written counts for a day */
   forget(now: number) { this.sql('DELETE FROM said WHERE at <= ?', now - DAY); }

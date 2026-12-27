@@ -758,9 +758,9 @@ function setPins(list: import('./talk').Pin[]) {
   pins.find((m) => m.getLngLat().toString() === on)?.getElement().classList.add('on');
 }
 /** the pin that was pressed; 0: none */
-function markPin(n: number) { for (const m of pins) m.getElement().classList.toggle('on', !!n && m.getElement().dataset.n === String(n)); }
+function markPin(n: number | string) { for (const m of pins) m.getElement().classList.toggle('on', !!n && m.getElement().dataset.n === String(n)); }
 /** a pin on the map was pressed: the comments about it */
-function openPin(n: number) {
+function openPin(n: number | string) {
   markPin(n);
   if (!$('cityPanelBody').querySelector('.g-talk')) cities?.about(shared!.city, false, 'half'); // the list of cities is there
   const li = talks!.find(n);
@@ -779,8 +779,8 @@ async function talkUi() {
   return (talks ??= talk({
     signIn: () => void accountUi().then((m) => m.openAccount(accountChanged)),
     report: (c) => void shareUi().then((m) => m.openReport(c)),
-    counted: (id, likes, comments, own) => {
-      const was = cities?.own(); cities?.counted(id, likes, comments, own);
+    counted: (id, likes, comments, own, poll) => {
+      const was = cities?.own(); cities?.counted(id, likes, comments, own, poll);
       if (state.city && was !== cities?.own()) { renderDrawer(state.city); shareLabel(); }
     },
     resized: () => citySheet.refresh(), bring, signed: () => { if (!me) askMe(); },

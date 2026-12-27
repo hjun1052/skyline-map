@@ -14,7 +14,7 @@ import { MAIL, stopPage, type Due, type Mailer } from './mail';
 import { clientOf, networkOf } from './room-core';
 import { AccountStore, GOOGLE, PICK_MS, SESSION_MS, TOKEN_RE, cookie, hash, random, signInUrl, verifyIdToken, type Jwk, type NameResult } from './account-core';
 import { CityStore, type About, type City, type Report, type StartResult, type Find } from './city-core';
-import type { CommentReport, Place, SayResult, Talk, News } from './talk-core';
+import type { CommentReport, Place, Poll, SayResult, Talk, News } from './talk-core';
 
 export interface AccountEnv {
   ACCOUNTS: DurableObjectNamespace<Accounts>;
@@ -96,6 +96,18 @@ export class Accounts extends DurableObject<AccountEnv> {
     if (r === 'ok') await this.sweepSoon();
     return r;
   }
+  /** the poll as its reader sees it from then on, or why not */
+  async ask(session: string, id: string, question: unknown, options: unknown, client: string): Promise<Poll | string> {
+    const me = this.who(session), r = me ? this.cities.ask(me, id, question, options, client, Date.now()) : 'signed-out';
+    if (r !== 'ok') return r;
+    await this.sweepSoon();
+    return this.cities.talk.poll(id, me!.id)!;
+  }
+  vote(session: string, id: string, poll: number, option: number): Poll | string {
+    const me = this.who(session), r = me ? this.cities.vote(me.id, id, poll, option, Date.now()) : 'signed-out';
+    return r === 'ok' ? this.cities.talk.poll(id, me!.id)! : r;
+  }
+  unask(session: string, id: string) { const me = this.who(session); return !me ? 'signed-out' : this.cities.talk.unask(me.id === this.env.ADMIN ? null : me.id, id) ? 'ok' : 'not-found'; }
   setTalk(session: string, id: string, on: boolean) { const me = this.who(session); return !me ? 'signed-out' : this.cities.setTalk(me.id, id, on) ? 'ok' : 'not-found'; }
   unsay(session: string, comment: number) { const me = this.who(session); return !me ? 'signed-out' : this.cities.talk.unsay(me.id === this.env.ADMIN ? null : me.id, comment) ? 'ok' : 'not-found'; }
 

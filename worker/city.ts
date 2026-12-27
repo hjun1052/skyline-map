@@ -12,6 +12,8 @@
 //   POST /city/rename, /city/list, /city/comments   { id, … }
 //   POST /city/helper        { name, on }: whoever runs the site gives a mayor the badge of those who helped to build it
 //   POST /city/say           { id, text, places, note, to }: `to` is the comment it answers
+//   POST /city/poll          { id, question, options: [{ text, x, z }] }: one for a city, only from its owner; /city/unpoll { id } takes it away
+//   POST /city/vote          { id, poll, option }: `poll` is the one that was seen, `option` counts from 0. Both answer { poll }
 //   POST /city/like, /city/delete, /city/settle, /city/block, /city/report   { id, … } for a city, { comment, … } for a comment
 import { signedClient } from './room-core';
 import { TOKEN_RE, cookie, hash } from './account-core';
@@ -36,7 +38,7 @@ const findOf = (url: URL): Find | null => {
   const q = url.searchParams.get('q')?.trim() ?? '', by = url.searchParams.get('by')?.trim() ?? '';
   return q.length > CITY.find || by.length > CITY.find ? null : by ? { by } : q ? { q } : {};
 };
-const METHOD = new Map([['of', 'GET'], ['file', 'GET'], ['picture', 'GET'], ['gallery', 'GET'], ['mine', 'GET'], ['liked', 'GET'], ['news', 'POST'], ['talk', 'GET'], ['like', 'POST'], ['say', 'POST'], ['comments', 'POST'], ['save', 'POST'], ['list', 'POST'], ['rename', 'POST'], ['delete', 'POST'], ['settle', 'POST'], ['block', 'POST'], ['report', 'POST'], ['helper', 'POST']]);
+const METHOD = new Map([['of', 'GET'], ['file', 'GET'], ['picture', 'GET'], ['gallery', 'GET'], ['mine', 'GET'], ['liked', 'GET'], ['news', 'POST'], ['talk', 'GET'], ['like', 'POST'], ['say', 'POST'], ['comments', 'POST'], ['poll', 'POST'], ['unpoll', 'POST'], ['vote', 'POST'], ['save', 'POST'], ['list', 'POST'], ['rename', 'POST'], ['delete', 'POST'], ['settle', 'POST'], ['block', 'POST'], ['report', 'POST'], ['helper', 'POST']]);
 
 export async function city(req: Request, env: CityEnv, url: URL): Promise<Response> {
   try { return await answer(req, env, url); } catch (e) { console.error('city', e); return fail(503, 'busy'); }
@@ -110,7 +112,14 @@ async function answer(req: Request, env: CityEnv, url: URL): Promise<Response> {
   const id = about;
   if (what === 'say') return said(await s.say(key, id, b!.text as string, b!.places as Place[] | undefined, b!.note === true, await client(req, env), (b!.to as number | undefined) ?? null));
   if (what === 'like') return said(await s.like(key, id, on));
-  const r = await (what === 'rename' ? s.renameCity(key, id, name!) : what === 'list' ? s.list(key, id, on) : what === 'comments' ? s.setTalk(key, id, on) : what === 'delete' ? s.removeCity(key, id) : what === 'block' ? s.block(key, id) : s.settle(key, id));
+  if (what === 'poll' || what === 'vote') {
+    if (what === 'vote' && !(Number.isSafeInteger(b!.poll) && Number.isSafeInteger(b!.option))) return fail(400, 'invalid');
+    const r = await (what === 'poll' ? s.ask(key, id, b!.question, b!.options, await client(req, env)) : s.vote(key, id, b!.poll as number, b!.option as number));
+    if (typeof r === 'string') return said(r);
+    if (what === 'poll') await emptyShelf(req);
+    return json({ poll: r });
+  }
+  const r = await (what === 'rename' ? s.renameCity(key, id, name!) : what === 'list' ? s.list(key, id, on) : what === 'comments' ? s.setTalk(key, id, on) : what === 'unpoll' ? s.unask(key, id) : what === 'delete' ? s.removeCity(key, id) : what === 'block' ? s.block(key, id) : s.settle(key, id));
   if (r === 'ok') await emptyShelf(req);
   return said(r);
 }
@@ -118,7 +127,7 @@ const said = (r: string) => (r === 'ok' ? json({}) : fail({ 'signed-out': 401, '
 /** what a request is about: a comment by its number, or a city by its id */
 const aim = (b: Ask | null): number | string | null => (Number.isSafeInteger(b?.comment) && (b!.comment as number) > 0 ? (b!.comment as number) : b?.comment === undefined && CITY.id.test(String(b?.id)) ? String(b!.id) : null);
 
-interface Ask { id?: unknown; name?: unknown; reason?: unknown; on?: unknown; text?: unknown; places?: unknown; note?: unknown; to?: unknown; comment?: unknown }
+interface Ask { id?: unknown; name?: unknown; reason?: unknown; on?: unknown; text?: unknown; places?: unknown; note?: unknown; to?: unknown; comment?: unknown; question?: unknown; options?: unknown; poll?: unknown; option?: unknown }
 const body = async (req: Request) => (Number(req.headers.get('Content-Length') ?? Infinity) > 8192 ? null : ((await req.json().catch(() => null)) as Ask | null));
 
 async function save(req: Request, env: AccountEnv & { CITIES: R2Bucket }, key: string): Promise<Response> {

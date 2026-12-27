@@ -288,9 +288,9 @@ const sqlOf = (db: DatabaseSync) => (q: string, ...v: (string | number | null)[]
       const n = fresh(ned); ok(n === 4 && s.talk.look(ned.id, day8 + 20).filter((x) => x.fresh).length === n && !fresh(ned) && told(ned).startsWith('loved1') && fresh(mia) === 4, 'new until the reader has looked, then still there');
       { // what a mail would say
         const J = JSON.stringify, since = (w: typeof mia, at: number) => J(s.talk.since(w.id, day8 + at));
-        ok(since(mia, 0) === J({ comments: '3', likes: 2, city: 'Newtown' }) && since(mia, 5) === J({ comments: '0', likes: 2, city: 'Newtown' }) && since(mia, 7) === 'null', 'how many comments and likes since then, on one\'s own city');
-        ok(since(ned, 3) === J({ comments: '1', likes: 2, city: null }) && since(ola, 5) === 'null', 'somebody else\'s city isn\'t named');
-        const two = put8(mia); s.like(ned.id, two, true, day8 + 8); ok(since(mia, 5) === J({ comments: '0', likes: 3, city: null }), 'nor one of several'); s.remove(mia.id, two, day8);
+        ok(since(mia, 0) === J({ comments: '3', likes: 2, votes: 0, city: 'Newtown' }) && since(mia, 5) === J({ comments: '0', likes: 2, votes: 0, city: 'Newtown' }) && since(mia, 7) === 'null', 'how many comments and likes since then, on one\'s own city');
+        ok(since(ned, 3) === J({ comments: '1', likes: 2, votes: 0, city: null }) && since(ola, 5) === 'null', 'somebody else\'s city isn\'t named');
+        const two = put8(mia); s.like(ned.id, two, true, day8 + 8); ok(since(mia, 5) === J({ comments: '0', likes: 3, votes: 0, city: null }), 'nor one of several'); s.remove(mia.id, two, day8);
         a.mail('sn1', 'mia@x.y', 'ko', day8 - 10); const w = () => a.waiting(day8 + 100, 50).map((x) => x.id + x.since).join();
         ok(w() === `${mia.id}${day8 - 10}` && a.mailOf(ned.id) === null, 'only who asked, from then on'); ok(a.claim(mia.id, day8 + 60, 9) && w() === '', 'no two mails close together'); a.unclaim(mia.id, day8 + 59, 1); ok(w() === '', 'only what was claimed is given back'); a.unclaim(mia.id, day8 + 60, day8 + 30); ok(w() === `${mia.id}${day8 + 30}`, 'after a mail only what is newer');
         s.talk.look(mia.id, day8 + 40); ok(w() === `${mia.id}${day8 + 40}`, 'nor what was seen on the site'); sql('UPDATE account SET seen = 0 WHERE id = ?', mia.id); a.unmail('id', mia.id); ok(w() === '' && !J(sql('SELECT * FROM account')).includes('mia@x.y'), 'off');
@@ -357,6 +357,31 @@ const sqlOf = (db: DatabaseSync) => (q: string, ...v: (string | number | null)[]
   sql('UPDATE city SET listed = 1'); ok(s.helper('P1', true) && s.get(second)!.helper && s.mayor('P1')!.helper && !s.get(back)!.helper && !s.helper('Nobody', true) && s.helper('P1', false) && !s.get(second)!.helper, 'a contributor\'s badge is given and taken back');
 }
 
+{
+  // polls
+  const sql = sqlOf(new DatabaseSync(':memory:')), a = new AccountStore(sql), s = new CityStore(sql), J = JSON.stringify;
+  const person = (g: string, name: string | null = 'P' + g) => { a.signIn(g, 's' + g, 1); if (name) a.rename('s' + g, name, 1); return a.who('s' + g, 1)!; };
+  const ann = person('1'), bob = person('2'), cat = person('3', null), eve = person('4');
+  const put = (who: typeof ann) => { const r = s.start(who, null, who.id, 1); if (!r.ok) throw new Error(r.error); s.finish(who.id, r.id, r.rev, true, 'C', 1, false, 1, { listed: true, buildings: null, population: null }); return r.id; };
+  const id = put(ann), two = [{ text: ' Old\n Town ', x: 5, z: -7 }, { text: 'Harbour' }], ask = (who: typeof ann, q: unknown = 'Where next?', o: unknown = two, at = 10, where = id) => s.ask(who, where, q, o, who.id, at), of = (who: typeof ann | null) => s.talk.poll(id, who?.id ?? null)!;
+  ok(ask(bob) === 'not-found' && ask(cat) === 'no-name' && !s.talk.poll(id, null) && !('poll' in s.talk.read(id, null, null)!) && s.get(id)!.poll === null, 'only whoever shared the city asks');
+  for (const [q, o] of [['', two], ['x'.repeat(TALK.question + 1), two], [5, two], ['?!', two], ['q', two.slice(1)], ['q', [...two, ...two]], ['q', Array.from({ length: 5 }, (_, i) => ({ text: 'o' + i }))], ['q', 'ab'], ['q', [null, null]], ['q', [{ text: 'a' }, { text: ' a' }]], ['q', [{ text: 'a', x: 1 }, { text: 'b' }]], ['q', [{ text: 'a', x: 1.5, z: 1 }, { text: 'b' }]], ['q', [{ text: 'a', x: 1, z: 10_001 }, { text: 'b' }]], ['q', [{ text: 'x'.repeat(61) }, { text: 'b' }]]]) ok(ask(ann, q, o) === 'invalid', `no poll: ${J([q, o]).slice(0, 60)}`);
+  ok(!sql('SELECT * FROM said').length && ask(ann, 'Where\n next\u202e?') === 'ok' && ask(ann) === 'full', 'one at a time, and it counts as something written');
+  ok(J(of(null)) === J({ id: 10, question: 'Where next?', options: [{ text: 'Old Town', x: 5, z: -7 }, { text: 'Harbour' }], n: 0, mine: null, votes: null }) && s.gallery(null).cities[0].poll === 'Where next?' && J(s.talk.read(id, bob.id, 5)!.poll) === J(of(bob)), 'everyone sees it, the gallery its question');
+  const vote = (who: typeof ann, o: number, at = 20, poll = 10) => s.vote(who.id, id, poll, o, at);
+  ok(vote(bob, 1) === 'ok' && vote(cat, 1, 21) === 'ok' && vote(eve, 0, 22) === 'ok' && vote(ann, 0) === 'invalid' && [2, -1, 0.5].every((o) => vote(bob, o) === 'invalid') && vote(bob, 0, 20, 9) === 'not-found' && s.vote(bob.id, 'nothing', 10, 0, 20) === 'not-found', 'one vote each, none for whoever asks, none in another poll');
+  ok(J(of(bob).votes) === '[1,2]' && of(bob).mine === 1 && of(null).votes === null && of(null).n === 3 && J(of(ann).votes) === '[1,2]' && of(ann).mine === null, 'whoever has voted sees how it stands, and whoever asks');
+  const news = () => s.talk.news(ann.id).map((x) => `${x.kind}${x.n}@${x.at}:${x.text}`).join();
+  ok(news() === 'voted3@22:Where next?' && !J(s.talk.news(ann.id)).includes('P2') && J(s.talk.since(ann.id, 20)) === J({ comments: '0', likes: 0, votes: 2, city: 'C' }) && !s.talk.news(bob.id).length, 'told of votes by their number, on the site and by mail');
+  ok(vote(eve, 1, 99) === 'ok' && J(of(eve).votes) === '[0,3]' && news().includes('@22:') && s.talk.since(ann.id, 22) === null, 'a changed vote is no news');
+  s.setTalk(ann.id, id, false); ok(!!s.talk.read(id, null, null)!.poll, 'it stays with the comments off');
+  s.removeAll(cat.id, 100); ok(of(ann).n === 2, 'with an account goes its vote'); s.block(put(eve), 100); ok(of(ann).n === 1 && s.vote(eve.id, id, 10, 0, 101) === 'blocked' && ask(eve) === 'blocked', 'a block takes it too');
+  ok(!s.talk.unask(bob.id, id) && s.talk.unask(ann.id, id) && !s.talk.unask(ann.id, id) && !sql('SELECT * FROM vote').length && !news(), 'taken away, its votes are gone');
+  ok(ask(ann, 'Again?', two, 200) === 'ok' && vote(bob, 0, 201) === 'not-found' && vote(bob, 0, 201, 200) === 'ok' && s.talk.unask(null, id), 'a vote for the old one doesn\'t count for the next; whoever runs the site takes any away');
+  let n = 2; for (; ask(ann, 'More?', two, 300) === 'ok'; n++) s.talk.unask(ann.id, id); ok(n === TALK.perAccountDay && ask(ann, 'More?', two, 300) === 'today', 'so many a day');
+  ok(ask(ann, 'q', two, 300 + 86_400_000) === 'ok' && vote(bob, 0, 400, 300 + 86_400_000) === 'ok' && s.remove(ann.id, id, 1e9) && !sql('SELECT 1 FROM poll').length && !sql('SELECT 1 FROM vote').length, 'nothing is left of it when the city goes');
+}
+
 console.log('requests');
 registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'data:text/javascript,export class DurableObject { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }', shortCircuit: true } : next(s, x)) });
 {
@@ -413,6 +438,11 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
     ok((await post('say', joon, { id, text: '📍X', places: [{ name: 'X', x: 1, z: 1 }], note: true })).status === 400, 'a note only from whoever shared the city');
     ok((await post('like', joon, { id, on: true })).status === 200 && (await post('say', joon, { id, text: '<img src=x onerror=alert(1)>' })).status === 200, 'signed in, people like and write');
     const j = await talk(joon), m = await talk(mina), c = j.comments[0].id;
+    const polled = async (r: Response) => ((await r.json()) as { poll: { id: number; n: number; votes: number[] | null; mine: number | null } }).poll, q = { id, question: 'Next?', options: [{ text: 'A', x: 1, z: 2 }, { text: 'B' }] };
+    ok((await post('poll', undefined, q)).status === 401 && (await post('poll', joon, q)).status === 404 && (await post('poll', mina, { ...q, options: [] })).status === 400 && (await post('poll', mina, q, { origin: 'https://evil.example' })).status === 403, 'a poll only from whoever shared the city');
+    const p = await polled(await post('poll', mina, q)); ok(J(p.votes) === '[0,0]' && (await post('poll', mina, q)).status === 409, 'and one');
+    ok((await post('vote', undefined, { id, poll: p.id, option: 0 })).status === 401 && (await post('vote', none, { id, poll: p.id })).status === 400 && (await post('vote', none, { id, poll: p.id, option: '0' })).status === 400 && (await post('vote', mina, { id, poll: p.id, option: 0 })).status === 400 && (await post('vote', none, { id, poll: p.id + 1, option: 0 })).status === 404, 'votes that don\'t count');
+    ok(J((await polled(await post('vote', none, { id, poll: p.id, option: 1 }))).votes) === '[0,1]' && (await post('unpoll', none, { id })).status === 404 && (await post('unpoll', mina, { id })).status === 200 && !('poll' in (await talk())), 'one that does; taken away by whoever put it there');
     const liked = async (who?: { cookie: string }, at = '') => { const r = await send('/city/liked' + at, who); return r.ok ? ((await r.json()) as { cities: { id: string }[] }).cities.map((x) => x.id).join() : r.status; };
     ok((await liked(joon)) === id && (await liked(mina)) === '' && (await liked()) === 401 && (await liked(joon, '/12')) === '' && (await liked(joon, '/x')) === 404 && (await liked(joon, '/1/1')) === 404, 'the cities one likes, for nobody else');
     ok(j.liked && j.likes === 1 && j.me!.name === 'Joon' && !j.host && j.comments[0].mine && m.host && !m.liked && !m.comments[0].mine && (await talk(none)).me!.name === null && !J([j, m]).includes(joon.id), 'everyone sees what is theirs');

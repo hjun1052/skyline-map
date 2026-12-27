@@ -2,7 +2,7 @@
 // of them, in the same database as the accounts, so that deleting an account and its cities is one step.
 // No Cloudflare types here: tools/city-check.ts runs it on node:sqlite.
 import type { Sql } from './account-core';
-import { TalkStore, visible, type SayResult } from './talk-core';
+import { oneLine, TalkStore, visible, type SayResult } from './talk-core';
 
 export const CITY = {
   /** a link's id: 60 bits, so links can't be guessed */
@@ -26,15 +26,13 @@ export const newRev = () => b64(16);
 
 /** one line of text as people may name a city: 60 characters at most */
 export function cityName(raw: unknown): string | null {
-  if (typeof raw !== 'string' || raw.length > 400) return null;
-  const s = visible(raw).replace(/\s+/g, ' ');
-  return s && /[\p{L}\p{N}\p{S}]/u.test(s) && [...s].length <= 60 ? s : null;
+  return oneLine(raw, 60);
 }
 
 /** `early`, `helper`: its mayor's badges (src/badges.ts). `listed`: in the gallery, like every city shared since 2026-12-26. Not so: those shared before, for people with the link only,
  *  until their owner puts them in, and those that whoever runs the site took out. The figures are what the browser said when it was shared; null is unknown.
- *  `talk`: people may comment on it. For its owner only: `declined`, taken out by whoever runs the site; `doubted`, out because of reports, until someone has looked. */
-export interface City { id: string; name: string; by: string; rev: string; size: number; picture: boolean; created: number; updated: number; listed: boolean; buildings: number | null; population: number | null; talk: boolean; likes: number; comments: number; early: number | null; helper: boolean; declined?: boolean; doubted?: boolean }
+ *  `talk`: people may comment on it; `poll`: what its mayor asks. For its owner only: `declined`, taken out by whoever runs the site; `doubted`, out because of reports, until someone has looked. */
+export interface City { id: string; name: string; by: string; rev: string; size: number; picture: boolean; created: number; updated: number; listed: boolean; buildings: number | null; population: number | null; talk: boolean; likes: number; comments: number; early: number | null; helper: boolean; poll: string | null; declined?: boolean; doubted?: boolean }
 /** what the gallery is narrowed to: words in the names of the city and its mayor, or one mayor's cities */
 export interface Find { q?: string; by?: string }
 /** a mayor as the gallery shows them: only what its cities there say. `population`: null unless every one has told its own */
@@ -125,8 +123,8 @@ export class CityStore {
     return true;
   }
   /** a city's row with its owner's nickname and the numbers under it */
-  private static ROW = "SELECT city.*, city.rowid AS n, account.name AS by, account.early, account.helper, (SELECT COUNT(*) FROM liked WHERE liked.city = city.id) AS likes, (SELECT COUNT(*) FROM comment WHERE comment.city = city.id AND comment.note = 0 AND city.talk = 1) AS comments FROM city JOIN account ON account.id = city.account";
-  private city = (r: Record<string, unknown>): City => ({ id: r.id as string, name: r.name as string, by: r.by as string, rev: r.rev as string, size: r.size as number, picture: !!r.picture, created: r.created as number, updated: r.updated as number, listed: r.listed === 1, buildings: r.buildings as number | null, population: r.population as number | null, talk: !!r.talk, likes: r.likes as number, comments: r.comments as number, early: r.early as number | null, helper: !!r.helper });
+  private static ROW = "SELECT city.*, city.rowid AS n, account.name AS by, account.early, account.helper, (SELECT COUNT(*) FROM liked WHERE liked.city = city.id) AS likes, (SELECT COUNT(*) FROM comment WHERE comment.city = city.id AND comment.note = 0 AND city.talk = 1) AS comments, (SELECT question FROM poll WHERE poll.city = city.id) AS poll FROM city JOIN account ON account.id = city.account";
+  private city = (r: Record<string, unknown>): City => ({ id: r.id as string, name: r.name as string, by: r.by as string, rev: r.rev as string, size: r.size as number, picture: !!r.picture, created: r.created as number, updated: r.updated as number, listed: r.listed === 1, buildings: r.buildings as number | null, population: r.population as number | null, talk: !!r.talk, likes: r.likes as number, comments: r.comments as number, early: r.early as number | null, helper: !!r.helper, poll: r.poll as string | null });
   get(id: string): City | null {
     const r = this.sql(`${CityStore.ROW} WHERE city.id = ?`, id)[0];
     return r ? this.city(r) : null;
@@ -147,6 +145,11 @@ export class CityStore {
     return ok;
   }
   /** comments on or off. Switched off they are kept, and come back when it is switched on */
+  ask(account: { id: string; name: string | null }, id: string, question: unknown, options: unknown, client: string, now: number): SayResult {
+    const google = this.googleOf(account.id);
+    return !account.name || !google ? 'no-name' : this.isBlocked(google) ? 'blocked' : this.talk.ask(account.id, google, id, question, options, client, now);
+  }
+  vote(account: string, id: string, poll: number, option: number, now: number) { return this.isBlocked(this.googleOf(account)) ? 'blocked' as const : this.talk.vote(account, id, poll, option, now); }
   setTalk(account: string, id: string, on: boolean): boolean {
     return !!this.sql('UPDATE city SET talk = ? WHERE id = ? AND account = ? RETURNING id', +on, id, account).length;
   }
