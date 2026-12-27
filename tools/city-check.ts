@@ -498,7 +498,7 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
     Object.defineProperty(g, 'caches', { configurable: true, value: { default: { match: async (k: string) => kept.get(k)?.clone(), put: async (k: string, r: Response) => { kept.set(k, r); }, delete: async (k: string) => kept.delete(k) } } });
     store.gallery = (b: number | null, f: object) => { asked++; return real.call(store, b, f); };
     const get = async (path = '') => { const r = await send('/city/gallery' + path); return [r.headers.get('Cache-Control'), await r.text()].join(); }, a = await get(), b = await get();
-    ok(a === b && asked === 1 && a.startsWith('private') && /public, max-age=60/.test([...kept.values()][0].headers.get('Cache-Control')!), 'the start page asks the database once a minute, not once a visitor');
+    ok(a === b && asked === 1 && a.startsWith('private, no-store,') && /public, max-age=60/.test([...kept.values()][0].headers.get('Cache-Control')!), 'the start page asks the database once a minute, not once a visitor');
     await get('/5'); await get('/5'); ok(asked === 3 && kept.size === 1, 'later pages aren\'t kept');
     ok(!(await get('?q=zzzz')).includes('"id"') && (await get()) === a && kept.size === 1, 'nor is a search, and it doesn\'t get the kept page'); asked = 3;
     const mineNow = (await mine(mina)).cities[0].id; await send('/city/rename', mina, { body: J({ id: mineNow, name: 'New name' }) }); ok((await get()).includes('New name') && asked === 4, 'a change shows at once');
