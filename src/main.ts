@@ -847,7 +847,7 @@ async function talkUi() {
     pins: setPins,
     go: (p, n) => { markPin(n); flyToPlace(p); },
     point: (on) => { if (on) snaps?.stop(); pointAt(on); },
-    photos: (id, list, adds) => void photoUi().then((x) => x.set(id, list, adds)),
+    photos: (id, list, owner, adds) => void photoUi().then((x) => x.set(id, list, owner, adds)),
   }));
 }
 // the cities people shared: on the start page, at /gallery, and beside the map

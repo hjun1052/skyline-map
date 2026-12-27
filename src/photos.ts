@@ -50,7 +50,7 @@ const trouble = (e: unknown): string => {
 };
 
 export function photos(d: PhotoDeps) {
-  let city: SharedCity | null = null, host: HTMLElement = document.createElement('div'), list: Photo[] | null = null, adds = false, at = 0, pointing = false, busy = false, turn = 0, said = '', still = 0; // `still`: the row is looked at once it has stopped, not on its way past others
+  let city: SharedCity | null = null, host: HTMLElement = document.createElement('div'), list: Photo[] | null = null, mine = false, adds = false, at = 0, pointing = false, busy = false, turn = 0, said = '', still = 0; // `still`: the row is looked at once it has stopped, not on its way past others
   /** what is being written about a photo, and those just added that are still to come */
   let edit: { id: number; text: string; place: Place | null; cover: boolean } | null = null, todo: number[] = [];
   const $ = <T extends HTMLElement>(s: string) => host.querySelector<T>(s);
@@ -73,8 +73,8 @@ export function photos(d: PhotoDeps) {
           <label class="t-note"><input type="checkbox"${edit.cover ? ' checked' : ''}> ${esc(t('Use it as the city\'s picture in the gallery'))}</label>
           <div class="t-row"><button type="button" class="pill" data-ph="delete">${esc(t('Delete'))}</button><button class="pill primary">${esc(t('Save'))}</button></div></form>`
       : `${p.text ? `<p>${esc(p.text)}</p>` : ''}${p.hidden ? `<p class="t-none">${esc(t('Several people reported this photo, so only you see it until it has been looked at.'))}</p>` : ''}
-         <div class="t-row">${placed ? place('go') : '<span></span>'}<button type="button" class="recent-models" data-ph="${adds ? 'edit' : 'report'}">${esc(adds ? t('Edit') : t('Report'))}</button></div>`;
-    d.resized();
+         <div class="t-row">${placed ? place('go') : '<span></span>'}<button type="button" class="recent-models" data-ph="${mine ? 'edit' : 'report'}">${esc(mine ? t('Edit') : t('Report'))}</button></div>`;
+    lock(); d.resized();
   };
   const draw = () => {
     const n = list?.length ?? 0; at = Math.max(0, Math.min(at, n - 1));
@@ -90,10 +90,10 @@ export function photos(d: PhotoDeps) {
     const row = $('.ph-row');
     if (row) { row.scrollLeft = at * row.clientWidth; row.onscroll = () => { clearTimeout(still); still = window.setTimeout(() => { const i = Math.round(row.scrollLeft / (row.clientWidth || 1)); if (row.isConnected && i !== at && list?.[i]) { at = i; drawAbout(); } }, 90); }; }
     $<HTMLInputElement>('input[type=file]')!.onchange = (e) => { const files = [...(e.target as HTMLInputElement).files ?? []]; (e.target as HTMLInputElement).value = ''; if (files.length) void add(files); };
-    host.classList.toggle('busy', busy); lock();
-    drawAbout(); showPins(); d.resized();
+    drawAbout(); lock(); showPins(); d.resized();
   };
-  const lock = () => { host.classList.toggle('busy', busy); for (const b of host.querySelectorAll<HTMLButtonElement>('[data-ph=add], [data-ph=delete], .primary')) b.disabled = busy; };
+  /** while something is sent, nothing can be written that its answer would then undo */
+  const lock = () => { host.classList.toggle('busy', busy); for (const b of host.querySelectorAll<HTMLButtonElement | HTMLInputElement>('.ph-about input, [data-ph=add], [data-ph=edit], [data-ph=place], [data-ph=delete], .primary')) b.disabled = busy; };
   const show = (i: number, smooth = true) => {
     const row = $('.ph-row'); if (!row || !list?.[i]) return;
     at = i; drawAbout(); row.scrollTo({ left: i * row.clientWidth, behavior: smooth && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant' });
@@ -107,7 +107,7 @@ export function photos(d: PhotoDeps) {
   /** one request at a time; what comes for a city that isn't shown any more is dropped */
   const during = async (f: (id: string, here: () => boolean) => Promise<void>) => {
     if (busy || !city) return;
-    const { id } = city, mine = turn, here = () => turn === mine; busy = true; lock(); say('');
+    const { id } = city, then = turn, here = () => turn === then; busy = true; lock(); say('');
     try { await f(id, here); } catch (e) { if (here()) say(trouble(e)); }
     if (here()) { busy = false; lock(); }
   };
@@ -185,11 +185,11 @@ export function photos(d: PhotoDeps) {
   return {
     /** puts them into the panel; the same city keeps what is there, also a text half written */
     mount(to: HTMLElement, c: SharedCity) {
-      if (city?.id !== c.id) { turn++; list = null; adds = false; at = 0; edit = null; todo = []; said = ''; busy = false; point(false); }
+      if (city?.id !== c.id) { turn++; list = null; mine = adds = false; at = 0; edit = null; todo = []; said = ''; busy = false; point(false); }
       city = c; host = to; make(); draw();
     },
-    /** which there are, and whether the reader may add some */
-    set(id: string, photos: Photo[], may: boolean) { if (city?.id !== id || busy) return; list = photos; adds = may; draw(); },
+    /** which there are, whether they are the reader's own, and whether more can be added (`adds` is also false when the server has no key for the check) */
+    set(id: string, photos: Photo[], owner: boolean, may: boolean) { if (city?.id !== id || busy) return; list = photos; mine = owner; adds = may; draw(); },
     /** its pin on the map was pressed */
     show(id: number) { const i = list?.findIndex((p) => p.id === id) ?? -1; if (i >= 0) show(i); return host; },
     pointing: () => pointing,

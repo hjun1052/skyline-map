@@ -23,7 +23,7 @@ export interface TalkDeps {
   /** a place in a comment was pressed; `n`: its pin's number */
   go: (p: Place, n: number | string) => void;
   /** the photos of the city, and whether the reader may add some: they come along with the comments (photos.ts) */
-  photos: (city: string, list: Photo[], adds: boolean) => void;
+  photos: (city: string, list: Photo[], owner: boolean, adds: boolean) => void;
   /** all pins there are to show */
   pins: (list: Pin[]) => void;
   /** "Add a place": the map's next click goes to `put`, or no longer */
@@ -212,7 +212,7 @@ export function talk(d: TalkDeps) {
   };
   const load = () => during(async (id, here) => {
     $('[data-t=again]').hidden = true;
-    try { const r = await ask<Talk>(`talk/${id}`); if (!here()) return; now = r; draw(); d.photos(id, r.photos ?? [], !!r.adds); if (r.me) d.signed(); } catch (e) { if (here()) { $('[data-t=again]').hidden = !!now; } throw e; }
+    try { const r = await ask<Talk>(`talk/${id}`); if (!here()) return; now = r; draw(); d.photos(id, r.photos ?? [], !!r.owner, !!r.adds); if (r.me) d.signed(); } catch (e) { if (here()) { $('[data-t=again]').hidden = !!now; } throw e; }
     await seek(id, here);
   });
 
