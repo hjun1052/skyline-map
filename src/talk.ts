@@ -112,7 +112,7 @@ export function talk(d: TalkDeps) {
       ask(t('There are several places called “{name}”. Which one is it?', { name }));
       for (const p of same) {
         const b = document.createElement('button'); b.type = 'button'; b.className = 'pill'; b.textContent = p.kind;
-        b.onclick = () => { add(name, p); unplaced = warned = ''; showPins(); $<HTMLFormElement>('form').requestSubmit(); };
+        b.onclick = () => { add(name, p); unplaced = warned = ''; showPins(); $<HTMLFormElement>('.t-write form').requestSubmit(); };
         $('.t-which').append(b);
       }
       d.resized();
@@ -297,7 +297,7 @@ export function talk(d: TalkDeps) {
         else void onPoll(async (id) => (await ask<{ poll: Poll }>('poll', { id, ...sent })).poll, () => '');
         return;
       }
-      const box = $<HTMLTextAreaElement>('textarea'), send = $<HTMLButtonElement>('form .primary');
+      const box = $<HTMLTextAreaElement>('textarea'), send = $<HTMLButtonElement>('.t-write .primary');
       const asNote = el.querySelector<HTMLInputElement>('.t-note input'), note = !!asNote?.checked;
       if (!box.value.trim()) return;
       if (!settle(box)) return;
@@ -327,7 +327,7 @@ export function talk(d: TalkDeps) {
       text = field.value; if (picked.length) showPins();
     });
     el.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing && (e.target as HTMLElement).matches('textarea')) { e.preventDefault(); $<HTMLFormElement>('form').requestSubmit(); }
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing && (e.target as HTMLElement).matches('textarea')) { e.preventDefault(); $<HTMLFormElement>('.t-write form').requestSubmit(); }
     });
   };
   return {
