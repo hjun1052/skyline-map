@@ -9,6 +9,8 @@ export const GOOGLE = { auth: 'https://accounts.google.com/o/oauth2/v2/auth', ke
 export const SESSION_MS = 90 * 86400_000;
 /** how long the desktop app has to come for its session */
 export const PICK_MS = 2 * 60_000;
+/** the version of the terms (/terms) people agree to. Raise it when an important part of them changes: until somebody agrees anew, they are treated as having no nickname, so they can look but not post */
+export const TERMS = 1;
 /** devices signed in to one account at a time; the oldest is signed out first */
 export const SESSIONS = 10;
 
@@ -83,7 +85,7 @@ export function nickname(raw: unknown): { name: string; key: string } | null {
 
 /** a SQLite database: the Durable Object's own, or node:sqlite in the check */
 export type Sql = (query: string, ...values: (string | number | null)[]) => Record<string, unknown>[];
-export type NameResult = 'ok' | 'taken' | 'invalid' | 'signed-out';
+export type NameResult = 'ok' | 'taken' | 'invalid' | 'terms' | 'signed-out';
 
 /** every account and session. Only Google's id for the person, the nickname and a few dates are kept, and an address for mail only while its owner wants that. */
 export class AccountStore {
@@ -99,6 +101,8 @@ export class AccountStore {
     for (const r of sql('SELECT id, name FROM account WHERE looks IS NULL AND name IS NOT NULL')) sql('UPDATE account SET looks = ? WHERE id = ?', looks(r.name as string), r.id as string);
     // mail: where to, in which language, when the last one went out, and the secret in the link that stops it
     if (!has.has('mail')) { for (const c of ['mail TEXT', 'lang TEXT', 'mailed INTEGER NOT NULL DEFAULT 0', 'stop TEXT']) sql(`ALTER TABLE account ADD COLUMN ${c}`); }
+    // which version of the terms they agreed to, and when
+    if (!has.has('terms')) { for (const c of ['terms INTEGER NOT NULL DEFAULT 0', 'agreed INTEGER']) sql(`ALTER TABLE account ADD COLUMN ${c}`); }
     sql('CREATE INDEX IF NOT EXISTS account_stop ON account (stop)');
     sql('CREATE TABLE IF NOT EXISTS mails (day INTEGER PRIMARY KEY, n INTEGER NOT NULL)'); // how many today (UTC)
     sql('CREATE INDEX IF NOT EXISTS account_looks ON account (looks)');
@@ -118,16 +122,22 @@ export class AccountStore {
   pick(code: string, session: string, now: number): boolean {
     return !!this.sql('UPDATE session SET hash = ?, expires = ? WHERE hash = ? AND expires > ? RETURNING 1', session, now + SESSION_MS, code, now).length;
   }
+  /** `name` is null until there is one and its owner has agreed to the terms */
   who(session: string, now: number): { id: string; name: string | null } | null {
-    const r = this.sql('SELECT account.id, account.name FROM session JOIN account ON account.id = session.account WHERE session.hash = ? AND session.expires > ?', session, now)[0];
+    const r = this.sql('SELECT account.id, CASE WHEN account.terms >= ? THEN account.name END AS name FROM session JOIN account ON account.id = session.account WHERE session.hash = ? AND session.expires > ?', TERMS, session, now)[0];
     return r ? { id: r.id as string, name: r.name as string | null } : null;
   }
-  rename(session: string, raw: unknown, now: number): NameResult {
+  /** the nickname somebody chose before there were terms, or older ones */
+  was = (id: string) => (this.sql('SELECT name FROM account WHERE id = ? AND terms < ?', id, TERMS)[0]?.name ?? null) as string | null;
+  /** `agrees`: to the terms, needed until they have */
+  rename(session: string, raw: unknown, now: number, agrees = false): NameResult {
     const me = this.who(session, now), n = nickname(raw);
     if (!me) return 'signed-out';
+    if (!agrees && !me.name) return 'terms';
     if (!n) return 'invalid';
     if (this.sql('SELECT 1 FROM account WHERE (name_key = ? OR looks = ?) AND id != ?', n.key, looks(n.name), me.id).length) return 'taken';
     this.sql('UPDATE account SET name = ?, name_key = ?, looks = ? WHERE id = ?', n.name, n.key, looks(n.name), me.id);
+    if (agrees) this.sql('UPDATE account SET terms = ?, agreed = ? WHERE id = ? AND terms < ?', TERMS, now, me.id, TERMS);
     return 'ok';
   }
   /** from now on: what is already there doesn't bring a mail */

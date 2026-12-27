@@ -1502,6 +1502,14 @@ body.nav-on .dir-pin-b { pointer-events: none; }
 .share textarea { resize: vertical; }
 .account .share-check { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; color: var(--fg); }
 .account .share-check input { width: 18px; height: 18px; flex: none; margin: 1px 0 0; }
+/* joining: one column, the nickname and what is agreed to */
+.account form.join { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.account .join .rp-note { margin: 0; }
+.account .join .primary { justify-content: center; text-align: center; }
+.account .join .share-check label { flex: 1; min-width: 0; font-size: 14px; color: var(--fg); }
+.account .join .share-check small { color: var(--muted); font-size: 13px; }
+.account .join .all { padding: 10px 0; border-block: 1px solid var(--line); }
+.account .join .all label { font-weight: 600; }
 .share-link { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
 .share-link input { flex: 1 1 140px; }
 .share-link a { text-decoration: none; }

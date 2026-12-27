@@ -3,7 +3,7 @@
 import { getLang, t } from './i18n';
 import { mayorLink } from './gallery';
 
-export type Me = { signedIn: false } | { signedIn: true; name: string | null; /** new notifications */ news?: number; /** where mail about them goes, null: they want none, undefined: there is none to be had */ mail?: string | null; /** what waits for whoever runs the site */ todo?: number };
+export type Me = { signedIn: false } | { signedIn: true; name: string | null; /** the nickname from before there were terms to agree to; `name` is null until they do */ was?: string; /** new notifications */ news?: number; /** where mail about them goes, null: they want none, undefined: there is none to be had */ mail?: string | null; /** what waits for whoever runs the site */ todo?: number };
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
 export async function whoAmI(): Promise<Me> {
@@ -54,21 +54,37 @@ export function openAccount(changed: (me: Me) => void, closed?: () => void) {
   };
   const say = (text: string) => { const s = dlg.querySelector('.sp-status'); if (s) s.textContent = text; };
   const trouble = (status: number) => say(status === 429 ? t('Too many attempts. Wait a minute and try again.') : t('Couldn\'t reach the server. Check your connection and try again.'));
+  const LEAVE = () => `<button type="button" class="pill danger" data-ac="ask">${esc(t('Delete account'))}</button><button type="button" class="pill" data-ac="logout">${esc(t('Sign out'))}</button>`;
+  /** the first visit, or the first since there are (new) terms. Nothing is ticked beforehand, and what isn't needed to join says so */
+  const join = (me: Me & { signedIn: true }) => {
+    const box = (name: string, text: string, need: boolean, link = '') => `<div class="share-check"><input type="checkbox" id="ac-${name}" name="${name}"${need ? ' required' : ''}><label for="ac-${name}">${esc(text)} <small>(${esc(need ? t('required') : t('optional'))})</small></label>${link && `<a href="${link}${getLang() === 'ko' ? '#ko' : ''}" target="_blank" rel="noopener" aria-label="${esc(`${t('Read')}: ${text}`)}">${esc(t('Read'))}</a>`}</div>`;
+    const mails = me.mail === null && !navigator.userAgent.includes('Electron'); // as in mailLine
+    show(me.was ? t('We have terms of use now') : t('Choose a nickname'), `${me.was ? `<p>${esc(t('Agree to them to go on sharing, liking and commenting. What you shared stays as it is.'))}</p>` : ''}<form class="join"><label for="acName">${esc(t('Nickname'))}</label>
+        <input id="acName" name="name" required minlength="2" maxlength="20" autocomplete="off" spellcheck="false" value="${esc(me.was ?? '')}">
+        <p class="rp-note">${esc(t('2 to 20 letters or numbers. Everyone can see it, so don\'t use your real name if you don\'t want to.'))}</p>
+        <div class="share-check all"><input type="checkbox" id="ac-all"><label for="ac-all">${esc(t('Select all'))}</label></div>
+        ${box('age', t('I am at least 14 years old'), true)}${box('terms', t('I agree to the terms of use'), true, '/terms')}${box('privacy', t('I agree to my data being collected and used as the privacy page says'), true, '/privacy')}${mails ? box('mail', t('Mail me about new comments and likes, once a day at most'), false) : ''}
+        ${mails ? `<p class="rp-note">${esc(t('You can join without the optional one. If you tick it, Google asks you next which address.'))}</p>` : ''}<button class="pill primary">${esc(t('Agree and continue'))}</button></form>`, LEAVE());
+    const all = dlg.querySelector<HTMLInputElement>('#ac-all')!, each = [...dlg.querySelectorAll<HTMLInputElement>('.join input[type=checkbox][name]')];
+    all.onchange = () => each.forEach((b) => (b.checked = all.checked));
+    each.forEach((b) => (b.onchange = () => { all.checked = each.every((x) => x.checked); }));
+    if (!me.was) dlg.querySelector<HTMLInputElement>('#acName')!.focus();
+  };
   const render = (me: Me) => {
     shown = me;
     changed(me);
     if (!me.signedIn) {
       return show(t('Sign in'), `<p>${esc(t('Everything on the map works without an account.'))}</p>
         <button type="button" class="google" data-ac="google">${G}<span>${esc(t('Sign in with Google'))}</span></button>
-        <p class="rp-note">${esc(t('We don\'t get your name or email address from Google. We keep only an ID number that Google gives us and the nickname you choose.'))} <a href="/privacy" target="_blank" rel="noopener">${esc(t('Privacy'))}</a></p>`);
+        <p class="rp-note">${esc(t('We don\'t get your name or email address from Google. We keep only an ID number that Google gives us and the nickname you choose.'))} <a href="/privacy" target="_blank" rel="noopener">${esc(t('Privacy'))}</a> <a href="/terms" target="_blank" rel="noopener">${esc(t('Terms of use'))}</a></p>`);
     }
-    show(me.name ? t('Your account') : t('Choose a nickname'), `<form><label for="acName">${esc(t('Nickname'))}</label>
-        <input id="acName" name="name" required minlength="2" maxlength="20" autocomplete="off" spellcheck="false" value="${esc(me.name ?? '')}">
+    if (!me.name) return join(me);
+    show(t('Your account'), `<form><label for="acName">${esc(t('Nickname'))}</label>
+        <input id="acName" name="name" required minlength="2" maxlength="20" autocomplete="off" spellcheck="false" value="${esc(me.name)}">
         <button class="pill primary">${esc(t('Save'))}</button></form>
         <p class="rp-note">${esc(t('2 to 20 letters or numbers. Everyone can see it, so don\'t use your real name if you don\'t want to.'))}</p><div data-mail></div>`,
-      `<button type="button" class="pill danger" data-ac="ask">${esc(t('Delete account'))}</button><button type="button" class="pill" data-ac="logout">${esc(t('Sign out'))}</button>`);
-    if (me.name) dlg.querySelector('form')!.insertAdjacentHTML('beforebegin', `<button type="button" class="pill" data-ac="cities">${esc(t('Your cities'))}</button> <a class="pill" href="${esc(mayorLink(me.name))}" target="_blank" rel="noopener">${esc(t('Your page'))}</a>`);
-    else dlg.querySelector('input')!.focus();
+      LEAVE());
+    dlg.querySelector('form')!.insertAdjacentHTML('beforebegin', `<button type="button" class="pill" data-ac="cities">${esc(t('Your cities'))}</button> <a class="pill" href="${esc(mayorLink(me.name))}" target="_blank" rel="noopener">${esc(t('Your page'))}</a>`);
     mailLine(dlg.querySelector('[data-mail]'), me, (now) => { shown = now; changed(now); });
   };
   const load = async () => { try { render(await whoAmI()); } catch (e) { if (!dlg.querySelector('h2')) show(t('Your account'), ''); trouble(Number((e as Error).message)); } };
@@ -103,7 +119,13 @@ export function openAccount(changed: (me: Me) => void, closed?: () => void) {
   });
   dlg.addEventListener('submit', (e) => {
     e.preventDefault();
-    void send('name', { name: dlg.querySelector('input')!.value }).then((ok) => { if (ok) say(t('Saved')); });
+    const joins = !!dlg.querySelector('.join');
+    // the window for Google's question is opened while the press still counts as one, or browsers would block it; "Get mails" then uses it
+    const mail = dlg.querySelector<HTMLInputElement>('#ac-mail')?.checked ? window.open('', 'account', 'popup,width=480,height=680') : null;
+    void send('name', { name: dlg.querySelector<HTMLInputElement>('#acName')!.value, ...(joins && { agrees: true }) }).then((ok) => {
+      if (ok) say(t('Saved'));
+      if (mail) ok ? dlg.querySelector<HTMLButtonElement>('[data-mail] button')?.click() : mail.close();
+    });
   });
   dlg.showModal();
   void load();

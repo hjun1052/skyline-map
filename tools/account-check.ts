@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
-import { AccountStore, PICK_MS, SESSIONS, SESSION_MS, cookie, hash, looks, nickname, random, signInUrl, verifyIdToken, type Jwk } from '../worker/account-core';
+import { AccountStore, TERMS, PICK_MS, SESSIONS, SESSION_MS, cookie, hash, looks, nickname, random, signInUrl, verifyIdToken, type Jwk } from '../worker/account-core';
 import { b64 } from '../worker/room-core';
 import { letter, sendMails, stopPage, type Due } from '../worker/mail';
 
@@ -69,7 +69,17 @@ ok(looks('Mina') === looks('Мinа') && looks('hjun1O52') === looks('hjunl052') 
   const db = new DatabaseSync(':memory:'), sql = (q: string, ...v: (string | number | null)[]) => db.prepare(q).all(...v) as Record<string, unknown>[];
   db.exec("CREATE TABLE account (id TEXT PRIMARY KEY, google TEXT NOT NULL UNIQUE, name TEXT, name_key TEXT UNIQUE, created INTEGER NOT NULL); INSERT INTO account VALUES ('a', 'g', 'Mina', 'mina', 1), ('b', 'h', NULL, NULL, 1)");
   new AccountStore(sql); const s = new AccountStore(sql); s.signIn('h', 'x', 2);
-  ok(s.rename('x', 'Міna', 3) === 'taken' && s.rename('x', 'Joon', 3) === 'ok' && sql('SELECT looks FROM account WHERE id = ?', 'a')[0].looks === looks('Mina'), 'names given before count too');
+  ok(s.rename('x', 'Міna', 3, true) === 'taken' && s.rename('x', 'Joon', 3, true) === 'ok' && sql('SELECT looks FROM account WHERE id = ?', 'a')[0].looks === looks('Mina'), 'names given before count too');
+}
+console.log('terms');
+{ // somebody who had a nickname before there were terms
+  const db = new DatabaseSync(':memory:'), sql = (q: string, ...v: (string | number | null)[]) => db.prepare(q).all(...v) as Record<string, unknown>[], s = new AccountStore(sql), now = 1_800_000_000_000;
+  s.signIn('g', 'x', now); s.signIn('h', 'y', now); const id = s.who('x', now)!.id;
+  ok(s.rename('x', 'Mina', now) === 'terms' && s.rename('x', 'Mina', now, true) === 'ok' && s.who('x', now)!.name === 'Mina' && s.was(id) === null, 'a nickname comes with agreeing');
+  ok(s.rename('x', 'Mina K', now + 5) === 'ok' && sql('SELECT terms, agreed FROM account WHERE id = ?', id).every((r) => r.terms === TERMS && r.agreed === now), 'once; which terms and when is kept');
+  sql('UPDATE account SET terms = 0');
+  ok(s.who('x', now)!.name === null && s.was(id) === 'Mina K' && s.rename('x', 'Other', now) === 'terms' && s.was(id) === 'Mina K', 'older terms: treated as without a nickname, which is remembered');
+  ok(s.rename('y', 'Mina K', now, true) === 'taken' && s.rename('x', 'Mina K', now, true) === 'ok' && s.who('x', now)!.name === 'Mina K', 'nobody else gets it meanwhile, and it is back after agreeing');
 }
 console.log('accounts and sessions');
 {
@@ -80,18 +90,18 @@ console.log('accounts and sessions');
   ok(s.who('s1', t)?.id === s.who('s2', t)?.id && s.who('s1', t)?.id !== s.who('s3', t)?.id, 'the same Google user gets the same account, another gets another');
   ok(s.who('s1', t)!.name === null && s.who('nope', t) === null, 'no nickname yet; an unknown session is nobody');
   ok(!JSON.stringify(s.who('s1', t)).includes('g1'), 'Google\'s id is not handed out');
-  ok(s.rename('s1', 'Mina Kim', t) === 'ok' && s.who('s2', t)!.name === 'Mina Kim', 'a nickname belongs to the account, not the session');
-  ok(s.rename('s3', 'mina-kim', t) === 'taken' && s.who('s3', t)!.name === null, 'a taken nickname is refused');
-  ok(s.rename('s3', 'Mіnа Kіm', t) === 'taken' && s.rename('s3', 'M1na K1m', t) === 'taken', 'nor one that looks the same');
+  ok(s.rename('s1', 'Mina Kim', t, true) === 'ok' && s.who('s2', t)!.name === 'Mina Kim', 'a nickname belongs to the account, not the session');
+  ok(s.rename('s3', 'mina-kim', t, true) === 'taken' && s.who('s3', t)!.name === null, 'a taken nickname is refused');
+  ok(s.rename('s3', 'Mіnа Kіm', t, true) === 'taken' && s.rename('s3', 'M1na K1m', t, true) === 'taken', 'nor one that looks the same');
  
-  ok(s.rename('s1', 'MINA KIM', t) === 'ok', 'one\'s own nickname can be written differently');
-  ok(s.rename('s1', '<x>', t) === 'invalid' && s.rename('nope', 'Someone', t) === 'signed-out', 'bad names and strangers are refused');
+  ok(s.rename('s1', 'MINA KIM', t, true) === 'ok', 'one\'s own nickname can be written differently');
+  ok(s.rename('s1', '<x>', t, true) === 'invalid' && s.rename('nope', 'Someone', t, true) === 'signed-out', 'bad names and strangers are refused');
   s.signOut('s1');
   ok(!s.who('s1', t) && s.who('s2', t), 'signing out ends one session only');
   ok(s.who('s2', t + SESSION_MS) && !s.who('s2', t + 1 + SESSION_MS), 'a session ends after its time');
   ok(!s.remove('nope', t) && s.remove('s2', t) && !s.who('s2', t), 'an account can be deleted by its owner');
   ok(count('account') === 1 && count('session') === 1, 'nothing of a deleted account stays');
-  ok(s.rename('s3', 'Mina Kim', t) === 'ok', 'the nickname of a deleted account is free again');
+  ok(s.rename('s3', 'Mina Kim', t, true) === 'ok', 'the nickname of a deleted account is free again');
   for (let i = 0; i < SESSIONS + 3; i++) s.signIn('g3', `m${i}`, t + i);
   ok(!s.who('m2', t) && s.who('m3', t) && s.who(`m${SESSIONS + 2}`, t), 'the oldest devices are signed out past the limit');
   // the desktop app's: a code first, that becomes the session
@@ -164,11 +174,12 @@ async function requests(base: string, send: typeof fetch) {
     }
     ok(JSON.stringify(await (await get('/account/me', s)).json()) === '{"signedIn":true,"name":null,"news":0}', 'signed in, without a nickname');
     const name = `T${Date.now().toString(36)}`;
-    ok((await post('/account/name', s, JSON.stringify({ name }), 'https://evil.example')).status === 403, 'another site can\'t change anything');
-    ok((await (await post('/account/name', s, JSON.stringify({ name }))).json()).name === name, 'the nickname is kept');
-    ok((await post('/account/name', s, 'not json')).status === 400 && (await post('/account/name', s, JSON.stringify({ name: 'x'.repeat(2000) }))).status === 400, 'junk is refused');
+    for (const agrees of [undefined, false, 1, 'true']) ok((await post('/account/name', s, JSON.stringify({ name, agrees }))).status === 403, `no nickname without agreeing to the terms (${agrees})`);
+    ok((await post('/account/name', s, JSON.stringify({ name, agrees: true }), 'https://evil.example')).status === 403, 'another site can\'t change anything');
+    ok((await (await post('/account/name', s, JSON.stringify({ name, agrees: true }))).json()).name === name, 'the nickname is kept');
+    ok((await post('/account/name', s, 'not json')).status === 400 && (await post('/account/name', s, JSON.stringify({ name: 'x'.repeat(2000), agrees: true }))).status === 400, 'junk is refused');
     const o = value(jar(await signIn(sub + 'b'), '__Host-session'));
-    ok((await post('/account/name', o, JSON.stringify({ name: name.toLowerCase() }))).status === 409, 'someone else\'s nickname is taken');
+    ok((await post('/account/name', o, JSON.stringify({ name: name.toLowerCase(), agrees: true }))).status === 409, 'someone else\'s nickname is taken');
     ok((await post('/account/logout', o)).status === 200 && (await (await get('/account/me', o)).json()).signedIn === false, 'signed out: the old cookie is worth nothing');
     { // the desktop app: the browser brings a code to it, and the session is for whoever has the secret
       const secret = random(), how = `?app=${await hash('app', secret)}&port=50123`, r = await signIn(sub, {}, how), page = await r.text();

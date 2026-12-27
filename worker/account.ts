@@ -2,7 +2,7 @@
 //   GET  /account/login    to Google, with a short-lived cookie that ties the answer to this browser
 //   POST /account/return   Google's answer, posted by the browser; starts a session
 //   POST /account/app      the desktop app comes for its session, with the code that the browser brought it
-//   GET  /account/me       { signedIn, name }, for whoever runs the site also `todo`
+//   GET  /account/me       { signedIn, name }, name null until there is one and the terms are agreed to (`was`: the one from before), for whoever runs the site also `todo`
 //   POST /account/name, /account/logout, /account/delete   only from our own pages
 // Mail about new comments and likes (mail.ts), off until its owner asks for it:
 //   GET  /account/login?mail=<language>   Google is asked for the address too; signed in already, and nothing else changes
@@ -41,7 +41,7 @@ export class Accounts extends DurableObject<AccountEnv> {
   signIn(google: string, session: string, lasts?: number) { this.store.signIn(google, session, Date.now(), lasts); }
   pick(code: string, session: string) { return this.store.pick(code, session, Date.now()); }
   who(session: string) { return this.store.who(session, Date.now()); }
-  rename(session: string, name: unknown): NameResult { return this.store.rename(session, name, Date.now()); }
+  rename(session: string, name: unknown, agrees: boolean): NameResult { return this.store.rename(session, name, Date.now(), agrees); }
   signOut(session: string) { this.store.signOut(session); }
   mail(session: string, address: string, lang: Lang) { return this.store.mail(session, address, lang, Date.now()); }
   noMail(session: string) { const me = this.who(session); if (me) this.store.unmail('id', me.id); }
@@ -73,9 +73,9 @@ export class Accounts extends DurableObject<AccountEnv> {
   constructor(ctx: DurableObjectState, env: AccountEnv) { super(ctx, env); if (env.ADMIN) this.cities.host(env.ADMIN); }
   city(id: string): City | null { return this.cities.get(id); }
   /** who is signed in, where their mail goes (null: they want none), and how many notifications are new; for whoever runs the site also how much waits for them */
-  me(session: string): { name: string | null; news: number; todo?: number; mail?: string | null } | null {
-    const me = this.who(session);
-    return me && { name: me.name, news: this.cities.talk.news(me.id).filter((x) => x.fresh).length, ...(this.env.EMAIL && { mail: this.store.mailOf(me.id) }), ...(me.id === this.env.ADMIN && { todo: this.cities.reported() + this.cities.talk.reported() }) };
+  me(session: string): { name: string | null; was?: string; news: number; todo?: number; mail?: string | null } | null {
+    const me = this.who(session), was = me && !me.name && this.store.was(me.id);
+    return me && { name: me.name, ...(was && { was }), news: this.cities.talk.news(me.id).filter((x) => x.fresh).length, ...(this.env.EMAIL && { mail: this.store.mailOf(me.id) }), ...(me.id === this.env.ADMIN && { todo: this.cities.reported() + this.cities.talk.reported() }) };
   }
   mine(session: string): { cities: City[]; reports?: Report[]; reported?: number; comments?: CommentReport[]; reportedComments?: number } | null {
     const me = this.who(session);
@@ -89,7 +89,7 @@ export class Accounts extends DurableObject<AccountEnv> {
     const owner = !!me && this.cities.owns(me.id, id);
     return r && { ...r, me: me && { name: me.name }, host: owner || (!!me && me.id === this.env.ADMIN), owner };
   }
-  like(session: string, id: string | number, on: boolean) { const me = this.who(session); return !me ? 'signed-out' : this.cities.like(me.id, id, on, Date.now()); }
+  like(session: string, id: string | number, on: boolean) { const me = this.who(session); return !me ? 'signed-out' : !me.name ? 'no-name' : this.cities.like(me.id, id, on, Date.now()); }
   news(session: string): News[] | null { const me = this.who(session); return me && this.cities.talk.look(me.id, Date.now()); }
   async say(session: string, id: string, text: string, places: Place[] | undefined, note: boolean, client: string, to: number | null): Promise<SayResult | 'signed-out'> {
     const me = this.who(session), r = me ? this.cities.say(me, id, text, places, note, client, Date.now(), to) : 'signed-out';
@@ -104,7 +104,7 @@ export class Accounts extends DurableObject<AccountEnv> {
     return this.cities.talk.poll(id, me!.id)!;
   }
   vote(session: string, id: string, poll: number, option: number): Poll | string {
-    const me = this.who(session), r = me ? this.cities.vote(me.id, id, poll, option, Date.now()) : 'signed-out';
+    const me = this.who(session), r = me ? !me.name ? 'no-name' : this.cities.vote(me.id, id, poll, option, Date.now()) : 'signed-out';
     return r === 'ok' ? this.cities.talk.poll(id, me!.id)! : r;
   }
   unask(session: string, id: string) { const me = this.who(session); return !me ? 'signed-out' : this.cities.talk.unask(me.id === this.env.ADMIN ? null : me.id, id) ? 'ok' : 'not-found'; }
@@ -293,9 +293,9 @@ async function answer(req: Request, env: AccountEnv, url: URL): Promise<Response
   if (path === 'mail') await store.noMail(key);
   if (path === 'name') {
     if (Number(req.headers.get('Content-Length') ?? Infinity) > 1024) return fail(400, 'invalid');
-    const body = (await req.json().catch(() => null)) as { name?: unknown } | null;
-    const r = await store.rename(key, body?.name);
-    if (r !== 'ok') return fail({ 'signed-out': 401, taken: 409, invalid: 400 }[r], r);
+    const body = (await req.json().catch(() => null)) as { name?: unknown; agrees?: unknown } | null;
+    const r = await store.rename(key, body?.name, body?.agrees === true);
+    if (r !== 'ok') return fail({ 'signed-out': 401, terms: 403, taken: 409, invalid: 400 }[r], r);
   }
   const me = await store.me(key);
   return me ? json({ signedIn: true, ...me }) : json({ signedIn: false }, 200, { 'Set-Cookie': drop });

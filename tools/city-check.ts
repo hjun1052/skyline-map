@@ -135,7 +135,7 @@ const sqlOf = (db: DatabaseSync) => (q: string, ...v: (string | number | null)[]
   sql("INSERT INTO city VALUES ('0123456789', 'gone', 'Old', 'r', 1, 1, 1, 1)");
   const t = 1_800_000_000_000, a = new AccountStore(sql), s = new CityStore(sql); new CityStore(sql);
   { const [o] = sql('SELECT * FROM city'); ok(o.name === 'Old' && o.listed === 0 && o.population === null && o.talk === 1, 'a city from before the gallery is kept, and not in it; people can comment on it'); sql('DELETE FROM city'); }
-  const person = (g: string, name: string | null, at = t) => { a.signIn(g, 's' + g, at); if (name) a.rename('s' + g, name, at); return a.who('s' + g, at)!; };
+  const person = (g: string, name: string | null, at = t) => { a.signIn(g, 's' + g, at); if (name) a.rename('s' + g, name, at, true); return a.who('s' + g, at)!; };
   const mina = person('1', 'Mina'), joon = person('2', 'Joon'), none = person('3', null);
   /** each person from an address of their own, unless said otherwise */
   const start = (who: { id: string; name: string | null }, id: string | null, at: number, client = who.id) => s.start(who, id, client, at);
@@ -343,13 +343,13 @@ const sqlOf = (db: DatabaseSync) => (q: string, ...v: (string | number | null)[]
 }
 {
   // the badges of mayors. A database from before them: numbers go by who shared first, not by who signed up first
-  const sql = sqlOf(new DatabaseSync(':memory:')), a = new AccountStore(sql), person = (g: string) => { a.signIn(g, 's' + g, 1); a.rename('s' + g, 'P' + g, 1); return a.who('s' + g, 1)!; };
+  const sql = sqlOf(new DatabaseSync(':memory:')), a = new AccountStore(sql), person = (g: string) => { a.signIn(g, 's' + g, 1); a.rename('s' + g, 'P' + g, 1, true); return a.who('s' + g, 1)!; };
   let s = new CityStore(sql); const share = (who: { id: string; name: string | null }) => { const r = s.start(who, null, who.id, 1); return r.ok && s.finish(who.id, r.id, r.rev, true, 'C', 1, false, 1) ? r.id : ''; };
   const p = Array.from({ length: CITY.early + 3 }, (_, i) => person(String(i))), first = share(p[2]), second = share(p[1]); share(p[2]);
   sql('UPDATE account SET early = NULL'); sql('DELETE FROM early'); s = new CityStore(sql); s = new CityStore(sql);
   ok(s.get(first)!.early === 1 && s.get(second)!.early === 2 && sql('SELECT COUNT(*) AS n FROM account WHERE early IS NOT NULL')[0].n === 2, 'numbers for those who had shared, once');
   s.removeAll(p[2].id, 1); const back = share(p[2]); ok(s.get(back)!.early === 1, 'a number stays when the cities go');
-  const again = Array.from({ length: 5 }, (_, i) => { a.signIn('again', 'sa' + i, 1); a.rename('sa' + i, 'Again' + i, 1); const me = a.who('sa' + i, 1)!, n = s.get(share(me))!.early; s.removeAll(me.id, 1); a.remove('sa' + i, 1); return n; });
+  const again = Array.from({ length: 5 }, (_, i) => { a.signIn('again', 'sa' + i, 1); a.rename('sa' + i, 'Again' + i, 1, true); const me = a.who('sa' + i, 1)!, n = s.get(share(me))!.early; s.removeAll(me.id, 1); a.remove('sa' + i, 1); return n; });
   ok(again.join() === '3,3,3,3,3', 'signing up again and again uses up no numbers');
   sql('DELETE FROM sent'); const ids = p.slice(3).map((x) => share(x)); // the limits aren't what this is about: under 200
   ok(s.get(ids[97])!.early === 100 && s.get(ids[98])!.early === null && s.get(ids[99])!.early === null && s.get(share(p[0]))!.early === null, 'a hundred numbers, no more');
@@ -360,7 +360,7 @@ const sqlOf = (db: DatabaseSync) => (q: string, ...v: (string | number | null)[]
 {
   // polls
   const sql = sqlOf(new DatabaseSync(':memory:')), a = new AccountStore(sql), s = new CityStore(sql), J = JSON.stringify;
-  const person = (g: string, name: string | null = 'P' + g) => { a.signIn(g, 's' + g, 1); if (name) a.rename('s' + g, name, 1); return a.who('s' + g, 1)!; };
+  const person = (g: string, name: string | null = 'P' + g) => { a.signIn(g, 's' + g, 1); if (name) a.rename('s' + g, name, 1, true); return a.who('s' + g, 1)!; };
   const ann = person('1'), bob = person('2'), cat = person('3', null), eve = person('4');
   const put = (who: typeof ann) => { const r = s.start(who, null, who.id, 1); if (!r.ok) throw new Error(r.error); s.finish(who.id, r.id, r.rev, true, 'C', 1, false, 1, { listed: true, buildings: null, population: null }); return r.id; };
   const id = put(ann), two = [{ text: ' Old\n Town ', x: 5, z: -7 }, { text: 'Harbour' }], ask = (who: typeof ann, q: unknown = 'Where next?', o: unknown = two, at = 10, where = id) => s.ask(who, where, q, o, who.id, at), of = (who: typeof ann | null) => s.talk.poll(id, who?.id ?? null)!;
@@ -399,7 +399,7 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
   const env: Record<string, unknown> = { GOOGLE_CLIENT_ID: 'x', CITIES, ACCOUNTS: { idFromName: () => '', get: () => store }, ASSETS: { fetch: async (r: Request) => (new URL(r.url).pathname === '/' ? new Response(html) : new Response('no such page', { status: 404 })) } };
   const restart = () => new Accounts({ storage: { sql: { exec: (q: string, ...v: []) => { const rows = sql(q, ...v); return { toArray: () => rows }; } }, setAlarm: async (t: number) => { alarm = t; } } }, env);
   const store = restart();
-  const person = async (g: string, name?: string) => { const s = random(), k = await hash('session', s); people.signIn(g, k, Date.now()); if (name) people.rename(k, name, Date.now()); return { cookie: `__Host-session=${s}`, key: k, id: people.who(k, Date.now())!.id }; };
+  const person = async (g: string, name?: string) => { const s = random(), k = await hash('session', s); people.signIn(g, k, Date.now()); if (name) people.rename(k, name, Date.now(), true); return { cookie: `__Host-session=${s}`, key: k, id: people.who(k, Date.now())!.id }; };
   const send = async (path: string, who?: { cookie: string }, init: { body?: BodyInit; origin?: string; method?: string; length?: string; site?: string; ip?: string } = {}, more: object = {}): Promise<Response> => {
     const body = init.body === undefined ? undefined : new Response(init.body), type = body?.headers.get('Content-Type'), bytes = body && new Uint8Array(await body.arrayBuffer()), url = new URL(base + path);
     const headers: Record<string, string> = { ...(who && { Cookie: who.cookie }), ...(init.origin !== '' && { Origin: init.origin ?? base }), ...(type && { 'Content-Type': type }), ...(bytes && { 'Content-Length': init.length ?? String(bytes.length) }), ...(init.site && { 'Sec-Fetch-Site': init.site }), ...(init.ip && { 'CF-Connecting-IP': init.ip }) };
@@ -441,8 +441,9 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
     const polled = async (r: Response) => ((await r.json()) as { poll: { id: number; n: number; votes: number[] | null; mine: number | null } }).poll, q = { id, question: 'Next?', options: [{ text: 'A', x: 1, z: 2 }, { text: 'B' }] };
     ok((await post('poll', undefined, q)).status === 401 && (await post('poll', joon, q)).status === 404 && (await post('poll', mina, { ...q, options: [] })).status === 400 && (await post('poll', mina, q, { origin: 'https://evil.example' })).status === 403, 'a poll only from whoever shared the city');
     const p = await polled(await post('poll', mina, q)); ok(J(p.votes) === '[0,0]' && (await post('poll', mina, q)).status === 409, 'and one');
-    ok((await post('vote', undefined, { id, poll: p.id, option: 0 })).status === 401 && (await post('vote', none, { id, poll: p.id })).status === 400 && (await post('vote', none, { id, poll: p.id, option: '0' })).status === 400 && (await post('vote', mina, { id, poll: p.id, option: 0 })).status === 400 && (await post('vote', none, { id, poll: p.id + 1, option: 0 })).status === 404, 'votes that don\'t count');
-    ok(J((await polled(await post('vote', none, { id, poll: p.id, option: 1 }))).votes) === '[0,1]' && (await post('unpoll', none, { id })).status === 404 && (await post('unpoll', mina, { id })).status === 200 && !('poll' in (await talk())), 'one that does; taken away by whoever put it there');
+    ok((await post('vote', undefined, { id, poll: p.id, option: 0 })).status === 401 && (await post('vote', joon, { id, poll: p.id })).status === 400 && (await post('vote', joon, { id, poll: p.id, option: '0' })).status === 400 && (await post('vote', mina, { id, poll: p.id, option: 0 })).status === 400 && (await post('vote', joon, { id, poll: p.id + 1, option: 0 })).status === 404, 'votes that don\'t count');
+    ok((await post('vote', none, { id, poll: p.id, option: 0 })).status === 409 && (await post('like', none, { id, on: true })).status === 409, 'nor likes and votes of somebody who hasn\'t agreed to the terms');
+    ok(J((await polled(await post('vote', joon, { id, poll: p.id, option: 1 }))).votes) === '[0,1]' && (await post('unpoll', none, { id })).status === 404 && (await post('unpoll', mina, { id })).status === 200 && !('poll' in (await talk())), 'one that does; taken away by whoever put it there');
     const liked = async (who?: { cookie: string }, at = '') => { const r = await send('/city/liked' + at, who); return r.ok ? ((await r.json()) as { cities: { id: string }[] }).cities.map((x) => x.id).join() : r.status; };
     ok((await liked(joon)) === id && (await liked(mina)) === '' && (await liked()) === 401 && (await liked(joon, '/12')) === '' && (await liked(joon, '/x')) === 404 && (await liked(joon, '/1/1')) === 404, 'the cities one likes, for nobody else');
     ok(j.liked && j.likes === 1 && j.me!.name === 'Joon' && !j.host && j.comments[0].mine && m.host && !m.liked && !m.comments[0].mine && (await talk(none)).me!.name === null && !J([j, m]).includes(joon.id), 'everyone sees what is theirs');
@@ -538,7 +539,7 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
   { // the daily mails, with the object itself: `during` is what happens while each one goes out
     const own = sqlOf(new DatabaseSync(':memory:')), ps = new AccountStore(own), cs = new CityStore(own), long = Date.now() - 3 * 86_400_000, soon = Date.now() - 3_600_000;
     const box = new Accounts({ storage: { sql: { exec: (q: string, ...v: []) => { const rows = own(q, ...v); return { toArray: () => rows }; } }, setAlarm: async () => {} } }, {});
-    const join = (g: string) => { ps.signIn(g, g, long); ps.rename(g, 'M' + g, long); const me = ps.who(g, Date.now())!, r = cs.start(me, null, g, long); if (!r.ok) throw new Error(r.error); cs.finish(me.id, r.id, r.rev, true, 'City ' + g, 1, false, long); return { ...me, city: r.id }; };
+    const join = (g: string) => { ps.signIn(g, g, long); ps.rename(g, 'M' + g, long, true); const me = ps.who(g, Date.now())!, r = cs.start(me, null, g, long); if (!r.ok) throw new Error(r.error); cs.finish(me.id, r.id, r.rev, true, 'City ' + g, 1, false, long); return { ...me, city: r.id }; };
     const fan = join('fan'), three = ['a', 'b', 'c'].map(join), run = async (during: (to: string) => void = () => {}) => { const got: string[] = []; await sendMails(box, { send: async (m) => { got.push(m.to[0] + /Likes: (\d+)/.exec(m.text)![1]); during(m.to[0]); } }); return got.join(); };
     three.forEach((p, i) => { ps.mail('abc'[i], 'abc'[i] + '@x.y', 'en', long + i); cs.like(fan.id, p.city, true, soon); });
     ok((await run((to) => { if (to === 'a') { cs.like(three[1].id, three[0].city, true, Date.now() + 1); ps.unmail('id', three[2].id); } })) === 'a1,b1', 'who switches it off while the mails go out gets none');

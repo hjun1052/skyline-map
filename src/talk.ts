@@ -257,10 +257,10 @@ export function talk(d: TalkDeps) {
       // pressed again: no place after all
       else if (b.dataset.t === 'spot' && draft) { const o = draft.options[option], on = !o.place && spot !== option; delete o.place; point(on, on ? option : null); drawPoll(`[data-t=spot][data-o="${option}"]`); }
       else if (b.dataset.t === 'see') { const o = now!.poll!.options[option]; d.go({ name: o.text, x: o.x!, z: o.z! }, letterOf(option)); }
-      else if (b.dataset.t === 'vote') { const poll = now!.poll!.id; if (!now!.me) d.signIn(); else if (option !== now!.poll!.mine) void onPoll(async (id) => (await ask<{ poll: Poll }>('vote', { id, poll, option })).poll, () => `[data-t=vote][data-o="${option}"]`); }
+      else if (b.dataset.t === 'vote') { const poll = now!.poll!.id; if (!now!.me?.name) d.signIn(); else if (option !== now!.poll!.mine) void onPoll(async (id) => (await ask<{ poll: Poll }>('vote', { id, poll, option })).poll, () => `[data-t=vote][data-o="${option}"]`); }
       else if (b.dataset.t === 'unpoll' && !b.dataset.sure) { b.dataset.sure = '1'; b.textContent = t('Really delete?'); }
       else if (b.dataset.t === 'unpoll') void onPoll(async (id) => { await ask('unpoll', { id }); return undefined; }, () => '[data-t=poll]');
-      else if (b.dataset.t === 'account' || (b.dataset.t === 'like' && !now?.me)) d.signIn();
+      else if (b.dataset.t === 'account' || (b.dataset.t === 'like' && !now?.me?.name)) d.signIn();
       else if (b.dataset.t === 'like' && c) void during(async (_, here) => {
         const was = { likes: c.likes ?? 0, liked: !!c.liked, loved: c.loved }, on = !was.liked, focus = () => el.querySelector<HTMLElement>(`[data-comment="${c.id}"] > .t-do > .t-heart`)?.focus({ preventScroll: true });
         Object.assign(c, { liked: on, likes: was.likes + (on ? 1 : -1), loved: now!.owner && !c.host ? on : was.loved }); draw(); focus();

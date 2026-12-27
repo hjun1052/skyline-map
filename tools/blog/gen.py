@@ -83,7 +83,7 @@ FOOT = '''  <footer class="foot">
     <div class="container foot-in">
       <a class="mark" href="/"><span class="mark-pin" aria-hidden="true"></span>Skyline Map</a>
       <p>A free map viewer for Cities: Skylines CSLMapView exports. Screenshots are the live app; place names in them are shown in English.</p>
-      <nav aria-label="Footer"><a href="/">Open the app</a><a href="/blog/">Blog</a><a href="/showcase">Tour</a><a href="/privacy">Privacy</a><a href="https://github.com/hjun1052/skyline-map">GitHub</a></nav>
+      <nav aria-label="Footer"><a href="/">Open the app</a><a href="/blog/">Blog</a><a href="/showcase">Tour</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="https://github.com/hjun1052/skyline-map">GitHub</a></nav>
     </div>
   </footer>
 </body>
@@ -200,11 +200,12 @@ ACCOUNTS_EN = '''
       <h2>If you make an account</h2>
       <p>You need an account only to put something of yours online: a city, a like, a vote or a comment. You sign in with Google, and we ask Google for nothing but proof that it is you: we don't get your name, email address or picture. (Only if you ask for mails, Google also tells us the address you choose for them, see below.)</p>
       <ul>
-        <li><b>What we keep:</b> an ID number that Google gives us for you, the nickname you choose, when the account was made, when you last looked at your notifications, and your badges, if you have any (one of the first to share a city, or helped to build this site). For each browser you are signed in on, a scrambled copy of its cookie and when it runs out. Everyone can see the nickname, and the badges of whoever has a city in the gallery.</li>
+        <li><b>What we keep:</b> an ID number that Google gives us for you, the nickname you choose, when the account was made, which version of the <a href="/terms">terms</a> you agreed to and when, when you last looked at your notifications, and your badges, if you have any (one of the first to share a city, or helped to build this site). For each browser you are signed in on, a scrambled copy of its cookie and when it runs out. Everyone can see the nickname, and the badges of whoever has a city in the gallery.</li>
         <li><b>Cookies:</b> <code>__Host-session</code> keeps you signed in for up to 90 days, and <code>__Host-login</code> lasts up to ten minutes while you sign in. Neither is used for anything else. Your browser's own storage also holds a note that you are signed in, so that the page asks for new notifications only then.</li>
         <li><b>Against abuse:</b> for a day after you share or write something, the ID number and a form of your internet address scrambled with a key that isn't kept with it, so that the daily limits hold even if the account is deleted in between. If we have to block someone, we keep their ID number for as long as the block lasts.</li>
         <li><b>Where:</b> in Cloudflare's database. We don't sell it or share it with anyone else.</li>
         <li><b>Deleting it:</b> the letter at the top right, "Your account", "Delete account". Your account, every city you shared, your likes, votes and comments are deleted right away. Cloudflare's backups of the database are kept for up to 30 days.</li>
+        <li><b>Age:</b> accounts are for people of at least 14 years. We don't knowingly keep data of anyone younger: tell us, and we delete the account.</li>
       </ul>
 
       <h2>If you share a city</h2>
@@ -216,14 +217,15 @@ ACCOUNTS_EN = '''
       <p>Everyone who can open the city sees your comment, the places on the map you put in it, your nickname and the date. Of a like, on a city or a comment, they see only the number, but we keep whose it is and when it was given, so that everyone has one and you hear of new ones. A like on a comment from whoever shared the city is shown as theirs. Whoever shared a city can ask everyone a question there. Of the answers people see only how many each one has: whoever shared the city at once, the others once they have voted. We keep which answer is yours, so that you have one vote and can change it. You can take back a like and delete a comment at any time; whoever shared the city, and we, can delete comments too. The replies to a comment go with it. We tell you on the site about comments and likes on your cities, and replies and likes to your comments; by mail only if you ask for it. Comments, likes and votes also go when the city is deleted, votes also with their poll.</p>
 
       <h2 id="mail">If you ask for mails</h2>
-      <p>They are off until you press "Get mails". Google then asks you which address to give us. We keep that address, your language, when the last mail went out and a secret for the link that stops them. Once a day at most, and only when there is something you haven't seen, Cloudflare sends you a mail that says how many new comments, likes and votes there are, not what they say or who wrote them. The mail has no tracking; it loads our logo from this site. The link at its end, the same button on the site, or deleting your account stops the mails and deletes the address right away. Cloudflare keeps a log of sent mails for a while.</p>
+      <p>They are off until you press "Get mails" or tick them when you join. You can join without them. Google then asks you which address to give us. We keep that address, your language, when the last mail went out and a secret for the link that stops them. Once a day at most, and only when there is something you haven't seen, Cloudflare sends you a mail that says how many new comments, likes and votes there are, not what they say or who wrote them. The mail has no tracking; it loads our logo from this site. The link at its end, the same button on the site, or deleting your account stops the mails and deletes the address right away. Cloudflare keeps a log of sent mails for a while.</p>
 ''' if ACCOUNTS_OPEN else ''
 ACCOUNTS_KO = '''
-        <p>계정은 도시, 좋아요, 투표, 댓글처럼 내 것을 온라인에 올릴 때만 필요합니다. Google 계정으로 로그인하지만 이름, 이메일, 사진은 받지 않으며, Google이 알려 주는 고유 번호와 직접 정한 닉네임, 만든 시각, 알림을 마지막으로 본 시각, 받은 뱃지(처음 도시를 공유한 사람, 사이트를 함께 만든 사람), 로그인한 브라우저마다 쿠키를 알아볼 수 없게 바꾼 값과 만료 시각만 저장합니다. 닉네임은 누구나 볼 수 있습니다. 로그인 유지용 쿠키는 최대 90일, 로그인하는 동안 쓰는 쿠키는 최대 10분 갑니다. 로그인했을 때만 새 알림을 확인하도록, 로그인했다는 표시를 브라우저 저장소에도 둡니다. 메뉴에서 계정을 삭제하면 공유한 도시, 좋아요, 투표, 댓글과 함께 바로 지워지고, 데이터베이스 백업에서는 최대 30일 안에 사라집니다. 남용을 막기 위해, 공유하거나 댓글을 쓴 뒤 하루 동안은 고유 번호와, 따로 둔 열쇠로 알아볼 수 없게 바꾼 인터넷 주소를 보관하며 이 사이 계정을 삭제해도 남습니다. 차단한 사람의 고유 번호는 차단이 풀릴 때까지 보관합니다.</p>
+        <p>계정은 도시, 좋아요, 투표, 댓글처럼 내 것을 온라인에 올릴 때만 필요합니다. Google 계정으로 로그인하지만 이름, 이메일, 사진은 받지 않으며, Google이 알려 주는 고유 번호와 직접 정한 닉네임, 만든 시각, 동의한 <a href="/terms#ko">이용약관</a>의 버전과 동의한 시각, 알림을 마지막으로 본 시각, 받은 뱃지(처음 도시를 공유한 사람, 사이트를 함께 만든 사람), 로그인한 브라우저마다 쿠키를 알아볼 수 없게 바꾼 값과 만료 시각만 저장합니다. 닉네임은 누구나 볼 수 있습니다. 로그인 유지용 쿠키는 최대 90일, 로그인하는 동안 쓰는 쿠키는 최대 10분 갑니다. 로그인했을 때만 새 알림을 확인하도록, 로그인했다는 표시를 브라우저 저장소에도 둡니다. 메뉴에서 계정을 삭제하면 공유한 도시, 좋아요, 투표, 댓글과 함께 바로 지워지고, 데이터베이스 백업에서는 최대 30일 안에 사라집니다. 남용을 막기 위해, 공유하거나 댓글을 쓴 뒤 하루 동안은 고유 번호와, 따로 둔 열쇠로 알아볼 수 없게 바꾼 인터넷 주소를 보관하며 이 사이 계정을 삭제해도 남습니다. 차단한 사람의 고유 번호는 차단이 풀릴 때까지 보관합니다.</p>
         <p>"공유"를 누르면 열려 있는 도시(도로, 건물, 노선, 지형, 그 안의 이름), 지금 보이는 지도 사진, 도시 이름, 선택했다면 세이브에서 읽은 정보(저장한 시각 포함)와 위에서 찍은 도시 사진이 Cloudflare 저장소에 올라가고 닉네임이 함께 표시됩니다. 건물 수와, 세이브를 함께 올렸다면 인구도 저장합니다. 공유한 도시는 공개됩니다. 누구나 열 수 있고, 시작 화면과 갤러리에 바로 도시 이름, 사진, 수치, 닉네임이 나옵니다. 내리려면 도시를 삭제하면 됩니다. 2026년 12월 26일 전에 공유한 도시는 주인이 시작 화면에 올리기 전까지 링크가 있는 사람만 볼 수 있습니다. 도시 페이지는 검색에 나오지 않게 해 두었으며, 공유된 도시와 갤러리 페이지에서는 Google 애널리틱스를 쓰지 않습니다. 도시를 삭제하면 링크가 바로 닫히고 파일은 몇 분 안에 지워집니다.</p>
         <p>신고 내용은 처리할 때까지만 보관하며 누가 보냈는지는 저장하지 않습니다. 신고 도배를 막기 위해, 알아볼 수 없게 바꾼 인터넷 주소에서 신고가 왔다는 것만 하루 동안 기억합니다. 여러 사람이 신고한 도시는 운영자가 확인할 때까지 갤러리에서 빠집니다. 몇 명인지 세기 위해, 알아볼 수 없게 바꾼 그 주소에서 이 도시를 신고했다는 것을 신고 내용과 따로, 충분히 모이거나 운영자가 확인할 때까지 보관합니다.</p>
         <p>댓글을 쓰면 그 도시를 열 수 있는 누구에게나 댓글과 그 안에 넣은 지도 위의 장소, 닉네임, 날짜가 보입니다. 좋아요는 개수만 보이지만, 한 사람이 한 번만 누르고 새 좋아요를 알려 줄 수 있도록 누구의 것인지와 누른 시각을 저장합니다. 도시를 공유한 사람이 댓글에 누른 좋아요는 그 사람 것으로 보입니다. 도시를 공유한 사람은 그 도시에서 투표를 열 수 있습니다. 투표는 선택지마다 몇 명인지만 보이며(공유한 사람에게는 바로, 다른 사람에게는 투표한 뒤에), 한 사람이 한 표씩 내고 바꿀 수 있도록 누가 무엇을 골랐는지 저장합니다. 투표는 도시나 투표, 계정이 삭제되면 함께 지워집니다. 좋아요는 언제든 취소하고 댓글은 언제든 지울 수 있으며, 도시를 공유한 사람과 운영자도 댓글을 지울 수 있습니다. 댓글을 지우면 답글도 함께 지워집니다. 내 도시에 달린 댓글과 좋아요, 내 댓글에 달린 답글과 좋아요는 사이트 안에서 알려 주며, 이메일은 직접 켠 사람에게만 보냅니다. 도시를 삭제하면 좋아요와 댓글도 함께 지워집니다.</p>
-        <p>메일 알림은 "메일 받기"를 눌러야 켜집니다. 그러면 Google이 어떤 주소를 알려 줄지 묻고, 저희는 그 주소와 언어, 마지막으로 보낸 시각, 메일을 끄는 링크에 쓰는 비밀 값만 저장합니다. 아직 보지 않은 새 소식이 있을 때만 하루에 한 번까지, 새 댓글과 좋아요, 투표가 몇 개인지만 적어 Cloudflare를 통해 보냅니다. 댓글 내용이나 누가 썼는지는 넣지 않습니다. 메일에 추적 장치는 없고, 로고 그림만 이 사이트에서 불러옵니다. 메일 끝의 링크나 사이트의 버튼으로 끄거나 계정을 삭제하면 주소가 바로 지워집니다. 보낸 메일의 기록은 Cloudflare에 한동안 남습니다.</p>''' if ACCOUNTS_OPEN else ''
+        <p>계정은 만 14세 이상만 만들 수 있습니다. 만 14세 미만의 정보는 알고서는 보관하지 않으며, 알려 주시면 계정을 삭제합니다.</p>
+        <p>메일 알림은 "메일 받기"를 누르거나 가입할 때 직접 선택해야 켜집니다. 선택하지 않아도 가입할 수 있습니다. 그러면 Google이 어떤 주소를 알려 줄지 묻고, 저희는 그 주소와 언어, 마지막으로 보낸 시각, 메일을 끄는 링크에 쓰는 비밀 값만 저장합니다. 아직 보지 않은 새 소식이 있을 때만 하루에 한 번까지, 새 댓글과 좋아요, 투표가 몇 개인지만 적어 Cloudflare를 통해 보냅니다. 댓글 내용이나 누가 썼는지는 넣지 않습니다. 메일에 추적 장치는 없고, 로고 그림만 이 사이트에서 불러옵니다. 메일 끝의 링크나 사이트의 버튼으로 끄거나 계정을 삭제하면 주소가 바로 지워집니다. 보낸 메일의 기록은 Cloudflare에 한동안 남습니다.</p>''' if ACCOUNTS_OPEN else ''
 url = SITE + '/privacy'
 title = 'Privacy: what Skyline Map collects'
 desc = 'What Skyline Map collects when you allow analytics cookies, what it never collects, and how to change your choice.'
@@ -262,14 +264,102 @@ page = head(title, desc, url, SITE + '/og-image.jpg', ld, 'website') + '''
       <p>You can change your mind at any time. Declining after accepting turns analytics off and deletes its cookies.</p>
       <p><button type="button" class="btn btn-primary" data-consent>Change cookie choice</button></p>
 
-      <h2 lang="ko">한국어 요약</h2>
+      <h2 id="contact">Questions</h2>
+      <p>Ask in <a href="https://github.com/hjun1052/skyline-map/issues" rel="noopener">an issue on GitHub</a>. Everyone can read it, so leave out anything private; your nickname is enough for us to find your account.</p>
+
+      <h2 lang="ko" id="ko">한국어 요약</h2>
       <div lang="ko" class="prose">
         <p>''' + ('지도 파일은 브라우저 안에서만 읽힙니다. 로그인한 뒤 "공유"를 눌렀을 때만 업로드됩니다.' if ACCOUNTS_OPEN else '지도 파일은 브라우저 안에서만 읽히며 어디에도 업로드되지 않습니다.') + '''</p>
         <p>"좋아요"를 누르면 Google 애널리틱스가 쿠키(<code>_ga</code>, <code>_ga_123XJYCYYP</code>, 최대 2년)를 사용해 방문 페이지와 머문 시간, 재방문 여부, 유입 경로(검색, 링크 등), 대략적인 지역(IP로 추정하며 IP는 저장하지 않음), 기기·브라우저·언어, 페이지 끝까지 스크롤, 외부 링크 클릭을 수집합니다. 지도를 연 뒤 앱 안에서 하는 일은 수집하지 않습니다.</p>
         <p>"아니요"를 누르면 애널리틱스를 불러오지 않으며 쿠키도 만들지 않습니다. 선택은 위 버튼이나 앱 메뉴의 "쿠키 설정"에서 언제든 바꿀 수 있습니다.</p>
         <p>사이트를 전송하는 Cloudflare는 위 선택과 관계없이 페이지 조회 수와 로딩 속도를 셉니다. 쿠키를 쓰지 않고 브라우저에 아무것도 저장하지 않으며, 저희는 페이지, 유입 사이트, 국가, 기기·브라우저·운영체제별 합계만 봅니다.</p>''' + ACCOUNTS_KO + '''
+        <p>궁금한 점은 <a href="https://github.com/hjun1052/skyline-map/issues" rel="noopener">GitHub 이슈</a>로 물어봐 주세요. 누구나 볼 수 있는 곳이니 개인정보는 적지 마세요. 닉네임만 알려 주셔도 계정을 찾을 수 있습니다.</p>
       </div>
     </div>
   </main>
 ''' + FOOT
 open(ROOT + 'privacy.html', 'w').write(page)
+
+# terms of use (/terms). When an important part changes, raise TERMS in worker/account-core.ts too: everybody is asked again
+url = SITE + '/terms'
+title = 'Terms of use of Skyline Map'
+desc = 'The rules for an account on Skyline Map: who can have one, what stays yours, what not to post, and what we may take down.'
+ld = {"@context": "https://schema.org", "@type": "WebPage", "url": url, "name": title, "description": desc, "inLanguage": ["en", "ko"], "publisher": PUBLISHER}
+page = head(title, desc, url, SITE + '/og-image.jpg', ld, 'website') + '''
+  <main id="main" class="container post">
+    <h1>Terms of use</h1>
+    <p class="lead">You agree to these when you make an account. Looking at maps and opening your own files needs no account. <a href="#ko" lang="ko" hreflang="ko">한국어</a></p>
+    <p class="meta">In force since <time datetime="2026-12-27">December 27, 2026</time></p>
+    <div class="prose">
+      <h2>What this is</h2>
+      <p>Skyline Map is a free, open source project that shows Cities: Skylines cities as maps. It isn't made or approved by Paradox Interactive or Colossal Order.</p>
+
+      <h2>Your account</h2>
+      <ul>
+        <li>You are at least 14 years old. Where the law of your country asks for a parent's permission at a higher age, you have it.</li>
+        <li>You sign in with Google and choose a nickname. Don't pretend to be somebody else. What is done with your account counts as done by you.</li>
+        <li>You can delete your account at any time, with everything you put here.</li>
+      </ul>
+
+      <h2>What you put here stays yours</h2>
+      <p>This is about your cities, comments, polls and nickname. You let us store them, show them to everyone who visits, and make what that needs, such as small pictures and packed files. We ask for nothing more, and it ends when you delete them; backups last up to 30 days longer. Only put here what you have the right to share.</p>
+
+      <h2>What not to do</h2>
+      <ul>
+        <li>Post what is against the law, hateful or sexual, or what threatens or harasses somebody.</li>
+        <li>Post somebody's private information, or something that belongs to somebody else without their permission.</li>
+        <li>Advertise, post the same thing again and again, or make likes, votes or figures up.</li>
+        <li>Attack the site, get around its limits, or upload files made to break it.</li>
+      </ul>
+
+      <h2>What we can do</h2>
+      <p>We can take down a city or a comment that breaks these rules, and block whoever posted it. Everyone can report one with the "Report" button. If you think we got it wrong, <a href="https://github.com/hjun1052/skyline-map/issues" rel="noopener">tell us on GitHub</a>, and we look again.</p>
+
+      <h2>No guarantee</h2>
+      <p>The site is free and comes as it is. It can be wrong, be down or lose something, and it can change or end one day, so keep your own save and map files. As far as the law allows, we aren't liable for damage from using it. This doesn't limit rights the law gives you, nor our liability for what we do on purpose or by gross negligence.</p>
+
+      <h2>Changes</h2>
+      <p>When these terms change, the date at the top changes. If an important part changes, we ask you to agree again before you post anything more.</p>
+
+      <p>What we keep about you is on the <a href="/privacy">privacy page</a>.</p>
+
+      <div lang="ko" id="ko">
+        <h2>이용약관</h2>
+        <p>계정을 만들 때 동의하는 규칙입니다. 지도를 구경하거나 내 파일을 여는 데는 계정이 필요 없습니다. 2026년 12월 27일부터 적용됩니다.</p>
+
+        <h2>이 사이트는</h2>
+        <p>Skyline Map은 시티즈: 스카이라인의 도시를 지도로 보여 주는 무료 오픈 소스 프로젝트입니다. Paradox Interactive나 Colossal Order가 만들거나 승인한 것이 아닙니다.</p>
+
+        <h2>계정</h2>
+        <ul>
+          <li>만 14세 이상이어야 합니다. 사는 나라의 법이 더 높은 나이까지 부모의 동의를 요구한다면 그 동의도 받아야 합니다.</li>
+          <li>Google로 로그인하고 닉네임을 정합니다. 다른 사람인 척하지 마세요. 내 계정으로 한 일은 내가 한 일로 봅니다.</li>
+          <li>계정은 언제든 삭제할 수 있고, 여기에 올린 것도 함께 지워집니다.</li>
+        </ul>
+
+        <h2>올린 것은 올린 사람의 것입니다</h2>
+        <p>도시, 댓글, 투표, 닉네임 이야기입니다. 저희가 이것을 저장하고, 방문하는 모든 사람에게 보여 주고, 그러는 데 필요한 작은 사진이나 압축 파일을 만들 수 있게 허락해 주시는 것입니다. 그 이상은 요구하지 않으며, 삭제하면 허락도 끝납니다. 백업은 최대 30일 더 남습니다. 공유할 권리가 있는 것만 올려 주세요.</p>
+
+        <h2>하지 말아야 할 것</h2>
+        <ul>
+          <li>법을 어기는 것, 혐오나 성적인 것, 남을 위협하거나 괴롭히는 것을 올리기</li>
+          <li>남의 개인정보나, 허락받지 않은 남의 것을 올리기</li>
+          <li>광고하거나 같은 것을 거듭 올리기, 좋아요나 투표, 수치를 꾸며 내기</li>
+          <li>사이트를 공격하거나 제한을 피해 가기, 사이트를 망가뜨리려고 만든 파일을 올리기</li>
+        </ul>
+
+        <h2>저희가 할 수 있는 것</h2>
+        <p>규칙을 어긴 도시나 댓글을 내리고, 올린 사람을 차단할 수 있습니다. "신고" 버튼으로 누구나 신고할 수 있습니다. 잘못된 조치라고 생각하면 <a href="https://github.com/hjun1052/skyline-map/issues" rel="noopener">GitHub으로 알려 주세요</a>. 다시 보겠습니다.</p>
+
+        <h2>보장하지 않는 것</h2>
+        <p>무료 사이트이며 있는 그대로 제공합니다. 틀리거나 멈추거나 무언가를 잃어버릴 수 있고, 언젠가 바뀌거나 끝날 수 있으니 세이브와 지도 파일은 따로 보관해 주세요. 법이 허용하는 범위에서, 사이트를 쓰다가 생긴 손해는 책임지지 않습니다. 법이 보장하는 권리와, 저희의 고의나 중대한 과실에 대한 책임은 그대로입니다.</p>
+
+        <h2>약관이 바뀌면</h2>
+        <p>위의 날짜를 바꿉니다. 중요한 내용이 바뀌면, 새로 무언가를 올리기 전에 다시 동의를 받습니다.</p>
+
+        <p>어떤 정보를 보관하는지는 <a href="/privacy">개인정보 안내</a>에 있습니다.</p>
+      </div>
+    </div>
+  </main>
+''' + FOOT
+open(ROOT + 'terms.html', 'w').write(page)
