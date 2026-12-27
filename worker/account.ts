@@ -348,6 +348,7 @@ async function answer(req: Request, env: AccountEnv, url: URL): Promise<Response
   if (path === 'push') {
     if (Number(req.headers.get('Content-Length') ?? Infinity) > 2048) return fail(400, 'invalid');
     const b = (await req.json().catch(() => null)) as { endpoint?: unknown; lang?: unknown } | null, to = endpoint(b?.endpoint);
+    if (typeof b?.endpoint === 'string' && !to) console.warn('push: unknown service', URL.parse(b.endpoint)?.hostname.slice(0, 100)); // only whose it is, not the address
     if (!b || (b.endpoint !== undefined && !(to && isLang(b.lang)))) return fail(400, 'invalid');
     await store.push(key, to, isLang(b.lang) ? b.lang : 'en');
   }

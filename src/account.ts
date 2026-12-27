@@ -76,7 +76,7 @@ export function newsLines(at: Element | null, me: Me, changed: (me: Me) => void 
       const now = await ringHere(push!.key);
       if (now) return again(now);
       say(Notification.permission === 'denied' ? t('Blocked for this site in your browser\'s settings.') : t('Your browser didn\'t allow it.'));
-    } catch (e) { say(e instanceof Response ? lost() : t('This browser can\'t get notifications.')); }
+    } catch (e) { say(e instanceof Response && e.status !== 400 ? lost() : t('This browser can\'t get notifications.')); }
     b.disabled = Notification.permission === 'denied';
   });
 }

@@ -141,7 +141,7 @@ console.log('mail');
 
 console.log('notifications from the browser');
 {
-  for (const [url, good] of [['https://fcm.googleapis.com/fcm/send/abc:123', true], ['https://updates.push.services.mozilla.com/wpush/v2/x', true], ['https://web.push.apple.com/Q', true], ['https://wns2-by3p.notify.windows.com/w/?token=a', true],
+  for (const [url, good] of [['https://fcm.googleapis.com/fcm/send/abc:123', true], ['https://jmt17.google.com/fcm/send/abc:123', true], ['https://www.google.com/fcm/send/abc:123', false], ['https://updates.push.services.mozilla.com/wpush/v2/x', true], ['https://web.push.apple.com/Q', true], ['https://wns2-by3p.notify.windows.com/w/?token=a', true],
     ['http://fcm.googleapis.com/x', false], ['https://fcm.googleapis.com.evil.example/x', false], ['https://evil.example/fcm.googleapis.com', false], ['https://fcm.googleapis.com:8443/x', false], ['https://a@fcm.googleapis.com/x', false], ['https://xpush.apple.com/x', false], ['https://127.0.0.1/', false], ['https://web.push.apple.com/' + 'x'.repeat(1000), false], [5, false]] as const) ok((endpoint(url) !== null) === good, `${good ? 'a' : 'no'} browser's address: ${String(url).slice(0, 50)}`);
   const ec = { name: 'ECDSA', namedCurve: 'P-256' }, made = await crypto.subtle.generateKey(ec, true, ['sign', 'verify']), key = keyOf(JSON.stringify(await crypto.subtle.exportKey('jwk', made.privateKey)))!;
   const un = (x: string) => Buffer.from(x, 'base64url'), at = Date.now(), [, h, p, sig, k] = /^vapid t=([\w-]+)\.([\w-]+)\.([\w-]+), k=([\w-]+)$/.exec(await statement(key, 'https://web.push.apple.com/abc', at))!, says = JSON.parse(String(un(p)));

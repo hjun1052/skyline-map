@@ -12,8 +12,8 @@ export const PUSH = {
   /** so long the service keeps one for a browser that isn't running, in seconds */
   ttl: 86_400,
 };
-/** where browsers let themselves be reached: Chrome, Edge (also WNS), Firefox, Safari. The address comes from the page, and we must not be made to write anywhere else */
-const HOST = /^(fcm\.googleapis\.com|[a-z0-9-]+\.notify\.windows\.com|([a-z0-9-]+\.)?push\.services\.mozilla\.com|([a-z0-9-]+\.)?push\.apple\.com)$/;
+/** where browsers let themselves be reached: Chrome, every other Chromium that isn't Google's stable Chrome (jmt17), Edge (also WNS), Firefox, Safari. The address comes from the page, and we must not be made to write anywhere else */
+const HOST = /^(fcm\.googleapis\.com|jmt17\.google\.com|[a-z0-9-]+\.notify\.windows\.com|([a-z0-9-]+\.)?push\.services\.mozilla\.com|([a-z0-9-]+\.)?push\.apple\.com)$/;
 export function endpoint(raw: unknown): string | null {
   if (typeof raw !== 'string' || raw.length > 1000) return null;
   try { const u = new URL(raw); return u.protocol === 'https:' && !u.port && !u.username && !u.password && HOST.test(u.hostname) ? u.href : null; } catch { return null; }
