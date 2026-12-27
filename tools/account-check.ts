@@ -267,11 +267,12 @@ try {
       ok((await push(mia, { endpoint: 'https://evil.example/', lang: 'ko' })).status === 400 && (await push(mia, { endpoint: E('m') })).status === 400 && (await push(mia, { endpoint: E('m'), lang: 'ko' }, 'https://evil.example')).status === 403 && (await push('', { endpoint: E('m'), lang: 'ko' })).status === 401 && count() === 0, 'only our own page, signed in, with a browser\'s address');
       ok((await (await push(mia, { endpoint: E('m'), lang: 'ko' })).json()).push.on === 'ko' && (await get(ned, 'me')).push.on === null, 'on, in this browser');
       run('INSERT INTO city (id, account, name, rev, size, picture, created, updated, listed) VALUES (?, ?, ?, ?, 1, 0, ?, ?, 1)', city, id('Mia'), 'Newtown', 'r', t0, t0);
-      const say = async (c: string, text: string, to: number | null = null) => { rung = []; ok(await bells.say(await key(c), city, text, undefined, false, 'x', to) === 'ok', text); await busy; return rung.join(); };
+      const later = () => new Promise((r) => setTimeout(r, 3)); // two things in the same millisecond have no order
+      const say = async (c: string, text: string, to: number | null = null) => { await later(); rung = []; ok(await bells.say(await key(c), city, text, undefined, false, 'x', to) === 'ok', text); await busy; return rung.join(); };
       ok(await say(ned, 'hello') === 'm', 'rung for a comment'); ok(await say(ned, 'again') === '', 'not twice in a short time'); ok(await say(mia, 'mine') === '', 'nor for one\'s own');
       const n = await get(mia, 'note'); ok(n.title === 'Ned님이 Newtown에 댓글을 남겼어요' && n.body === 'again\n외 1개' && n.url === '/?news' && (await on(base + '/account/note', {})).status === 401, 'the browser asks what it is about');
       await push(ned, { endpoint: E('n'), lang: 'en' }); const first = own.prepare("SELECT id FROM comment WHERE text = 'hello'").get()!.id as number; ok(await say(mia, 'thanks', first) === 'n', 'an answer rings for whoever asked');
-      const daily = async () => { rung = []; const n = await bells.ringAll(); return `${n} ${rung.sort().join()}`; };
+      const daily = async () => { await later(); rung = []; const n = await bells.ringAll(); return `${n} ${rung.sort().join()}`; };
       ok(await daily() === '1 m' && await daily() === '0 ', 'the daily run rings for the comment that came too soon after another, and for nothing twice');
       const ago = (ms: number) => { run('UPDATE account SET told = told - ?, daily = daily - ?, seen = 0', ms, ms); run('UPDATE comment SET at = at - 5000'); };
       ago(5000); run('INSERT INTO liked (city, account, at) VALUES (?, ?, ?)', city, id('Ned'), Date.now() - 1000); ok(await daily() === '1 m' && await daily() === '0 ', 'but of a like, once');
