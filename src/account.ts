@@ -121,10 +121,12 @@ export function openAccount(changed: (me: Me) => void, closed?: () => void) {
     e.preventDefault();
     const joins = !!dlg.querySelector('.join');
     // the window for Google's question is opened while the press still counts as one, or browsers would block it; "Get mails" then uses it
-    const mail = dlg.querySelector<HTMLInputElement>('#ac-mail')?.checked ? window.open('', 'account', 'popup,width=480,height=680') : null;
+    // (blocked all the same, that button goes to Google in this tab)
+    const mails = !!dlg.querySelector<HTMLInputElement>('#ac-mail')?.checked, mail = mails ? window.open('', 'account', 'popup,width=480,height=680') : null;
     void send('name', { name: dlg.querySelector<HTMLInputElement>('#acName')!.value, ...(joins && { agrees: true }) }).then((ok) => {
       if (ok) say(t('Saved'));
-      if (mail) ok ? dlg.querySelector<HTMLButtonElement>('[data-mail] button')?.click() : mail.close();
+      if (!ok) mail?.close();
+      else if (mails) dlg.querySelector<HTMLButtonElement>('[data-mail] button')?.click();
     });
   });
   dlg.showModal();
