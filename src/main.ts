@@ -713,11 +713,13 @@ for (const b of [...mine('news'), $('newsStart')]) b.onclick = () => {
   const at = b.closest('.start-menu')?.previousElementSibling as HTMLElement ?? b;
   void shareUi().then((m) => m.openNews(at, {
     apart: !GUARDED && !!state.city, seen: () => { if (me?.signedIn) accountLabel({ ...me, news: 0 }); },
-    open: (id, comment) => {
+    open: (id, comment, updated = 0) => {
       if (!GUARDED) return false;
       const at = `/c/${id}${comment ? `?comment=${comment}` : ''}`;
-      if (shared && id === shared.city.id && !target) { closeStart(); history.replaceState(null, '', at + location.hash); cities?.about(shared.city, false, 'half'); talks?.again(); }
-      else { closeCity(); history.pushState(null, '', at); void openShared(id); }
+      const here = !!shared && id === shared.city.id && !target;
+      // the city that is open, unless its map is newer than what is shown
+      if (shared && here && updated <= shared.city.updated) { closeStart(); history.replaceState(null, '', at + location.hash); cities?.about(shared.city, false, 'half'); talks?.again(); }
+      else { closeCity(); history[here ? 'replaceState' : 'pushState'](null, '', at); void openShared(id); }
       return true;
     },
   }));

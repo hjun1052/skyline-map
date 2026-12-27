@@ -250,7 +250,7 @@ const BARS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10h3v10H5z
 /** when it was closed by pressing what it hangs from: that press must not open it again */
 let shutBy: HTMLElement | null = null, shutAt = 0;
 /** what others did with one's cities and comments, under `at`. `open`: shows the comment in this page, or false when its link has to be followed; `apart`: in a new tab */
-export async function openNews(at: HTMLElement, d: { open: (city: string, comment?: number) => boolean; apart: boolean; seen: () => void }) {
+export async function openNews(at: HTMLElement, d: { /** `updated`: it is about a map from then */ open: (city: string, comment?: number, updated?: number) => boolean; apart: boolean; seen: () => void }) {
   if (shutBy === at && performance.now() - shutAt < 400) return;
   const box = document.createElement('div'), r = at.getBoundingClientRect(), wide = document.documentElement.clientWidth, w = Math.min(380, wide - 16);
   box.className = 'card news-pop'; box.popover = 'auto'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-labelledby', 'newsTitle'); box.tabIndex = -1;
@@ -269,7 +269,7 @@ export async function openNews(at: HTMLElement, d: { open: (city: string, commen
   let news: News[] = [];
   box.addEventListener('click', (e) => {
     const a = (e.target as HTMLElement).closest('a'), x = a && news[+a.dataset.i!];
-    if (x && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && d.open(x.city, x.comment)) { e.preventDefault(); close(); }
+    if (x && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && d.open(x.city, x.comment, x.kind === 'updated' ? x.at : undefined)) { e.preventDefault(); close(); }
   });
   try { ({ news } = await ask<{ news: News[] }>('news', {})); } catch (e) { show(`<p>${esc(why(e))}</p>`); return; }
   d.seen();
