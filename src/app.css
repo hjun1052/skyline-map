@@ -516,13 +516,13 @@ button.t-opt { cursor: pointer; } button.t-opt:hover, .t-opt[aria-pressed='true'
 .g-list li { position: relative; display: grid; grid-template-columns: 112px 1fr; column-gap: 14px; padding: 8px 22px; }
 .g-list li:hover, .g-list li:has([aria-current]) { background: var(--hover); }
 .g-list a { display: contents; color: inherit; text-decoration: none; }
-.g-list a::after { content: ''; position: absolute; inset: 0; } /* the whole row */
-.g-list a:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 8px; }
+/* the whole row; on the name, as the link has no box of its own, and the wheel over it would scroll nothing */
+.g-list a b::after { content: ''; position: absolute; inset: 0; }
+.g-list a:focus-visible b::after { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 8px; }
 .g-list :is(b, p) { grid-column: 2; }
 .g-list .shared-shot { grid-row: 1 / span 3; align-self: center; border-radius: 8px; }
 .g-list .tile-letter { font-size: 26px; }
 .g-list a.g-by { display: inline; position: relative; z-index: 1; }
-.g-list a.g-by::after { content: none; }
 .g-list a.g-by:focus-visible { outline: 2px solid var(--accent); border-radius: 4px; }
 .g-list b { font-size: 14.5px; font-weight: 600; overflow-wrap: anywhere; align-self: end; }
 .g-list p { margin: 2px 0 0; font-size: 12.5px; color: var(--muted); display: flex; flex-wrap: wrap; align-items: center; align-content: start; gap: 0 10px; overflow-wrap: anywhere; }
