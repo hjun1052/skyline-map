@@ -1,6 +1,6 @@
 // Likes, a poll and comments under a shared city, in the panel beside its map (gallery.ts). The server is worker/city.ts (/city/talk).
 // Anyone reads them; liking and writing need an account. Loaded only in a build with VITE_ACCOUNTS=1.
-import { locale, t, tn } from './i18n';
+import { ago, locale, t, tn } from './i18n';
 import { face, HEART } from './gallery';
 import { byHand, cutPlaces, MARK, placesIn } from './places';
 import { draftHtml, letterOf, newDraft, PIN, pollHtml, type Draft, type Poll } from './poll';
@@ -124,12 +124,14 @@ export function talk(d: TalkDeps) {
     return ask(t('“{name}” isn\'t a place on this map. Press “Add a place” to show where it is, or “Post” again to post it without a pin.', { name: unplaced }));
   };
 
-  const item = (c: Comment, hidden = false): string => `<li${hidden ? ' hidden' : ''} data-comment="${c.id}"><p class="t-by">${face(c.by)}<b>${esc(c.by)}</b>${c.host && !now!.notes?.includes(c) ? `<span class="t-host">${esc(t('Mayor'))}</span>` : ''}${c.staff ? `<span class="t-host">${esc(t('Site admin'))}</span>` : ''}<time datetime="${new Date(c.at).toISOString()}" title="${esc(new Date(c.at).toLocaleString(locale()))}">${esc(new Date(c.at).toLocaleDateString(locale(), { dateStyle: 'medium' }))}</time></p>
+  const item = (c: Comment, hidden = false): string => `<li${hidden ? ' hidden' : ''} data-comment="${c.id}"><p class="t-by">${face(c.by)}<b>${esc(c.by)}</b>${c.host && !now!.notes?.includes(c) ? `<span class="t-host">${esc(t('Mayor'))}</span>` : ''}${c.staff ? `<span class="t-host">${esc(t('Site admin'))}</span>` : ''}<time datetime="${new Date(c.at).toISOString()}" title="${esc(new Date(c.at).toLocaleString(locale()))}">${esc(ago(c.at))}</time></p>
     <p class="t-text">${textOf(c, pinAt)}</p><p class="t-do"><button type="button" class="t-heart" data-t="like" aria-pressed="${!!c.liked}" aria-label="${esc(t('Like'))}${c.likes ? ` ${n(c.likes)}` : ''}">${HEART}<span>${c.likes ? n(c.likes) : ''}</span></button>${c.loved ? `<span class="t-loved" title="${esc(t('The mayor likes this'))}">${HEART}${esc(t('Mayor'))}</span>` : ''}${now!.on && !now!.notes?.includes(c) ? `<button type="button" class="recent-models" data-t="reply">${esc(t('Reply'))}</button>` : ''}${c.mine || now!.host ? `<button type="button" class="recent-models" data-t="delete">${esc(t('Delete'))}</button>` : ''}${c.mine ? '' : `<button type="button" class="recent-models" data-t="report">${esc(t('Report'))}</button>`}</p>${answers(c)}</li>`;
   const answers = (c: Comment) => {
     const r = c.replies ?? [], more = open.has(c.id) ? 0 : Math.max(0, r.length - SHOWN);
     return r.length ? `<ol>${r.map((x, i) => item(x, i >= r.length - more)).join('')}</ol>${more ? `<button type="button" class="recent-models t-open" data-t="open">${esc(tn(more, 'Show {n} more reply', 'Show {n} more replies'))}</button>` : ''}` : '';
   };
+  /** what goes with the field is there once somebody writes */
+  const unfold = (on = true) => { el.querySelector('.t-write form')?.classList.toggle('on', on); d.resized(); };
   /** the form at the top, or under the comment that is being answered. The list is drawn anew each time, the form is not */
   const home = (list?: () => void) => {
     const slot = $('.t-write'), line = $('.t-to'), box = slot.querySelector('textarea'), had = !!box && document.activeElement === box, [a, b] = [box?.selectionStart ?? 0, box?.selectionEnd ?? 0];
@@ -154,15 +156,18 @@ export function talk(d: TalkDeps) {
     ticked = false; draw(); say('');
     if (box) { box.focus({ preventScroll: true }); box.setSelectionRange(text.length, text.length); $('.t-write').scrollIntoView({ block: 'nearest' }); }
   };
-  /** the poll, or the form for one, or for whoever shared the city the button that opens it. Drawn anew only when it is another one */
+  /** whoever shared the city can ask something: one poll at a time */
+  const menu = () => { const b = el.querySelector<HTMLElement>('.g-more [data-t=poll]'); if (b) b.hidden = !now?.owner || !now.me?.name || !!now.poll || !!draft; };
+  /** the poll, or the form for one. Drawn anew only when it is another one */
   let drawn = '';
   const drawPoll = (focus = '') => {
     if (!now) return;
     if (!now.owner || now.poll) draft = null;
-    const html = draft ? draftHtml(draft, spot) : now.poll ? pollHtml(now.poll, !!now.owner, now.host) : now.owner && now.me?.name ? `<button type="button" class="pill" data-t="poll">${esc(t('Make a poll'))}</button>` : '';
+    const html = draft ? draftHtml(draft, spot) : now.poll ? pollHtml(now.poll, !!now.owner, now.host) : '';
+    menu();
     const key = draft && !focus ? 'draft' : html;
     if (key !== drawn) { drawn = draft ? 'draft' : html; $('.t-poll').innerHTML = html; }
-    if (focus) el.querySelector<HTMLElement>(`.t-poll ${focus}`)?.focus({ preventScroll: true });
+    if (focus) (el.querySelector<HTMLElement>(`.t-poll ${focus}`) ?? el.querySelector<HTMLElement>(focus))?.focus({ preventScroll: true });
     showPins(); d.resized();
   };
   /** everything but what is being written: that field stays as it is */
@@ -188,6 +193,7 @@ export function talk(d: TalkDeps) {
       if (!now.owner) ticked = false;
       note.hidden = !now.owner || !!to; if (!box.disabled) box.checked = ticked;
       const field = slot.querySelector('textarea')!; if (field.value !== text) field.value = text;
+      if (text) unfold();
     }
     home(() => { $('.t-list').innerHTML = now!.comments.map((c) => item(c)).join(''); });
     $('.t-notes').hidden = !now.notes?.length; $('.t-notes ol').innerHTML = (now.notes ?? []).map((c) => item(c)).join('');
@@ -252,14 +258,14 @@ export function talk(d: TalkDeps) {
       const option = +(b.dataset.o ?? -1);
       if (b.dataset.t === 'again') void load();
       else if (b.dataset.t === 'poll') { draft = newDraft(); drawPoll('[data-q]'); }
-      else if (b.dataset.t === 'unwrite') { point(false); draft = null; tell(''); drawPoll('[data-t=poll]'); }
+      else if (b.dataset.t === 'unwrite') { point(false); draft = null; tell(''); drawPoll('.g-more summary'); }
       else if (b.dataset.t === 'option' && draft) { draft.options.push({ text: '' }); drawPoll(`input[data-o="${draft.options.length - 1}"]`); }
       // pressed again: no place after all
       else if (b.dataset.t === 'spot' && draft) { const o = draft.options[option], on = !o.place && spot !== option; delete o.place; point(on, on ? option : null); drawPoll(`[data-t=spot][data-o="${option}"]`); }
       else if (b.dataset.t === 'see') { const o = now!.poll!.options[option]; d.go({ name: o.text, x: o.x!, z: o.z! }, letterOf(option)); }
       else if (b.dataset.t === 'vote') { const poll = now!.poll!.id; if (!now!.me?.name) d.signIn(); else if (option !== now!.poll!.mine) void onPoll(async (id) => (await ask<{ poll: Poll }>('vote', { id, poll, option })).poll, () => `[data-t=vote][data-o="${option}"]`); }
       else if (b.dataset.t === 'unpoll' && !b.dataset.sure) { b.dataset.sure = '1'; b.textContent = t('Really delete?'); }
-      else if (b.dataset.t === 'unpoll') void onPoll(async (id) => { await ask('unpoll', { id }); return undefined; }, () => '[data-t=poll]');
+      else if (b.dataset.t === 'unpoll') void onPoll(async (id) => { await ask('unpoll', { id }); return undefined; }, () => '.g-more summary');
       else if (b.dataset.t === 'account' || (b.dataset.t === 'like' && !now?.me?.name)) d.signIn();
       else if (b.dataset.t === 'like' && c) void during(async (_, here) => {
         const was = { likes: c.likes ?? 0, liked: !!c.liked, loved: c.loved }, on = !was.liked, focus = () => el.querySelector<HTMLElement>(`[data-comment="${c.id}"] > .t-do > .t-heart`)?.focus({ preventScroll: true });
@@ -311,6 +317,7 @@ export function talk(d: TalkDeps) {
           await ask('say', { id, text: sent, places: written(), note, ...(at && { to: at.id }) });
           // a form drawn anew meanwhile can be written in: what isn't what was sent stays
           if (city?.id === id && text === sent) { text = ''; ticked = false; picked = []; warned = unplaced = ''; to = null; }
+          if (!text && here()) unfold(false);
           if (here()) draw(); else if (city?.id === id && now) draw(); // the language was changed meanwhile
           // of an answer only its own comment is read anew, so that everything stays where it is
           const r = await ask<Talk>(at ? `talk/${id}/${at.under + 1}` : `talk/${id}`).catch(() => null);
@@ -324,8 +331,9 @@ export function talk(d: TalkDeps) {
       const field = e.target as HTMLInputElement | HTMLTextAreaElement;
       if (field.closest('.t-poll')) { if (field.dataset.o) draft!.options[+field.dataset.o].text = field.value; else draft!.question = field.value; return; }
       if (field.type === 'checkbox') { ticked = (field as HTMLInputElement).checked; return; }
-      text = field.value; if (picked.length) showPins();
+      text = field.value; unfold(); if (picked.length) showPins();
     });
+    el.addEventListener('focusin', (e) => { if ((e.target as HTMLElement).matches('.t-write textarea')) unfold(); });
     el.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing && (e.target as HTMLElement).matches('textarea')) { e.preventDefault(); $<HTMLFormElement>('.t-write form').requestSubmit(); }
     });
@@ -339,7 +347,7 @@ export function talk(d: TalkDeps) {
       if (!same) { make(); void load(); }
       // the panel's own buttons go into one row with "Like"; until this is loaded they stand alone
       const acts = host.querySelector(':scope > .p-actions');
-      if (acts) { $('.t-more').replaceChildren(...acts.children); acts.remove(); }
+      if (acts) { $('.t-more').replaceChildren(...acts.children); acts.remove(); menu(); }
       host.append(el); if (same) showPins(); d.resized();
     },
     /** reads them anew: somebody signed in or out, has another nickname, or deleted something elsewhere */

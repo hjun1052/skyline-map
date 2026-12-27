@@ -1,8 +1,9 @@
 // Sharing a city by a link: the dialog that uploads the open city, the list of one's own cities, and reading a link's city.
 // The server is worker/city.ts, the file src/skycity.ts. Loaded only when used, and only in a build with VITE_ACCOUNTS=1.
 // Nothing is sent before "Share" is pressed.
-import { locale, t, tn } from './i18n';
-import { mailLine, openAccount, whoAmI, type Me } from './account';
+import { ago, locale, t, tn } from './i18n';
+import { frame, mailLine, openAccount, whoAmI, type Me } from './account';
+import { face, HEART, shot } from './gallery';
 import { unpackCity, type FromAbove } from './skycity';
 import type { Comment } from './talk';
 
@@ -61,7 +62,7 @@ function dialog(title: string) {
   document.body.appendChild(dlg);
   dlg.addEventListener('close', () => dlg.remove());
   dlg.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('[data-ac=close]')) dlg.close(); });
-  const show = (head: string, body: string, actions = '') => { dlg.innerHTML = `<h2 id="shTitle">${esc(head)}</h2>${body}<p class="sp-status" role="status"></p><div class="sp-actions">${actions}<button type="button" class="pill" data-ac="close">${esc(t('Close'))}</button></div>`; };
+  const show = (head: string, body: string, actions = '', quiet = '') => { dlg.innerHTML = frame('shTitle', head, body, actions, quiet); };
   const say = (text: string) => { const s = dlg.querySelector('.sp-status'); if (s) s.textContent = text; };
   /** one request at a time; closing is always possible */
   const during = async (f: () => Promise<void>) => {
@@ -165,7 +166,7 @@ export async function openMine(closed: () => void, at?: string) {
   const day = (ms: number) => new Date(ms).toLocaleDateString(locale(), { dateStyle: 'medium' });
   const list = async () => {
     const m = await ask<{ cities: SharedCity[]; reports?: Report[]; reported?: number; comments?: CommentReport[]; reportedComments?: number }>('mine'); ({ cities } = m); open = null;
-    show(t('Your cities'), (cities.length ? `<ul class="share-list">${cities.map((c) => `<li><button type="button" data-city="${esc(c.id)}"><b>${esc(c.name)}</b><span>${esc([day(c.updated), `${(c.size / 1e6).toFixed(1)} MB`, ...(c.likes ? [t('Likes: {n}', { n: c.likes })] : []), ...(c.comments ? [t('Comments: {n}', { n: c.comments })] : [])].join(' · '))}</span></button></li>`).join('')}</ul>` : `<p>${esc(t('You haven\'t shared a city yet. Open one and press Share above the map.'))}</p>`)
+    show(t('Your cities'), (cities.length ? `<ul class="share-list">${cities.map((c) => `<li><button type="button" data-city="${esc(c.id)}">${shot(c)}<b>${esc(c.name)}</b><span>${esc([day(c.updated), ...(c.likes ? [t('Likes: {n}', { n: c.likes })] : []), ...(c.comments ? [t('Comments: {n}', { n: c.comments })] : [])].join(' · '))}</span></button></li>`).join('')}</ul>` : `<p>${esc(t('You haven\'t shared a city yet. Open one and press Share above the map.'))}</p>`)
       + (m.reports?.length ? `<h3>${esc(t('Reports'))} (${m.reported})</h3><ul class="share-list">${m.reports.map((r) => `<li class="share-report"><a href="${esc(linkOf(r.city))}" target="_blank" rel="noopener">${esc(r.name)}</a> (${esc(r.by)}, ${esc(day(r.at))}, ${r.n})${r.doubted ? `<p><b>${esc(t('Hidden from the gallery. "Dismiss" puts it back.'))}</b></p>` : ''}<p>${esc(r.reasons)}</p><button type="button" class="pill" data-decline="${esc(r.city)}">${esc(t('Keep out of the gallery'))}</button> <button type="button" class="pill danger" data-down="${esc(r.city)}">${esc(t('Take down'))}</button> <button type="button" class="pill danger" data-block="${esc(r.city)}" data-by="${esc(r.by)}">${esc(t('Block'))}</button> <button type="button" class="pill" data-fine="${esc(r.city)}">${esc(t('Dismiss'))}</button></li>`).join('')}</ul>` : '')
       + (m.comments?.length ? `<h3>${esc(t('Reported comments'))} (${m.reportedComments})</h3><ul class="share-list">${m.comments.map((r) => `<li class="share-report"><b>${esc(r.by)}</b> (<a href="${esc(linkOf(r.city))}" target="_blank" rel="noopener">${esc(r.name)}</a>, ${esc(day(r.at))}, ${r.n})<blockquote>${esc(r.text)}</blockquote><p>${esc(r.reasons)}</p><button type="button" class="pill danger" data-down="c:${r.comment}">${esc(t('Delete'))}</button> <button type="button" class="pill danger" data-block="c:${r.comment}" data-by="${esc(r.by)}">${esc(t('Block'))}</button> <button type="button" class="pill" data-fine="c:${r.comment}">${esc(t('Dismiss'))}</button></li>`).join('')}</ul>` : ''));
   };
@@ -173,7 +174,7 @@ export async function openMine(closed: () => void, at?: string) {
     open = c;
     show(c.name, `<form><label for="shName">${esc(t('Name'))}</label><input id="shName" required maxlength="60" autocomplete="off" value="${esc(c.name)}"><button class="pill primary">${esc(t('Save'))}</button></form>${linkField(c.id)}
         ${listButton(c)}
-        <label class="share-check"><input type="checkbox" id="shTalk"${c.talk ? ' checked' : ''}> ${esc(t('People can comment on it'))}</label>`, `<button type="button" class="pill danger" data-ac="ask">${esc(t('Delete'))}</button><button type="button" class="pill" data-ac="back">${esc(t('Back'))}</button>`);
+        <label class="share-check"><input type="checkbox" id="shTalk"${c.talk ? ' checked' : ''}> ${esc(t('People can comment on it'))}</label>`, '', `<button type="button" data-ac="back">${esc(t('Back'))}</button><button type="button" data-ac="ask">${esc(t('Delete'))}</button>`);
     say(whoSees(c));
   };
   /** a city's id, or `c:` and a comment's number */
@@ -205,24 +206,34 @@ export async function openMine(closed: () => void, at?: string) {
   await during(async () => { await list(); const c = cities.find((x) => x.id === at); if (c) one(c); });
 }
 
-/** what others did with one's cities and comments. `open`: shows the comment in this page, or false when its link has to be followed; `apart`: in a new tab */
-export async function openNews(d: { open: (city: string, comment?: number) => boolean; apart: boolean; seen: () => void }) {
-  const { dlg, show, during } = dialog(t('Notifications'));
+const BARS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10h3v10H5zm5.500-6h3v16h-3zM16 13h3v7h-3z"/></svg>';
+/** when it was closed by pressing what it hangs from: that press must not open it again */
+let shutBy: HTMLElement | null = null, shutAt = 0;
+/** what others did with one's cities and comments, under `at`. `open`: shows the comment in this page, or false when its link has to be followed; `apart`: in a new tab */
+export async function openNews(at: HTMLElement, d: { open: (city: string, comment?: number) => boolean; apart: boolean; seen: () => void }) {
+  if (shutBy === at && performance.now() - shutAt < 400) return;
+  const box = document.createElement('div'), r = at.getBoundingClientRect(), wide = document.documentElement.clientWidth, w = Math.min(380, wide - 16);
+  box.className = 'card news-pop'; box.popover = 'auto'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-labelledby', 'newsTitle'); box.tabIndex = -1;
+  Object.assign(box.style, { width: `${w}px`, top: `${r.bottom + 8}px`, left: `${Math.max(8, Math.min(r.right, wide - 8) - w)}px`, maxHeight: `min(560px, calc(100dvh - ${Math.round(r.bottom) + 20}px))` });
+  const show = (body: string) => { box.innerHTML = `<h2 id="newsTitle">${esc(t('Notifications'))}</h2>${body}<div data-mail></div>`; };
+  // a browser without popovers shows it all the same; there only choosing one closes it
+  const close = () => { if (box.hidePopover) box.hidePopover(); box.remove(); };
+  box.addEventListener('beforetoggle', (e) => { if ((e as ToggleEvent).newState === 'closed') { shutBy = at; shutAt = performance.now(); at.setAttribute('aria-expanded', 'false'); setTimeout(() => box.remove()); } });
+  show(`<p>${esc(t('Loading…'))}</p>`); document.body.append(box); box.showPopover?.(); box.focus(); at.setAttribute('aria-expanded', 'true');
   const says = (x: News) => x.kind === 'comment' ? t('{name} commented on {city}', { name: x.by!, city: x.name }) : x.kind === 'reply' ? t('{name} replied to you in {city}', { name: x.by!, city: x.name })
     : x.kind === 'voted' ? tn(x.n!, '{n} person voted in your poll in {city}', '{n} people voted in your poll in {city}', { city: x.name })
     : x.kind === 'loved' ? t('The mayor of {city} likes your comment', { city: x.name })
     : x.kind === 'liked' ? tn(x.n!, '{n} person likes your comment in {city}', '{n} people like your comment in {city}', { city: x.name }) : tn(x.n!, '{n} person likes {city}', '{n} people like {city}', { city: x.name });
   let news: News[] = [];
-  dlg.addEventListener('click', (e) => {
+  box.addEventListener('click', (e) => {
     const a = (e.target as HTMLElement).closest('a'), x = a && news[+a.dataset.i!];
-    if (x && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && d.open(x.city, x.comment)) { e.preventDefault(); dlg.close(); }
+    if (x && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && d.open(x.city, x.comment)) { e.preventDefault(); close(); }
   });
-  await during(async () => {
-    ({ news } = await ask<{ news: News[] }>('news', {})); d.seen();
-    show(t('Notifications'), (news.length ? `<ul class="share-list news">${news.map((x, i) => `<li><a data-i="${i}" href="/c/${esc(x.city)}${x.comment ? `?comment=${x.comment}` : ''}"${d.apart ? ' target="_blank" rel="noopener"' : ''}><b>${x.fresh ? `<i role="img" aria-label="${esc(t('New'))}"></i>` : ''}${esc(says(x))}</b>${x.text ? `<q>${esc(x.text)}</q>` : ''}<span>${esc(new Date(x.at).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' }))}</span></a></li>`).join('')}</ul>`
-      : `<p>${esc(t('Nothing yet. Comments and likes on your cities, and replies to your comments, will be here.'))}</p>`) + '<div data-mail></div>');
-    offerMail(dlg);
-  });
+  try { ({ news } = await ask<{ news: News[] }>('news', {})); } catch (e) { show(`<p>${esc(why(e))}</p>`); return; }
+  d.seen();
+  show(news.length ? `<ul class="news">${news.map((x, i) => `<li><a data-i="${i}" href="/c/${esc(x.city)}${x.comment ? `?comment=${x.comment}` : ''}"${d.apart ? ' target="_blank" rel="noopener"' : ''}${x.fresh ? ' class="fresh"' : ''}>${x.by ? face(x.by) : `<i class="face ${x.kind === 'voted' ? 'poll' : 'heart'}" aria-hidden="true">${x.kind === 'voted' ? BARS : HEART}</i>`}<span><b>${esc(says(x))}</b>${x.text ? `<q>${esc(x.text)}</q>` : ''}<small title="${esc(new Date(x.at).toLocaleString(locale()))}">${esc(ago(x.at))}</small></span>${x.fresh ? `<i class="dot" role="img" aria-label="${esc(t('New'))}"></i>` : ''}</a></li>`).join('')}</ul>`
+    : `<p>${esc(t('Nothing yet. Comments and likes on your cities, and replies to your comments, will be here.'))}</p>`);
+  offerMail(box);
 }
 
 /** a city, or a comment under one */

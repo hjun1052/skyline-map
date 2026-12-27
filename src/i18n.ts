@@ -15,6 +15,13 @@ const subs = new Set<() => void>();
 export const getLang = () => lang;
 /** BCP 47 locale for dates and numbers */
 export const locale = () => localeOf(lang);
+/** how long ago; after a week the date */
+export function ago(ms: number) {
+  const s = Math.max(0, Date.now() - ms) / 1000;
+  if (s >= 7 * 86400) return new Date(ms).toLocaleDateString(locale(), { dateStyle: 'medium' });
+  const [size, unit] = s >= 86400 ? [86400, 'day'] as const : s >= 3600 ? [3600, 'hour'] as const : s >= 60 ? [60, 'minute'] as const : [Infinity, 'second'] as const;
+  return new Intl.RelativeTimeFormat(locale(), { numeric: 'auto' }).format(-Math.floor(s / size) || 0, unit);
+}
 /** a number with exactly `digits` decimals in the UI locale (2.5 / 2,5), without thousands separators like toFixed */
 export const fmtFixed = (v: number, digits: number) => v.toLocaleString(locale(), { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false });
 

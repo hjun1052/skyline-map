@@ -15,6 +15,7 @@ const sources = (readdirSync('src', { recursive: true }) as string[]).map((f) =>
 for (const f of sources) {
   const src = readFileSync('src/' + f, 'utf8');
   for (const m of src.matchAll(new RegExp(String.raw`\bt\(\s*(${STR})`, 'g'))) add(unq(m[1]), f);
+  for (const m of src.matchAll(new RegExp(String.raw`\bprogress\(\s*(${STR})`, 'g'))) add(unq(m[1]), f); // what is done while a city loads
   for (const m of src.matchAll(new RegExp(String.raw`\brow\(\s*(${STR})`, 'g'))) add(unq(m[1]), f);
   for (const m of src.matchAll(new RegExp(String.raw`\btn\([^,]+,\s*(${STR})\s*,\s*(${STR})`, 'g'))) { add(unq(m[1]), f); add(unq(m[2]), f); }
   for (const m of src.matchAll(/data-i18n(?:-title|-placeholder|-aria)?="([^"$]+)"/g)) add(m[1], f);

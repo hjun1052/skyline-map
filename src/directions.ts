@@ -47,6 +47,8 @@ export function maneuverIcon(m: string): string {
 
 export interface DirectionsDeps {
   map: MLMap; worker: Worker; city: () => BuiltCity | null;
+  /** what a place is, in words */
+  kindOf: (s: SearchEntry) => string;
   onOpen: () => void; onClose: () => void;
   /** user-supplied prices (tolls, fares, currency) */
   pricing: ContextStore;
@@ -488,14 +490,16 @@ export function createDirections(d: DirectionsDeps) {
     const city = d.city();
     if (!city || !q) { sug.hidden = true; return; }
     const seen = new Set<string>();
-    const hits = city.search.filter((s) => s.kind !== 'line' && s.name.toLowerCase().includes(q) && !seen.has(s.kind + s.name) && seen.add(s.kind + s.name))
-      .sort((a, b) => (a.name.toLowerCase().startsWith(q) ? 0 : 1) - (b.name.toLowerCase().startsWith(q) ? 0 : 1) || rank(a) - rank(b)).slice(0, 8);
-    sugItems = hits.map((s) => ({ place: { label: s.name, ll: s.center as LL }, sub: s.kind === 'station' ? t('Station') : s.kind === 'district' ? t('District') : s.kind === 'road' ? t('Road') : s.kind === 'park' ? t('Park') : t('Place'), icon: s.kind === 'station' ? iconDataUrl(s.sub) : s.kind === 'poi' ? iconDataUrl(s.sub) : '' }));
+    const hits = city.search.filter((s) => s.kind !== 'line' && (s.name.toLowerCase().includes(q) || d.kindOf(s).toLowerCase().includes(q)) && !seen.has(s.kind + s.name) && seen.add(s.kind + s.name))
+      .sort((a, b) => fits(a, q) - fits(b, q) || rank(a) - rank(b)).slice(0, 8);
+    sugItems = hits.map((s) => ({ place: { label: s.name, ll: s.center as LL }, sub: d.kindOf(s), icon: s.kind === 'station' ? iconDataUrl(s.sub) : s.kind === 'poi' ? iconDataUrl(s.sub) : '' }));
     sugActive = sugItems.length ? 0 : -1;
     sug.style.top = (input.offsetTop + input.offsetHeight + 4) + 'px';
-    sug.innerHTML = sugItems.length ? sugItems.map((s, i) => `<div class="sg${i === sugActive ? ' on' : ''}" data-i="${i}">${s.icon ? `<img src="${s.icon}" alt="">` : `<span class="sg-pin">${svg('<path d="M12 2a7 7 0 0 0-7 7c0 5.3 7 13 7 13s7-7.7 7-13a7 7 0 0 0-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/>')}</span>`}<div><div>${esc(s.place.label)}</div><small>${s.sub}</small></div></div>`).join('') : `<div class="sg-none">${t('No matching places')}</div>`;
+    sug.innerHTML = sugItems.length ? sugItems.map((s, i) => `<div class="sg${i === sugActive ? ' on' : ''}" data-i="${i}">${s.icon ? `<img src="${s.icon}" alt="">` : `<span class="sg-pin">${svg('<path d="M12 2a7 7 0 0 0-7 7c0 5.3 7 13 7 13s7-7.7 7-13a7 7 0 0 0-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/>')}</span>`}<div><div>${esc(s.place.label)}</div><small>${esc(s.sub)}</small></div></div>`).join('') : `<div class="sg-none">${t('No matching places')}</div>`;
     sug.hidden = false;
   }
+  /** its name begins with it, has it, or it is only what kind of place it is */
+  const fits = (s: SearchEntry, q: string) => { const i = s.name.toLowerCase().indexOf(q); return i === 0 ? 0 : i > 0 ? 1 : 2; };
   const rank = (s: SearchEntry) => ({ station: 0, district: 1, park: 2, poi: 3, road: 4 } as Record<string, number>)[s.kind] ?? 5;
   // the fields are made again as the trip changes: listen on their container
   const inputOf = (e: Event) => ((e.target as HTMLElement).matches('input[data-k]') ? (e.target as HTMLInputElement) : null);

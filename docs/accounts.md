@@ -70,7 +70,7 @@ They stand under a shared city in the panel beside its map (`src/talk.ts`, polls
 
 ## Mail
 
-A mail about new comments, replies, likes and votes, for those who ask for it ("Get mails", offered after sharing a city, in the notifications and under "Your account").
+A mail about new comments, replies, likes and votes, for those who ask for it (a switch, offered after sharing a city, in the notifications and under "Your account").
 
 - **Switching it on** goes through Google again, with the scope `openid email` (`/account/login?mail=<language>`), so that the address is known to be theirs without a mail to confirm it. It may be of another Google account than the one they sign in with: the login cookie carries the hash of the session that asked, and the address goes to that account. Nobody is signed in by it. The desktop app doesn't offer it, as the browser that opens there has no session.
 - **What goes out.** Once a day (`triggers` in `wrangler.relay.jsonc`, 09:00 UTC) `scheduled` in `worker/index.ts` asks the `Accounts` object who has something new since they last looked at the notifications or got a mail (`TalkStore.since`), those who have waited longest first. Nothing new, no mail. It is worked out and claimed for one person at a time, right before their mail goes out, so what happens meanwhile (somebody switches it off, a new comment, a second run) is right. It says how many, never what or from whom: other people's words sent under our name would be a way to send spam. The reader's own city is named if it is all about that one.
