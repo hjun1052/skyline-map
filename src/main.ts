@@ -1535,7 +1535,7 @@ $('searchClear').onclick = () => { searchInput.value = ''; runSearch(); searchIn
 window.addEventListener('keydown', (e) => {
   if (e.key === '/' && !(e.target as HTMLElement).closest?.('input, textarea, select') && state.city) { e.preventDefault(); searchInput.focus(); }
   if (e.key === 'Escape') {
-    if (document.querySelector('dialog[open]')) return; // it closes itself, and only itself
+    if (document.querySelector('dialog[open], .news-pop')) return; // it closes itself, and only itself
     if (closeStartMenu()) return;
     // the start screen reopened over a map: Esc goes back to it (not while a map is loading)
     if (!$('welcome').hidden && state.city && $('loading').hidden) { closeStart(); return; }

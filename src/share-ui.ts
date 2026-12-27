@@ -216,8 +216,9 @@ export async function openNews(at: HTMLElement, d: { open: (city: string, commen
   box.className = 'card news-pop'; box.popover = 'auto'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-labelledby', 'newsTitle'); box.tabIndex = -1;
   Object.assign(box.style, { width: `${w}px`, top: `${r.bottom + 8}px`, left: `${Math.max(8, Math.min(r.right, wide - 8) - w)}px`, maxHeight: `min(560px, calc(100dvh - ${Math.round(r.bottom) + 20}px))` });
   const show = (body: string) => { box.innerHTML = `<h2 id="newsTitle">${esc(t('Notifications'))}</h2>${body}<div data-mail></div>`; };
-  // a browser without popovers shows it all the same; there only choosing one closes it
   const close = () => { if (box.hidePopover) box.hidePopover(); box.remove(); };
+  // an older browser shows it all the same, and doesn't close it by itself
+  if (!box.showPopover) { const out = (e: Event) => { if (e instanceof KeyboardEvent ? e.key !== 'Escape' : box.contains(e.target as Node)) return; for (const x of ['pointerdown', 'keydown']) document.removeEventListener(x, out); setTimeout(close); }; for (const x of ['pointerdown', 'keydown']) document.addEventListener(x, out); }
   box.addEventListener('beforetoggle', (e) => { if ((e as ToggleEvent).newState === 'closed') { shutBy = at; shutAt = performance.now(); at.setAttribute('aria-expanded', 'false'); setTimeout(() => box.remove()); } });
   show(`<p>${esc(t('Loading…'))}</p>`); document.body.append(box); box.showPopover?.(); box.focus(); at.setAttribute('aria-expanded', 'true');
   const says = (x: News) => x.kind === 'comment' ? t('{name} commented on {city}', { name: x.by!, city: x.name }) : x.kind === 'reply' ? t('{name} replied to you in {city}', { name: x.by!, city: x.name })
