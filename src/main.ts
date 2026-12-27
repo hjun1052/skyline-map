@@ -350,7 +350,7 @@ function showCity(city: BuiltCity) {
   void pricing.attach(city);
   schem.reset();
   shareLabel();
-  setPins([]);
+  setPins([]); setPhotoPins([]);
   if (shared) { const c = shared.city; void galleryUi().then((g) => { if (shared?.city === c && !target) g.opened(c); }); } else closeCity();
   if (!shared || !$('panel').hidden) closePanel();
   state.recentId = null;
@@ -764,13 +764,34 @@ function setPins(list: import('./talk').Pin[]) {
     const b = document.createElement('button');
     b.type = 'button'; b.className = `t-pin${note ? ' note' : ''}${n ? '' : ' draft'}`; b.textContent = n ? String(n) : ''; b.dataset.n = String(n);
     b.title = place.name; b.setAttribute('aria-label', n ? `${n}: ${place.name}` : place.name);
-    b.onclick = (e) => { e.stopPropagation(); if (talks!.pointing() || (caret && talks!.begun())) talks!.put(place); else if (n) openPin(n); };
+    b.onclick = (e) => { e.stopPropagation(); if (aim()!.pointing() || (caret && talks!.begun())) aim()!.put(place); else if (n) openPin(n); };
     return new maplibregl.Marker({ element: b, anchor: 'bottom', offset: [0, -6] }).setLngLat(toLngLat(place.x, place.z)).addTo(map);
   });
   pins.find((m) => m.getLngLat().toString() === on)?.getElement().classList.add('on');
 }
+/** the photos of the city that have a place, as pictures on the map */
+let photoPins: maplibregl.Marker[] = [];
+function setPhotoPins(list: Parameters<import('./photos').PhotoDeps['pins']>[0]) {
+  for (const m of photoPins) m.remove();
+  photoPins = ($('cityPanel').hidden ? [] : list).map(({ photo, place, on }) => {
+    const b = document.createElement('button'), i = new Image(), name = photo.text || place.name || t('Photos');
+    b.type = 'button'; b.className = `ph-pin${on ? ' on' : ''}`; b.dataset.photo = String(photo.id); b.title = name; b.setAttribute('aria-label', name);
+    i.src = `/city/photo/${photo.rev}`; i.alt = ''; i.decoding = 'async'; b.append(i);
+    b.onclick = (e) => {
+      e.stopPropagation();
+      if (aim()?.pointing()) { aim()!.put(place); return; }
+      if (!$('cityPanelBody').querySelector('[data-g=photos]')) cities?.about(shared!.city, false, 'half'); // the list of cities is there
+      markPin(0); markPhoto(photo.id); bring(snaps!.show(photo.id));
+    };
+    return new maplibregl.Marker({ element: b, anchor: 'bottom', offset: [0, -7] }).setLngLat(toLngLat(place.x, place.z)).addTo(map);
+  });
+}
+function markPhoto(id: number) { for (const m of photoPins) m.getElement().classList.toggle('on', m.getElement().dataset.photo === String(id)); }
 /** the pin that was pressed; 0: none */
-function markPin(n: number | string) { for (const m of pins) m.getElement().classList.toggle('on', !!n && m.getElement().dataset.n === String(n)); }
+function markPin(n: number | string) {
+  markPhoto(0);
+ for (const m of pins) m.getElement().classList.toggle('on', !!n && m.getElement().dataset.n === String(n));
+}
 /** a pin on the map was pressed: the comments about it */
 function openPin(n: number | string) {
   markPin(n);
@@ -783,11 +804,36 @@ function bring(li: HTMLElement) {
   citySheet.to('full'); // on a phone: only there it scrolls
   box.scrollTop += li.getBoundingClientRect().top - box.getBoundingClientRect().top - 90;
 }
+/** the map goes to a place that a comment or a photo names */
+function flyToPlace(p: { x: number; z: number }) {
+  citySheet.to('peek');
+  if (isPhone()) $('cityPanel').scrollTop = 0; // its title is what shows there
+  // into the middle of what the panel leaves free; as `padding` it would stay for every later movement
+  const beside = isPhone() ? 0 : innerWidth - $('cityPanel').getBoundingClientRect().left;
+  map.flyTo({ center: toLngLat(p.x, p.z), zoom: Math.max(map.getZoom(), 15.5), speed: 1.6, offset: [-beside / 2, 0] });
+}
+/** "Add a place": the map's next click is for a comment, a poll or a photo. `before`: how high the sheet was */
+let before: 'peek' | 'half' | 'full' = 'half';
+function pointAt(on: boolean) {
+  if (on) { before = citySheet.snap; toast(t('Choose a place on the map')); } else $('toast').hidden = true;
+  citySheet.to(on ? 'peek' : before === 'peek' ? 'half' : before); map.getCanvas().style.cursor = on ? 'crosshair' : '';
+}
+/** which of them gets it */
+const aim = () => (snaps?.pointing() ? snaps : talks);
+/** the photos of the shared city that is open */
+let snaps: ReturnType<typeof import('./photos').photos> | null = null;
+async function photoUi() {
+  const { photos } = await import('./photos');
+  return (snaps ??= photos({
+    go: (p, id) => { flyToPlace(p); markPin(0); markPhoto(id); }, pins: setPhotoPins, point: (on) => { if (on) talks?.stop(); pointAt(on); },
+    report: (p) => void shareUi().then((m) => m.openReport(p)), covered: (id, rev) => { if (shared?.city.id === id) shared.city.cover = rev; cities?.covered(id, rev); },
+    resized: () => citySheet.refresh(),
+  }));
+}
 /** likes and comments under the shared city that is open */
 let talks: ReturnType<typeof import('./talk').talk> | null = null;
 async function talkUi() {
   const { talk } = await import('./talk');
-  let before = citySheet.snap; // how high the sheet was while writing
   return (talks ??= talk({
     signIn: () => void accountUi().then((m) => m.openAccount(accountChanged)),
     report: (c) => void shareUi().then((m) => m.openReport(c)),
@@ -799,17 +845,9 @@ async function talkUi() {
     wanted: () => { const u = new URL(location.href), c = +(u.searchParams.get('comment') ?? 0); if (c) { u.searchParams.delete('comment'); history.replaceState(null, '', u); } return c; },
     known: () => (state.city?.search ?? []).map((s) => { const [x, z] = fromLngLat(...s.center); return { name: s.name.replace(/\s+/g, ' ').trim(), kind: kindOf(s), x, z }; }).filter((s) => s.name),
     pins: setPins,
-    go: (p, n) => {
-      markPin(n); citySheet.to('peek');
-      if (isPhone()) $('cityPanel').scrollTop = 0; // its title is what shows there
-      // into the middle of what the panel leaves free; as `padding` it would stay for every later movement
-      const beside = isPhone() ? 0 : innerWidth - $('cityPanel').getBoundingClientRect().left;
-      map.flyTo({ center: toLngLat(p.x, p.z), zoom: Math.max(map.getZoom(), 15.5), speed: 1.6, offset: [-beside / 2, 0] });
-    },
-    point: (on) => {
-      if (on) { before = citySheet.snap; toast(t('Choose a place on the map')); } else $('toast').hidden = true;
-      citySheet.to(on ? 'peek' : before === 'peek' ? 'half' : before); map.getCanvas().style.cursor = on ? 'crosshair' : '';
-    },
+    go: (p, n) => { markPin(n); flyToPlace(p); },
+    point: (on) => { if (on) snaps?.stop(); pointAt(on); },
+    photos: (id, list, adds) => void photoUi().then((x) => x.set(id, list, adds)),
   }));
 }
 // the cities people shared: on the start page, at /gallery, and beside the map
@@ -825,12 +863,13 @@ async function galleryUi() {
     },
     report: (c) => void shareUi().then((m) => m.openReport(c)), manage, me: () => who(me),
     helper: () => (me?.signedIn && me.todo !== undefined ? (name, on) => shareUi().then((m) => m.ask('helper', { name, on })) : null),
+    photos: (host, c) => { if (snaps) snaps.mount(host, c); else void photoUi().then((x) => { if (host.isConnected) x.mount(host, c); }); },
     talk: (host, c) => { if (talks) talks.mount(host, c); else void talkUi().then((x) => { if (host.isConnected) x.mount(host, c); }); },
     panel: (html, refresh, snap) => {
       if (narrow() && !$('panel').hidden) closePanel();
       const wasOpen = !$('cityPanel').hidden;
       $('cityPanelBody').innerHTML = html; $('cityPanel').hidden = false; cityRefresh = refresh;
-      if (!$('cityPanelBody').querySelector('[data-g=talk]')) talks?.stop(); // the list: nothing is being written there
+      if (!$('cityPanelBody').querySelector('[data-g=talk]')) { talks?.stop(); snaps?.stop(); } // the list: nothing is being written there
       if (!wasOpen && whole && state.city) fitCity(true, 400);
       if (!wasOpen) citySheet.show(snap); else if (snap) citySheet.to(snap); else citySheet.refresh();
     },
@@ -1002,7 +1041,7 @@ $('panelClose').onclick = closePanel;
 // there is no room for both, one takes the other's place
 const narrow = () => innerWidth <= 1100;
 let cityRefresh: (() => void) | null = null;
-function closeCity() { if ($('cityPanel').hidden) return; $('cityPanel').hidden = true; citySheet.hide(); cityRefresh = null; talks?.stop(); setPins([]); }
+function closeCity() { if ($('cityPanel').hidden) return; $('cityPanel').hidden = true; citySheet.hide(); cityRefresh = null; talks?.stop(); snaps?.stop(); setPins([]); setPhotoPins([]); }
 /** closed by the reader: the city moves into the room that this leaves, if it was shown whole */
 function leaveCity() { closeCity(); if (whole && state.city) fitCity(false, 400); }
 const citySheet = bottomSheet($('cityPanel'), {
@@ -1201,7 +1240,7 @@ function placeAt(e: maplibregl.MapMouseEvent): import('./talk').Place | null {
   const f = featureAt(e), p = f?.properties as any, g = f?.geometry as any, layer = f?.layer.id ?? '';
   if (!f) { // bare ground gets a pin of its own, but only with "Add a place"
     const [x, z] = fromLngLat(e.lngLat.lng, e.lngLat.lat);
-    return talks!.pointing() && Math.max(Math.abs(x), Math.abs(z)) <= 8640 ? { name: t('Pin'), x, z } : null;
+    return aim()!.pointing() && Math.max(Math.abs(x), Math.abs(z)) <= 8640 ? { name: t('Pin'), x, z } : null;
   }
   const lot = /^(building|lots)/.test(layer) && state.city!.sources.lots.features.find((x) => x.properties.id === p.id);
   const [x, z] = fromLngLat(...(lot ? middle(lot) : g.type === 'Point' ? g.coordinates as [number, number] : [e.lngLat.lng, e.lngLat.lat] as [number, number]));
@@ -1214,7 +1253,7 @@ map.on('click', (e) => {
   if (!state.city || nav.isActive()) return;
   hideCtx(); markPin(0);
   if (street.click(e)) return;
-  if (talks && (caret || talks.pointing())) { const p = placeAt(e); if (p) talks.put(p); if (p || talks.pointing()) return; }
+  { const to = aim(); if (to && (caret || to.pointing())) { const p = placeAt(e); if (p) to.put(p); if (p || to.pointing()) return; } }
   if (measure.isActive()) { measure.click(e); return; }
   if (reach.isActive()) { reach.click([e.lngLat.lng, e.lngLat.lat]); return; }
   if (discoveries.isActive()) return;
@@ -1231,7 +1270,7 @@ map.on('mousemove', (e) => {
   hoverRaf = requestAnimationFrame(() => {
     hoverRaf = 0;
     const hit = map.queryRenderedFeatures(e.point, { layers: interactive().filter((l) => l !== 'lots' && l !== 'water') }).length > 0;
-    map.getCanvas().style.cursor = hit ? 'pointer' : talks?.pointing() ? 'crosshair' : '';
+    map.getCanvas().style.cursor = hit ? 'pointer' : aim()?.pointing() ? 'crosshair' : '';
   });
 });
 
@@ -1539,7 +1578,7 @@ window.addEventListener('keydown', (e) => {
     if (closeStartMenu()) return;
     // the start screen reopened over a map: Esc goes back to it (not while a map is loading)
     if (!$('welcome').hidden && state.city && $('loading').hidden) { closeStart(); return; }
-    if (talks?.pointing()) { talks.stop(); return; }
+    if (aim()?.pointing()) { aim()!.stop(); return; }
     if ($('panel').hidden) leaveCity();
     closePanel(); closeDrawer(); hideCtx(); $('layerPop').hidden = true; showTools(false);
     // tool panels close too when focus is on the map (their own Esc handling covers focus inside them); not while

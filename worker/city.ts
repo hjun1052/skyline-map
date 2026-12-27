@@ -14,7 +14,7 @@
 //   POST /city/say           { id, text, places, note, to }: `to` is the comment it answers
 //   POST /city/poll          { id, question, options: [{ text, x, z }] }: one for a city, only from its owner; /city/unpoll { id } takes it away
 //   POST /city/vote          { id, poll, option }: `poll` is the one that was seen, `option` counts from 0. Both answer { poll }
-//   POST /city/snap          a form: id, photo (a JPEG): a screenshot for one's own city, looked at before it is kept (look.ts). Answers { photo }, its number
+//   POST /city/snap          a form: id, photo (a JPEG): a screenshot for one's own city, looked at before it is kept (look.ts). Answers { photo }
 //   POST /city/caption       { photo, text, place: { name, x, z } | null, cover }
 //   POST /city/like, /city/delete, /city/settle, /city/block, /city/report   { id, … } for a city, { comment, … } for a comment, but for a like { photo, … } for a photo
 import { signedClient } from './room-core';
@@ -157,7 +157,7 @@ async function snap(req: Request, env: AccountEnv & { CITIES: R2Bucket }, key: s
   if (seen !== 'ok') return fail(seen === 'unchecked' ? 503 : 422, seen);
   await env.CITIES.put(`photo/${s.rev}`, file);
   const photo = await store(env).finishPhoto(key, id, s.rev, file.size, size.w, size.h);
-  return photo === null ? fail(409, 'gone') : json({ photo });
+  return photo === null ? fail(409, 'gone') : json({ photo: { id: photo, rev: s.rev, ...size, text: '', place: null, cover: false } });
 }
 
 async function save(req: Request, env: AccountEnv & { CITIES: R2Bucket }, key: string): Promise<Response> {

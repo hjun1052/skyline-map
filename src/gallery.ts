@@ -8,6 +8,7 @@ import type { SharedCity } from './share-ui';
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const n = (v: number) => v.toLocaleString(locale());
 const day = (ms: number) => new Date(ms).toLocaleDateString(locale(), { dateStyle: 'medium' });
+export const photoUrl = (rev: string) => `/city/photo/${esc(rev)}`;
 export const HEART = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.3 10.7 19C5.6 14.4 2.5 11.6 2.5 8.1 2.5 5.3 4.7 3.2 7.4 3.2c1.7 0 3.4.8 4.6 2.2 1.2-1.4 2.9-2.2 4.6-2.2 2.7 0 4.9 2.1 4.9 4.9 0 3.5-3.1 6.3-8.2 10.9z"/></svg>';
 export const BUBBLE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H8l-6 5V5a2 2 0 0 1 2-2z"/></svg>';
 /** instead of a picture of a person, which we don't have: the first letter of the nickname, in a colour that stays theirs */
@@ -23,8 +24,8 @@ export const mayorLink = (name: string) => `/gallery${query({ q: '', by: name })
 const BACK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/></svg>';
 const FLAG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 21V4h11l-2 4 2 4H6"/></svg>', PEN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4L16 5l3 3L8 19z"/></svg>';
 const DOTS = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>';
-/** a city's picture, or its letter */
-export const shot = (c: SharedCity) => `<span class="shared-shot">${c.picture ? `<img src="/city/picture/${esc(c.rev)}" width="1200" height="630" alt="" loading="lazy" decoding="async">` : letter(c.name)}</span>`;
+/** a city's picture: the photo its mayor chose, or its map, or its letter */
+export const shot = (c: SharedCity) => `<span class="shared-shot">${c.cover ? `<img src="${photoUrl(c.cover)}" alt="" loading="lazy" decoding="async">` : c.picture ? `<img src="/city/picture/${esc(c.rev)}" width="1200" height="630" alt="" loading="lazy" decoding="async">` : letter(c.name)}</span>`;
 /** how many the start page shows before "Show more" */
 const FEW = 12;
 /** a list of its own, with a way back to the gallery */
@@ -54,6 +55,8 @@ export interface GalleryDeps {
   current: () => SharedCity | null;
   /** what the open map and save say, where the server doesn't know */
   figures: () => { buildings: number | null; population: number | null };
+  /** photos (photos.ts) */
+  photos: (host: HTMLElement, c: SharedCity) => void;
   /** likes and comments (talk.ts) */
   talk: (host: HTMLElement, c: SharedCity) => void;
   toast: (text: string) => void;
@@ -155,9 +158,11 @@ export function gallery(d: GalleryDeps) {
     const population = c.population ?? f.population, buildings = c.buildings ?? f.buildings;
     d.panel(`<div class="g-view"><button type="button" class="link-btn g-back" data-g="list">${BACK}${esc(titleOf(query(find)))}</button>
       <div class="p-head"><div><h2 class="p-title">${esc(c.name)}</h2><div class="p-sub">${sharer(c)}</div></div></div>
-      ${opening && c.picture ? `<span class="shared-shot"><img src="/city/picture/${esc(c.rev)}" width="1200" height="630" alt=""></span>` : ''}
+      <div class="g-photos" data-g="photos"></div>
+      ${opening && c.picture && !c.cover ? `<span class="shared-shot"><img src="/city/picture/${esc(c.rev)}" width="1200" height="630" alt=""></span>` : ''}
       <div class="g-facts">${fact(t('Population'), population === null ? null : n(population))}${fact(t('Buildings'), buildings === null ? null : n(buildings))}${fact(t('Shared'), day(c.created))}${c.updated > c.created ? fact(t('Updated'), day(c.updated)) : ''}<span class="g-with">${cityBadges({ population, buildings })}</span></div>
       <div data-g="talk"><div class="p-actions"><button type="button" class="pill" data-g="copy">${esc(t('Copy link'))}</button><details class="g-more"><summary class="pill" title="${esc(t('More'))}" aria-label="${esc(t('More'))}">${DOTS}</summary><div class="card"><button type="button" class="menu-item" data-t="poll" hidden>${esc(t('Make a poll'))}</button><button type="button" class="menu-item" data-g="report">${esc(mine(c) ? t('Manage') : t('Report'))}</button></div></details></div></div></div>`, () => about(c, opening), snap);
+    d.photos(d.body.querySelector<HTMLElement>('[data-g=photos]')!, c);
     d.talk(d.body.querySelector<HTMLElement>('[data-g=talk]')!, c);
     // drawn anew where it was, not opened: whoever reads or writes there goes on
     if (!snap) { box.scrollTop = at; if (writing?.contains(held)) held!.focus({ preventScroll: true }); }
@@ -221,6 +226,8 @@ export function gallery(d: GalleryDeps) {
       if (yours !== (own === id)) own = yours ? id : '';
       const b = d.body.querySelector('[data-g=report]'); if (b && d.current()?.id === id) b.textContent = yours ? t('Manage') : t('Report');
     },
+    /** another photo stands for the city, or its map again */
+    covered: (id: string, rev: string | null) => { for (const c of [...cities, ...loved]) if (c.id === id) c.cover = rev; },
     own: () => own,
     about, browse: () => void browse(),
     /** its map is there. Whoever went on looking at the list keeps it */

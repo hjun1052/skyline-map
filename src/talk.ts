@@ -4,13 +4,14 @@ import { ago, locale, t, tn } from './i18n';
 import { face, HEART } from './gallery';
 import { byHand, cutPlaces, MARK, placesIn } from './places';
 import { draftHtml, letterOf, newDraft, PIN, pollHtml, type Draft, type Poll } from './poll';
+import type { Photo } from './photos';
 import { ask, Refused, why, type SharedCity } from './share-ui';
 
 /** a place on the map that a comment names, as 📍 and its name; x and z in the game's metres */
 export interface Place { name: string; x: number; z: number }
 export interface Comment { id: number; by: string; text: string; places: Place[]; at: number; mine: boolean; host: boolean; staff?: boolean; likes?: number; liked?: boolean; /** whoever shared the city likes it */ loved?: boolean; /** the oldest first */ replies?: Comment[] }
 /** `notes`: from whoever shared the city, for its map; `owner`: the reader did; `host`: may delete, also as whoever runs the site */
-interface Talk { poll?: Poll; on: boolean; likes: number; liked: boolean; n: number; notes?: Comment[]; comments: Comment[]; more: number | null; me: { name: string | null } | null; host: boolean; owner?: boolean }
+interface Talk { poll?: Poll; on: boolean; likes: number; liked: boolean; n: number; notes?: Comment[]; comments: Comment[]; more: number | null; me: { name: string | null } | null; host: boolean; owner?: boolean; photos?: Photo[]; adds?: boolean }
 /** a place on the map with its number, the same as in the text; 0: in what is being written; or the letter of a poll's option */
 export interface Pin { n: number | string; place: Place; note: boolean }
 export interface TalkDeps {
@@ -21,6 +22,8 @@ export interface TalkDeps {
   counted: (city: string, likes: number, comments: number, own: boolean, poll: string | null) => void;
   /** a place in a comment was pressed; `n`: its pin's number */
   go: (p: Place, n: number | string) => void;
+  /** the photos of the city, and whether the reader may add some: they come along with the comments (photos.ts) */
+  photos: (city: string, list: Photo[], adds: boolean) => void;
   /** all pins there are to show */
   pins: (list: Pin[]) => void;
   /** "Add a place": the map's next click goes to `put`, or no longer */
@@ -209,7 +212,7 @@ export function talk(d: TalkDeps) {
   };
   const load = () => during(async (id, here) => {
     $('[data-t=again]').hidden = true;
-    try { const r = await ask<Talk>(`talk/${id}`); if (!here()) return; now = r; draw(); if (r.me) d.signed(); } catch (e) { if (here()) { $('[data-t=again]').hidden = !!now; } throw e; }
+    try { const r = await ask<Talk>(`talk/${id}`); if (!here()) return; now = r; draw(); d.photos(id, r.photos ?? [], !!r.adds); if (r.me) d.signed(); } catch (e) { if (here()) { $('[data-t=again]').hidden = !!now; } throw e; }
     await seek(id, here);
   });
 

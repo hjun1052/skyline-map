@@ -79,9 +79,10 @@ export class Accounts extends DurableObject<AccountEnv> {
     const me = this.who(session), was = me && !me.name && this.store.was(me.id);
     return me && { name: me.name, ...(was && { was }), news: this.cities.talk.news(me.id).filter((x) => x.fresh).length, ...(this.env.EMAIL && { mail: this.store.mailOf(me.id) }), ...(me.id === this.env.ADMIN && { todo: this.cities.reported() + this.cities.talk.reported() + this.cities.photos.reported() }) };
   }
-  mine(session: string): { cities: City[]; reports?: Report[]; reported?: number; comments?: CommentReport[]; reportedComments?: number; photos?: PhotoReport[]; reportedPhotos?: number } | null {
+  /** `adds`: photos can be added */
+  mine(session: string): { cities: City[]; adds: boolean; reports?: Report[]; reported?: number; comments?: CommentReport[]; reportedComments?: number; photos?: PhotoReport[]; reportedPhotos?: number } | null {
     const me = this.who(session);
-    return me && { cities: this.cities.of(me.id), ...(me.id === this.env.ADMIN && { reports: this.cities.reports(), reported: this.cities.reported(), comments: this.cities.talk.reports(), reportedComments: this.cities.talk.reported(), photos: this.cities.photos.reports(), reportedPhotos: this.cities.photos.reported() }) };
+    return me && { cities: this.cities.of(me.id), adds: !!this.env.OPENROUTER_KEY, ...(me.id === this.env.ADMIN && { reports: this.cities.reports(), reported: this.cities.reported(), comments: this.cities.talk.reports(), reportedComments: this.cities.talk.reported(), photos: this.cities.photos.reports(), reportedPhotos: this.cities.photos.reported() }) };
   }
 
   // likes and comments (talk-core.ts)
