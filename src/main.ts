@@ -220,7 +220,8 @@ async function openBuffer(buf: ArrayBuffer, label: string) {
   worker.postMessage({ type: 'load', buffer: buf }, [buf]);
 }
 /** a map opened from a file (or a remembered one): kept in the browser once it opens */
-let pending: { blob: Blob; file: string; save?: Recent['save'] } | null = null;
+/** `update`: the link that gets this map once it is open */
+let pending: { blob: Blob; file: string; save?: Recent['save']; update?: string } | null = null;
 /** the city of a link (/c/<id>) that is open, and the one on its way */
 type Shared = { city: SharedCity; save?: Uint8Array; above?: import('./skycity').FromAbove };
 let shared: Shared | null = null, arriving: Shared | null = null;
@@ -253,8 +254,8 @@ async function vellumNotice(f: File): Promise<boolean> {
     dlg.showModal();
   });
 }
-async function openFile(f: File) { if (!(await vellumNotice(f))) return; dropSample(); state.currentFile = ''; pending = { blob: f, file: f.name }; await openBuffer(await f.arrayBuffer(), f.name); }
-async function openRecent(r: Recent) { dropSample(); state.currentFile = ''; pending = { blob: r.map, file: r.file, save: r.save }; await openBuffer(await r.map.arrayBuffer(), r.file); }
+async function openFile(f: File, update?: string) { if (!(await vellumNotice(f))) return; dropSample(); state.currentFile = ''; pending = { blob: f, file: f.name, update }; await openBuffer(await f.arrayBuffer(), f.name); }
+async function openRecent(r: Recent, update?: string) { dropSample(); state.currentFile = ''; pending = { blob: r.map, file: r.file, save: r.save, update }; await openBuffer(await r.map.arrayBuffer(), r.file); }
 async function openSample() {
   pending = null; arriving = null;
   $('loading').hidden = false; $('loadingTitle').textContent = t('Sample city'); $('loadingStep').textContent = t('Downloading…'); $('loadingBar').style.width = '1%';
@@ -354,9 +355,9 @@ function showCity(city: BuiltCity) {
   if (shared) { const c = shared.city; void galleryUi().then((g) => { if (shared?.city === c && !target) g.opened(c); }); } else closeCity();
   if (!shared || !$('panel').hidden) closePanel();
   state.recentId = null;
-  let kept: ReturnType<typeof rememberMap> | undefined;
+  let kept: ReturnType<typeof rememberMap> | undefined, update: string | undefined;
   if (pending) {
-    const p = pending; pending = null;
+    const p = pending; pending = null; update = p.update;
     const format: MapFormat = city.meta.source?.format ?? 'cslmap';
     state.recentId = recentId(format, city.meta.name);
     const stored = rememberMap(format, city.meta.name, p.file, city.meta.generated, p.blob);
@@ -368,6 +369,7 @@ function showCity(city: BuiltCity) {
   }
   if (shared?.save) void sim.load(new File([shared.save as BlobPart], 'shared.skysave'));
   finding = findSave(kept);
+  if (update) shareOpen({ id: update, go: true });
   console.info(`[atlas] ${city.meta.name} ready in ${Math.round(performance.now() - loadT0)} ms`, city.meta.stats);
 }
 
@@ -378,7 +380,7 @@ function cityTexts(city: BuiltCity) {
 
 // ------------------------------------------------------------------ welcome screen
 /** the exports on this computer, newest first, by city: cards among one's own cities. Those in the folder that is open, and the ones kept from it */
-interface Export { file: string; mtime: number; open: () => void; get?: () => Promise<ArrayBuffer> }
+interface Export { file: string; mtime: number; open: (update?: string) => void; get?: () => Promise<ArrayBuffer> }
 interface Found { name: string; maps: Export[]; kept: boolean; picture?: Blob }
 let folder: Export[] = [], found: Found[] = [], shown: Export[] = [], arrived = false, byApp = false, mapless = false;
 const cityOf = (file: string) => file.normalize('NFC').replace(/\.(cslmap(\.gz)?|vellummap|cmm(\.gz)?)$/i, '').replace(/-\d{8}-\d{6}$/, '');
@@ -388,7 +390,7 @@ function findCities(kept: FromFolder[]): Found[] {
   for (const m of folder) add(cityOf(m.file), m);
   for (const k of kept) {
     const c = cities.get(k.name);
-    const at = c?.maps.some((m) => m.file === k.file) ? c : add(k.name, { file: k.file, mtime: k.mtime, open: () => void openFile(new File([k.map], k.file)) });
+    const at = c?.maps.some((m) => m.file === k.file) ? c : add(k.name, { file: k.file, mtime: k.mtime, open: (update) => void openFile(new File([k.map], k.file), update) });
     at.kept = true; at.picture = k.picture;
   }
   for (const c of cities.values()) c.maps.sort((a, b) => b.mtime - a.mtime);
@@ -417,7 +419,7 @@ async function findSave(kept?: ReturnType<typeof rememberMap>) {
 }
 /** the maps of the folder that was dropped or chosen on the start screen. The newest of each city is kept in this browser */
 async function showSteamMaps(maps: File[], quiet = false) {
-  folder = maps.map((f) => ({ file: f.name, mtime: f.lastModified, open: () => void openFile(f), get: () => f.arrayBuffer() }));
+  folder = maps.map((f) => ({ file: f.name, mtime: f.lastModified, open: (update?: string) => void openFile(f, update), get: () => f.arrayBuffer() }));
   byApp = quiet; arrived = !quiet; await renderMine();
   const newest = findCities([]).map((c) => ({ name: c.name, map: maps.find((f) => f.name === c.maps[0].file)! }));
   if (await keepFolder(newest) && !$('welcome').hidden) void renderMine(); // now they can be removed, too
@@ -467,19 +469,22 @@ function drawMine(list: Recent[], models: number) {
   const tile = (name: string, open: string, end: string, src: string | null, about: string[], more: string, take = '') => `<li data-name="${esc(name.normalize('NFC').toLowerCase())}">${open}<span class="shared-shot"${src || !take ? '' : ` ${take}`}>${src ? `<img src="${esc(src)}" alt="" decoding="async">` : letter(name)}</span><b>${esc(name)}</b>${end}<div><p>${about.filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join('')}</p>${more}</div></li>`;
   const theirs = (c: SharedCity) => (c.picture ? `/city/picture/${c.rev}` : null), manageBtn = (c: SharedCity) => `<button type="button" class="recent-models" data-manage="${esc(c.id)}" aria-label="${esc(`${t('Manage')}: ${c.name}`)}">${esc(t('Manage'))}</button>`;
   const forgetBtn = (name: string, r?: Recent, f?: Found) => `<button type="button" class="forget" data-forget="${esc(r?.id ?? '')}"${f ? ` data-from="${esc(f.name)}"` : ''} title="${esc(t('Forget'))}" aria-label="${esc(t('Forget {city}', { city: name }))}">${X}</button>`;
+  /** a map that was exported after its city was shared last */
+  const updateBtn = (c: SharedCity, at: number, from: string) => (at > c.updated ? `<button type="button" class="pill primary up" data-update="${esc(c.id)}" ${from} aria-label="${esc(`${t('Update')}: ${c.name}`)}">${esc(t('Update'))}</button>` : '');
+  const sharedAs = (c: SharedCity, at: number) => (at > c.updated ? t('Newer than what you shared') : t('Shared by you'));
   // (the app has the folder open all the time: what is in it can't be removed from here)
   // a city that was opened here and is in the folder too is one card, and opens the newest export (a minute: the file is written after the time in it)
   const inFolder = found.map((f, i) => {
-    const r = list.find((r) => r.name.normalize('NFC') === f.name && r.format === formatOf(f.maps[0].file)), at = r ? exportTime(r.generated) : 0, newer = at > f.maps[0].mtime + 6e4, c = sharedOf(r?.name ?? f.name), n = f.maps.length, pic = newer ? r!.picture ?? f.picture : f.picture ?? r?.picture;
-    return { r, c, when: Math.max(f.maps[0].mtime, r?.opened ?? 0, c?.updated ?? 0), html: tile(f.name, `<button type="button" class="tile" ${newer ? `data-recent="${esc(r!.id)}"` : `data-found="${i}"`}>`, '</button>', pic ? local(pic) : c ? theirs(c) : null,
-      [t('Latest {date}', { date: fmtDate(newer ? at : f.maps[0].mtime) }), c ? t('Shared by you') : ''],
-      (n > 1 ? `<button type="button" class="recent-models" data-history="${i}" aria-label="${esc(`${t('History')}: ${f.name}`)}">${esc(tn(n, '{n} save', '{n} saves'))}</button>` : '') + (c ? manageBtn(c) : '') + ((r || f.kept) && !(byApp && f.maps.some((m) => m.get)) ? forgetBtn(f.name, r, f) : ''), f.kept ? `data-shoot-folder="${esc(f.name)}"` : r ? `data-shoot="${esc(r.id)}"` : '') };
+    const r = list.find((r) => r.name.normalize('NFC') === f.name && r.format === formatOf(f.maps[0].file)), at = r ? exportTime(r.generated) : 0, newer = at > f.maps[0].mtime + 6e4, c = sharedOf(r?.name ?? f.name), n = f.maps.length, last = newer ? at : f.maps[0].mtime, from = newer ? `data-recent="${esc(r!.id)}"` : `data-found="${i}"`, pic = newer ? r!.picture ?? f.picture : f.picture ?? r?.picture;
+    return { r, c, when: Math.max(f.maps[0].mtime, r?.opened ?? 0, c?.updated ?? 0), html: tile(f.name, `<button type="button" class="tile" ${from}>`, '</button>', pic ? local(pic) : c ? theirs(c) : null,
+      [t('Latest {date}', { date: fmtDate(last) }), c ? sharedAs(c, last) : ''],
+      (c ? updateBtn(c, last, from) : '') + (n > 1 ? `<button type="button" class="recent-models" data-history="${i}" aria-label="${esc(`${t('History')}: ${f.name}`)}">${esc(tn(n, '{n} save', '{n} saves'))}</button>` : '') + (c ? manageBtn(c) : '') + ((r || f.kept) && !(byApp && f.maps.some((m) => m.get)) ? forgetBtn(f.name, r, f) : ''), f.kept ? `data-shoot-folder="${esc(f.name)}"` : r ? `data-shoot="${esc(r.id)}"` : '') };
   });
   const kept = list.filter((r) => !inFolder.some((f) => f.r === r)).map((r) => {
-    const c = sharedOf(r.name);
+    const c = sharedOf(r.name), at = exportTime(r.generated);
     return { c, when: Math.max(r.opened, c?.updated ?? 0), html: tile(r.name, `<button type="button" class="tile" data-recent="${esc(r.id)}">`, '</button>', r.picture ? local(r.picture) : c ? theirs(c) : null,
-      [t('Opened {date}', { date: fmtDate(r.opened) }), r.save ? t('with save') : '', r.format === 'cslmap' ? '' : `.${r.format}`, c ? t('Shared by you') : t('Only in this browser')],
-      (c ? manageBtn(c) : '') + forgetBtn(label(r), r), `data-shoot="${esc(r.id)}"`) };
+      [t('Opened {date}', { date: fmtDate(r.opened) }), r.save ? t('with save') : '', r.format === 'cslmap' ? '' : `.${r.format}`, c ? sharedAs(c, at) : t('Only in this browser')],
+      (c ? updateBtn(c, at, `data-recent="${esc(r.id)}"`) + manageBtn(c) : '') + forgetBtn(label(r), r), `data-shoot="${esc(r.id)}"`) };
   });
   const others = sharedByMe.filter((c) => ![...inFolder, ...kept].some((k) => k.c === c)).map((c) => ({ when: c.updated, html: tile(c.name, `<a class="tile" href="/c/${esc(c.id)}">`, '</a>', theirs(c), [t('Shared by you')], manageBtn(c)) }));
   const tiles = () => [...$('mineList').querySelectorAll<HTMLElement>('.tile')], at = tiles().indexOf(document.activeElement as HTMLElement);
@@ -523,13 +528,13 @@ async function takePictures() {
 function stopPictures() { shooting?.abort(); shooting = null; }
 $('mine').onclick = async (e) => {
   const el = e.target as HTMLElement, of = (what: string) => el.closest<HTMLElement>(`[data-${what}]`)?.dataset[what];
-  const gone = of('forget'), open = of('recent'), own = of('manage'), here = of('found'), older = of('history');
+  const gone = of('forget'), open = of('recent'), own = of('manage'), here = of('found'), older = of('history'), update = of('update');
   if (gone !== undefined) { const from = of('from'); if (gone) await forget(gone); if (from !== undefined) await forgetFolder(from); if (!(await listRecent()).length && !(await listFolder()).length) await forgetModels(); void renderMine(); }
   else if (el.closest('[data-models]')) { await forgetModels(); void renderMine(); }
-  else if (here !== undefined) found[+here].maps[0].open();
+  else if (here !== undefined) found[+here].maps[0].open(update);
   else if (older !== undefined) showHistory(found[+older]);
   else if (own) manage(sharedByMe.find((c) => c.id === own)!);
-  else if (open !== undefined) { const r = (await listRecent()).find((x) => x.id === open); if (r) void openRecent(r); }
+  else if (open !== undefined) { const r = (await listRecent()).find((x) => x.id === open); if (r) void openRecent(r, update); }
   // a city that is only shared opens like one of the gallery's
   else { const a = el.closest('a'), c = a && sharedByMe.find((x) => a.getAttribute('href') === `/c/${x.id}`); if (c && GUARDED && plain(e)) { e.preventDefault(); history.pushState(null, '', `/c/${c.id}`); void openShared(c); } }
 };
@@ -941,9 +946,17 @@ $('shareCity').onclick = () => {
     else { const at = `${location.origin}/c/${shared.city.id}`; void navigator.clipboard.writeText(at).then(() => toast(t('Link copied')), () => toast(at)); }
     return;
   }
-  const city = state.city!;
+  shareOpen();
+};
+/** a link that waits for the save its map was exported from */
+let waits: { city: BuiltCity; id: string } | null = null;
+/** the dialog that shares the open city, or updates its link */
+function shareOpen(now?: { id: string; go: boolean }) {
+  const city = state.city!; waits = null;
   void shareUi().then((m) => m.openShare({
-    city: city.meta.name, hasSave: sim.hasSave(), buildings: city.meta.stats.buildings ?? null, population: sim.population(), changed: accountLabel,
+    city: city.meta.name, hasSave: sim.hasSave, ownSave: () => sim.saveDate() !== null, buildings: city.meta.stats.buildings ?? null, population: sim.population, changed: accountLabel,
+    ready: async () => { await saveIn(); await new Promise<void>((done) => { map.once('idle', () => done()); map.triggerRepaint(); setTimeout(done, 10_000); }); }, // (`loaded` is true for a moment before the city is drawn)
+    supply: (id) => { if (sim.saveDate() === null) { waits = { city, id }; sim.pick(); } else void street.able(t('Satellite')).then((ok) => { if (ok && state.city === city) shareOpen({ id, go: false }); }); },
     canPhotograph: street.atHand, time: new Date(2000, 0, 1, satellite.hour).toLocaleTimeString(locale(), { hour: 'numeric' }),
     photograph: async (go) => { const p = await satellite.whole(go); return p && { hour: p.hour, tiles: await Promise.all(p.tiles.map(async (b) => new Uint8Array(await b.arrayBuffer()))) }; },
     pack: async (save, name, above) => {
@@ -953,8 +966,8 @@ $('shareCity').onclick = () => {
       return b;
     },
     picture: () => picture(1200, 630), made: () => void renderMine(),
-  }));
-};
+  }, now));
+}
 $('menuBtn').onclick = openDrawer; $('drawerClose').onclick = closeDrawer; $('scrim').onclick = closeDrawer;
 $('sendPhone').hidden = !SEND_TO_PHONE;
 $('sendPhone').onclick = () => {
@@ -1363,7 +1376,7 @@ const sim = createSim(map, {
   onRules: () => dir.rulesChanged(),
   // a save was loaded, replaced or cleared: panels, the cycling chip and layer follow it
   onData: () => { street.newSave(); void setReal(false); satellite.reset(); leaveSatellite(); syncUi(); if (state.city) renderDrawer(state.city); if (!$('panel').hidden) panelRefresh?.(); cityRefresh?.(); },
-  onLoaded: (f) => { if (state.recentId) void rememberSave(state.recentId, f.name, f); }, // the entry of the map it was loaded on
+  onLoaded: (f) => { if (state.recentId) void rememberSave(state.recentId, f.name, f); if (waits?.city === state.city) shareOpen({ id: waits!.id, go: false }); }, // the entry of the map it was loaded on
   context: async () => (state.city ? loadContext(state.city.meta.name) : null),
   onTrafficStyle: (s) => setTrafficStyle(s),
   // a stranger's file brings no prices: they would replace one's own for a city of the same name

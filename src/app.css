@@ -307,8 +307,10 @@ body.sat-on #tiltPop [data-view='boxes'] { display: none; }
 .g-do svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .g-do:hover { background: rgba(0,0,0,.06); color: var(--s-ink); }
 @media (hover: hover) { li:not(:hover, :focus-within) > div > .g-do:not(.mine) { opacity: 0; } }
-.shared-cities li .recent-models { color: var(--s-accent-ink); font-size: 13.5px; font-weight: 600; text-decoration: none; }
+.shared-cities li .recent-models { flex: none; color: var(--s-accent-ink); font-size: 13.5px; font-weight: 600; text-decoration: none; }
 .shared-cities li .recent-models:hover { text-decoration: underline; }
+/* on the picture, across from the cross that forgets it */
+.shared-cities li .up { position: absolute; top: 8px; left: 8px; box-shadow: 0 1px 4px rgba(0,0,0,.3); font-weight: 600; }
 .only-gallery main > :not(#gallery), .finding :is(.start-banner, #liked) { display: none; }
 .only-gallery #gallery .g-only { display: block; margin-bottom: 28px; }
 .g-only a { color: var(--s-accent); }
@@ -1611,6 +1613,8 @@ body.nav-on .dir-pin-b { pointer-events: none; }
 .share select, .share textarea { min-width: 0; min-height: 44px; box-sizing: border-box; padding: 9px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--fg); font: inherit; font-size: 16px; }
 .share textarea { resize: vertical; }
 .account > .share-check { margin-top: 16px; }
+#shLost { padding: 12px 14px; border-radius: 12px; background: var(--hover); }
+#shLost p { margin: 0 0 6px; }
 .account .share-check { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; color: var(--fg); }
 .account .share-check input { width: 18px; height: 18px; flex: none; margin: 1px 0 0; }
 /* joining: the nickname, and what is agreed to */
