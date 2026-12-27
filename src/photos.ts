@@ -50,7 +50,7 @@ const trouble = (e: unknown): string => {
 };
 
 export function photos(d: PhotoDeps) {
-  let city: SharedCity | null = null, host: HTMLElement = document.createElement('div'), list: Photo[] | null = null, adds = false, at = 0, pointing = false, busy = false, turn = 0, said = '';
+  let city: SharedCity | null = null, host: HTMLElement = document.createElement('div'), list: Photo[] | null = null, adds = false, at = 0, pointing = false, busy = false, turn = 0, said = '', still = 0; // `still`: the row is looked at once it has stopped, not on its way past others
   /** what is being written about a photo, and those just added that are still to come */
   let edit: { id: number; text: string; place: Place | null; cover: boolean } | null = null, todo: number[] = [];
   const $ = <T extends HTMLElement>(s: string) => host.querySelector<T>(s);
@@ -88,7 +88,7 @@ export function photos(d: PhotoDeps) {
         : `<button type="button" class="ph-none" data-ph="add">${CAMERA}<b>${esc(t('Add screenshots from the game'))}</b><span>${esc(t('Whoever opens your city sees them first. Ten at most.'))}</span></button><p class="t-none">${esc(t('An AI model checks each one before it appears.'))} <a href="/privacy" target="_blank" rel="noopener">${esc(t('Privacy'))}</a></p>`}
       <p class="ph-say" role="status">${esc(said)}</p><input type="file" accept="image/*" multiple hidden>`;
     const row = $('.ph-row');
-    if (row) { row.scrollLeft = at * row.clientWidth; row.onscroll = () => { const i = Math.round(row.scrollLeft / (row.clientWidth || 1)); if (i !== at && list?.[i]) { at = i; drawAbout(); } }; }
+    if (row) { row.scrollLeft = at * row.clientWidth; row.onscroll = () => { clearTimeout(still); still = window.setTimeout(() => { const i = Math.round(row.scrollLeft / (row.clientWidth || 1)); if (row.isConnected && i !== at && list?.[i]) { at = i; drawAbout(); } }, 90); }; }
     $<HTMLInputElement>('input[type=file]')!.onchange = (e) => { const files = [...(e.target as HTMLInputElement).files ?? []]; (e.target as HTMLInputElement).value = ''; if (files.length) void add(files); };
     host.classList.toggle('busy', busy); lock();
     drawAbout(); showPins(); d.resized();
@@ -133,7 +133,7 @@ export function photos(d: PhotoDeps) {
     if (first && !edit) write(first);
   });
   const save = () => during(async (_, here) => {
-    const e = edit!, p = list!.find((x) => x.id === e.id)!;
+    const e = { ...edit! }, p = list!.find((x) => x.id === e.id)!;
     point(false);
     await ask('caption', { photo: e.id, text: e.text, place: e.place, cover: e.cover });
     if (!here()) return;
