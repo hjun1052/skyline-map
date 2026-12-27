@@ -170,6 +170,12 @@ export class CityStore {
     } else r = this.sql(`${CityStore.ROW} WHERE city.listed = 1 AND city.rowid < ?${by ? ' AND city.account = (SELECT id FROM account WHERE name = ?)' : ''} ORDER BY city.rowid DESC LIMIT ?`, from, ...(by ? [by] : []), CITY.page + 1);
     return { ...(by && { mayor: this.mayor(by) }), cities: r.slice(0, CITY.page).map(this.city), more: r.length > CITY.page ? (r[CITY.page - 1].n as number) : null };
   }
+  /** the cities somebody likes, the last one first, for nobody but them. One that only people with the link see is there too: they had it */
+  // ponytail: pages by how many came before, so one city may be missed when a like is taken back while turning them; by time and city if that ever matters
+  liked(account: string, from: number): { cities: City[]; more: number | null } {
+    const r = this.sql(`${CityStore.ROW} JOIN liked AS mine ON mine.city = city.id WHERE mine.account = ? ORDER BY mine.at DESC, city.rowid DESC LIMIT ? OFFSET ?`, account, CITY.page + 1, from);
+    return { cities: r.slice(0, CITY.page).map(this.city), more: r.length > CITY.page ? from + CITY.page : null };
+  }
   mayor(name: string): Mayor | null {
     const r = this.sql('SELECT account.name, account.early, account.helper, COUNT(*) AS cities, COUNT(city.population) AS told, SUM(city.population) AS population, SUM((SELECT COUNT(*) FROM liked WHERE liked.city = city.id)) AS likes FROM city JOIN account ON account.id = city.account WHERE city.listed = 1 AND account.name = ? GROUP BY account.id', name)[0];
     return r ? { name: r.name as string, cities: r.cities as number, population: r.told === r.cities ? (r.population as number) : null, likes: r.likes as number, early: r.early as number | null, helper: !!r.helper } : null;

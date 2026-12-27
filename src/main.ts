@@ -446,6 +446,7 @@ let sharedByMe: SharedCity[] = [], linksMade: Record<string, string> = {}, drawn
 /** the cities kept in this browser, and those the reader shared. One that is both is one card, and opens from this browser */
 async function renderMine() {
   if (!me?.signedIn || !me.name) { sharedByMe = []; shareLabel(); } // signed out
+  if (me && ACCOUNTS && !atGallery()) { const { signedIn } = me; void galleryUi().then((g) => g.loved(signedIn)); }
   const turn = ++drawn, [list, models, kept] = await Promise.all([listRecent(), keptSize(), listFolder()]);
   if (turn !== drawn) return;
   found = findCities(kept); drawMine(list, models);
@@ -598,7 +599,7 @@ document.addEventListener('click', (e) => {
 /** Esc: whether a menu was open */
 function closeStartMenu() { const open = startMenus.find(([, m]) => !m.hidden); showStartMenu(); open?.[0].focus(); return !!open; }
 $('startHome').onclick = (e) => { if (plain(e)) { e.preventDefault(); findField.value = ''; goHome(); } };
-for (const a of mine('page')) a.onclick = (e) => { if (GUARDED && plain(e)) { e.preventDefault(); goGallery(a.getAttribute('href')!); } };
+for (const a of [...mine('page'), ...mine('liked')]) a.onclick = (e) => { if (GUARDED && plain(e)) { e.preventDefault(); goGallery(a.getAttribute('href')!); } };
 $('footGallery').onclick = (e) => { if (GUARDED && plain(e)) { e.preventDefault(); goGallery(); } };
 $('footGallery').hidden = !ACCOUNTS;
 for (const b of mine('account')) b.onclick = () => openMe();
@@ -699,7 +700,7 @@ const who = (m: Me | null) => (m?.signedIn ? m.name : null);
 function askMe(every = 60_000) {
   if (!ACCOUNTS || (meAsked && Date.now() - meAsked < every)) return;
   meAsked = Date.now();
-  accountUi().then((m) => m.whoAmI()).then((now) => { const other = who(now) !== who(me); accountLabel(now); if (other) void renderMine(); if (now.signedIn && now.todo !== undefined && atGallery()) cities?.relang(); }).catch(() => { meAsked = 0; accountLabel(me); });
+  accountUi().then((m) => m.whoAmI()).then((now) => { const before = me, other = who(now) !== who(me); accountLabel(now); if (other) { void renderMine(); if (before) reloadLiked(); } if (now.signedIn && now.todo !== undefined && atGallery()) cities?.relang(); }).catch(() => { meAsked = 0; accountLabel(me); });
 }
 if (signedHere()) askMe(); else accountLabel(null);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && signedHere()) askMe(300_000); });
@@ -739,7 +740,9 @@ document.addEventListener('click', (e) => {
 /** the reader's own city, in the dialog that also lists the others */
 const manage = (c: SharedCity) => void Promise.all([shareUi(), accountUi()]).then(([s, a]) => s.openMine(() => void a.whoAmI().then(accountChanged, () => {}), c.id));
 /** the account dialogs were used: someone may have signed in, or deleted a comment there */
-const accountChanged = (now: Me) => { accountLabel(now); talks?.again(); void renderMine(); };
+const accountChanged = (now: Me) => { accountLabel(now); talks?.again(); void renderMine(); reloadLiked(); };
+/** the page with the cities somebody likes is somebody else's now */
+const reloadLiked = () => { if (atGallery() && new URLSearchParams(location.search).has('liked')) void showGallery().catch(() => {}); };
 /** the places that comments name, on the map as long as the panel beside it is open */
 let pins: maplibregl.Marker[] = [];
 function setPins(list: import('./talk').Pin[]) {
@@ -802,7 +805,7 @@ let cities: ReturnType<typeof import('./gallery').gallery> | null = null;
 async function galleryUi() {
   const { gallery } = await import('./gallery');
   return (cities ??= gallery({
-    section: $('gallery'), search: $<HTMLFormElement>('startFind'), body: $('cityPanelBody'), inPlace: GUARDED, all: goGallery, isAll: atGallery, toast,
+    section: $('gallery'), liked: $('liked'), search: $<HTMLFormElement>('startFind'), body: $('cityPanelBody'), inPlace: GUARDED, all: goGallery, isAll: atGallery, toast,
     open: (c) => {
       if (atGallery()) galleryTop = $('welcome').scrollTop;
       if (c.id === (target ?? shared?.city.id)) { closeStart(); if (!target) cities!.about(c, false, 'half'); return; }
@@ -828,8 +831,9 @@ const TITLE = location.pathname === '/' ? document.title : 'Skyline Map';
 function startPage() {
   $('welcome').hidden = false; $('welcome').classList.toggle('only-gallery', atGallery());
   if (atGallery()) {
-    const p = new URLSearchParams(location.search), by = p.get('by');
-    document.title = `${by ?? t('Gallery')} · Skyline Map`; findField.value = by ? '' : p.get('q') ?? '';
+    const at = location.search, p = new URLSearchParams(at);
+    findField.value = p.has('by') || p.has('liked') ? '' : p.get('q') ?? '';
+    void import('./gallery').then((g) => { if (atGallery() && location.search === at) document.title = `${g.titleOf(at)} · Skyline Map`; });
   } else if (state.city) cityTexts(state.city); else document.title = TITLE;
   if (ACCOUNTS) showGallery().catch(() => {});
 }

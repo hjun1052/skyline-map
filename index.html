@@ -194,6 +194,7 @@
               <b data-me="name"></b>
               <button type="button" class="menu-item" data-me="news"></button>
               <a class="menu-item" data-me="page" href="/gallery" data-i18n="Your page">Your page</a>
+              <a class="menu-item" data-me="liked" href="/gallery?liked" data-i18n="Cities you like">Cities you like</a>
               <button type="button" class="menu-item" data-me="cities"></button>
               <button type="button" class="menu-item" data-me="account" data-i18n="Your account">Your account</button>
               <div class="lang-switch" role="radiogroup" aria-label="Language" data-i18n-aria="Language"></div>
@@ -225,6 +226,12 @@
           <button type="button" class="start-btn ghost small" id="mineAll" aria-controls="mineList" hidden></button>
           <p class="mine-note" id="noMaps" hidden><span data-i18n="Your game was found, but no exported maps. Export your city with the CSLMapView mod, and it shows up here by itself.">Your game was found, but no exported maps. Export your city with the CSLMapView mod, and it shows up here by itself.</span> <button type="button" class="recent-models" data-open="guide" data-i18n="How to get your file">How to get your file</button></p>
           <p class="mine-note" id="modelsNote" hidden></p>
+        </section>
+
+        <section class="start-part shared-cities" id="liked" aria-labelledby="likedTitle" hidden>
+          <h2 id="likedTitle" data-i18n="Cities you like">Cities you like</h2>
+          <ul></ul>
+          <a class="start-btn ghost small" href="/gallery?liked" data-i18n="Show all">Show all</a>
         </section>
 
         <section class="start-part shared-cities" id="gallery" aria-labelledby="galleryTitle" hidden>

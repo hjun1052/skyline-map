@@ -1515,4 +1515,9 @@ export const KO: Record<string, string> = {
   "Build Skyline Map with us": "Skyline Map을 같이 만들어요",
   "Code, translations and bug reports are all welcome. Whoever helps gets the contributor badge.": "코드, 번역, 버그 신고 모두 환영해요. 도와주신 분께는 기여자 뱃지를 달아 드려요.",
   "Join in on GitHub": "GitHub에서 참여하기",
+  "Cities you like": "좋아요한 도시",
+  "Only you see this list.": "이 목록은 나에게만 보여요.",
+  "Show all": "모두 보기",
+  "Sign in to see the cities you like.": "로그인하면 좋아요한 도시를 볼 수 있어요.",
+  "Press “Like” beside a city's map, and you find it here again.": "도시 지도 옆에서 “좋아요”를 누르면 여기에 모여요.",
 };

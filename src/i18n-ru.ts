@@ -1515,4 +1515,9 @@ export const RU: Record<string, string> = {
   "Build Skyline Map with us": "Развивайте Skyline Map вместе с нами",
   "Code, translations and bug reports are all welcome. Whoever helps gets the contributor badge.": "Пригодится всё: код, переводы, сообщения об ошибках. Каждый, кто помог, получает значок участника.",
   "Join in on GitHub": "Участвовать на GitHub",
+  "Cities you like": "Понравившиеся города",
+  "Only you see this list.": "Этот список видите только вы.",
+  "Show all": "Показать все",
+  "Sign in to see the cities you like.": "Войдите, чтобы увидеть понравившиеся города.",
+  "Press “Like” beside a city's map, and you find it here again.": "Нажмите «Нравится» рядом с картой города, и он появится здесь.",
 };

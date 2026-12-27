@@ -99,6 +99,7 @@ export class Accounts extends DurableObject<AccountEnv> {
   setTalk(session: string, id: string, on: boolean) { const me = this.who(session); return !me ? 'signed-out' : this.cities.setTalk(me.id, id, on) ? 'ok' : 'not-found'; }
   unsay(session: string, comment: number) { const me = this.who(session); return !me ? 'signed-out' : this.cities.talk.unsay(me.id === this.env.ADMIN ? null : me.id, comment) ? 'ok' : 'not-found'; }
 
+  liked(session: string, from: number) { const me = this.who(session); return me && this.cities.liked(me.id, from); }
   gallery(before: number | null, find: Find = {}) { return this.cities.gallery(before, find); }
   list(session: string, id: string, on: boolean) {
     const me = this.who(session);

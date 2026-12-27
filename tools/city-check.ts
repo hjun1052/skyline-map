@@ -227,7 +227,15 @@ const sqlOf = (db: DatabaseSync) => (q: string, ...v: (string | number | null)[]
     }
     const many = person('g3', 'Many', day5), names: string[] = []; for (let i = 0; i < 15; i++) put(many, `M${i}`, true, day5 + (i < 8 ? 0 : 2 * 86_400_000));
     for (let p = s.gallery(null); ; p = s.gallery(p.more)) { names.push(...p.cities.map((c) => c.name)); if (p.more === null) break; }
-    ok(names.join() === Array.from({ length: 15 }, (_, i) => `M${14 - i}`).join() && s.gallery(null).cities.length === CITY.page, 'page after page, each city once'); s.removeAll(many.id, day5);
+    ok(names.join() === Array.from({ length: 15 }, (_, i) => `M${14 - i}`).join() && s.gallery(null).cities.length === CITY.page, 'page after page, each city once');
+    { // the list of the cities somebody likes
+      const fan = person('g4', 'Fan', day5), other = person('g5', 'Other', day5), all = s.of(many.id).map((c) => c.id).sort(), names = () => { const out: string[] = []; for (let p = s.liked(fan.id, 0); ; p = s.liked(fan.id, p.more)) { out.push(...p.cities.map((c) => c.id)); if (p.more === null) return out; } };
+      all.forEach((id, i) => s.like(fan.id, id, true, day5 + i)); s.like(other.id, all[0], true, day5 + 99);
+      ok(names().join() === [...all].reverse().join() && s.liked(fan.id, 0).cities.length === CITY.page && s.liked(other.id, 0).cities.length === 1 && s.liked(fan.id, CITY.page).cities.at(-1)!.likes === 2, 'the one liked last is first, page after page; everyone has their own');
+      s.like(fan.id, all[14], false, day5); s.remove(many.id, all[13], day5); s.list(null, all[12], false); ok(names()[0] === all[12] && names().length === 13, 'a like taken back or a city deleted is gone from it; one out of the gallery stays');
+      s.removeAll(fan.id, day5); ok(!s.liked(fan.id, 0).cities.length, 'with the account goes its list');
+    }
+    s.removeAll(many.id, day5);
   }
   {
     const day6 = day3 + 60 * 86_400_000, ann = person('t1', 'Anna', day6), bob = person('t2', 'Bobby', day6), cat = person('t3', 'Cate', day6), shy = person('t4', null, day6);
@@ -405,6 +413,8 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
     ok((await post('say', joon, { id, text: '📍X', places: [{ name: 'X', x: 1, z: 1 }], note: true })).status === 400, 'a note only from whoever shared the city');
     ok((await post('like', joon, { id, on: true })).status === 200 && (await post('say', joon, { id, text: '<img src=x onerror=alert(1)>' })).status === 200, 'signed in, people like and write');
     const j = await talk(joon), m = await talk(mina), c = j.comments[0].id;
+    const liked = async (who?: { cookie: string }, at = '') => { const r = await send('/city/liked' + at, who); return r.ok ? ((await r.json()) as { cities: { id: string }[] }).cities.map((x) => x.id).join() : r.status; };
+    ok((await liked(joon)) === id && (await liked(mina)) === '' && (await liked()) === 401 && (await liked(joon, '/12')) === '' && (await liked(joon, '/x')) === 404 && (await liked(joon, '/1/1')) === 404, 'the cities one likes, for nobody else');
     ok(j.liked && j.likes === 1 && j.me!.name === 'Joon' && !j.host && j.comments[0].mine && m.host && !m.liked && !m.comments[0].mine && (await talk(none)).me!.name === null && !J([j, m]).includes(joon.id), 'everyone sees what is theirs');
     for (const [what, r, status] of [
       ['liking, signed out', await post('like', undefined, { id, on: true }), 401], ['writing, signed out', await post('say', undefined, { id, text: 'x' }), 401], ['writing without a nickname', await post('say', none, { id, text: 'x' }), 409], ['from another site', await post('say', joon, { id, text: 'x' }, { origin: 'https://evil.example' }), 403],

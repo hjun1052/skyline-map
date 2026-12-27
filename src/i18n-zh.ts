@@ -1523,4 +1523,9 @@ export const ZH: Record<string, string> = {
   "Build Skyline Map with us": "一起打造 Skyline Map",
   "Code, translations and bug reports are all welcome. Whoever helps gets the contributor badge.": "欢迎贡献代码、翻译或反馈问题。参与者可获得贡献者徽章。",
   "Join in on GitHub": "在 GitHub 上参与",
+  "Cities you like": "我赞过的城市",
+  "Only you see this list.": "此列表仅自己可见。",
+  "Show all": "查看全部",
+  "Sign in to see the cities you like.": "登录后可查看您赞过的城市。",
+  "Press “Like” beside a city's map, and you find it here again.": "在城市地图旁点“赞”，就能在这里再次找到它。",
 };

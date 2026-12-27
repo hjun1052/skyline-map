@@ -257,6 +257,7 @@ body.sat-on #tiltPop [data-view='boxes'] { display: none; }
 .start-btn.ghost { background: rgba(255,255,255,.7); color: var(--s-ink); border: 1px solid var(--s-line); }
 .start-btn.ghost:hover { background: #fff; }
 .start-btn.small { height: 40px; padding: 0 18px; font-size: 14px; }
+#liked > a { text-decoration: none; }
 .start :is(button, a, summary):focus-visible { outline: 2px solid var(--s-accent); outline-offset: 2px; }
 .start-guide { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--s-accent-ink); text-decoration: none; }
 .start-guide svg { width: 16px; height: 16px; }
@@ -302,7 +303,7 @@ body.sat-on #tiltPop [data-view='boxes'] { display: none; }
 .shared-cities p { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; margin: 2px 0 0; font-size: 13px; color: var(--s-muted); overflow-wrap: anywhere; }
 .shared-cities li div { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .shared-cities li div [data-report] { flex: none; padding: 0 4px; min-height: 24px; font-size: 13px; color: var(--s-muted); }
-.only-gallery main > :not(#gallery), .finding .start-banner { display: none; }
+.only-gallery main > :not(#gallery), .finding :is(.start-banner, #liked) { display: none; }
 .only-gallery #gallery .g-only { display: block; margin-bottom: 28px; }
 .g-only a { color: var(--s-accent); }
 .g-find input { width: 100%; box-sizing: border-box; height: 40px; padding: 0 14px; border: 1px solid var(--line); border-radius: 20px; background: var(--bg); color: var(--fg); font: inherit; font-size: 14px; }
