@@ -1520,4 +1520,7 @@ export const ZH: Record<string, string> = {
   "Built up: {n} buildings or more": "密集城市：建筑 {n} 栋以上",
   "Give the contributor badge": "授予贡献者徽章",
   "Take back the contributor badge": "收回贡献者徽章",
+  "Build Skyline Map with us": "一起打造 Skyline Map",
+  "Code, translations and bug reports are all welcome. Whoever helps gets the contributor badge.": "欢迎贡献代码、翻译或反馈问题。参与者可获得贡献者徽章。",
+  "Join in on GitHub": "在 GitHub 上参与",
 };

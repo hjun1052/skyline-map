@@ -1512,4 +1512,7 @@ export const RU: Record<string, string> = {
   "Built up: {n} buildings or more": "Плотная застройка: не менее {n} зданий",
   "Give the contributor badge": "Дать значок участника",
   "Take back the contributor badge": "Забрать значок участника",
+  "Build Skyline Map with us": "Развивайте Skyline Map вместе с нами",
+  "Code, translations and bug reports are all welcome. Whoever helps gets the contributor badge.": "Пригодится всё: код, переводы, сообщения об ошибках. Каждый, кто помог, получает значок участника.",
+  "Join in on GitHub": "Участвовать на GitHub",
 };

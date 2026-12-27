@@ -26,9 +26,18 @@ Click **Try a sample city** on the start screen to load a test city. To use your
 1. Fork the repository and create a branch from `main` (for example `fix-ferry-labels`).
 2. Keep each pull request to one change. Unrelated fixes go in separate pull requests.
 3. Follow the existing style: TypeScript, no new runtime dependencies unless discussed first, and short comments that explain why rather than what.
-4. **Translations:** every new UI string goes through `t()` and needs a Korean entry in `src/i18n-ko.ts`. If you don't speak Korean, add your best attempt and say so in the pull request; a reviewer will fix the wording.
+4. **New text in the app:** every new UI string goes through `t()` and needs an entry in each `src/i18n-*.ts`; `npm run check:i18n` lists what's missing. For languages you don't speak, add your best attempt and say so in the pull request.
 5. **Data you didn't make:** never commit game saves (`.crp`), other people's exports or anything personal. Only the sample city in `public/samples/` is shipped.
 6. If your change affects behaviour described in `docs/`, update the doc in the same pull request.
+
+## Translations
+
+- **Improve a language:** the texts are in `src/i18n-ko.ts` (Korean), `src/i18n-ru.ts` (Russian) and `src/i18n-zh.ts` (Simplified Chinese), each as `"English": "translation"`. Change only the right side, and keep the parts in `{braces}` as they are. Small corrections can be made with GitHub's own editor.
+- **Add a language:** open an issue first, so that two people don't start on the same one. There are about 1,470 texts. Then:
+  1. Add it to `Lang` and `LANGS` in `src/lang.ts`.
+  2. Copy one of the `src/i18n-*.ts` files, translate it, and add it to `DICTS` in `src/i18n.ts`.
+  3. Translate the cookie question in `src/consent.ts` and the mail in `worker/mail.ts`.
+  4. Run `npm run build` and `npm run check:i18n`; they name whatever is still missing.
 
 ## Run the checks
 
@@ -37,13 +46,13 @@ Run these before you open a pull request. CI runs the same ones and must pass be
 ```bash
 npm run build        # type check + production build
 npm run check        # self-checks
-npm run check:i18n   # Korean translations complete
+npm run check:i18n   # translations complete
 npm run check:data   # data checks on the sample city (about a minute)
 ```
 
 If you changed routing, transit, tolls, districts, closures or the transit map, also run the matching `npm run check:<name>` on a few of your own exports if you have them. If you changed save-file reading (`src/sim/`), run `npm run check:sim` locally if you have saves; CI can't, so say in the pull request whether you did.
 
-For UI changes, check the result in the browser in both English and Korean, on a desktop window and a phone-sized one, and add before/after screenshots to the pull request.
+For UI changes, check the result in the browser in English and one other language, on a desktop window and a phone-sized one, and add before/after screenshots to the pull request.
 
 ## Open the pull request
 

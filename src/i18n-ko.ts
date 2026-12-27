@@ -1512,4 +1512,7 @@ export const KO: Record<string, string> = {
   "Built up: {n} buildings or more": "빽빽한 도시: 건물 {n}채 이상",
   "Give the contributor badge": "기여자 뱃지 주기",
   "Take back the contributor badge": "기여자 뱃지 빼기",
+  "Build Skyline Map with us": "Skyline Map을 같이 만들어요",
+  "Code, translations and bug reports are all welcome. Whoever helps gets the contributor badge.": "코드, 번역, 버그 신고 모두 환영해요. 도와주신 분께는 기여자 뱃지를 달아 드려요.",
+  "Join in on GitHub": "GitHub에서 참여하기",
 };

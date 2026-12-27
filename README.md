@@ -108,7 +108,15 @@ cd desktop && npm ci && npm start
 
 ## Contributing
 
-Bug reports, ideas and pull requests are welcome ([open an issue](https://github.com/hjun1052/skyline-map/issues/new/choose)). Read [CONTRIBUTING.md](CONTRIBUTING.md) first: it covers setup, the checks to run, translations and how reviews work. To report a security problem, follow [SECURITY.md](SECURITY.md) instead of opening an issue.
+Three ways to help:
+
+- **Report a bug or share an idea.** [Open an issue](https://github.com/hjun1052/skyline-map/issues/new/choose). You don't need to know any code.
+- **Translate.** The app speaks English, Korean, Russian and Simplified Chinese. [Improve one of them or add another](CONTRIBUTING.md#translations).
+- **Change the code.** Look through the [good first issues](https://github.com/hjun1052/skyline-map/labels/good%20first%20issue), then read [CONTRIBUTING.md](CONTRIBUTING.md): it covers setup, the checks to run and how reviews work.
+
+Whoever helps gets the contributor badge beside their nickname in the [gallery](https://skylinemap.app/gallery). To get yours, share a city there and write your nickname in the issue or pull request.
+
+To report a security problem, follow [SECURITY.md](SECURITY.md) instead of opening an issue.
 
 ## Credits
 

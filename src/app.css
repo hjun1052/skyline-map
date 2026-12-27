@@ -418,6 +418,16 @@ body.street-on .t-pin { display: none; }
 .g-list p { margin: 2px 0 0; font-size: 12.5px; color: var(--muted); display: flex; flex-wrap: wrap; align-items: center; align-content: start; gap: 0 10px; overflow-wrap: anywhere; }
 .start-part { width: 100%; max-width: 1280px; margin: 0 auto; padding: 36px 32px 8px; box-sizing: border-box; }
 .start-part h2 { font-size: 22px; letter-spacing: -.015em; margin: 0 0 18px; color: var(--s-ink); }
+/* the call for help */
+.start-join { display: flex; align-items: center; gap: 30px; width: calc(100% - 64px); max-width: 1216px; margin: 28px auto 12px; padding: 30px 36px; box-sizing: border-box; border-radius: 20px; background: linear-gradient(100deg, #d9e7fd 0%, #eaf2fb 55%, #dff0e2 100%); }
+.join-pic { position: relative; flex: none; line-height: 0; }
+.join-pic span { position: absolute; right: -9px; bottom: -9px; display: grid; place-items: center; width: 28px; height: 28px; border: 3px solid #eaf2fb; border-radius: 50%; background: #188038; color: #fff; }
+.join-pic svg { width: 19px; height: 19px; }
+.join-copy { flex: 1; min-width: 0; }
+.join-copy h2 { margin: 0; font-size: 23px; line-height: 1.3; letter-spacing: -.015em; }
+.join-copy p { margin: 5px 0 0; font-size: 15px; line-height: 1.55; color: #4a4f55; text-wrap: pretty; }
+.start-join .start-btn { flex: none; min-height: 48px; background: var(--s-ink); color: #fff; text-decoration: none; }
+.start-join .start-btn:hover { background: #000; }
 .what h3 { font-size: 16px; margin: 0 0 6px; color: var(--s-ink); }
 .what p { margin: 0; line-height: 1.55; font-size: 15px; color: var(--s-muted); text-wrap: pretty; }
 .what .need-sub { max-width: 720px; margin-bottom: 24px; }
@@ -461,6 +471,11 @@ body.street-on .t-pin { display: none; }
   .need-cols { grid-template-columns: minmax(0, 1fr); gap: 32px; }
   .guide { padding: 22px 18px 18px; }
   .start-part { padding: 28px 16px 4px; }
+  .start-join { flex-direction: column; align-items: stretch; gap: 20px; width: calc(100% - 32px); padding: 24px 20px; }
+  .join-pic { align-self: flex-start; }
+  .join-pic img { width: 56px; height: 56px; }
+  .join-copy { flex: none; }
+  .join-copy h2 { font-size: 20px; }
   .start-foot { padding: 32px 16px 40px; }
   .start-private { margin-left: 0; }
 }
