@@ -73,9 +73,13 @@ export default {
     inner.searchParams.set('role', role); inner.searchParams.set('until', String(t.until));
     return env.ROOMS.get(env.ROOMS.idFromName(m![1])).fetch(new Request(inner, req));
   },
-  /** once a day (`triggers` in wrangler.relay.jsonc): the mail about new comments and likes */
+  /** once a day (`triggers` in wrangler.relay.jsonc): notifications from the browser, and the mail for those who get none of these */
   async scheduled(_: unknown, env: Env): Promise<void> {
-    if (env.EMAIL && env.GOOGLE_CLIENT_ID) console.log('mails sent:', await sendMails(env.ACCOUNTS.get(env.ACCOUNTS.idFromName('accounts')), env.EMAIL));
+    if (!env.GOOGLE_CLIENT_ID) return;
+    const store = env.ACCOUNTS.get(env.ACCOUNTS.idFromName('accounts'));
+    // whatever goes wrong with these, the mails still go out
+    try { if (env.VAPID_KEY) console.log('people told:', await store.ringAll()); } catch (e) { console.error('push', e); }
+    if (env.EMAIL) console.log('mails sent:', await sendMails(store, env.EMAIL));
   },
 };
 

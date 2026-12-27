@@ -23,6 +23,7 @@ interface DurableObjectStorage {
   sql: { exec(query: string, ...values: (string | number | null)[]): { toArray(): Record<string, unknown>[] } };
 }
 interface DurableObjectState {
+  waitUntil(p: Promise<unknown>): void;
   storage: DurableObjectStorage;
   acceptWebSocket(ws: WebSocket, tags?: string[]): void;
   getWebSockets(tag?: string): WebSocket[];

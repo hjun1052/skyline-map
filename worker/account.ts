@@ -8,9 +8,13 @@
 //   GET  /account/login?mail=<language>   Google is asked for the address too; signed in already, and nothing else changes
 //   POST /account/mail     off again, the address is deleted
 //   GET, POST /account/stop?t=<secret>    the link in every mail: a page with a button, and what the button does
+// Notifications from the browser (push.ts), off until switched on in that browser:
+//   POST /account/push     { endpoint, lang } on, {} off
+//   GET  /account/note     what to show when one arrives (public/sw.js)
 import { DurableObject } from 'cloudflare:workers';
 import { isLang, type Lang } from '../src/lang';
 import { MAIL, stopPage, type Due, type Mailer } from './mail';
+import { PUSH, endpoint, keyOf, note, ring, type Note } from './push';
 import { clientOf, networkOf } from './room-core';
 import { AccountStore, GOOGLE, PICK_MS, SESSION_MS, TOKEN_RE, cookie, hash, random, signInUrl, verifyIdToken, type Jwk, type NameResult } from './account-core';
 import { CityStore, type About, type Figures, type City, type Report, type StartResult, type Find } from './city-core';
@@ -28,6 +32,8 @@ export interface AccountEnv extends LookEnv {
   ADMIN?: string;
   /** the relay's secret; internet addresses are scrambled with it too (city.ts) */
   RELAY_SECRET?: string;
+  /** the key for notifications from the browser (docs/accounts.md); without it nobody is offered any */
+  VAPID_KEY?: string;
   /** sends mail; without it nobody is offered any */
   EMAIL?: Mailer;
   ACCOUNT_LIMIT?: RateLimit;
@@ -60,6 +66,22 @@ export class Accounts extends DurableObject<AccountEnv> {
   }
   back(d: Due) { this.store.unclaim(d.account, d.claimed, d.before); }
   unmail(account: string) { this.store.unmail('id', account); }
+  // notifications from the browser (push.ts)
+  private key = keyOf(this.env.VAPID_KEY);
+  push(session: string, endpoint: string | null, lang: Lang) { if (this.key) this.store.push(session, endpoint, lang, Date.now()); }
+  note(session: string): Note | null { const me = this.who(session); return me && note(this.cities.talk.news(me.id).filter((x) => x.fresh), this.store.pushLang(session) ?? 'en'); }
+  private async ring(accounts: string[]) {
+    const now = Date.now();
+    if (this.key) for (const e of await ring(accounts.flatMap((id) => this.store.bells(id, now)), this.key)) this.store.mute(e);
+  }
+  /** the daily run: whoever has something new they weren't told of */
+  async ringAll(): Promise<number> {
+    const now = Date.now(), { talk } = this.cities;
+    const who = this.store.listeners(now).filter(({ id, said, rest }) => { const x = talk.since(id, rest); return !!x && (!!(x.likes || x.votes || x.updates) || (talk.since(id, said)?.comments ?? '0') !== '0'); }).map(({ id }) => id);
+    for (const id of who) this.store.toldAll(id, now);
+    await this.ring(who);
+    return who.length;
+  }
   /** the account goes, and its cities with it */
   async remove(session: string) {
     const me = this.who(session);
@@ -72,12 +94,12 @@ export class Accounts extends DurableObject<AccountEnv> {
 
   // shared cities (city.ts)
   private cities = new CityStore((q, ...v) => this.ctx.storage.sql.exec(q, ...v).toArray());
-  constructor(ctx: DurableObjectState, env: AccountEnv) { super(ctx, env); if (env.ADMIN) this.cities.host(env.ADMIN); }
+  constructor(ctx: DurableObjectState, env: AccountEnv) { super(ctx, env); if (!this.key) this.store.muteAll(); if (env.ADMIN) this.cities.host(env.ADMIN); }
   city(id: string): City | null { return this.cities.get(id); }
-  /** who is signed in, where their mail goes (null: they want none), and how many notifications are new; for whoever runs the site also how much waits for them */
-  me(session: string): { name: string | null; was?: string; news: number; todo?: number; mail?: string | null } | null {
+  /** who is signed in, where their mail goes (null: they want none), whether this browser gets notifications (`on`: in which language) or any of theirs does (`any`), and how many notifications are new; for whoever runs the site also how much waits for them */
+  me(session: string): { name: string | null; was?: string; news: number; todo?: number; mail?: string | null; push?: { key: string; on: Lang | null; any: boolean } } | null {
     const me = this.who(session), was = me && !me.name && this.store.was(me.id);
-    return me && { name: me.name, ...(was && { was }), news: this.cities.talk.news(me.id).filter((x) => x.fresh).length, ...(this.env.EMAIL && { mail: this.store.mailOf(me.id) }), ...(me.id === this.env.ADMIN && { todo: this.cities.reported() + this.cities.talk.reported() + this.cities.photos.reported() }) };
+    return me && { name: me.name, ...(was && { was }), news: this.cities.talk.news(me.id).filter((x) => x.fresh).length, ...(this.env.EMAIL && { mail: this.store.mailOf(me.id) }), ...(this.key && { push: { key: this.key.pub, on: this.store.pushLang(session), any: !!this.store.bells(me.id, Date.now()).length } }), ...(me.id === this.env.ADMIN && { todo: this.cities.reported() + this.cities.talk.reported() + this.cities.photos.reported() }) };
   }
   /** `adds`: photos can be added */
   mine(session: string): { cities: City[]; adds: boolean; reports?: Report[]; reported?: number; comments?: CommentReport[]; reportedComments?: number; photos?: PhotoReport[]; reportedPhotos?: number } | null {
@@ -96,7 +118,11 @@ export class Accounts extends DurableObject<AccountEnv> {
   news(session: string): News[] | null { const me = this.who(session); return me && this.cities.talk.look(me.id, Date.now()); }
   async say(session: string, id: string, text: string, places: Place[] | undefined, note: boolean, client: string, to: number | null): Promise<SayResult | 'signed-out'> {
     const me = this.who(session), r = me ? this.cities.say(me, id, text, places, note, client, Date.now(), to) : 'signed-out';
-    if (r === 'ok') await this.sweepSoon();
+    if (r === 'ok') {
+      await this.sweepSoon();
+      const now = Date.now();
+      if (this.key && !note) this.ctx.waitUntil(this.ring(this.cities.talk.hears(me!.id, id, to).filter((x) => this.store.bells(x, now).length && this.store.tell(x, now, PUSH.gap))));
+    }
     return r;
   }
   /** the poll as its reader sees it from then on, or why not */
@@ -263,7 +289,7 @@ async function answer(req: Request, env: AccountEnv, url: URL): Promise<Response
     if (post && TOKEN_RE.test(secret)) await env.ACCOUNTS.get(env.ACCOUNTS.idFromName('accounts')).stopMail(secret);
     return stopPage(url, post);
   }
-  const expected = { login: 'GET', me: 'GET', return: 'POST', app: 'POST', name: 'POST', mail: 'POST', logout: 'POST', delete: 'POST' }[path];
+  const expected = { login: 'GET', me: 'GET', note: 'GET', return: 'POST', app: 'POST', name: 'POST', mail: 'POST', push: 'POST', logout: 'POST', delete: 'POST' }[path];
   if (!expected) return fail(404, 'not-found');
   if (req.method !== expected) return fail(405, 'method');
   const id = env.GOOGLE_CLIENT_ID;
@@ -310,7 +336,14 @@ async function answer(req: Request, env: AccountEnv, url: URL): Promise<Response
   if (path === 'logout') { if (key) await store.signOut(key); return json({ signedIn: false }, 200, { 'Set-Cookie': drop }); }
   if (!key) return fail(401, 'signed-out');
   if (path === 'delete') return (await store.remove(key)) ? json({ signedIn: false }, 200, { 'Set-Cookie': drop }) : fail(401, 'signed-out');
+  if (path === 'note') { const n = await store.note(key); return n ? json(n) : fail(401, 'signed-out'); }
   if (path === 'mail') await store.noMail(key);
+  if (path === 'push') {
+    if (Number(req.headers.get('Content-Length') ?? Infinity) > 2048) return fail(400, 'invalid');
+    const b = (await req.json().catch(() => null)) as { endpoint?: unknown; lang?: unknown } | null, to = endpoint(b?.endpoint);
+    if (!b || (b.endpoint !== undefined && !(to && isLang(b.lang)))) return fail(400, 'invalid');
+    await store.push(key, to, isLang(b.lang) ? b.lang : 'en');
+  }
   if (path === 'name') {
     if (Number(req.headers.get('Content-Length') ?? Infinity) > 1024) return fail(400, 'invalid');
     const body = (await req.json().catch(() => null)) as { name?: unknown; agrees?: unknown } | null;

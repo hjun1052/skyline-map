@@ -337,6 +337,7 @@ export function talk(d: TalkDeps) {
           if (!here()) return;
           if (r && at) { open.add(at.under); now = { ...now!, n: r.n, comments: now!.comments.flatMap((x) => (x.id !== at.under ? [x] : r.comments[0]?.id === x.id ? [r.comments[0]] : [])) }; draw(); el.querySelector(`[data-comment="${at.under}"] > ol > li:last-child`)?.scrollIntoView({ block: 'nearest' }); }
           else if (r) { now = r; draw(); } else { say(t('Posted. It will be here once the comments load again.')); $('[data-t=again]').hidden = false; }
+          if (!note) void import('./account').then((a) => a.offerRing($('.t-write')));
         } finally { send.disabled = box.readOnly = false; }
       });
     });

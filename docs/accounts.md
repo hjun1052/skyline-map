@@ -98,12 +98,30 @@ A mail about new comments, replies, likes and votes, and newer maps of cities th
 
 To see one locally, start the server as under "Trying it locally" and open `/cdn-cgi/handler/scheduled`: `wrangler dev` writes the mail to a file and sends nothing.
 
+## Notifications from the browser
+
+Web Push, for those who switch it on in a browser (the notifications, "Your account", after sharing a city, and offered once after a comment or a reply).
+
+- **What rings:** a comment on your city or an answer in your conversation, at once, but not within ten minutes of the last one (`PUSH.gap`); and with the daily run everything else that is new: likes, votes, newer maps of cities you like, and comments that came too soon after another. Whoever gets these gets no mail (`AccountStore.waiting`).
+- **What is sent** is empty. The browser wakes `public/sw.js`, which asks `GET /account/note` with its own session and shows the answer. So Google, Mozilla, Apple or Microsoft learn that there is something, not what, and we need no encryption of our own. `sw.js` does nothing else: no page or file goes through it.
+- **What is kept:** the browser's address (`push.endpoint`), its language and its session. The row goes with the session (signing out, an expired one, deleting the account), when it is switched off, and when the service says the address is gone (404, 410). Signing in again brings it back by itself, as the browser still has its permission. Only addresses of the known services are taken (`endpoint` in `worker/push.ts`): the page sends them, and the server must not be made to write anywhere else.
+- **iPhone and iPad** can do this only for a site on the Home Screen; Safari there shows a line that says so. The desktop app offers none.
+- **Setting it up,** once: a key of our own, as the Worker secret `VAPID_KEY`. Without it nobody is offered any, and the addresses that are kept are forgotten. This makes one and stores it without showing it:
+
+```bash
+node -e "crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign']).then(k=>crypto.subtle.exportKey('jwk',k.privateKey)).then(k=>console.log(JSON.stringify(k)))" | npx wrangler secret put VAPID_KEY -c wrangler.relay.jsonc
+```
+
+Keep it: with another key everybody would have to switch theirs on again.
+- **Cost:** the services take no money. For us it is one request to the database for each notification that arrives.
+
 ## Accounts, file by file
 
 | File | What it does |
 |---|---|
 | `worker/account-core.ts` | checks, nicknames, the store; no Cloudflare parts |
 | `worker/mail.ts` | the daily mail and the page that stops it |
+| `worker/push.ts`, `public/sw.js` | notifications from the browser: sending them, and showing them |
 | `worker/account.ts` | the `/account/` requests and the Durable Object |
 | `src/account.ts` | the dialog, loaded when it is first opened, or at the start where someone is signed in |
 | `tools/account-check.ts` | `npm run check:account` |

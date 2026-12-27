@@ -1657,6 +1657,10 @@ body.nav-on .dir-pin-b { pointer-events: none; }
 .news-pop:focus { outline: 0; }
 .news-pop h2 { margin: 8px 10px 6px; font-size: 17px; font-weight: 600; }
 .news-pop > p { margin: 4px 10px 12px; color: var(--muted); font-size: 14px; line-height: 1.5; word-break: keep-all; }
+.mail-line + .mail-line { border-top: 0; padding-top: 0; }
+.mail-line button:disabled { opacity: .5; cursor: default; }
+.ask-ring { flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin: 12px 0; padding: 12px; border: 1px solid var(--line); border-radius: 12px; }
+.ask-ring div { flex: 1 0 100%; }
 .news-pop .mail-line { margin: 6px 10px 8px; padding-top: 14px; }
 .news { list-style: none; margin: 0; padding: 0; }
 .news a { display: flex; align-items: flex-start; gap: 12px; padding: 10px; border-radius: 10px; color: var(--fg); text-decoration: none; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; word-break: keep-all; }

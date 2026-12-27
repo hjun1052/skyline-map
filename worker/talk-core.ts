@@ -164,6 +164,11 @@ export class TalkStore {
     if (on) this.sql('INSERT OR IGNORE INTO comment_liked (comment, account, at) VALUES (?, ?, ?)', id, account, now); else this.sql('DELETE FROM comment_liked WHERE comment = ? AND account = ?', id, account);
     return 'ok';
   }
+  /** who hears of a comment under a city: whoever shared it, and who is in the conversation that it answers in */
+  hears(by: string, city: string, to: number | null): string[] {
+    const top = Number(this.sql('SELECT COALESCE(parent, id) AS n FROM comment WHERE id = ?', to ?? 0)[0]?.n ?? 0);
+    return this.sql('SELECT account FROM city WHERE id = ? UNION SELECT account FROM comment WHERE id = ? UNION SELECT account FROM comment WHERE parent = ?', city, top, top).map((r) => r.account as string).filter((a) => a !== by);
+  }
   /** the newest comments under the reader's cities, and in conversations after the reader said something there */
   private answers(me: string) {
     return this.sql(`SELECT comment.id AS comment, comment.text, comment.at, account.name AS by, city.id AS city, city.name, city.account = ? AS mine,

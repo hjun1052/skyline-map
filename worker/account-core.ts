@@ -109,6 +109,10 @@ export class AccountStore {
     sql('CREATE TABLE IF NOT EXISTS session (hash TEXT PRIMARY KEY, account TEXT NOT NULL, expires INTEGER NOT NULL)');
     sql('CREATE INDEX IF NOT EXISTS session_account ON session (account, expires)');
     sql('CREATE INDEX IF NOT EXISTS session_expires ON session (expires)');
+    // browsers that want notifications (push.ts), each with its session: where nobody is signed in any more, none arrive
+    sql('CREATE TABLE IF NOT EXISTS push (session TEXT PRIMARY KEY, endpoint TEXT NOT NULL UNIQUE, lang TEXT NOT NULL)');
+    // when their owner was last told of a comment, and of everything by the daily run
+    if (!has.has('told')) for (const c of ['told', 'daily']) sql(`ALTER TABLE account ADD COLUMN ${c} INTEGER NOT NULL DEFAULT 0`);
   }
   /** the account of this Google user (made on the first visit), with a new session, or with what `pick` turns into one */
   signIn(google: string, session: string, now: number, lasts = SESSION_MS) {
@@ -117,6 +121,7 @@ export class AccountStore {
     if (!id) { id = crypto.randomUUID(); this.sql('INSERT INTO account (id, google, created) VALUES (?, ?, ?)', id, google, now); }
     this.sql('INSERT INTO session (hash, account, expires) VALUES (?, ?, ?)', session, id, now + lasts);
     this.sql('DELETE FROM session WHERE account = ? AND hash NOT IN (SELECT hash FROM session WHERE account = ? ORDER BY rowid DESC LIMIT ?)', id, id, SESSIONS);
+    this.still();
   }
   /** the desktop app comes for its session: once, and not late */
   pick(code: string, session: string, now: number): boolean {
@@ -158,16 +163,40 @@ export class AccountStore {
   }
   /** it didn't go out */
   unclaim(id: string, claimed: number, before: number) { this.sql('UPDATE account SET mailed = ? WHERE id = ? AND mailed = ?', before, id, claimed); }
-  /** who wants mail and has had none for `gap`, those who wait longest first, after the one that is given, and since when they haven't looked */
+  /** who wants mail, gets no notifications from a browser and has had none for `gap`, those who wait longest first, after the one that is given, and since when they haven't looked */
   waiting(now: number, gap: number, after: { before: number; account: string } | null = null) {
-    return this.sql('SELECT id, mail, lang, stop, mailed AS before, MAX(seen, mailed) AS since FROM account WHERE mail IS NOT NULL AND mailed <= ? AND (mailed, id) > (?, ?) ORDER BY mailed, id', now - gap, after?.before ?? -1, after?.account ?? '') as { id: string; mail: string; lang: Lang; stop: string; before: number; since: number }[];
+    return this.sql('SELECT id, mail, lang, stop, mailed AS before, MAX(seen, mailed) AS since FROM account WHERE mail IS NOT NULL AND mailed <= ? AND (mailed, id) > (?, ?) AND NOT EXISTS (SELECT 1 FROM push JOIN session ON session.hash = push.session WHERE session.account = account.id AND session.expires > ?) ORDER BY mailed, id', now - gap, after?.before ?? -1, after?.account ?? '', now) as { id: string; mail: string; lang: Lang; stop: string; before: number; since: number }[];
   }
-  signOut(session: string) { this.sql('DELETE FROM session WHERE hash = ?', session); }
+  /** this browser from now on, or not any more */
+  push(session: string, endpoint: string | null, lang: Lang, now: number) {
+    const me = this.who(session, now);
+    if (!me) return;
+    if (!endpoint) { this.sql('DELETE FROM push WHERE session = ?', session); return; }
+    this.sql('UPDATE account SET daily = ? WHERE id = ? AND NOT EXISTS (SELECT 1 FROM push JOIN session ON session.hash = push.session WHERE session.account = account.id)', now, me.id);
+    this.sql('INSERT OR REPLACE INTO push (session, endpoint, lang) VALUES (?, ?, ?)', session, endpoint, lang);
+  }
+  pushLang = (session: string) => (this.sql('SELECT lang FROM push WHERE session = ?', session)[0]?.lang ?? null) as Lang | null;
+  /** the browsers of an account */
+  bells = (id: string, now: number) => this.sql('SELECT push.endpoint FROM push JOIN session ON session.hash = push.session WHERE session.account = ? AND session.expires > ?', id, now).map((r) => r.endpoint as string);
+  /** may this account be told of a comment now? */
+  tell = (id: string, now: number, gap: number) => !!this.sql('UPDATE account SET told = ? WHERE id = ? AND told <= ? RETURNING 1', now, id, now - gap).length;
+  /** everybody with such a browser, and since when they weren't told: of a comment, of the rest */
+  listeners(now: number) {
+    return this.sql('SELECT id, MAX(seen, told, daily) AS said, MAX(seen, daily) AS rest FROM account WHERE id IN (SELECT session.account FROM push JOIN session ON session.hash = push.session WHERE session.expires > ?)', now) as { id: string; said: number; rest: number }[];
+  }
+  toldAll(id: string, now: number) { this.sql('UPDATE account SET daily = ? WHERE id = ?', now, id); }
+  /** the browser is gone, or doesn't want any more */
+  mute(endpoint: string) { this.sql('DELETE FROM push WHERE endpoint = ?', endpoint); }
+  /** for everybody, when notifications can't be sent */
+  muteAll() { this.sql('DELETE FROM push'); }
+  private still() { this.sql('DELETE FROM push WHERE session NOT IN (SELECT hash FROM session)'); }
+  signOut(session: string) { this.sql('DELETE FROM session WHERE hash = ?', session); this.still(); }
   /** the account and everything kept about it */
   remove(session: string, now: number): boolean {
     const me = this.who(session, now);
     if (!me) return false;
     this.sql('DELETE FROM session WHERE account = ?', me.id);
+    this.still();
     this.sql('DELETE FROM account WHERE id = ?', me.id);
     return true;
   }

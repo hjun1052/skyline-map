@@ -2,7 +2,7 @@
 // The server is worker/city.ts, the file src/skycity.ts. Loaded only when used, and only in a build with VITE_ACCOUNTS=1.
 // Nothing is sent before "Share" is pressed.
 import { ago, locale, t, tn } from './i18n';
-import { frame, mailLine, openAccount, whoAmI, type Me } from './account';
+import { frame, newsLines, openAccount, whoAmI, type Me } from './account';
 import { face, HEART, photoUrl, shot } from './gallery';
 import { unpackCity, type FromAbove } from './skycity';
 import type { Photo } from './photos';
@@ -95,8 +95,8 @@ async function copy(b: HTMLElement, say: (s: string) => void) {
   try { await navigator.clipboard.writeText(b.dataset.copy!); say(t('Link copied')); } catch { b.parentElement!.querySelector('input')?.select(); }
 }
 
-/** the choice of mail, at the end of a dialog that is about what others do */
-const offerMail = (dlg: HTMLElement) => void whoAmI().then((me) => mailLine(dlg.querySelector('[data-mail]'), me), () => {});
+/** the choice of notifications and mail, at the end of a dialog that is about what others do */
+const offerMail = (dlg: HTMLElement) => void whoAmI().then((me) => newsLines(dlg.querySelector('[data-mail]'), me), () => {});
 
 /** `now`: a link that gets this map. `go`: at once, unless something that is on the link would be lost */
 export async function openShare(deps: ShareDeps, now?: { id: string; go: boolean }) {

@@ -2,13 +2,16 @@
 // Loaded only when somebody presses "Sign in" or is signed in, and only in a build with VITE_ACCOUNTS=1.
 import { getLang, t } from './i18n';
 
-export type Me = { signedIn: false } | { signedIn: true; name: string | null; /** the nickname from before there were terms to agree to; `name` is null until they do */ was?: string; /** new notifications */ news?: number; /** where mail about them goes, null: they want none, undefined: there is none to be had */ mail?: string | null; /** what waits for whoever runs the site */ todo?: number };
+export type Me = { signedIn: false } | { signedIn: true; name: string | null; /** the nickname from before there were terms to agree to; `name` is null until they do */ was?: string; /** new notifications */ news?: number; /** where mail about them goes, null: they want none, undefined: there is none to be had */ mail?: string | null; /** notifications from the browser, where the server can send them. `on`: this one gets them, in this language; `any`: one of theirs does */ push?: { key: string; on: string | null; any: boolean }; /** what waits for whoever runs the site */ todo?: number };
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
 export async function whoAmI(): Promise<Me> {
   const r = await fetch('/account/me', { cache: 'no-store' });
   if (!r.ok) throw new Error(String(r.status));
-  return r.json();
+  const me = (await r.json()) as Me;
+  // signed in again after a while, or another language: the browser still wants them
+  if (me.signedIn && me.push && me.push.on !== getLang() && rings && Notification.permission === 'granted') try { const s = await subscribed(); if (s) return await told(s); } catch { /* next time */ }
+  return me;
 }
 const post = (path: string, body?: object) => fetch(`/account/${path}`, { method: 'POST', cache: 'no-store', ...(body && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) });
 
@@ -27,19 +30,71 @@ function askMail(done: (ok: boolean) => void) {
   if (!window.open(path, 'account', 'popup,width=480,height=680')) location.assign(path);
 }
 
-/** the switch for the mail about what is new: one line, wherever it fits */
-export function mailLine(at: Element | null, me: Me, changed: (me: Me) => void = () => {}) {
-  if (!at || !me.signedIn || !canMail(me)) return;
-  at.className = 'mail-line';
-  at.innerHTML = `<div><b id="acMail">${esc(t('Mail me what is new'))}</b><small role="status">${esc(me.mail ? me.mail : t('Once a day at most. Google asks you which address; we delete it when you switch this off.'))}</small></div>
-    <button type="button" role="switch" aria-checked="${!!me.mail}" aria-labelledby="acMail"></button>`;
-  const b = at.querySelector('button')!, say = (s: string) => { at.querySelector('small')!.textContent = s; };
-  const again = (now: Me) => { changed(now); mailLine(at, now, changed); at.querySelector('button')?.focus(); };
-  b.onclick = async () => {
+/** an iPhone or iPad, where only a site on the Home Screen can show notifications */
+const IOS = /iPhone|iPad/.test(navigator.userAgent) || (navigator.userAgent.includes('Macintosh') && navigator.maxTouchPoints > 1);
+const rings = 'PushManager' in window && 'Notification' in window && 'serviceWorker' in navigator;
+const subscribed = async () => (rings ? (await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription()) ?? null : null);
+/** asks the browser, then tells the server where to reach it; null: the person said no, or the browser did for them */
+async function ringHere(key: string): Promise<Me | null> {
+  if ((await Notification.requestPermission()) !== 'granted') return null;
+  await navigator.serviceWorker.register('/sw.js');
+  const { pushManager } = await navigator.serviceWorker.ready;
+  // one made with an older key would be refused
+  await (await pushManager.getSubscription())?.unsubscribe();
+  return told(await pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }));
+}
+async function told(s: PushSubscription | null): Promise<Me> {
+  const r = await post('push', s ? { endpoint: s.endpoint, lang: getLang() } : {});
+  if (!r.ok) throw r;
+  return r.json();
+}
+/** signed out here: the next one to use this browser didn't ask for any */
+const ringNoMore = () => subscribed().then((s) => s?.unsubscribe()).catch(() => {});
+
+/** the switches for notifications from this browser and for the mail about what is new: a line each, wherever they fit */
+export function newsLines(at: Element | null, me: Me, changed: (me: Me) => void = () => {}) {
+  if (!at || !me.signedIn) return;
+  const { push } = me, no = push && !rings ? t('On iPhone and iPad: first add this site to your Home Screen, and open it from there.') : rings && Notification.permission === 'denied' ? t('Blocked for this site in your browser\'s settings.') : '';
+  const line = (id: string, title: string, small: string, on: boolean, off = false) => `<div class="mail-line" data-line="${id}"><div><b id="ac-${id}-line">${esc(title)}</b><small role="status">${esc(small)}</small></div>
+    <button type="button" role="switch" aria-checked="${on}" aria-labelledby="ac-${id}-line"${off ? ' disabled' : ''}></button></div>`;
+  at.innerHTML = (push && (rings || IOS) && !navigator.userAgent.includes('Electron') ? line('push', t('Notifications in this browser'), no || t('Comments and replies right away, the rest once a day.'), !!push.on && !no, !!no) : '')
+    + (canMail(me) ? line('mail', t('Mail me what is new'), !me.mail ? t('Once a day at most. Google asks you which address; we delete it when you switch this off.') : push?.any ? t('{address}. No mails while a browser of yours gets notifications.', { address: me.mail }) : me.mail, !!me.mail) : '');
+  const wire = (id: string, press: (b: HTMLButtonElement, say: (s: string) => void, again: (now: Me) => void) => Promise<void> | void) => {
+    const b = at.querySelector<HTMLButtonElement>(`[data-line=${id}] button`), say = (s: string) => { at.querySelector(`[data-line=${id}] small`)!.textContent = s; };
+    if (b) b.onclick = () => press(b, say, (now) => { changed(now); newsLines(at, now, changed); at.querySelector<HTMLElement>(`[data-line=${id}] button`)?.focus(); });
+  };
+  const lost = () => t('Couldn\'t reach the server. Check your connection and try again.');
+  wire('mail', async (b, say, again) => {
     if (!me.mail) return askMail((ok) => { if (ok) whoAmI().then(again, () => {}); else say(t('That didn\'t work. Please try again.')); });
     b.disabled = true;
-    try { const r = await post('mail'); if (!r.ok) throw r; again(await r.json()); } catch { b.disabled = false; say(t('Couldn\'t reach the server. Check your connection and try again.')); }
-  };
+    try { const r = await post('mail'); if (!r.ok) throw r; again(await r.json()); } catch { b.disabled = false; say(lost()); }
+  });
+  wire('push', async (b, say, again) => {
+    b.disabled = true;
+    try {
+      if (push!.on) { const now = await told(null); void ringNoMore(); return again(now); }
+      const now = await ringHere(push!.key);
+      if (now) return again(now);
+      say(Notification.permission === 'denied' ? t('Blocked for this site in your browser\'s settings.') : t('Your browser didn\'t allow it.'));
+    } catch (e) { say(e instanceof Response ? lost() : t('This browser can\'t get notifications.')); }
+    b.disabled = Notification.permission === 'denied';
+  });
+}
+
+const ASKED = 'atlas:push-asked';
+/** once, after somebody wrote something that others may answer: under `at`, which goes with the next drawing */
+export async function offerRing(at: Element) {
+  try { if (!rings || Notification.permission !== 'default' || localStorage.getItem(ASKED)) return; } catch { return; }
+  const me = await whoAmI().catch(() => null);
+  if (!me?.signedIn || !me.push || me.push.on || !at.isConnected || navigator.userAgent.includes('Electron')) return;
+  localStorage.setItem(ASKED, '1');
+  const box = document.createElement('div');
+  box.className = 'mail-line ask-ring';
+  box.innerHTML = `<div role="status"><b>${esc(t('Hear about replies?'))}</b><small>${esc(t('This browser can tell you when somebody answers.'))}</small></div><button type="button" class="pill">${esc(t('No thanks'))}</button><button type="button" class="pill primary">${esc(t('Turn on'))}</button>`;
+  const [no, yes] = box.querySelectorAll('button'), say = (s: string) => { box.innerHTML = `<div role="status"><small>${esc(s)}</small></div>`; };
+  no.onclick = () => box.remove();
+  yes.onclick = async () => { yes.disabled = true; try { say((await ringHere(me.push!.key)) ? t('On. You can switch it off in the notifications.') : t('Your browser didn\'t allow it.')); } catch { say(t('This browser can\'t get notifications.')); } };
+  at.after(box);
 }
 
 /** `changed` hears about every change, so that the menu can show who is signed in; `entered`: they just came in, and the dialog closes */
@@ -88,7 +143,7 @@ export function openAccount(changed: (me: Me, entered?: boolean) => void, closed
         <input id="acName" name="name" required minlength="2" maxlength="20" autocomplete="off" spellcheck="false" value="${esc(me.name)}">
         <button class="pill primary">${esc(t('Save'))}</button></form>
         <p class="rp-note">${esc(t('2 to 20 letters or numbers. Everyone can see it.'))}</p><div data-mail></div>`, '', LEAVE);
-    mailLine(dlg.querySelector('[data-mail]'), me, (now) => { shown = now; changed(now); });
+    newsLines(dlg.querySelector('[data-mail]'), me, (now) => { shown = now; changed(now); });
   };
   const load = async (came = false) => { try { const now = await whoAmI(); if (came && now.signedIn && now.name) enter(now); else render(now); } catch (e) { if (!dlg.querySelector('h2')) show(t('Your account'), ''); trouble(Number((e as Error).message)); } };
   /** one request at a time: a late answer to the first must not draw over the second */
@@ -97,7 +152,7 @@ export function openAccount(changed: (me: Me, entered?: boolean) => void, closed
     buttons.forEach((b) => (b.disabled = true));
     try {
       const r = await post(path, body);
-      if (r.ok) return then(await r.json()), true;
+      if (r.ok) { if (path === 'logout' || path === 'delete') void ringNoMore(); return then(await r.json()), true; }
       if (r.status === 401) {
         render({ signedIn: false });
         if (path === 'delete') say(t('Your account was not deleted: you had been signed out. Sign in again to delete it.'));
