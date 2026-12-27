@@ -954,9 +954,9 @@ let waits: { city: BuiltCity; id: string } | null = null;
 function shareOpen(now?: { id: string; go: boolean }) {
   const city = state.city!; waits = null;
   void shareUi().then((m) => m.openShare({
-    city: city.meta.name, hasSave: sim.hasSave, ownSave: () => sim.saveDate() !== null, buildings: city.meta.stats.buildings ?? null, population: sim.population, changed: accountLabel,
+    city: city.meta.name, hasSave: sim.hasSave, ownSave: async () => sim.saveDate() !== null && !!await street.scene(), buildings: city.meta.stats.buildings ?? null, population: sim.population, changed: accountLabel,
     ready: async () => { await saveIn(); await new Promise<void>((done) => { map.once('idle', () => done()); map.triggerRepaint(); setTimeout(done, 10_000); }); }, // (`loaded` is true for a moment before the city is drawn)
-    supply: (id) => { if (sim.saveDate() === null) { waits = { city, id }; sim.pick(); } else void street.able(t('Satellite')).then((ok) => { if (ok && state.city === city) shareOpen({ id, go: false }); }); },
+    supply: (id, save) => { if (save) { waits = { city, id }; sim.pick(); } else void street.able(t('Satellite')).then((ok) => { if (ok && state.city === city) shareOpen({ id, go: false }); }); },
     canPhotograph: street.atHand, time: new Date(2000, 0, 1, satellite.hour).toLocaleTimeString(locale(), { hour: 'numeric' }),
     photograph: async (go) => { const p = await satellite.whole(go); return p && { hour: p.hour, tiles: await Promise.all(p.tiles.map(async (b) => new Uint8Array(await b.arrayBuffer()))) }; },
     pack: async (save, name, above) => {

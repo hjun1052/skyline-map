@@ -18,13 +18,13 @@ export interface ShareDeps {
   city: string;
   /** a save is loaded over the map */
   hasSave: () => boolean;
-  /** and it is the game's own (.crp), which pictures from above need */
-  ownSave: () => boolean;
+  /** and it is the game's own (.crp), which pictures from above need: a .skysave has no scenery */
+  ownSave: () => Promise<boolean>;
   buildings: number | null; population: () => number | null;
   /** resolves once the map is drawn and a save on its way is in */
   ready: () => Promise<void>;
-  /** asks for what an update of that link lacks (a save, or the game's models), then opens this dialog again */
-  supply: (id: string) => void;
+  /** asks for what an update of that link lacks (`save`: a save, else the game's models), then opens this dialog again */
+  supply: (id: string, save: boolean) => void;
   /** the models of the player's game are at hand, for pictures from above; and what time of day those show */
   canPhotograph: () => Promise<boolean>; time: string;
   /** takes the pictures. `go` hears how many are to go, and says whether to go on */
@@ -108,7 +108,7 @@ export async function openShare(deps: ShareDeps, now?: { id: string; go: boolean
     const el = e.target as HTMLElement, c = el.closest<HTMLElement>('[data-copy]');
     if (c) void copy(c, say);
     const as = el.closest<HTMLElement>('[data-as]'); if (as) { form(as.dataset.as!); void during(async () => { await compare(as.dataset.as!); }); }
-    const lacks = el.closest<HTMLElement>('[data-supply]'); if (lacks) { dlg.close(); deps.supply(lacks.dataset.supply!); }
+    const lacks = el.closest<HTMLElement>('[data-supply]'); if (lacks) { dlg.close(); deps.supply(lacks.dataset.supply!, lacks.dataset.of === 'save'); }
     if (el.closest('[data-list]') && shared) { const c = shared; void during(async () => { await ask('list', { id: c.id, on: true }); done({ ...c, listed: true }, true); }); }
     // the account dialog, then back here
     if (el.closest('[data-ac=account]')) { dlg.close(); let who: Me | null = null; openAccount((me) => { who = me; deps.changed(me); }, () => { if (who?.signedIn && who.name) void openShare(deps, now); }); }
@@ -137,28 +137,31 @@ export async function openShare(deps: ShareDeps, now?: { id: string; go: boolean
         <p class="rp-note">${esc(t('Uploads the map: roads, buildings, lines, terrain, and the names you gave them. You can delete it at any time.'))} <a href="/privacy" target="_blank" rel="noopener">${esc(t('Privacy'))}</a></p></form>`, `<button class="pill primary" form="shForm" id="shGo">${esc(to ? t('Update') : t('Share'))}</button>`);
     dlg.querySelector<HTMLInputElement>('#shName')!.focus();
   };
+  /** the link whose content was looked at last */
+  let known = '';
   /** a newer file carries what the link has now. What of it can't be made here is said before anything is sent; false then */
   const compare = async (as: string) => {
     const lost = dlg.querySelector<HTMLElement>('#shLost')!, go = dlg.querySelector('#shGo')!, save = dlg.querySelector<HTMLInputElement>('#shSave'), above = dlg.querySelector<HTMLInputElement>('#shAbove')!;
-    lost.hidden = true; go.textContent = as ? t('Update') : t('Share');
+    known = ''; lost.hidden = true; go.textContent = as ? t('Update') : t('Share');
     if (!as) return true;
     say(t('Looking at what the link has now…'));
-    const had = await fetchShared(as, stop.signal);
-    say('');
+    const had = await fetchShared(as, stop.signal), file = !await deps.ownSave();
+    say(''); known = as;
     if (save) save.checked = !!had.save;
     above.checked = !!had.above && able;
     const gone = [had.above && !able && t('satellite pictures'), had.save && !save && t('traffic and city figures')].filter(Boolean);
     if (!gone.length) return true;
-    const file = !deps.ownSave();
-    lost.innerHTML = `<p><b>${esc(t('The link would lose: {what}', { what: gone.join(', ') }))}</b></p><p>${esc(file ? t('To keep them, add the save (.crp) this map was exported from.') : t('To keep them, add the folder with your game.'))}</p><button type="button" class="pill" data-supply="${esc(as)}">${esc(file ? t('Choose save file') : t('Add the folder'))}</button>`;
+    lost.innerHTML = `<p><b>${esc(t('The link would lose: {what}', { what: gone.join(', ') }))}</b></p><p>${esc(file ? t('To keep them, add the save (.crp) this map was exported from.') : t('To keep them, add the folder with your game.'))}</p><button type="button" class="pill" data-supply="${esc(as)}" data-of="${file ? 'save' : 'models'}">${esc(file ? t('Choose save file') : t('Add the folder'))}</button>`;
     lost.hidden = false; go.textContent = t('Update without them');
     return false;
   };
   dlg.addEventListener('change', (e) => { const as = e.target as HTMLSelectElement; if (as.id === 'shAs') { dlg.querySelector('#shWho')!.textContent = who(as.value); void during(async () => { await compare(as.value); }); } });
   dlg.addEventListener('submit', (e) => {
     e.preventDefault();
-    const $ = <T extends HTMLElement>(id: string) => dlg.querySelector<T>('#' + id), name = $<HTMLInputElement>('shName')!.value, as = $<HTMLSelectElement>('shAs')?.value ?? '', save = !!$<HTMLInputElement>('shSave')?.checked, above = $<HTMLInputElement>('shAbove')!.checked;
+    const $ = <T extends HTMLElement>(id: string) => dlg.querySelector<T>('#' + id), name = $<HTMLInputElement>('shName')!.value, as = $<HTMLSelectElement>('shAs')?.value ?? '';
     void during(async () => {
+      if (as && known !== as && !await compare(as)) return; // it couldn't be looked at before: nothing is replaced unseen
+      const save = !!$<HTMLInputElement>('shSave')?.checked, above = $<HTMLInputElement>('shAbove')!.checked;
       const seen = above ? await deps.photograph((n) => { say(t('Taking pictures, {n} to go', { n })); return dlg.open; }) : null;
       if (!dlg.open) return; // closed meanwhile: nothing is sent
       if (above && !seen) throw new Refused(0, 'pictures');
