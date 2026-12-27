@@ -72,7 +72,8 @@ async function answer(req: Request, env: CityEnv, url: URL): Promise<Response> {
     const first = arg === undefined && !find.q && !find.by ? shelf() : undefined, at = `${url.origin}/city/gallery`, kept = await first?.match(at);
     const text = kept ? await kept.text() : JSON.stringify(await store(env).gallery(arg === undefined ? null : +arg, find)), headers = { 'Content-Type': 'application/json' };
     if (first && !kept) await first.put(at, new Response(text, { headers: { ...headers, 'Cache-Control': 'public, max-age=60' } }));
-    return new Response(text, { headers: { ...headers, 'Cache-Control': 'private, max-age=60' } });
+    // never from the browser's own cache: whoever changes something and reloads would see it as it was
+    return new Response(text, { headers: { ...headers, 'Cache-Control': 'private, no-store' } });
   }
   const token = cookie(req.headers.get('Cookie'), SESSION), key = TOKEN_RE.test(token) ? await hash('session', token) : '';
   if (what === 'talk') {
