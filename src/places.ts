@@ -5,9 +5,9 @@ export function cutPlaces(text: string, places: { name: string }[]): string[] {
   return places.length ? text.split(new RegExp(`${MARK}(${either(places.map((p) => p.name))})`, 'u')) : [text];
 }
 const either = (names: string[]) => [...names].sort((a, b) => b.length - a.length).map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
-/** the same for people: every second part is `@` and one of `names`. In "@Mina님" it is found, in "@Minamoto" and in "a@Mina" it isn't */
+/** the same for people: every second part is `@` and one of `names`. In "@Mina님" it is found, in "@Minamoto", "@Mina-K" and "a@Mina" it isn't */
 export function cutPeople(text: string, names: string[]): string[] {
-  return names.length ? text.split(new RegExp(`(?<![\\p{L}\\p{N}])(@(?:${either(names)}))(?![\\p{Script=Latin}\\p{Script=Cyrillic}\\p{N}])`, 'u')) : [text];
+  return names.length ? text.split(new RegExp(`(?<![\\p{L}\\p{N}])(@(?:${either(names)}))(?![._-]*[\\p{Script=Latin}\\p{Script=Cyrillic}\\p{N}]|_|-\\p{L})`, 'u')) : [text];
 }
 /** those the text really names: "Pin" isn't in "📍Pin (2)" when both are asked for */
 export function placesIn<P extends { name: string }>(text: string, places: P[]): P[] {

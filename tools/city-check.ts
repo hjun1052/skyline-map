@@ -335,7 +335,7 @@ const sqlOf = (db: DatabaseSync) => (q: string, ...v: (string | number | null)[]
 }
 
 {
-  ok(cutPeople('@Mina K @Mina, @Mina님 @Minamoto a@Mina @Bo.', ['Mina', 'Mina K', 'Bo.']).join('|') === '|@Mina K| |@Mina|, |@Mina|님 @Minamoto a@Mina |@Bo.|' && cutPeople('@x', []).length === 1, 'people of the conversation are found after an @, whole names only');
+  ok(cutPeople('@Mina K @Mina, @Mina님 @Minamoto a@Mina @Bo.', ['Mina', 'Mina K', 'Bo.']).join('|') === '|@Mina K| |@Mina|, |@Mina|님 @Minamoto a@Mina |@Bo.|' && ['@Mina_2', '@Mina-K', '@Mina.K', '@Mina-김', '@Mina_', '@x'].every((s) => cutPeople(s, ['Mina']).length === 1) && ['@Mina.', '@Mina - hi', '@Mina... no'].every((s) => cutPeople(s, ['Mina']).length === 3) && cutPeople('@x', []).length === 1, 'people of the conversation are found after an @, whole names only');
   const hand = (text: string, places: string[] = []) => { const r = byHand(text, places.map((name) => ({ name })), ['Park', 'Park Avenue', 'Fort Charlotte', '서랑역', 'Pin']); return [r.text, r.found.join(), r.lost.join()].join('|'); };
   ok(hand('📍Fort Charlotte') === '📍Fort Charlotte|Fort Charlotte|' && hand('Go: 📍 park avenue, 📍서랑역에서') === 'Go: 📍Park Avenue, 📍서랑역에서|Park Avenue,서랑역|', 'a place written by hand is found, in any letter case');
   ok(hand('📍Parking') === '📍Parking||Parking' && hand('📍My house, nice\n📍') === '📍My house, nice\n📍||My house' && hand('📍Pin (2) 📍Park', ['Pin (2)']) === '📍Pin (2) 📍Park|Park|' && hand('no places') === 'no places||', 'and one that isn\'t there is told');
