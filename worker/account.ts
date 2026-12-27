@@ -53,7 +53,7 @@ export class Accounts extends DurableObject<AccountEnv> {
   signOut(session: string) { this.store.signOut(session); }
   mail(session: string, address: string, lang: Lang) { return this.store.mail(session, address, lang, Date.now()); }
   noMail(session: string) { const me = this.who(session); if (me) this.store.unmail('id', me.id); }
-  stopMail(secret: string) { this.store.unmail('stop', secret); }
+  stopMail(secret: string) { return this.store.unmail('stop', secret); }
   // the daily run (sendMails)
   // ponytail: looks at everybody who wants mail; with tens of thousands of them, note who has something new when it happens
   next(last: Due | null): Due | null {
@@ -226,6 +226,10 @@ export async function allowed(req: Request, env: AccountEnv, what = ''): Promise
 export const SESSION = '__Host-session';
 const LOGIN = '__Host-login';
 const set = (name: string, value: string, seconds: number, site: 'Lax' | 'None') => `${name}=${value}; Path=/; Max-Age=${seconds}; Secure; HttpOnly; SameSite=${site}`;
+/** the first page of the gallery is what every visitor of the start page asks for: from Cloudflare's cache for a minute, so that they don't all ask the one database */
+export const shelf = (): Cache | undefined => (globalThis as { caches?: { default?: Cache } }).caches?.default;
+/** after a change: here at once, in Cloudflare's other places within the minute */
+export const emptyShelf = (req: Request) => shelf()?.delete(new URL('/city/gallery', req.url).href);
 export const json = (body: object, status = 200, headers: HeadersInit = {}) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers } });
 export const fail = (status: number, error: string) => json({ error }, status);
 
@@ -293,8 +297,7 @@ async function answer(req: Request, env: AccountEnv, url: URL): Promise<Response
     if (!post && req.method !== 'GET') return fail(405, 'method');
     if (!(await allowed(req, env))) return fail(429, 'slow-down');
     const secret = url.searchParams.get('t') ?? '';
-    if (post && TOKEN_RE.test(secret)) await env.ACCOUNTS.get(env.ACCOUNTS.idFromName('accounts')).stopMail(secret);
-    return stopPage(url, post);
+    return stopPage(url, post ? TOKEN_RE.test(secret) && (await env.ACCOUNTS.get(env.ACCOUNTS.idFromName('accounts')).stopMail(secret)) : null);
   }
   const expected = { login: 'GET', me: 'GET', note: 'GET', return: 'POST', app: 'POST', name: 'POST', mail: 'POST', push: 'POST', logout: 'POST', delete: 'POST' }[path];
   if (!expected) return fail(404, 'not-found');
@@ -342,7 +345,7 @@ async function answer(req: Request, env: AccountEnv, url: URL): Promise<Response
 
   if (path === 'logout') { if (key) await store.signOut(key); return json({ signedIn: false }, 200, { 'Set-Cookie': drop }); }
   if (!key) return fail(401, 'signed-out');
-  if (path === 'delete') return (await store.remove(key)) ? json({ signedIn: false }, 200, { 'Set-Cookie': drop }) : fail(401, 'signed-out');
+  if (path === 'delete') { if (!(await store.remove(key))) return fail(401, 'signed-out'); await emptyShelf(req); return json({ signedIn: false }, 200, { 'Set-Cookie': drop }); }
   if (path === 'note') { const n = await store.note(key); return n ? json(n) : fail(401, 'signed-out'); }
   if (path === 'mail') await store.noMail(key);
   if (path === 'push') {
@@ -357,6 +360,7 @@ async function answer(req: Request, env: AccountEnv, url: URL): Promise<Response
     const body = (await req.json().catch(() => null)) as { name?: unknown; agrees?: unknown } | null;
     const r = await store.rename(key, body?.name, body?.agrees === true);
     if (r !== 'ok') return fail({ 'signed-out': 401, terms: 403, taken: 409, invalid: 400 }[r], r);
+    await emptyShelf(req); // their cities carry the name
   }
   const me = await store.me(key);
   return me ? json({ signedIn: true, ...me }) : json({ signedIn: false }, 200, { 'Set-Cookie': drop });

@@ -158,6 +158,7 @@ document.documentElement.dataset.theme = state.mode === 'night' ? 'dark' : 'ligh
 function applyStyle() {
   // the style may still be loading (first seconds, or a background tab): apply once it's ready
   if (!(map as any).style?._loaded) { document.documentElement.dataset.theme = state.mode === 'night' ? 'dark' : 'light'; syncUi(); persist(); map.once('idle', () => applyStyle()); return; }
+  timelapse.pause();
   const next = buildStyle(styleOpts(), fontBase);
   const prevLayers = new Map((currentStyle.layers as LayerSpecification[]).map((l) => [l.id, l]));
   for (const l of next.layers as any[]) {
@@ -196,10 +197,11 @@ worker.onmessage = (e) => {
   if (m.type === 'progress') { $('loadingStep').textContent = t(m.step) + '…'; $('loadingBar').style.width = m.pct + '%'; }
   else if (m.type === 'error') {
     const lost = !!arriving; parsing = false; pending = null; arriving = null; for (const no of packed.values()) no(null); packed.clear(); $('loading').hidden = true;
+    const more = !!(after || waiting);
     if (!after) document.body.classList.remove('g-opening');
-    if (atGallery()) return; // its reader went back to the gallery meanwhile
+    if (atGallery() && !more) return; // its reader went back to the gallery meanwhile
     toast(t('Could not open map: {err}', { err: m.key ? t(m.key, m.params) : m.message }));
-    if (after) goOn(); else if (lost) stay(); else if (!state.city) startPage();
+    if (more) goOn(); else if (lost || shared) stay(); else if (!state.city) startPage();
   }
   else if (m.type === 'city') { parsing = false; showCity(m.city as BuiltCity); goOn(); }
   else if (m.type === 'route') { if (!schem.onRoute(m)) dir.onResult(m); }
@@ -213,11 +215,19 @@ worker.onmessage = (e) => {
 };
 function requestContours() { state.contoursLoaded = true; worker.postMessage({ type: 'contours', interval: 10, major: 50 }); }
 
-async function openBuffer(buf: ArrayBuffer, label: string) {
+/** what is opened: a file's bytes, with what goes with them: `kept` in this browser, or a `link`'s city; `local`: its name on the development server */
+interface Load { buf: ArrayBuffer; label: string; kept?: NonNullable<typeof pending>; link?: Shared; local?: string }
+/** chosen while another was being read: that one is finished first, so that the page and the worker have the same one */
+let waiting: Load | null = null;
+/** counts what was chosen: only the last one is opened, however long the others take to arrive */
+let choice = 0;
+function openBuffer(l: Load) {
   stopPictures(); // the city that is opened comes first
-  $('loading').hidden = false; $('loadingTitle').textContent = label; $('loadingBar').style.width = '2%'; $('loadingStep').textContent = t('Reading file…');
+  $('loading').hidden = false; $('loadingTitle').textContent = l.label; $('loadingBar').style.width = '2%'; $('loadingStep').textContent = t('Reading file…');
+  if (parsing) { waiting = l; return; }
   loadT0 = performance.now(); parsing = true;
-  worker.postMessage({ type: 'load', buffer: buf }, [buf]);
+  pending = l.kept ?? null; arriving = l.link ?? null; state.currentFile = l.local ?? '';
+  worker.postMessage({ type: 'load', buffer: l.buf }, [l.buf]);
 }
 /** a map opened from a file (or a remembered one): kept in the browser once it opens */
 /** `update`: the link that gets this map once it is open */
@@ -226,7 +236,7 @@ let pending: { blob: Blob; file: string; save?: Recent['save']; update?: string 
 type Shared = { city: SharedCity; save?: Uint8Array; above?: import('./skycity').FromAbove };
 let shared: Shared | null = null, arriving: Shared | null = null;
 /** opening another map: a reload must not bring the sample or a link's city back */
-const dropSample = () => { arriving = null; after = null; const u = new URL(location.href); u.searchParams.delete('sample'); if (LINK.test(u.pathname) || atGallery()) u.pathname = '/'; if (u.href !== location.href) history.replaceState(null, '', u); };
+const dropSample = () => { after = null; const u = new URL(location.href); u.searchParams.delete('sample'); if (LINK.test(u.pathname) || atGallery()) u.pathname = '/'; if (u.href !== location.href) history.replaceState(null, '', u); };
 // first time a .vellummap is opened: what it carries compared with a .cslmap (unless turned off)
 const VELLUM_NOTICE_OFF = 'atlas:vellumNoticeOff';
 /** Ask before opening a .vellummap; resolves false when cancelled. Other files open straight away. */
@@ -254,24 +264,38 @@ async function vellumNotice(f: File): Promise<boolean> {
     dlg.showModal();
   });
 }
-async function openFile(f: File, update?: string) { if (!(await vellumNotice(f))) return; dropSample(); state.currentFile = ''; pending = { blob: f, file: f.name, update }; await openBuffer(await f.arrayBuffer(), f.name); }
-async function openRecent(r: Recent, update?: string) { dropSample(); state.currentFile = ''; pending = { blob: r.map, file: r.file, save: r.save, update }; await openBuffer(await r.map.arrayBuffer(), r.file); }
+async function openFile(f: File, update?: string) { if (!(await vellumNotice(f))) return; await openKept({ blob: f, file: f.name, update }); }
+const openRecent = (r: Recent, update?: string) => openKept({ blob: r.map, file: r.file, save: r.save, update });
+/** something else is opened now: whatever was on its way isn't any more */
+const another = () => { fetching?.abort(); target = null; document.body.classList.remove('g-opening'); after = null; waiting = null; return ++choice; };
+async function openKept(kept: NonNullable<typeof pending>) {
+  const n = another();
+  let buf: ArrayBuffer;
+  try { buf = await kept.blob.arrayBuffer(); } catch { // the game wrote it again, or it was deleted: browsers then refuse the file that was chosen
+    if (n !== choice) return;
+    if (!parsing) { $('loading').hidden = true; stay(); }
+    toast(t('Could not open map: {err}', { err: t('the file has changed or is gone. Choose it again.') })); return;
+  }
+  if (n !== choice) return;
+  dropSample(); openBuffer({ buf, label: kept.file, kept });
+}
 async function openSample() {
-  pending = null; arriving = null;
+  const n = another();
   $('loading').hidden = false; $('loadingTitle').textContent = t('Sample city'); $('loadingStep').textContent = t('Downloading…'); $('loadingBar').style.width = '1%';
   try {
     const r = await fetch('/samples/seorang.cslmap.gz');
     if (!r.ok) throw new Error(r.statusText);
-    state.currentFile = '';
-    await openBuffer(await r.arrayBuffer(), t('Sample city'));
-  } catch (err) { $('loading').hidden = true; toast(t('Failed to load {file}: {err}', { file: t('Sample city'), err: (err as Error).message })); }
+    const buf = await r.arrayBuffer();
+    if (n === choice) openBuffer({ buf, label: t('Sample city') });
+  } catch (err) { if (n !== choice) return; $('loading').hidden = true; toast(t('Failed to load {file}: {err}', { file: t('Sample city'), err: (err as Error).message })); }
 }
 /** the city of a link: nothing of it is kept in this browser's recent cities */
 let parsing = false, fetching: AbortController | null = null, target: string | null = null, after: SharedCity | string | null = null;
-/** a city chosen while another was being read: that one is finished first, so that the page and the worker have the same one */
-function goOn() { const c = after; after = null; if (c) void openShared(c, true); }
+/** a city chosen while another was being read */
+function goOn() { const l = waiting, c = after; waiting = null; after = null; if (l) openBuffer(l); else if (c) void openShared(c, true); }
 /** its reader went elsewhere. One that is being read already still becomes the open map, behind the gallery */
-function giveUp() { if (!target) return; fetching?.abort(); target = null; after = null; document.body.classList.remove('g-opening'); $('loading').hidden = true; }
+let away = false;
+function giveUp() { if (!target) return; away = parsing; fetching?.abort(); target = null; after = null; document.body.classList.remove('g-opening'); $('loading').hidden = true; }
 /** a shared city couldn't be opened: the one before stays */
 function stay() {
   target = null; document.body.classList.remove('g-opening');
@@ -280,30 +304,31 @@ function stay() {
 }
 async function openShared(c: SharedCity | string, waited = false) {
   const id = typeof c === 'string' ? c : c.id;
+  const n = another();
   target = id;
   // one that waited has its panel already, or its reader went on to the list
   if (typeof c !== 'string' && !waited) { document.body.classList.add('g-opening'); void galleryUi().then((g) => { if (target === id) g.about(c, true, 'peek'); }); }
   $('welcome').hidden = true; $('loading').hidden = false; $('loadingTitle').textContent = t('Shared city');
   if (parsing) { after = c; return; }
-  fetching?.abort(); const { signal } = fetching = new AbortController();
+  const { signal } = fetching = new AbortController();
   $('loadingStep').textContent = t('Downloading…'); $('loadingBar').style.width = '1%';
   try {
     const { city, map: file, save, above } = await shareUi().then((m) => m.fetchShared(id, signal));
-    if (signal.aborted || LINK.exec(location.pathname)?.[1] !== id) return; // another map was opened meanwhile
-    pending = null; arriving = { city, save, above }; state.currentFile = '';
-    await openBuffer(file.buffer as ArrayBuffer, city.name);
-  } catch (err) { if (signal.aborted || LINK.exec(location.pathname)?.[1] !== id) return; $('loading').hidden = true; stay(); toast(t('Could not open map: {err}', { err: (err as Error).message })); }
+    if (n !== choice || signal.aborted || LINK.exec(location.pathname)?.[1] !== id) return; // another map was opened meanwhile
+    openBuffer({ buf: file.buffer as ArrayBuffer, label: city.name, link: { city, save, above } });
+  } catch (err) { if (n !== choice || signal.aborted || LINK.exec(location.pathname)?.[1] !== id) return; $('loading').hidden = true; stay(); toast(t('Could not open map: {err}', { err: (err as Error).message })); }
 }
 async function openLocal(file: string) {
+  const n = another();
   $('loading').hidden = false; $('loadingTitle').textContent = file; $('loadingStep').textContent = t('Downloading…'); $('loadingBar').style.width = '1%';
   try {
-    pending = null;
     const r = await fetch('/api/maps/' + encodeURIComponent(file));
     if (!r.ok) throw new Error(r.statusText);
-    state.currentFile = file;
+    const buf = await r.arrayBuffer();
+    if (n !== choice) return;
     const u = new URL(location.href); u.searchParams.set('map', file); history.replaceState(null, '', u);
-    await openBuffer(await r.arrayBuffer(), file);
-  } catch (err) { $('loading').hidden = true; toast(t('Failed to load {file}: {err}', { file, err: (err as Error).message })); }
+    openBuffer({ buf, label: file, local: file });
+  } catch (err) { if (n !== choice) return; $('loading').hidden = true; toast(t('Failed to load {file}: {err}', { file, err: (err as Error).message })); }
 }
 
 function showCity(city: BuiltCity) {
@@ -311,6 +336,8 @@ function showCity(city: BuiltCity) {
   if (shared) city.meta.name = shared.city.name; // it may have been renamed since
   if (nav.isActive()) nav.stop();
   if (reach.isActive()) reach.close();
+  if (measure.isActive()) measure.close();
+  dir.reset();
   timelapse.reset();
   void setReal(false); satellite.reset(); leaveSatellite(); // it needs the save of this one
   satellite.give(shared?.above ? { hour: shared.above.hour, tiles: shared.above.tiles.map((b) => new Blob([b as BlobPart], { type: 'image/webp' })) } : null);
@@ -339,7 +366,7 @@ function showCity(city: BuiltCity) {
   fitCity(!!shared, hashOk ? null : document.body.dataset.loadedOnce ? 800 : 0);
   document.body.dataset.loadedOnce = '1';
 
-  $('welcome').hidden = !atGallery(); $('startBack').hidden = false; $('loading').hidden = true;
+  $('welcome').hidden = !atGallery() && !away; away = false; $('startBack').hidden = false; $('loading').hidden = true;
   for (const id of ['topbar', 'layerSwitch', 'controls', 'dirFab']) $(id).hidden = false;
   $('cityChip').textContent = city.meta.name;
   cityTexts(city);
@@ -352,7 +379,7 @@ function showCity(city: BuiltCity) {
   schem.reset();
   shareLabel();
   setPins([]); setPhotoPins([]);
-  if (shared) { const c = shared.city; void galleryUi().then((g) => { if (shared?.city === c && !target) g.opened(c); }); } else closeCity();
+  if (shared) { const c = shared.city; void galleryUi().then((g) => { if (shared?.city === c && !target && !parsing) g.opened(c); }); } else closeCity();
   if (!shared || !$('panel').hidden) closePanel();
   state.recentId = null;
   let kept: ReturnType<typeof rememberMap> | undefined, update: string | undefined;
@@ -606,10 +633,10 @@ for (const a of [...mine('page'), ...mine('liked')]) a.onclick = (e) => { if (GU
 $('footGallery').onclick = (e) => { if (GUARDED && plain(e)) { e.preventDefault(); goGallery(); } };
 $('footGallery').hidden = !ACCOUNTS;
 for (const b of mine('account')) b.onclick = () => openMe();
-for (const b of mine('cities')) b.onclick = () => void Promise.all([shareUi(), accountUi()]).then(([x, a]) => x.openMine(() => void a.whoAmI().then(accountChanged, () => {})));
+for (const b of mine('cities')) b.onclick = () => void Promise.all([shareUi(), accountUi()]).then(([x, a]) => x.openMine(() => void a.whoAmI().then(accountChanged, () => {}), undefined, cityChanged));
 // Send to Phone: a page opened from the desktop's QR code receives the city and opens it like a recent one
 const receiveDeps = {
-  open: async (map: Blob, file: string, save?: Recent['save']) => { dropSample(); state.currentFile = ''; pending = { blob: map, file, save }; await openBuffer(await map.arrayBuffer(), file); },
+  open: (map: Blob, file: string, save?: Recent['save']) => openKept({ blob: map, file, save }),
   settings: (raw: CityContext) => adoptContext(raw),
 };
 // loaded only when used, so the app without Send to Phone (or before anyone uses it) carries none of its code
@@ -757,11 +784,18 @@ function fitCity(panel: boolean, duration: number | null) {
   whole = true;
 }
 /** the reader's own city, in the dialog that also lists the others */
-const manage = (c: SharedCity) => void Promise.all([shareUi(), accountUi()]).then(([s, a]) => s.openMine(() => void a.whoAmI().then(accountChanged, () => {}), c.id));
+const manage = (c: SharedCity) => void Promise.all([shareUi(), accountUi()]).then(([s, a]) => s.openMine(() => void a.whoAmI().then(accountChanged, () => {}), c.id, cityChanged));
 /** the account dialogs were used: someone may have signed in, or deleted a comment there */
 const accountChanged = (now: Me, entered = false) => { accountLabel(now); if (entered && now.signedIn && now.name) toast(t('Welcome, {name}!', { name: now.name })); talks?.again(); void renderMine(); reloadLiked(); };
 /** the page with the cities somebody likes is somebody else's now */
 const reloadLiked = () => { if (atGallery() && new URLSearchParams(location.search).has('liked')) void showGallery().catch(() => {}); };
+/** one's own city was renamed or deleted in "Your cities": the page shows it too */
+function cityChanged(id: string, name: string | null) {
+  const listed = cities?.find(id); if (listed && name) listed.name = name;
+  if (shared?.city.id !== id || !state.city) return;
+  if (name) { shared.city.name = state.city.meta.name = name; $('cityChip').textContent = name; cityTexts(state.city); if (!$('cityPanel').hidden && !$('cityPanelBody').querySelector('.g-list')) cities?.about(shared.city); return; }
+  shared = null; closeCity(); dropSample(); shareLabel(); renderDrawer(state.city); credit(state.city); // what is left is a map that nobody else sees
+}
 /** the places that comments name, on the map as long as the panel beside it is open */
 let pins: maplibregl.Marker[] = [];
 function setPins(list: import('./talk').Pin[]) {

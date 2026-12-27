@@ -124,7 +124,8 @@ export class CityStore {
       const old = this.own(account, id);
       if (!old) return false; // deleted while the file was on its way
       this.sql('UPDATE city SET name = ?, rev = ?, size = ?, picture = ?, updated = ?, buildings = ?, population = ?, fine = 0 WHERE id = ?', name, rev, size, +picture, now, about.buildings, about.population, id);
-      this.sql('INSERT INTO trash (rev, due) VALUES (?, ?)', old, now);
+      // pages that are open, and other places' copies of the gallery, still name the old file for a while
+      this.sql('INSERT INTO trash (rev, due) VALUES (?, ?)', old, now + 600_000);
     }
     this.sql('DELETE FROM trash WHERE rev = ?', rev);
     return true;

@@ -289,7 +289,7 @@ export function createNav(d: NavDeps) {
     }
     return false;
   }
-  const wrap = (x: number) => ((x + 540) % 360) - 180;
+  const wrap = (x: number) => ((((x + 540) % 360) + 360) % 360) - 180;
   let clockAt = 0, clockText = '';
   const clock = (ms: number) => { if (ms !== clockAt) { clockAt = ms; clockText = new Date(ms).toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' }); } return clockText; };
 

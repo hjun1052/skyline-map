@@ -318,12 +318,16 @@ export function talk(d: TalkDeps) {
       }
       const box = $<HTMLTextAreaElement>('textarea'), send = $<HTMLButtonElement>('.t-write .primary');
       const asNote = el.querySelector<HTMLInputElement>('.t-note input'), note = !!asNote?.checked;
-      if (!box.value.trim()) return;
+      if (!box.value.trim() || send.disabled) return;
       if (!settle(box)) return;
       if (note && !written().length) { say(t('Add the place it is about first.')); return; }
       if (note && now!.notes!.length >= NOTES) { say(t('A city can have 30 notes at most.')); return; }
       point(false);
-      void during(async (id, here) => {
+      const mine = el;
+      send.disabled = box.readOnly = true;
+      // a like or a vote may still be on its way
+      const turn = async () => { while (busy && mine === el) await new Promise((r) => setTimeout(r, 50)); };
+      void turn().then(() => mine !== el ? undefined : during(async (id, here) => {
         const sent = text, at = to;
         send.disabled = box.readOnly = true; // what is typed meanwhile would be cleared with it
         try {
@@ -339,7 +343,7 @@ export function talk(d: TalkDeps) {
           else if (r) { now = r; draw(); } else { say(t('Posted. It will be here once the comments load again.')); $('[data-t=again]').hidden = false; }
           if (!note) void import('./account').then((a) => a.offerRing($('.t-write')));
         } finally { send.disabled = box.readOnly = false; }
-      });
+      }));
     });
     el.addEventListener('input', (e) => {
       const field = e.target as HTMLInputElement | HTMLTextAreaElement;

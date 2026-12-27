@@ -149,7 +149,8 @@ export function readCitizens(sd: SaveData, b: SaveBuildings): { occupancy: Build
     if (!b.flags[id]) continue;
     let homes = 0, households = 0, residents = 0, workers = 0, students = 0, visitors = 0, visitPlaces = 0, hasW = false, hasS = false, hasV = false;
     // same walk as CommonBuildingAI.GetHomeBehaviour & co.; the game logs "Invalid list" past 524288 steps, we refuse the data
-    for (let u = b.citizenUnits[id], guard = 0; u !== 0; u = next[u]) {
+    let u = b.citizenUnits[id];
+    for (let guard = 0; u !== 0 && u < NU; u = next[u]) {
       if (++guard > NU) throw new SaveError('corrupt', `citizen unit chain of building ${id} loops`);
       const fl = uflags[u];
       for (let k = u * 5; k < u * 5 + 5; k++) {
@@ -166,6 +167,7 @@ export function readCitizens(sd: SaveData, b: SaveBuildings): { occupancy: Build
       if (fl & U_STUDENT) { hasS = true; students += present[u]; }
       if (fl & U_VISIT) { hasV = true; visitors += presentVisit[u]; visitPlaces += 5; }
     }
+    if (u) continue; // goes on in units a mod keeps elsewhere: unknown, not too few
     if (homes) { o.homes[id] = homes; o.households[id] = households; o.residents[id] = residents; }
     if (hasW) o.workers[id] = workers;
     if (hasS) o.students[id] = students;

@@ -58,7 +58,7 @@ A full 100 MB transfer is about 400 chunks plus acknowledgements, which fits the
 
 **Per UTC day, across all rooms** (the singleton `RelayBudget` Durable Object):
 - **50 rooms opened.** Every attempt counts, whether or not a phone ever joins.
-- **10 rooms per client** (an IPv4 address, or an IPv6 /64, since one subscriber usually has a whole /64). One person can't use up everyone's rooms. Counted under a hash of the day and the client; the address itself is never stored. Someone with many addresses can still use up the 50 rooms of the day: that blocks the feature for others until the next UTC day, but can't raise the bill past the caps.
+- **10 rooms per client** (an IPv4 address, or an IPv6 /64, since one subscriber usually has a whole /64). One person can't use up everyone's rooms. Counted under a keyed hash (`RELAY_SECRET`) of the day and the client; the address itself is never stored, and the counts are deleted when the day ends. Someone with many addresses can still use up the 50 rooms of the day: that blocks the feature for others until the next UTC day, but can't raise the bill past the caps.
 - **2 GiB forwarded.** Rooms reserve bytes in 8 MiB blocks before forwarding.
 - If the budget can't be reached, rooms and forwarding are refused (fails closed).
 

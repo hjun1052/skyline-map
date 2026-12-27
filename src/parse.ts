@@ -2,6 +2,8 @@
 // The files are large (10-25 MB) but very regular, so scanning the raw string
 // is several times faster than DOMParser and needs far less memory.
 
+import { FormatError } from './vellummap';
+
 export interface Vec3 { x: number; y: number; z: number }
 
 export interface CNode {
@@ -124,9 +126,13 @@ function points(s: string): Vec3[] {
 /** A depth in metres, as the exporters write it. Where ground was raised beside water, as at a dam, it is below zero, and 16 bits make that 1,010 m and more. */
 export const waterDepth = (m: number): number => m < 512 ? m : 0;
 
+/** a file that was cut off while it was written or copied looks like a city with parts missing */
+export function whole(xml: string) { if (xml.lastIndexOf('</CSLExportXML>') < 0) throw new FormatError('This .cslmap is incomplete. Copy or export it again.'); }
+
 export function parseCity(xml: string, progress: (msg: string) => void = () => {}): CityData {
   if (xml.charCodeAt(0) === 0xfeff) xml = xml.slice(1);
   if (xml.indexOf('<CSLExportXML') < 0) throw new Error('Not a CSLMapView export (missing <CSLExportXML>)');
+  whole(xml);
 
   const name = tagText(xml, 'City') || 'Untitled city';
   const generated = tagText(xml, 'Generated');

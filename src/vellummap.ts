@@ -20,7 +20,7 @@ export class FormatError extends Error {
   constructor(public key: string, public params: Record<string, string> = {}) { super(key.replace(/\{(\w+)\}/g, (_, k) => params[k] ?? '')); }
 }
 // i18n-keys: reading errors, shown translated by the page
-void ['This file is not a city export Skyline Map can read.', 'This .vellummap is damaged: {detail}', 'This .vellummap was written by a newer version of Vellum Bridge (format {version}). Skyline Map reads format 1.'];
+void ['This .cslmap is incomplete. Copy or export it again.', 'This file is not a city export Skyline Map can read.', 'This .vellummap is damaged: {detail}', 'This .vellummap was written by a newer version of Vellum Bridge (format {version}). Skyline Map reads format 1.'];
 // end i18n-keys
 const damaged = (detail: string) => new FormatError('This .vellummap is damaged: {detail}', { detail });
 

@@ -6,7 +6,7 @@ import {
   LIMITS, Dir, T, b64url, unb64url, newRoom, newKeyText, newDeviceKeys, sessionKey, pairingUrl, parsePairing, importKey, pairingCode, seal, open,
   jsonMsg, dataMsg, readMsg, validManifest, Sender, Receiver, type Manifest, type Wire, type AbortReason,
 } from '../src/phone/protocol';
-import { join, message, expired, nextCheck, spend, issueTicket, checkTicket, clientKey, clientOf, restore, LIMITS as ROOM, BUDGET, type RoomState } from '../worker/room-core';
+import { join, message, expired, nextCheck, spend, issueTicket, checkTicket, signedClient, clientOf, restore, LIMITS as ROOM, BUDGET, type RoomState } from '../worker/room-core';
 
 if (!globalThis.crypto) (globalThis as any).crypto = webcrypto;
 const newRoomId = newRoom; // a room id the relay never issued (the live tests below get theirs from the relay)
@@ -362,8 +362,8 @@ async function unit() {
   for (let i = 0; i < BUDGET.roomsPerClient; i++) cs = spend(cs, 'room', 0, day, BUDGET, 'a').state;
   ok(!spend(cs, 'room', 0, day, BUDGET, 'a').ok && spend(cs, 'room', 0, day, BUDGET, 'b').ok, 'one client can\'t use up everyone\'s rooms; others still get theirs');
   ok(spend(cs, 'room', 0, Date.UTC(2026, 10, 16, 0, 0, 1), BUDGET, 'a').ok, 'a client\'s room count starts again the next UTC day');
-  const ka = await clientKey('203.0.113.7', '2026-11-15');
-  ok(ka === (await clientKey('203.0.113.7', '2026-11-15')) && ka !== (await clientKey('203.0.113.7', '2026-11-16')) && !ka.includes('203'), 'clients are counted under a daily hash, never their address');
+  const ka = await signedClient('203.0.113.7', 'k', '2026-11-15');
+  ok(ka === (await signedClient('203.0.113.7', 'k', '2026-11-15')) && ka !== (await signedClient('203.0.113.7', 'k', '2026-11-16')) && ka !== (await signedClient('203.0.113.7', 'other', '2026-11-15')) && !ka.includes('203'), 'clients are counted under a daily hash, never their address');
 }
 
 /** against a running relay (wrangler dev): RELAY_URL=http://127.0.0.1:8788 with short test deadlines (PAIR_MS=3000,

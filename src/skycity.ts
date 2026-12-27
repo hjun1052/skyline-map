@@ -110,10 +110,11 @@ const MAX_SIDE = 2048;
  *  Neighbours are looked for all over the app, so thousands of things on one spot would take minutes: what is limited is the
  *  number of pairs in the same square of 64 m, over the whole map. A large city has under 1 million.
  *  Every line is followed from stop to stop along the roads it takes: a large city has 440 stops and 5,400 such roads. */
-const FAR = 12_000, LOW = -1200, HIGH = 2500, ROADS = 20_000_000, AT_NODE = 64, THINGS = 262_144, LANES = 128, LISTED = 1024, CELL = 64, PAIRS = 4_000_000, STOPS = 20_000, RIDES = 2_000_000;
+const FAR = 12_000, LOW = -1200, HIGH = 2500, ROADS = 20_000_000, AT_NODE = 64, THINGS = 262_144, NAMED = 20_000, LANES = 128, LISTED = 1024, CELL = 64, PAIRS = 4_000_000, STOPS = 20_000, RIDES = 2_000_000;
 function plausible(c: CityData): CityData {
   const at = (p: Vec3) => { if (!(Math.abs(p.x) <= FAR && Math.abs(p.z) <= FAR && p.y >= LOW && p.y <= HIGH)) throw new Error('off the map'); };
   if (Math.max(c.nodes.size, c.segs.length, c.buildings.length, c.segTypes.size) > THINGS || Math.max(c.transports.length, c.districts.length, c.parks.length) > LISTED || [...c.segTypes.values()].some((s) => s.lanes.length > LANES)) throw new Error('too many');
+  if (c.buildings.filter((b) => b.myname).length > NAMED) throw new Error('too many names'); // every one is compared with the others
   c.nodes.forEach(at); c.districts.forEach(at); c.parks.forEach(at); for (const b of c.buildings) b.pts.forEach(at);
   const crowd = () => { const n = new Map<number, number>(); let pairs = 0; return (x: number, z: number) => { const k = Math.floor(x / CELL) * 1024 + Math.floor(z / CELL), m = (n.get(k) ?? 0) + 1; if ((pairs += m) > PAIRS) throw new Error('too crowded'); n.set(k, m); }; };
   const built = crowd(), joined = crowd(), road = crowd(), middle = crowd();
@@ -144,7 +145,9 @@ function plausible(c: CityData): CityData {
 export async function unpackMap(file: Uint8Array): Promise<CityData> {
   const f = await unwrap(file, MAP, 64 * MiB, 16 * MiB), words = f.words;
   if (!Array.isArray(words) || !words.every((s) => typeof s === 'string' && s.length <= 2000) || typeof f.name !== 'string' || typeof f.generated !== 'string') throw new Error('bad texts');
-  const text = (i: number): string => { if (!(i >= 0 && i < words.length)) throw new Error('bad text'); return words[i]; };
+  // one long name on every building would fill the memory: a city of 10,000 buildings has 1 million letters in all
+  let letters = 64_000_000;
+  const text = (i: number): string => { if (!(i >= 0 && i < words.length) || (letters -= words[i].length) < 0) throw new Error('bad text'); return words[i]; };
   const list = <T>(ids: Int32Array, make: (i: number) => T): T[] => Array.from(ids, (_, i) => make(i));
   /** `from` guesses the first point of list i, from what is already read */
   const points = (p: any, count: number, from: (i: number, done: Vec3[][]) => Vec3 | undefined): Vec3[][] => {

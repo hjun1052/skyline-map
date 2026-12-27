@@ -119,6 +119,7 @@ async function unit() {
     { id: 3, name: 'Old "grid_points": [[1, 2]] town', kind: 'DISTRICT', grid_points: cells, grid_cell: 19.2, position: [9.6, 0, 9.6] }];
   const dd = doc({ districts: ds,
     traffic: { schemaVersion: '1.2', segments: [{ roadName: 'a } ] " \\" {', lanes: [[1]] }] } });
+  for (const x of [null, true, 12, 'x']) { const d = parseDoc(enc(doc({ traffic: x as never }))).d; if (d.schema_version !== 'cmm-v1') fail(`parseDoc: traffic ${JSON.stringify(x)}`); }
   const pd = parseDoc(enc(dd));
   if (pd.d.traffic !== null || pd.d.districts[1].name !== ds[1].name || pd.grids.length !== 2 || pd.d.districts[1].grid_points !== 1
     || Array.from(pd.grids[1]).join() !== cells.flat().join()) fail(`parseDoc: ${JSON.stringify({ t: pd.d.traffic, g: pd.grids.map((g) => Array.from(g)) })}`);

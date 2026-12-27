@@ -186,7 +186,8 @@ export function createTimelapse(map: MLMap, deps: { worker: Worker; city: () => 
     isActive: () => st.active,
     /** a new city was opened: forget the old time-lapse */
     reset() { close(); turn++; st.loading = false; st.times = []; st.msg = ''; waiters = new Map(); },
-    /** after a style change, put the filters back */
-    refresh() { if (st.active) apply(); }, // originals stay saved; this re-hides labels a style change showed
+    /** around a style change: it is made on the map's own filters, then those of the time-lapse go back on top */
+    pause() { if (st.active) restore(); },
+    refresh() { if (st.active) apply(); },
   };
 }

@@ -405,8 +405,9 @@ export class Router {
     return out;
   }
 
-  private allowed(e: Edge, mode: Mode): boolean {
-    if (e.x) return false;
+  private allowed(e: Edge, mode: Mode): boolean { return !e.x && this.built(e, mode); }
+  /** the same whatever is closed for an analysis: what is kept (`comps`, `degree`) must not come from what a closure leaves */
+  private built(e: Edge, mode: Mode): boolean {
     if (mode === 'drive') return e.acc.drive && !(this.restrictBan && e.noCar?.[0] && e.noCar[1]);
     if (mode === 'walk' || mode === 'transit') return e.acc.walk;
     return e.acc.bike || e.acc.bikeWalk;
@@ -454,11 +455,11 @@ export class Router {
     if (c) return c;
     const id = new Int32Array(this.pos.length).fill(-1), size: number[] = [];
     for (let s = 0; s < this.pos.length; s++) {
-      if (id[s] >= 0 || !this.adj[s].some((ei) => this.allowed(this.edges[ei], m))) continue;
+      if (id[s] >= 0 || !this.adj[s].some((ei) => this.built(this.edges[ei], m))) continue;
       const k = size.length; let n = 0; const stack = [s]; id[s] = k;
       while (stack.length) {
         const u = stack.pop()!; n++;
-        for (const ei of this.adj[u]) { const e = this.edges[ei]; if (!this.allowed(e, m)) continue; const v = e.a === u ? e.b : e.a; if (id[v] < 0) { id[v] = k; stack.push(v); } }
+        for (const ei of this.adj[u]) { const e = this.edges[ei]; if (!this.built(e, m)) continue; const v = e.a === u ? e.b : e.a; if (id[v] < 0) { id[v] = k; stack.push(v); } }
       }
       size.push(n);
     }
@@ -543,6 +544,8 @@ export class Router {
         r.trafficShare = all > 0 ? known / all : 0;
       }
       if ('bent' in found && found.bent) this.flagAgainst(r, path);
+      // with the toll-free ways made dearer and dearer, a gate wins in the end: that is not what was asked for
+      if (this.avoidTolls && r.tolls?.length && out.length && !out[0].tolls?.length) break;
       const used = new Set(path.map((p) => p.e));
       // a different set of graph edges can still draw the very same line (joins part-way along a road): that is a copy too
       const line = r.legs.map((l) => l.coords.map((c) => Math.round(c[0]) + ',' + Math.round(c[1])).join(' ')).join('|'); // to the metre
@@ -652,7 +655,7 @@ export class Router {
     // TM:PE vehicle restrictions below Strict: the restricted direction costs TM:PE's own factor while searching,
     // never in the reported time (see driveTime)
     if (!this.restrictBan && !this.timing && e.noCar?.[fwd ? 0 : 1]) base *= this.restrictFactor;
-    if (e.ow !== 0 && (fwd ? 1 : -1) !== e.ow) {
+    if (this.timing !== 'trip' && e.ow !== 0 && (fwd ? 1 : -1) !== e.ow) {
       // the wrong-way penalty scales with the time without traffic, so traffic doesn't multiply it
       const tf = this.tfOf(e, fwd);
       const raw = this.trafficOn && tf ? base / tf : base;
@@ -663,7 +666,7 @@ export class Router {
   private degree = new Map<number, number>();
   private driveDegree(v: number) {
     let d = this.degree.get(v);
-    if (d === undefined) { d = this.adj[v].filter((ei) => this.allowed(this.edges[ei], 'drive')).length; this.degree.set(v, d); }
+    if (d === undefined) { d = this.adj[v].filter((ei) => this.built(this.edges[ei], 'drive')).length; this.degree.set(v, d); }
     return d;
   }
   /** search states: two per edge (2 * edge + 1 when driven b→a), then the lane states (see laneStates) */
@@ -958,7 +961,7 @@ export class Router {
 
   /** Travel time of a path that starts and ends part-way along its first and last roads. */
   private driveTimeOn(path: { e: number; fwd: boolean }[], s: DriveHit, t: DriveHit) {
-    const avoid = this.avoidTolls; this.avoidTolls = false; this.timing = true; // reported time: no search-only penalties
+    const avoid = this.avoidTolls; this.avoidTolls = false; this.timing = 'trip'; // reported time: no search-only penalties
     try {
       const c = (p: { e: number; fwd: boolean }) => this.driveCost(this.edges[p.e], p.fwd);
       const first = path[0], last = path[path.length - 1];
@@ -1048,8 +1051,8 @@ export class Router {
     return { path, time: this.driveTime(path) };
   }
   /** Travel time of a driving path including junction delays (without alternative-route penalties). */
-  private driveTime(path: { e: number; fwd: boolean }[]) {
-    const avoid = this.avoidTolls; this.avoidTolls = false; this.timing = true; // report real travel time, not the avoidance penalties
+  private driveTime(path: { e: number; fwd: boolean }[], as: 'trip' | 'compared' = 'trip') {
+    const avoid = this.avoidTolls; this.avoidTolls = false; this.timing = as; // report real travel time, not the avoidance penalties
     try { return this.driveTimeRaw(path); } finally { this.avoidTolls = avoid; this.timing = false; }
   }
   private driveTimeRaw(path: { e: number; fwd: boolean }[]) {
@@ -1291,7 +1294,8 @@ export class Router {
   private restrictFactor = 1;
   private restrictRule: number | null = null;
   /** computing a reported travel time: search-only penalties are left out */
-  private timing = false;
+  /** a time is being worked out, not a way. 'compared': against another way between the same two places, so what made the search prefer one still counts */
+  private timing: false | 'trip' | 'compared' = false;
 
   /**
    * Use the rules a matched save holds (sim/rules.ts): exact one-way directions, TM:PE speed limits and
@@ -1457,7 +1461,7 @@ export class Router {
       const chain: number[] = [];
       for (let st = end; st !== -1; st = prev[st]) chain.unshift(st);
       const path = chain.map((st) => { const b = this.stBase(st); return { e: b >> 1, fwd: !(b & 1) }; });
-      return this.pathOut(path, this.driveTime(path)); // the search cost can include TM:PE's restriction factor
+      return this.pathOut(path, this.driveTime(path, 'compared')); // the search cost can include TM:PE's restriction factor
     }
     const N = this.pos.length, dist = new Float64Array(N).fill(Infinity), via = new Int32Array(N).fill(-1);
     dist[a] = 0; h.push(0, a);

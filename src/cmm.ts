@@ -89,7 +89,7 @@ export function parseDoc(b: Uint8Array): { d: any; grids: Float64Array[] } {
       if (xs.length !== pairs * 2) throw damaged('district cells are not [x, z] pairs');
       cuts.push([v, p, String(grids.length)]); grids.push(Float64Array.from(xs));
       i = p;
-    } else if (depth === 1 && is(s, e, 'traffic')) {
+    } else if (depth === 1 && is(s, e, 'traffic') && (b[v] === 123 || b[v] === 91)) {
       let p = v, level = 0;
       do {
         if (p >= n) break;

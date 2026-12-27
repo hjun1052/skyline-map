@@ -11,7 +11,7 @@ import type { SaveNet } from '../src/sim/net.ts';
 import { cutTexture, packMesh, packTexture, unpackMesh, unpackTexture, type Building, type Net } from '../src/street/assets.ts';
 import { City, type CityScene } from '../src/street/city.ts';
 import { diskOf, findIn, pickFrom, saveOf } from '../src/street/folder.ts';
-import { forgetGame, keepCity, keptData, lacking, needed, packed, partsOf, placesIn, unzip, zip } from '../src/street/keep.ts';
+import { forgetGame, keepCity, keptData, keptPrefabs, lacking, needed, packed, partsOf, placesIn, unzip, zip } from '../src/street/keep.ts';
 import { levelled, rawHeight, waterLevel, type Terrain } from '../src/street/ground.ts';
 import { ShaderChunk, ShaderLib } from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
@@ -202,6 +202,11 @@ try {
   let once = false; assert.equal(await keepCity(scene('House'), from(async () => { if (!once) { once = true; await forgetGame(); } return big(); }), never), 0); assert.equal(rows.size, 0, 'removed while a piece was read');
   added = () => { added = () => {}; void forgetGame(); }; assert.equal(await keepCity(scene('House'), from(read), never), 0); assert.equal(rows.size, 0, 'removed while the last pieces were written');
   full = true; await assert.rejects(keepCity(scene('House'), from(big), never), /not written/); full = false; assert.equal(rows.size, 0, 'no room');
+  // the game's folder alone, opened after game and Workshop: what the Workshop gave stays
+  const tower = '123.Tower_Data', own = { ...from(read), prefabs: async (l: string[]) => l.map((n) => ({ kind: 'building', main: null, parts: [], items: [], own: n })) as never };
+  await keepCity(scene('House', tower), own, never);
+  await keepCity(scene('House', tower), { ...own, info: { ...own.info, packages: 0 }, prefabs: async (l: string[]) => l.map((n) => n.endsWith('_Data') ? null : { kind: 'building', main: null, parts: [], items: [], own: n }) as never }, never);
+  assert.ok((await keptPrefabs([`building/${tower}`]))[0], 'a Workshop building is still there');
   Reflect.deleteProperty(globalThis, 'indexedDB');
 }
 // ---- the folder dropped on the page: the game, its Workshop items and own assets are found, other games are not looked at

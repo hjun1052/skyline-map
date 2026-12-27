@@ -8,6 +8,9 @@ import { briefOf } from '../src/sim/brief';
 import { encodeSkysave, decodeSkysave, loadSkysave, makeSkysave, mapFingerprint, isSkysave, SKYSAVE_VERSION, type Skysave } from '../src/skysave';
 import { IMM_RES, NAT_RES } from '../src/sim/grids';
 import type { CityData } from '../src/parse';
+import { readCitizens } from '../src/sim/citizens';
+import { buildRules } from '../src/sim/rules';
+import { M } from '../src/sim/validate';
 
 let failures = 0;
 const ok = (c: boolean, m: string) => { if (!c) { failures++; console.error('  ✗ ' + m); } };
@@ -182,7 +185,36 @@ async function real() {
   ok(back.ok && same(back.context, context), 'real save: fares and tolls come along');
 }
 
+/** a save with two citizens in two homes, written as the game writes it; the list of building 1 goes on in unit `next` */
+function twoHomes(next: number, first = 5) {
+  const NC = 1048576, NU = 524288, o: number[] = [], u = (v: number, n: number) => { for (let i = n - 1; i >= 0; i--) o.push(Math.floor(v / 2 ** (8 * i)) & 255); };
+  const col = (n: number, w: number, at: Record<number, number> = {}) => {
+    let i = 0;
+    const zeros = (k: number) => { for (let j = 0; j < 2 && k; j++, k--) { o.push(0); u(0, w); } while (k > 0) { const r = Math.min(128, k); o.push(127 + r); k -= r; } };
+    for (const k of Object.keys(at).map(Number)) { zeros(k - i); o.push(0); u(at[k], w); i = k + 1; }
+    zeros(n - i);
+  };
+  const name = 'CitizenManager'; o.push(254); u(name.length | 0x800000, 3); let c = 0x80; for (const ch of name) { o.push((ch.charCodeAt(0) - c) & 255); c = ch.charCodeAt(0); }
+  col(NC - 1, 4, { 0: 1, 1: 1 }); for (const w of [1, 1, 2, 1, 1, 1]) col(2, w);
+  col(NU - 1, 2, { 4: 0x11, 6: 0x11 }); o.push(0x21); u(1, 3); u(next, 3); o.push(0x01); u(2, 3);
+  col(2, 2); col(65535, 4); u(0, 2); u(0, 8); o.push(0, 0);
+  const flags = new Uint32Array(49152), citizenUnits = new Uint32Array(49152); flags[1] = flags[2] = 1; citizenUnits[1] = first; citizenUnits[2] = 7;
+  return readCitizens({ bytes: Uint8Array.from(o), version: 121034, sections: new Map([['CitizenManager', 0]]) } as never, { flags, citizenUnits } as never).occupancy.residents;
+}
+function reading() {
+  ok(twoHomes(0)[1] === 1 && twoHomes(0)[2] === 1, 'citizens counted by building');
+  for (const [what, r] of [['a list that goes on', twoHomes(600_000)], ['a list that starts', twoHomes(0, 600_000)]] as const) ok(r[1] === -1 && r[2] === 1, `${what} past the game's own units (a mod's): that building is unknown, the others are read`);
+  // TM:PE's "no limit" on a lane is no 1,000 km/h: the export's figure stays
+  const seg = { id: 1, sn: 1, en: 2, name: 'Highway' }, n = (id: number) => [id, { id, srv: 'Road' }] as const, lanes = [{ type: 'Vehicle', vType: 'Car', dir: 'Forward', speed: 2 }];
+  const map = { segs: [seg], segTypes: new Map([['Highway', { lanes }]]), nodes: new Map([n(1), n(2)]) }, z = (k: number) => new Uint32Array(k);
+  const net = { segFlags: new Uint32Array([0, 1]), segPrefab: new Uint16Array(2), prefabNames: ['Highway'], segFirstLane: new Uint32Array([0, 7]), laneNext: z(8), laneFlags: z(8).fill(1), laneSegment: new Uint16Array(8).fill(1), nodeFlags: z(3), nodeFlags2: z(3), segStart: new Uint16Array([0, 1]), segEnd: new Uint16Array([0, 2]) };
+  const speed = (kmh: number) => buildRules(map as never, net as never, Uint8Array.from([0, M.Verified, M.Verified, M.Verified]), { options: { customSpeedLimits: true, vehicleRestrictions: false, junctionRestrictions: false, laneConnector: false, highwayRules: true, allowUTurns: false, restrictionsAggression: 1 },
+    speedLimits: [{ lane: 7, kmh }], customDefaultSpeedLimits: [{ prefab: 'Highway', gameUnits: 1.6, kmh: 80 }], vehicleRestrictions: [], junctionRestrictions: [], laneArrows: [], laneConnections: [] } as never, false).speed.get(1);
+  ok(speed(120)?.[0] === 120 && !speed(1000), `a lane's own limit counts, "no limit" doesn't turn into the road's default (${speed(120)}, ${speed(1000)})`);
+}
+
 await unit();
+reading();
 await real();
 if (failures) { console.error(`\n${failures} .skysave check(s) failed`); process.exit(1); }
 console.log('\n.skysave checks passed');

@@ -153,7 +153,11 @@ export async function keepCity(s: CityScene, from: Source, ended: () => boolean)
     if (pieces.length) await flush();
     if (stop()) return 0;
     const now: [string, unknown][] = [...found, [`ground/${s.environment}`, ground], ['info', from.info]];
-    for (const [name, v] of now) { const p = at.get(name), b = text.encode(JSON.stringify(v)); if (!p || await whole(p).text() !== JSON.stringify(v)) { pieces.push([name, b]); news++; } }
+    for (const [name, v] of now) {
+      const p = at.get(name);
+      if (!v && p && !from.info.packages) continue; // the Workshop folder isn't there this time: what was kept of it is still good
+      const b = text.encode(JSON.stringify(v)); if (!p || await whole(p).text() !== JSON.stringify(v)) { pieces.push([name, b]); news++; }
+    }
     if (pieces.length) await flush();
     return cleared === since ? news : 0;
   } catch (e) {

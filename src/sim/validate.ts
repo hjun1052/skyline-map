@@ -150,8 +150,8 @@ export function validate(city: CityData, net: SaveNet, bld: SaveBuildings, lines
 
   const share = {
     nodes: nodes.exported ? nodes.verified / nodes.exported : 0,
-    segments: segments.exported ? segments.verified / segments.exported : 0,
-    buildings: buildings.exported ? buildings.verified / buildings.exported : 0,
+    segments: segments.exported ? segments.verified / segments.exported : 1, // none on the map: none that differs
+    buildings: buildings.exported ? buildings.verified / buildings.exported : 1,
   };
   const saveOnlyShare = saveNodes ? nodes.extraInSave / saveNodes : 0;
   const { verdict, reason } = judge(share, saveOnlyShare, nodes);

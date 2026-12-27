@@ -130,7 +130,7 @@ export function gallery(d: GalleryDeps) {
   /** what is typed is looked for once the typing pauses */
   const seek = (input: HTMLInputElement, now: boolean, then: () => void) => {
     clearTimeout(timer);
-    timer = window.setTimeout(() => { const q = input.value.trim(); if (apart(find) ? !q : q === find.q) return; narrow({ q, by: '' }); void load(null).catch(() => {}).then(() => { if (find.q === q) then(); }); }, now ? 0 : 350);
+    timer = window.setTimeout(() => { const q = input.value.trim(); if (apart(find) ? !q : q === find.q && !trouble) return; narrow({ q, by: '' }); void load(null).catch(() => {}).then(() => { if (find.q === q) then(); }); }, now ? 0 : 350);
   };
   const onFind = (form: HTMLElement, then: () => void) => {
     const input = form.querySelector('input')!;
@@ -196,9 +196,14 @@ export function gallery(d: GalleryDeps) {
   };
   const browse = async (f = find, from: typeof came = null) => {
     came = from; narrow(f);
-    if (!cities.length) await load(null).catch(() => {});
     drawList('half'); d.body.querySelector<HTMLElement>('.p-title')!.focus({ preventScroll: true });
     d.body.parentElement!.scrollTop = scroll;
+    if (cities.length) return;
+    const found = d.body.querySelector<HTMLElement>('.g-found')!;
+    found.innerHTML = `<p class="p-note">${esc(t('Loading…'))}</p>`;
+    await load(null).catch(() => {});
+    if (!found.isConnected) return; // its reader went on to something else
+    if (apart(find)) drawList(); else fill(); // a mayor's page has their figures at its top
   };
 
   document.addEventListener('click', (e) => {

@@ -7,7 +7,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { account } from './account';
 import { sendMails } from './mail';
 import { city, cityLink, galleryPage, type CityEnv } from './city';
-import { CLOSE, join, message, nextCheck, expired, other, restore, spend, checkTicket, issueTicket, clientKey, clientOf, utcDay, b64, LIMITS, BUDGET, type Budget, type BudgetState, type Role, type RoomError, type RoomLimits, type RoomState } from './room-core';
+import { CLOSE, join, message, nextCheck, expired, other, restore, spend, checkTicket, issueTicket, signedClient, clientOf, utcDay, b64, LIMITS, BUDGET, type Budget, type BudgetState, type Role, type RoomError, type RoomLimits, type RoomState } from './room-core';
 
 export { Accounts } from './account';
 
@@ -130,7 +130,7 @@ export class TransferRoom extends DurableObject<Env> {
     this.ctx.acceptWebSocket(server, [r]);
     await this.save(j.state);
     await this.ctx.storage.setAlarm(nextCheck(j.state, L));
-    const peer = this.sockets(other(r))[0];
+    const peer = this.sockets(other(r)).find((s) => s.readyState === 1); // one that was replaced may still be closing
     sendJson(server, { t: 'joined', role: r, peer: !!peer, opened: j.state.opened, pairMs: L.pairMs, maxMs: L.maxMs });
     if (peer) sendJson(peer, { t: 'peer', on: true });
     return new Response(null, { status: 101, webSocket: client });
@@ -194,9 +194,12 @@ export class RelayBudget extends DurableObject<Env> {
   async fetch(req: Request): Promise<Response> {
     const url = new URL(req.url), kind = url.pathname.slice(1), n = Number(url.searchParams.get('n') ?? 0), now = Date.now();
     if (kind !== 'room' && kind !== 'bytes') return new Response(null, { status: 400 });
-    const client = kind === 'room' ? await clientKey(url.searchParams.get('ip') ?? '', utcDay(now)) : '';
+    const client = kind === 'room' ? await signedClient(url.searchParams.get('ip') ?? '', this.env.RELAY_SECRET ?? 'none', utcDay(now)) : '';
     const r = spend((await this.ctx.storage.get<BudgetState>('day')) ?? null, kind, Number.isFinite(n) ? n : 0, now, budgetOf(this.env), client);
     await this.ctx.storage.put('day', r.state);
+    await this.ctx.storage.setAlarm(Date.parse(utcDay(now)) + 86_400_000);
     return new Response(null, { status: r.ok ? 204 : 429 });
   }
+  /** the day is over: what stands for people's addresses goes */
+  async alarm() { const s = await this.ctx.storage.get<BudgetState>('day'); if (s && s.day !== utcDay(Date.now())) await this.ctx.storage.deleteAll(); }
 }

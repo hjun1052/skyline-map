@@ -19,7 +19,7 @@ const types = (catalog as any).types as Record<string, { h?: number; lanes: [str
 const segType = (name: string): CSegType => ({ name, highway: !!types[name].h, lanes: types[name].lanes.map(([type, vType, dir, pos, width, speed]) => ({ type, vType, dir, pos, width, speed })) });
 
 /** a city from nodes [id, x, z] and segments [id, sn, en, prefab]; one-way directions exact */
-function toy(nodes: [number, number, number][], segs: [number, number, number, string][]) {
+function toy(nodes: [number, number, number][], segs: [number, number, number, string][], more?: (ow: OneWayResult) => void, tolls?: ReturnType<typeof detectTolls>) {
   const N = new Map<number, CNode>(nodes.map(([id, x, z]) => [id, { id, x, y: 0, z, ug: false, srv: 'Road', subsrv: 'None', dist: 0, og: true, elev: 0 }]));
   const S: CSeg[] = segs.map(([id, sn, en, name]) => {
     const a = N.get(sn)!, b = N.get(en)!;
@@ -29,7 +29,8 @@ function toy(nodes: [number, number, number][], segs: [number, number, number, s
     height: new Float32Array(1081 * 1081), water: new Float32Array(1081 * 1081), terrainSize: 1081, forest: new Uint8Array(512 * 512), forestSize: 512 } as unknown as CityData;
   const ow: OneWayResult = { dir: new Map(), source: new Map(), truth: new Map(), stats: { oneway: 0, groups: 0, conflicts: 0, bySource: { transit: 0, keepright: 0, prior: 0, exact: 0 } } };
   for (const s of S) { const d = new Set(types[s.name].lanes.filter((l) => l[1] === 'Car' && l[0] === 'Vehicle').map((l) => l[2])); if (d.size === 1 && d.has('Forward')) { ow.dir.set(s.id, 1); ow.source.set(s.id, 'exact'); } }
-  return new Router(city, new Map(), ow);
+  more?.(ow);
+  return new Router(city, new Map(), ow, tolls);
 }
 const line = (r: Route) => r.legs.flatMap((l) => l.coords).map(xy);
 /** where the joined line passes the stop `p` (index of the nearest point), and which way it goes on from there */
@@ -101,6 +102,30 @@ function unit() {
   ok(!!ow && after(ow, [200, 0])[0] > 0, 'a stop on a one-way: the car continues along it, never back against it');
   const segsAgainst = ow ? line(ow).some((p, i, L) => i > 0 && Math.abs(p[1]) < 1 && Math.abs(L[i - 1][1]) < 1 && p[0] < L[i - 1][0] - 1) : true;
   ok(!segsAgainst, 'and no stretch of the trip drives the one-way westwards');
+
+  console.log('what is reported');
+  // two towns and one bridge: a closure that was only looked at changes nothing
+  {
+    const nodes: [number, number, number][] = [], segs: [number, number, number, string][] = [];
+    const town = (first: number, n: number, x: number) => { for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const v = first + i * n + j; nodes.push([v, x + i * 100, j * 100]); if (i) segs.push([segs.length + 1, v - n, v, 'Basic Road']); if (j) segs.push([segs.length + 1, v - 1, v, 'Basic Road']); } };
+    town(1000, 7, 0); town(2000, 5, 1600); const bridge = segs.length + 1; segs.push([bridge, 1044, 2002, 'Basic Road']);
+    const T = toy(nodes, segs), trip = () => JSON.stringify(T.route([50, 3], [1850, 3], 'drive')), fresh = JSON.stringify(toy(nodes, segs).route([50, 3], [1850, 3], 'drive'));
+    T.setClosure(new Set([bridge]), new Set()); ok(!T.route([50, 3], [1850, 3], 'drive').length, 'no way over a closed bridge');
+    T.setClosure(null, null); ok(trip() === fresh && fresh.length > 2, 'the same route after a closure is undone as before any');
+  }
+  // against a one-way that is only a guess: dearer to choose, not slower to drive
+  {
+    const pts: [number, number, number][] = [[1, 0, 0], [2, 100, 0], [3, 200, 0], [4, 300, 0]], road: [number, number, number, string][] = [[1, 1, 2, 'Basic Road'], [2, 2, 3, 'Basic Road'], [3, 3, 4, 'Basic Road']];
+    const time = (guess: boolean) => toy(pts, road, (ow) => { if (guess) { ow.dir.set(2, -1); ow.source.set(2, 'prior'); } }).route([10, 0], [290, 0], 'drive')[0].time;
+    ok(Math.abs(time(true) - time(false)) < 1, `a guess doesn't make the trip longer (${Math.round(time(true))} s, ${Math.round(time(false))} s)`);
+  }
+  // a toll road and a longer way round without one
+  {
+    const booth = { id: 77, name: 'Booth', roads: [] }, A = toy([[1, 0, 0], [2, 300, 0], [3, 1300, 0], [4, 1600, 0], [5, 300, 500], [6, 1300, 500]],
+      [[1, 1, 2, 'Basic Road'], [2, 2, 3, 'Basic Road'], [3, 3, 4, 'Basic Road'], [4, 2, 5, 'Basic Road'], [5, 5, 6, 'Basic Road'], [6, 6, 3, 'Basic Road']], undefined, { booths: [booth], gateOf: new Map([[2, 77]]), boothOf: new Map(), orphans: [] } as never);
+    ok(!!A.route([50, 0], [1550, 0], 'drive')[0].tolls?.length, 'the short way has a toll');
+    const free = A.route([50, 0], [1550, 0], 'drive', { avoidTolls: true }); ok(!!free.length && free.every((r) => !r.tolls?.length), 'avoiding tolls offers no way with one');
+  }
 
   console.log('limits');
   ok(R.routeVia([start, stop, behind], 'transit').length === 0, 'transit has no stops');

@@ -519,7 +519,9 @@ export function createDirections(d: DirectionsDeps) {
   sug.addEventListener('mousedown', (e) => { const i = (e.target as HTMLElement).closest('[data-i]') as HTMLElement | null; if (i) { e.preventDefault(); setPoint(st.active, sugItems[+i.dataset.i!].place); sug.hidden = true; } });
 
   return {
-    open, close, isOpen, onResult, redraw: () => drawRoutes(), rulesChanged,
+    open, close, isOpen, onResult,
+    /** another city: its places are not this one's */
+    reset() { if (isOpen()) close(); st.pts = [null, null]; }, redraw: () => drawRoutes(), rulesChanged,
     /** traffic-aware routing is on (reach and closures say so) */
     trafficOn,
     /** language changed: relabel and re-ask the worker, whose step text is in the UI language */

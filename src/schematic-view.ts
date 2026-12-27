@@ -82,6 +82,9 @@ export function createSchematic(d: SchemDeps) {
     // nothing but buses in this city: show the buses rather than an empty map
     if (!m.layout && m.available.length && !st.modes.some((x) => m.available.includes(x) && x !== 'bus') && !st.modes.includes('bus') && m.available.includes('bus')) { st.modes = [...st.modes, 'bus']; request(); return; }
     st.layout = m.layout;
+    // a station that went with its kind of line can't be a start or destination any more
+    if (st.from !== null && !stations().has(st.from)) st.from = null;
+    if (st.to !== null && !stations().has(st.to)) st.to = null;
     draw(true);
   }
 

@@ -148,11 +148,11 @@ export class AccountStore {
   /** from now on: what is already there doesn't bring a mail */
   mail(session: string, address: string, lang: Lang, now: number): boolean {
     const me = this.who(session, now);
-    return !!me && !!this.sql('UPDATE account SET mail = ?, lang = ?, mailed = ?, stop = ? WHERE id = ? RETURNING 1', address, lang, now, random(), me.id).length;
+    return !!me && !!this.sql('UPDATE account SET mail = ?, lang = ?, mailed = ?, stop = COALESCE(stop, ?) WHERE id = ? RETURNING 1', address, lang, now, random(), me.id).length;
   }
   mailOf = (id: string) => (this.sql('SELECT mail FROM account WHERE id = ?', id)[0]?.mail ?? null) as string | null;
-  /** the address is forgotten, by its owner's wish; `by`: their account, or the secret of a link */
-  unmail(by: 'id' | 'stop', value: string) { this.sql(`UPDATE account SET mail = NULL, lang = NULL, stop = NULL WHERE ${by} = ?`, value); }
+  /** the address is forgotten, by its owner's wish; `by`: their account, or the secret of a link. That one stays, so that the link in an old mail also stops later ones. False: nobody has that secret */
+  unmail(by: 'id' | 'stop', value: string): boolean { return !!this.sql(`UPDATE account SET mail = NULL, lang = NULL WHERE ${by} = ? RETURNING 1`, value).length; }
   /** one of the day's mails for this account; false when they are used up */
   claim(id: string, now: number, perDay: number): boolean {
     const day = Math.floor(now / 86400_000);

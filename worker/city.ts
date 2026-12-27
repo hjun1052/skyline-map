@@ -19,7 +19,7 @@
 //   POST /city/like, /city/delete, /city/settle, /city/block, /city/report   { id, … } for a city, { comment, … } for a comment, but for a like { photo, … } for a photo
 import { signedClient } from './room-core';
 import { TOKEN_RE, cookie, hash } from './account-core';
-import { SESSION, allowed, fail, json, type AccountEnv } from './account';
+import { SESSION, allowed, emptyShelf, fail, json, shelf, type AccountEnv } from './account';
 import { CITY, cityName, type About, type City, type Find } from './city-core';
 import { look } from './look';
 import { jpegSize, PHOTO } from './photo-core';
@@ -30,10 +30,6 @@ export interface CityEnv extends AccountEnv { ASSETS: Fetcher }
 const store = (env: AccountEnv) => env.ACCOUNTS.get(env.ACCOUNTS.idFromName('accounts'));
 /** the internet address for the daily limits: only the Worker has the key, so what is stored can't be turned back into one */
 const client = (req: Request, env: AccountEnv) => signedClient(req.headers.get('CF-Connecting-IP') ?? 'unknown', env.RELAY_SECRET ?? 'none');
-/** the first page of the gallery is what every visitor of the start page asks for: from Cloudflare's cache for a minute, so that they don't all ask the one database */
-const shelf = (): Cache | undefined => (globalThis as { caches?: { default?: Cache } }).caches?.default;
-/** after a change: here at once, in Cloudflare's other places within the minute */
-const emptyShelf = (req: Request) => shelf()?.delete(new URL('/city/gallery', req.url).href);
 /** sharing works only with accounts and a place for the files */
 const open = (env: AccountEnv): env is AccountEnv & { CITIES: R2Bucket } => !!env.GOOGLE_CLIENT_ID && !!env.CITIES;
 
@@ -117,7 +113,9 @@ async function answer(req: Request, env: CityEnv, url: URL): Promise<Response> {
   if (typeof about === 'number') {
     if (what === 'like' && typeof b?.on === 'boolean') return said(await s.like(key, about, on));
     if (what !== 'delete' && what !== 'block' && what !== 'settle') return fail(400, 'invalid');
-    return said(await (what === 'delete' ? s.unsay(key, about) : what === 'block' ? s.block(key, about) : s.settle(key, about)));
+    const r = await (what === 'delete' ? s.unsay(key, about) : what === 'block' ? s.block(key, about) : s.settle(key, about));
+    if (r === 'ok' && what === 'block') await emptyShelf(req); // their cities go too
+    return said(r);
   }
   if (about === null || (what === 'rename' && !name) || ((what === 'list' || what === 'like' || what === 'comments') && typeof b?.on !== 'boolean') || (what === 'say' && (typeof b?.text !== 'string' || (b.to !== undefined && !Number.isSafeInteger(b.to))))) return fail(400, 'invalid');
   const id = about;

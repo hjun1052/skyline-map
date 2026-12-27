@@ -150,9 +150,5 @@ export function clientOf(ip: string): string {
 }
 /** the /48 an IPv6 address is in; null for IPv4 */
 export function networkOf(ip: string): string | null { const c = clientOf(ip); return c.endsWith('::/64') ? c.split(':').slice(0, 3).join(':') + '::/48' : null; }
-/** the per-day key a client's room count is kept under: a hash, so the budget never stores an address */
-export async function clientKey(ip: string, day: string): Promise<string> {
-  return b64(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`skyline-relay:${day}:${clientOf(ip)}`))).slice(0, 16);
-}
-/** the same for what is kept in a database for a day: keyed, as all addresses there are could be tried against a plain hash */
-export const signedClient = async (ip: string, secret: string) => b64(await crypto.subtle.sign('HMAC', await hmacKey(secret), new TextEncoder().encode(`address:${clientOf(ip)}`))).slice(0, 16);
+/** what stands for a client's address where one is counted for a day: only the Worker has the key, as all addresses there are could be tried against a plain hash. `day`: another one every day */
+export const signedClient = async (ip: string, secret: string, day = '') => b64(await crypto.subtle.sign('HMAC', await hmacKey(secret), new TextEncoder().encode(`address:${day}${clientOf(ip)}`))).slice(0, 16);

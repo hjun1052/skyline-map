@@ -1609,4 +1609,6 @@ export const ZH: Record<string, string> = {
   "Turn on": "开启",
   "On. You can switch it off in the notifications.": "已开启。可随时在通知列表中关闭。",
   "No thanks": "不用了",
+  "the file has changed or is gone. Choose it again.": "文件已更改或不存在，请重新选择。",
+  "This .cslmap is incomplete. Copy or export it again.": "此 .cslmap 文件不完整，请重新复制或导出。",
 };

@@ -2,7 +2,7 @@
 // first point to close a shape (area + perimeter). Distances are exact: the map
 // projection keeps one game metre equal to one metre of map scale.
 import { imperial, setUnits } from './units';
-import type { Map as MLMap, GeoJSONSource, MapMouseEvent } from 'maplibre-gl';
+import type { Map as MLMap, GeoJSONSource, MapMouseEvent, MapTouchEvent } from 'maplibre-gl';
 import { fromLngLat, type XY } from './geo';
 import { elevationAt } from './dem';
 import { t, locale, fmtFixed } from './i18n';
@@ -111,8 +111,8 @@ export function createMeasure(map: MLMap, hooks: { onOpen: () => void }) {
 
   function undo() { if (st.closed) st.closed = false; else st.pts.pop(); render(); }
 
-  const vertexAt = (e: MapMouseEvent) => {
-    const f = map.queryRenderedFeatures([[e.point.x - 7, e.point.y - 7], [e.point.x + 7, e.point.y + 7]], { layers: ['measure-vertex'] })[0];
+  const vertexAt = (e: MapMouseEvent | MapTouchEvent, r = 7) => {
+    const f = map.queryRenderedFeatures([[e.point.x - r, e.point.y - r], [e.point.x + r, e.point.y + r]], { layers: ['measure-vertex'] })[0];
     return f ? (f.properties as any).i as number : -1;
   };
   function click(e: MapMouseEvent) {
@@ -123,14 +123,14 @@ export function createMeasure(map: MLMap, hooks: { onOpen: () => void }) {
     st.pts.push([e.lngLat.lng, e.lngLat.lat]);
     render();
   }
-  const onDown = (e: MapMouseEvent) => {
-    if (!st.active) return;
-    const v = vertexAt(e);
+  const onDown = (e: MapMouseEvent | MapTouchEvent) => {
+    if (!st.active || ('points' in e && e.points.length > 1)) return;
+    const v = vertexAt(e, 'points' in e ? 18 : 7); // a finger is wider than a pointer
     if (v < 0) return;
     e.preventDefault();
     st.drag = v; map.getCanvas().style.cursor = 'grabbing';
   };
-  const onMove = (e: MapMouseEvent) => {
+  const onMove = (e: MapMouseEvent | MapTouchEvent) => {
     if (!st.active) return;
     if (st.drag >= 0) { st.pts[st.drag] = [e.lngLat.lng, e.lngLat.lat]; render(); return; }
     st.hover = [e.lngLat.lng, e.lngLat.lat];
@@ -139,6 +139,7 @@ export function createMeasure(map: MLMap, hooks: { onOpen: () => void }) {
   };
   const onUp = () => { if (st.drag >= 0) { st.drag = -1; map.getCanvas().style.cursor = 'crosshair'; render(); } };
   map.on('mousedown', onDown); map.on('mousemove', onMove); map.on('mouseup', onUp);
+  map.on('touchstart', onDown); map.on('touchmove', (e) => { if (st.drag >= 0) onMove(e); }); map.on('touchend', onUp); map.on('touchcancel', onUp);
   window.addEventListener('keydown', (e) => {
     if (!st.active || (e.target as HTMLElement).tagName === 'INPUT') return;
     if (e.key === 'Escape') close();

@@ -78,7 +78,7 @@ export function createDiscoveries(map: MLMap, deps: { onOpen: () => void }) {
   // the city's pan limit would push records at the map edge behind the panel; lifted while the panel is open
   let savedBounds: maplibregl.LngLatBounds | null = null;
   const el = document.createElement('div');
-  el.id = 'discover'; el.className = 'card'; el.hidden = true;
+  el.id = 'discover'; el.className = 'card'; el.hidden = true; el.tabIndex = -1;
   el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', t('City discoveries'));
   document.body.appendChild(el);
   const sheet = bottomSheet(el, {
@@ -134,6 +134,7 @@ export function createDiscoveries(map: MLMap, deps: { onOpen: () => void }) {
   function render() {
     const r = st.data;
     if (!r) { el.innerHTML = ''; return; }
+    const inside = el.contains(document.activeElement);
     const sel = r.items.find((d) => d.id === st.sel) ?? null;
     const counts = Object.fromEntries(CATS.map((c) => [c, r.items.filter((d) => d.cat === c).length]));
     const s = r.summary, n = (v: number) => v.toLocaleString(locale());
@@ -152,6 +153,7 @@ export function createDiscoveries(map: MLMap, deps: { onOpen: () => void }) {
         <p class="dc-foot">${t('Every record is measured from your export: lengths, heights and counts. Nothing is guessed.')}</p></div>`;
     const sc = el.querySelector<HTMLElement>('.dc-scroll');
     if (sc) sc.scrollTop = scroll;
+    if (inside) el.focus({ preventScroll: true }); // the button that was pressed is a new one now: the arrow keys and Esc go on working
   }
 
   // ---------------------------------------------------------------- map

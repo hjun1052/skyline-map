@@ -69,7 +69,8 @@ export function buildRules(city: CityData, net: SaveNet, seg: Uint8Array, tmpe: 
   const speedOn = !!opt?.customSpeedLimits, restrictOn = !!opt?.vehicleRestrictions;
 
   const laneKmh = new Map<number, number>();
-  if (speedOn) for (const s of tmpe!.speedLimits) if (s.kmh < TMPE_UNLIMITED_KMH) laneKmh.set(s.lane, s.kmh); // "no limit": vehicle top speed, unknown here — keep the export's
+  const noLimit = new Set<number>();
+  if (speedOn) for (const s of tmpe!.speedLimits) if (s.kmh < TMPE_UNLIMITED_KMH) laneKmh.set(s.lane, s.kmh); else noLimit.add(s.lane); // "no limit": vehicle top speed, unknown here — keep the export's
   const typeKmh = new Map(speedOn ? tmpe!.customDefaultSpeedLimits.filter((d) => d.kmh > 0 && d.kmh < TMPE_UNLIMITED_KMH).map((d) => [d.prefab, d.kmh]) : []);
   const allowed = new Map(restrictOn ? tmpe!.vehicleRestrictions.map((v) => [v.lane, v.allowed]) : []);
 
@@ -96,7 +97,7 @@ export function buildRules(city: CityData, net: SaveNet, seg: Uint8Array, tmpe: 
     if (chain.length !== st.lanes.length) continue;
     const def = (l: CLane) => Math.round(l.speed * 50);
     const prefab = net.prefabNames[net.segPrefab[s.id]] ?? s.name; // the save's own name (a .vellummap road name can be an estimate)
-    const eff = (l: CLane, i: number) => (SPEED_LANE(l) ? laneKmh.get(chain[i]) ?? typeKmh.get(prefab) ?? def(l) : def(l));
+    const eff = (l: CLane, i: number) => (SPEED_LANE(l) && !noLimit.has(chain[i]) ? laneKmh.get(chain[i]) ?? typeKmh.get(prefab) ?? def(l) : def(l));
     // car speed per direction, before and after TM:PE
     const was: [number, number] = [0, 0], now: [number, number] = [0, 0];
     const hasCar: [boolean, boolean] = [false, false], carOk: [boolean, boolean] = [false, false];

@@ -4,7 +4,7 @@
 // The game reuses ids after something is demolished, so an id alone could credit a new road to an old one in
 // the same slot. Identities therefore pair the id with what it connects or is: a segment's end nodes, a
 // building's asset name, a line's type.
-import { unescapeXml, type CityData } from './parse';
+import { unescapeXml, whole, type CityData } from './parse';
 
 export interface HistoryKeys { segs: Map<string, number>; blds: Map<string, number>; lines: Map<string, number> }
 
@@ -26,6 +26,7 @@ export function cityKeys(city: CityData, time: number): HistoryKeys {
 
 /** Scan an older export: its city name and time, and lower the first-seen time of every identity it contains. */
 export function scanExport(xml: string, keys: HistoryKeys): { name: string; time: number } {
+  whole(xml);
   const name = unescapeXml(/<City>([^<]*)<\/City>/.exec(xml)?.[1] ?? '');
   const time = exportTime(/<Generated>([^<]*)<\/Generated>/.exec(xml)?.[1] ?? '');
   if (!Number.isFinite(time)) return { name, time };

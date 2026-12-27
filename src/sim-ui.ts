@@ -172,8 +172,13 @@ export function createSim(map: MLMap, deps: {
     // a new attempt replaces the old data, so a failed load never leaves the previous save's values showing
     clear();
     st.busy = true; st.fail = null; st.file = f.name; st.src = f; st.step = ''; render();
-    const buf = await f.arrayBuffer();
-    deps.worker.postMessage({ type: 'sim', id: ++st.id, buffer: buf }, [buf]);
+    const id = ++st.id;
+    let buf: ArrayBuffer;
+    try { buf = await f.arrayBuffer(); } catch { // the game wrote it again, or it was deleted
+      if (id === st.id) { st.busy = false; st.fail = { ok: false, code: 'unreadable', detail: '' }; render(); }
+      return;
+    }
+    if (id === st.id) deps.worker.postMessage({ type: 'sim', id, buffer: buf }, [buf]); // not when another save or city was opened meanwhile
   }
   /** .skysave exports waiting for the worker */
   const exports = new Map<number, (b: ArrayBuffer | null) => void>();
@@ -451,6 +456,7 @@ export function createSim(map: MLMap, deps: {
       : f.code === 'not-crp' ? [t('This isn\'t a Cities: Skylines save'), t('Choose a .crp file from the game\'s Saves folder.')]
       : f.code === 'not-save' ? [t('This .crp file isn\'t a saved game'), t('It may be an asset, a map or a scenario. Choose a file from the Saves folder.')]
       : f.code === 'unsupported-version' ? [t('This save is from an untested game version'), t('Skyline Map reads saves from the current and the previous version of the game. This one uses save format {n}.', { n: String(f.save?.format ?? '?') })]
+      : f.code === 'unreadable' ? [t('This save couldn\'t be read'), t('Could not open map: {err}', { err: t('the file has changed or is gone. Choose it again.') })]
       : f.code === 'truncated' ? [t('This save file is incomplete'), t('It may not have finished copying or downloading. Try the original file.')]
       : f.code === 'damaged' ? [t('This save file is damaged'), t('Its contents don\'t match the checksum the game wrote into it. Try the original file, or save again in the game.')]
       : [t('This save couldn\'t be read'), t('It may be damaged, or a mod changed how the game stores this data.')];

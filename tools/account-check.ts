@@ -134,9 +134,10 @@ console.log('mail');
   };
   ok((await run({})) === '3 a b c', 'everybody gets theirs');
   ok((await run({ a: 'E_RECIPIENT_SUPPRESSED', b: 'E_DELIVERY_FAILED' })) === '1 error:mail,E_RECIPIENT_SUPPRESSED off:a error:mail,E_DELIVERY_FAILED back:b c', 'an address that refuses is dropped, one that fails today is tried again, and no address is logged');
+  ok((await run({ a: 'E_INTERNAL_SERVER_ERROR' })) === '2 error:mail,E_INTERNAL_SERVER_ERROR back:a b c' && (await run({ a: 'E_X', b: 'E_X', c: 'E_X' })) === '0 error:mail,E_X back:a error:mail,E_X back:b error:mail,E_X back:c', 'one that fails for another reason doesn\'t cost the others theirs');
   ok((await run({ b: 'E_DAILY_LIMIT_EXCEEDED' })) === '1 a error:mail,E_DAILY_LIMIT_EXCEEDED back:b', 'when the day\'s mails are used up, the rest wait');
-  const page = async (q: string, stopped = false) => { const r = stopPage(new URL('https://x/account/stop?' + q), stopped); return { t: await r.text(), h: r.headers }; };
-  ok((await page('l=ko')).t.includes('<form method="post">') && !(await page('l=ko', true)).t.includes('<form') && (await page('l=<script>')).t.includes('lang="en"') && /default-src 'none'/.test((await page('')).h.get('Content-Security-Policy')!), 'the page with the button, and after it');
+  const page = async (q: string, stopped: boolean | null = null) => { const r = stopPage(new URL('https://x/account/stop?' + q), stopped); return { t: await r.text(), h: r.headers }; };
+  ok((await page('l=ko')).t.includes('<form method="post">') && !(await page('l=ko', true)).t.includes('<form') && !(await page('l=en', false)).t.includes('deleted') && (await page('l=<script>')).t.includes('lang="en"') && /default-src 'none'/.test((await page('')).h.get('Content-Security-Policy')!), 'the page with the button, and after it');
 }
 
 console.log('notifications from the browser');
@@ -309,8 +310,8 @@ try {
     ok(yes.status === 200 && !cookieOf(yes, '__Host-session') && (await me()).mail === 'mina@example.com' && row().lang === 'ko' && people() === before, 'the address goes to the account that asked, whichever Google account it is of; nobody is signed in or made by it');
     const secret = row().stop!;
     ok((await on(`${base}/account/stop?t=${secret}&l=ko`, {})).status === 200 && row().mail === 'mina@example.com', 'opening the link changes nothing: programs open links too');
-    ok((await post(`/account/stop?t=${random()}`)).status === 200 && row().mail === 'mina@example.com' && (await post(`/account/stop?t=${secret}`, '', 'https://mail.example')).status === 200 && row().mail === null && row().stop === null, 'its button stops the mails and deletes the address, from anywhere, with the right secret only');
-    await back(await ask('?mail=en'), { email: 'mina@example.com', email_verified: true }); ok(row().mail && row().stop !== secret && (await post('/account/mail', s, 'https://evil.example')).status === 403 && row().mail, 'on again, with another secret; no other site switches it off');
+    ok((await post(`/account/stop?t=${random()}`)).status === 404 && row().mail === 'mina@example.com' && (await post(`/account/stop?t=${secret}`, '', 'https://mail.example')).status === 200 && row().mail === null, 'its button stops the mails and deletes the address, from anywhere, with the right secret only');
+    await back(await ask('?mail=en'), { email: 'mina@example.com', email_verified: true }); ok(row().mail && (await post('/account/mail', s, 'https://evil.example')).status === 403 && row().mail && row().stop === secret, 'on again; no other site switches it off, and the link of an old mail still does');
     ok(((await (await post('/account/mail', s, base)).json()) as { mail: null }).mail === null && row().mail === null && row().lang === null, 'off: the address is gone');
     await back(await ask('?mail=en'), { email: 'mina@example.com', email_verified: true }); await post('/account/delete', s, base); ok(!JSON.stringify(db.prepare('SELECT * FROM account').all()).includes('mina@example.com'), 'it goes with the account');
     const gone = await back(q, { email: 'mina@example.com', email_verified: true }); ok(gone.status === 400, 'nothing for an account that is gone');

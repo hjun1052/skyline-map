@@ -41,13 +41,16 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 const linkOf = (id: string) => `${location.origin}/c/${id}`;
 
 export class Refused extends Error { constructor(public status: number, public code: string) { super(code); } }
-export async function ask<T>(path: string, body?: object | FormData): Promise<T> {
-  const r = await fetch(`/city/${path}`, { cache: 'no-store', ...(body && { method: 'POST', body: body instanceof FormData ? body : JSON.stringify(body) }) });
+/** what happened is known already, in the reader's words */
+class Told extends Error { constructor(message: string, public damaged = false) { super(message); } }
+export async function ask<T>(path: string, body?: object | FormData, signal?: AbortSignal): Promise<T> {
+  const r = await fetch(`/city/${path}`, { cache: 'no-store', signal, ...(body && { method: 'POST', body: body instanceof FormData ? body : JSON.stringify(body) }) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Refused(r.status, j.error ?? '');
   return j as T;
 }
 export const why = (e: unknown): string => {
+  if (e instanceof Told) return e.message;
   const { status, code } = e instanceof Refused ? e : { status: 0, code: '' };
   if (code === 'full') return t('You have shared as many cities as an account can. Delete one, or replace one with this city.');
   if (code === 'today') return t('You have uploaded a lot today. Try again tomorrow.');
@@ -145,7 +148,8 @@ export async function openShare(deps: ShareDeps, now?: { id: string; go: boolean
     known = ''; lost.hidden = true; go.textContent = as ? t('Update') : t('Share');
     if (!as) return true;
     say(t('Looking at what the link has now…'));
-    const had = await fetchShared(as, stop.signal), file = !await deps.ownSave();
+    // nothing can be lost of a file that nobody can open any more
+    const had = await fetchShared(as, stop.signal).catch((e) => { if (e instanceof Told && e.damaged && !stop.signal.aborted) return { save: undefined, above: undefined }; throw e; }), file = !await deps.ownSave();
     say(''); known = as;
     if (save) save.checked = !!had.save;
     above.checked = !!had.above && able;
@@ -167,12 +171,13 @@ export async function openShare(deps: ShareDeps, now?: { id: string; go: boolean
       if (above && !seen) throw new Refused(0, 'pictures');
       say(t('Packing the city…'));
       const file = new Blob([await deps.pack(save, name, seen).catch(() => { throw new Refused(0, 'pack'); })]), form = new FormData();
+      if (!dlg.open) return;
       form.set('name', name); form.set('file', file); if (picture) form.set('picture', picture); if (as) form.set('id', as);
       if (!as) form.set('gallery', '1');
       if (deps.buildings !== null) form.set('buildings', String(deps.buildings));
       if (save && deps.population() !== null) form.set('population', String(deps.population())); // the save's, so only along with it
       say(t('Uploading {size} MB…', { size: (file.size / 1e6).toFixed(1) }));
-      const { id } = await ask<{ id: string }>('save', form);
+      const { id } = await ask<{ id: string }>('save', form, stop.signal);
       try { localStorage.setItem(LINKS, JSON.stringify({ ...links(), [deps.city]: id })); } catch { /* storage blocked: found by its name */ }
       deps.made();
       const old = cities.find((c) => c.id === as); done({ id, listed: old?.listed ?? true, declined: old?.declined, doubted: old?.doubted }, false, !!as);
@@ -197,7 +202,8 @@ export async function openShare(deps: ShareDeps, now?: { id: string; go: boolean
 
 /** one's own cities: open, copy the link, rename, delete. Whoever runs the site also sees what was reported. */
 /** `closed`: what waited for whoever runs the site may be dealt with; `at`: the city to show first */
-export async function openMine(closed: () => void, at?: string) {
+/** `changed`: a city has another name, or (null) is gone */
+export async function openMine(closed: () => void, at?: string, changed: (id: string, name: string | null) => void = () => {}) {
   const { dlg, show, say, during } = dialog(t('Your cities'));
   dlg.addEventListener('close', closed);
   let cities: SharedCity[] = [], open: SharedCity | null = null;
@@ -225,7 +231,7 @@ export async function openMine(closed: () => void, at?: string) {
     else if (d.list && open) { const c = open, b = el; void during(async () => { await ask('list', { id: c.id, on: true }); c.listed = true; b.remove(); say(whoSees(c)); }); }
     else if (d.ac === 'back') void during(list);
     else if (d.ac === 'ask' && open) show(t('Delete {city}?', { city: open.name }), `<p>${esc(t('The link stops working right away, for everyone. This can\'t be undone.'))}</p>`, `<button type="button" class="pill danger" data-ac="delete">${esc(t('Delete'))}</button><button type="button" class="pill" data-ac="back">${esc(t('Back'))}</button>`);
-    else if (d.ac === 'delete' && open) { const { id } = open; void during(async () => { await ask('delete', { id }); await list(); say(t('Deleted')); }); }
+    else if (d.ac === 'delete' && open) { const { id } = open; void during(async () => { await ask('delete', { id }); changed(id, null); await list(); say(t('Deleted')); }); }
     else if (d.down) void during(async () => { await ask('delete', what(d.down!)); await list(); });
     // asked first: it takes everything down that this person shared
     else if (d.block && d.by) show(t('Block {name}?', { name: d.by }), `<p>${esc(t('All cities and comments of this person are deleted, and they can\'t share, like or comment again, even after deleting the account. This can\'t be undone here.'))}</p>`, `<button type="button" class="pill danger" data-block="${esc(d.block)}">${esc(t('Block'))}</button><button type="button" class="pill" data-ac="back">${esc(t('Back'))}</button>`);
@@ -236,7 +242,7 @@ export async function openMine(closed: () => void, at?: string) {
   dlg.addEventListener('submit', (e) => {
     e.preventDefault();
     const c = open, name = dlg.querySelector<HTMLInputElement>('#shName')!.value;
-    if (c) void during(async () => { await ask('rename', { id: c.id, name }); c.name = name; dlg.querySelector('h2')!.textContent = name; say(t('Saved')); });
+    if (c) void during(async () => { await ask('rename', { id: c.id, name }); c.name = name; changed(c.id, name); dlg.querySelector('h2')!.textContent = name; say(t('Saved')); });
   });
   dlg.addEventListener('change', (e) => {
     const box = e.target as HTMLInputElement, c = open, on = box.checked;
@@ -297,5 +303,8 @@ export async function fetchShared(id: string, signal: AbortSignal): Promise<{ ci
     const bytes = new Uint8Array(await r.arrayBuffer());
     // a broken archive is a TypeError too, like a lost connection
     return { city, ...(await unpackCity(bytes).catch((e: Error) => { throw new Error(e.message); })) };
-  } catch (e) { throw new Error(e instanceof Refused || e instanceof TypeError ? why(e) : (e as Error).message === 'newer' ? t('Reload the page to update Skyline Map, then open it again.') : t('The file is damaged.')); }
+  } catch (e) {
+    const newer = (e as Error).message === 'newer';
+    throw e instanceof Refused || e instanceof TypeError ? new Told(why(e)) : new Told(newer ? t('Reload the page to update Skyline Map, then open it again.') : t('The file is damaged.'), !newer);
+  }
 }
