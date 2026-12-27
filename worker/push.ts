@@ -35,17 +35,17 @@ export async function statement(key: { jwk: JsonWebKey; pub: string }, to: strin
   const sign = await crypto.subtle.importKey('jwk', key.jwk, alg, false, ['sign']);
   return `vapid t=${said}.${b64(await crypto.subtle.sign(alg, sign, new TextEncoder().encode(said)))}, k=${key.pub}`;
 }
-/** rings these browsers; returns those that are gone for good. An address is never logged */
-export async function ring(to: string[], key: { jwk: JsonWebKey; pub: string }, send: typeof fetch = fetch): Promise<string[]> {
-  const gone: string[] = [];
+/** rings these browsers. `reached`: the service took it; `gone`: there is no such browser any more; the others may work another time. An address is never logged */
+export async function ring(to: string[], key: { jwk: JsonWebKey; pub: string }, send: typeof fetch = fetch): Promise<{ reached: string[]; gone: string[] }> {
+  const reached: string[] = [], gone: string[] = [];
   for (let i = 0; i < to.length; i += 20) await Promise.all(to.slice(i, i + 20).map(async (e) => {
     try {
       // `Topic`: of several that wait for a browser, it gets the last
       const r = await send(e, { method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(10_000), headers: { Authorization: await statement(key, e, Date.now()), TTL: String(PUSH.ttl), Topic: 'news' } });
-      if (r.status === 404 || r.status === 410) gone.push(e); else if (!r.ok) console.error('push', new URL(e).hostname, r.status);
+      if (r.status === 404 || r.status === 410) gone.push(e); else if (r.ok) reached.push(e); else console.error('push', new URL(e).hostname, r.status);
     } catch { console.error('push', new URL(e).hostname, 'unreachable'); }
   }));
-  return gone;
+  return { reached, gone };
 }
 
 type Words = Record<News['kind'], string> & { more: string; none: string };

@@ -148,8 +148,8 @@ console.log('notifications from the browser');
   ok(await crypto.subtle.verify({ ...ec, hash: 'SHA-256' }, await crypto.subtle.importKey('raw', un(k), ec, false, ['verify']), un(sig), Buffer.from(`${h}.${p}`)) && says.aud === 'https://web.push.apple.com' && says.exp - at / 1000 < 86_400 && /^https:/.test(says.sub), 'signed for one service and for less than a day');
   ok([undefined, '', 'x', '{}', JSON.stringify({ kty: 'EC', crv: 'P-256', x: 'AA', y: 'AA', d: 'AA' })].every((x) => keyOf(x) === null), 'without a proper key there are none');
   const F = 'https://fcm.googleapis.com/', rung: RequestInit[] = [], error = console.error, log: string[] = []; console.error = (...a) => { log.push(a.join()); };
-  const gone = await ring([F + 'a', F + 'gone', F + 'lost', F + 'down'], key, (async (u: string, i: RequestInit) => { rung.push(i); if (u.endsWith('down')) throw new Error(u); return new Response(null, { status: u.endsWith('gone') ? 410 : u.endsWith('lost') ? 500 : 201 }); }) as typeof fetch);
-  console.error = error; ok(gone.join() === F + 'gone' && rung.length === 4 && rung.every((i) => i.body === undefined && i.redirect === 'manual') && log.length === 2 && !log.join().includes('/'), 'nothing in them, those that are gone are known, no address is logged');
+  const { gone, reached } = await ring([F + 'a', F + 'gone', F + 'lost', F + 'down'], key, (async (u: string, i: RequestInit) => { rung.push(i); if (u.endsWith('down')) throw new Error(u); return new Response(null, { status: u.endsWith('gone') ? 410 : u.endsWith('lost') ? 500 : 201 }); }) as typeof fetch);
+  console.error = error; ok(gone.join() === F + 'gone' && reached.join() === F + 'a' && rung.length === 4 && rung.every((i) => i.body === undefined && i.redirect === 'manual') && log.length === 2 && !log.join().includes('/'), 'nothing in them, those that are gone are known, no address is logged');
   const n = (more: object) => ({ kind: 'comment', city: 'abcdefghij', name: '$& {n}', at: 1, fresh: true, by: 'Bo', text: 'hi', comment: 7, ...more }) as News;
   ok(JSON.stringify(note([n({})], 'en')) === JSON.stringify({ title: 'Bo commented on $& {n}', body: 'hi', url: '/c/abcdefghij?comment=7' }) && note([n({}), n({})], 'ko').body === 'hi\n외 1개' && note([n({}), n({})], 'ko').url === '/?news' && note([], 'ru').url === '/?news', 'the newest one, and how many more');
   for (const lang of ['en', 'ko', 'ru', 'zh'] as const) for (const kind of ['comment', 'reply', 'city-liked', 'liked', 'loved', 'voted', 'updated'] as const) { const x = note([n({ kind, name: 'Q', n: 3 })], lang).title; ok(x.includes('Q') && !/[{}]|undefined/.test(x), `${lang} ${kind}`); }
@@ -253,7 +253,7 @@ try {
 
   { // notifications: a browser of somebody signed in, rung for comments and by the daily run
     const secret = JSON.stringify(await crypto.subtle.exportKey('jwk', (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])).privateKey));
-    let busy: Promise<unknown> = Promise.resolve(), rung: string[] = [], dead = ''; const real = globalThis.fetch;
+    let busy: Promise<unknown> = Promise.resolve(), rung: string[] = [], dead = '', down = false; const real = globalThis.fetch;
     type Store = { ringAll(): Promise<number>; say(s: string, id: string, text: string, p: undefined, note: boolean, client: string, to: number | null): Promise<string>; next(l: null): { account: string } | null };
     const EMAIL = { send: async () => {} }, own = new DatabaseSync(':memory:'), run = (q: string, ...v: (string | number | null)[]) => { const rows = own.prepare(q).all(...v); return { toArray: () => rows }; };
     const bells = new Accounts({ storage: { sql: { exec: run }, setAlarm: async () => {} }, waitUntil: (p: Promise<unknown>) => { busy = p; } }, { VAPID_KEY: secret, EMAIL }) as Store, on = worker({ ACCOUNTS: { idFromName: () => '', get: () => bells } });
@@ -261,7 +261,7 @@ try {
     const push = (c: string, body: object, origin = base) => on(base + '/account/push', { method: 'POST', headers: { Cookie: c, Origin: origin }, body: JSON.stringify(body) }), get = async (c: string, what: string) => (await on(`${base}/account/${what}`, { headers: { Cookie: c } })).json();
     const E = (x: string) => 'https://fcm.googleapis.com/fcm/send/' + x, count = () => own.prepare('SELECT COUNT(*) AS n FROM push').get()!.n, key = (c: string) => hash('session', c.split('=')[1]), id = (name: string) => own.prepare('SELECT id FROM account WHERE name = ?').get(name)!.id as string;
     const mia = await come('p1', 'Mia'), ned = await come('p2', 'Ned'), city = 'abcdefghij', t0 = Date.now() - 86_400_000;
-    globalThis.fetch = (async (u: string | Request, i?: RequestInit) => { const to = String(u); if (!to.startsWith('https://fcm')) return real(u, i); rung.push(to.slice(36)); return new Response(null, { status: to.endsWith(dead) && dead ? 410 : 201 }); }) as typeof fetch;
+    globalThis.fetch = (async (u: string | Request, i?: RequestInit) => { const to = String(u); if (!to.startsWith('https://fcm')) return real(u, i); rung.push(to.slice(36)); return new Response(null, { status: down ? 503 : to.endsWith(dead) && dead ? 410 : 201 }); }) as typeof fetch;
     try {
       ok(!('push' in (await (await worker()(base + '/account/me', { headers: {} })).json())) && (await get(mia, 'me')).push.on === null && (await get(mia, 'me')).push.any === false, 'off at first');
       ok((await push(mia, { endpoint: 'https://evil.example/', lang: 'ko' })).status === 400 && (await push(mia, { endpoint: E('m') })).status === 400 && (await push(mia, { endpoint: E('m'), lang: 'ko' }, 'https://evil.example')).status === 403 && (await push('', { endpoint: E('m'), lang: 'ko' })).status === 401 && count() === 0, 'only our own page, signed in, with a browser\'s address');
@@ -275,6 +275,11 @@ try {
       ok(await daily() === '1 m' && await daily() === '0 ', 'the daily run rings for the comment that came too soon after another, and for nothing twice');
       const ago = (ms: number) => { run('UPDATE account SET told = told - ?, daily = daily - ?, seen = 0', ms, ms); run('UPDATE comment SET at = at - 5000'); };
       ago(5000); run('INSERT INTO liked (city, account, at) VALUES (?, ?, ?)', city, id('Ned'), Date.now() - 1000); ok(await daily() === '1 m' && await daily() === '0 ', 'but of a like, once');
+      { // the service is down for a while
+        const ages = () => JSON.stringify(own.prepare('SELECT id, told, daily FROM account').all()); down = true;
+        run('UPDATE account SET told = 0'); const zero = ages(); ok(await say(ned, 'lost') === 'm' && ages() === zero, 'a comment nobody could be told of counts as not told');
+        ago(5000); const before = ages(); ok(await daily() === '0 m,n' && ages() === before, 'nor does the daily run that reached nobody'); down = false; ok(await daily() === '2 m,n' && await daily() === '0 ', 'and the next one makes up for it, once');
+      }
       ago(60_000); run('UPDATE city SET updated = ?', Date.now() - 500); ok((await daily()).endsWith('m,n') && (await get(ned, 'note')).title.includes('has been updated'), 'and of a newer map');
       run("UPDATE account SET mail = 'mia@x.y', lang = 'ko', stop = 's', mailed = 0, seen = 0 WHERE name = 'Mia'"); ok(bells.next(null) === null, 'no mail besides'); await push(mia, {}); ok((await get(mia, 'me')).push.on === null && bells.next(null)?.account === id('Mia'), 'off: the mail is back');
       dead = 'n'; ago(60_000); run('UPDATE city SET updated = ?', Date.now() - 100); await daily(); ok(count() === 0, 'a browser that is gone is forgotten'); dead = '';

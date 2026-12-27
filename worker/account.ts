@@ -70,17 +70,21 @@ export class Accounts extends DurableObject<AccountEnv> {
   private key = keyOf(this.env.VAPID_KEY);
   push(session: string, endpoint: string | null, lang: Lang) { if (this.key) this.store.push(session, endpoint, lang, Date.now()); }
   note(session: string): Note | null { const me = this.who(session); return me && note(this.cities.talk.news(me.id).filter((x) => x.fresh), this.store.pushLang(session) ?? 'en'); }
-  private async ring(accounts: string[]) {
-    const now = Date.now();
-    if (this.key) for (const e of await ring(accounts.flatMap((id) => this.store.bells(id, now)), this.key)) this.store.mute(e);
+  /** claimed before, so that nobody is rung twice for the same; whoever can't be reached gets their turn again. `before`: when they were last told */
+  private async ring(who: { id: string; before: number }[], what: 'told' | 'daily', now: number): Promise<number> {
+    const to = who.map((x) => ({ ...x, bells: this.store.bells(x.id, now) })), { reached, gone } = await ring(to.flatMap((x) => x.bells), this.key!);
+    for (const e of gone) this.store.mute(e);
+    const missed = to.filter((x) => !x.bells.some((e) => reached.includes(e)));
+    for (const x of missed) this.store.untell(what, x.id, now, x.before);
+    return who.length - missed.length;
   }
   /** the daily run: whoever has something new they weren't told of */
   async ringAll(): Promise<number> {
+    if (!this.key) return 0;
     const now = Date.now(), { talk } = this.cities;
-    const who = this.store.listeners(now).filter(({ id, said, rest }) => { const x = talk.since(id, rest); return !!x && (!!(x.likes || x.votes || x.updates) || (talk.since(id, said)?.comments ?? '0') !== '0'); }).map(({ id }) => id);
-    for (const id of who) this.store.toldAll(id, now);
-    await this.ring(who);
-    return who.length;
+    const who = this.store.listeners(now).filter(({ id, said, rest }) => { const x = talk.since(id, rest); return !!x && (!!(x.likes || x.votes || x.updates) || (talk.since(id, said)?.comments ?? '0') !== '0'); });
+    for (const { id } of who) this.store.toldAll(id, now);
+    return this.ring(who.map(({ id, daily }) => ({ id, before: daily })), 'daily', now);
   }
   /** the account goes, and its cities with it */
   async remove(session: string) {
@@ -121,7 +125,10 @@ export class Accounts extends DurableObject<AccountEnv> {
     if (r === 'ok') {
       await this.sweepSoon();
       const now = Date.now();
-      if (this.key && !note) this.ctx.waitUntil(this.ring(this.cities.talk.hears(me!.id, id, to).filter((x) => this.store.bells(x, now).length && this.store.tell(x, now, PUSH.gap))));
+      if (this.key && !note) {
+        const who = this.cities.talk.hears(me!.id, id, to).filter((x) => this.store.bells(x, now).length).flatMap((x) => { const before = this.store.tell(x, now, PUSH.gap); return before === null ? [] : [{ id: x, before }]; });
+        if (who.length) this.ctx.waitUntil(this.ring(who, 'told', now));
+      }
     }
     return r;
   }

@@ -178,11 +178,17 @@ export class AccountStore {
   pushLang = (session: string) => (this.sql('SELECT lang FROM push WHERE session = ?', session)[0]?.lang ?? null) as Lang | null;
   /** the browsers of an account */
   bells = (id: string, now: number) => this.sql('SELECT push.endpoint FROM push JOIN session ON session.hash = push.session WHERE session.account = ? AND session.expires > ?', id, now).map((r) => r.endpoint as string);
-  /** may this account be told of a comment now? */
-  tell = (id: string, now: number, gap: number) => !!this.sql('UPDATE account SET told = ? WHERE id = ? AND told <= ? RETURNING 1', now, id, now - gap).length;
+  /** may this account be told of a comment now? When it last was, for `untell`, or null: too soon */
+  tell(id: string, now: number, gap: number): number | null {
+    const told = this.sql('SELECT told FROM account WHERE id = ? AND told <= ?', id, now - gap)[0]?.told as number | undefined;
+    if (told !== undefined) this.sql('UPDATE account SET told = ? WHERE id = ?', now, id);
+    return told ?? null;
+  }
+  /** no browser of theirs could be reached: it counts as not told, of a comment or by the daily run */
+  untell(what: 'told' | 'daily', id: string, now: number, before: number) { this.sql(`UPDATE account SET ${what} = ? WHERE id = ? AND ${what} = ?`, before, id, now); }
   /** everybody with such a browser, and since when they weren't told: of a comment, of the rest */
   listeners(now: number) {
-    return this.sql('SELECT id, MAX(seen, told, daily) AS said, MAX(seen, daily) AS rest FROM account WHERE id IN (SELECT session.account FROM push JOIN session ON session.hash = push.session WHERE session.expires > ?)', now) as { id: string; said: number; rest: number }[];
+    return this.sql('SELECT id, MAX(seen, told, daily) AS said, MAX(seen, daily) AS rest, daily FROM account WHERE id IN (SELECT session.account FROM push JOIN session ON session.hash = push.session WHERE session.expires > ?)', now) as { id: string; said: number; rest: number; daily: number }[];
   }
   toldAll(id: string, now: number) { this.sql('UPDATE account SET daily = ? WHERE id = ?', now, id); }
   /** the browser is gone, or doesn't want any more */
