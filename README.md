@@ -108,6 +108,8 @@ cd desktop && npm ci && npm start
 
 ## Contributing
 
+Questions, or a map to show? [Chat with us on Discord](https://discord.gg/SjQvVB7Eb8).
+
 Three ways to help:
 
 - **Report a bug or share an idea.** [Open an issue](https://github.com/hjun1052/skyline-map/issues/new/choose). You don't need to know any code.

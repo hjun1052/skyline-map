@@ -538,6 +538,11 @@ button.t-opt { cursor: pointer; } button.t-opt:hover, .t-opt[aria-pressed='true'
 .join-copy p { margin: 5px 0 0; font-size: 15px; line-height: 1.55; color: #4a4f55; text-wrap: pretty; }
 .start-join .start-btn { flex: none; min-height: 48px; background: var(--s-ink); color: #fff; text-decoration: none; }
 .start-join .start-btn:hover { background: #000; }
+.join-go { flex: none; display: flex; gap: 10px; }
+.start-join .start-btn.talk { background: #fff; color: var(--s-ink); }
+.start-join .start-btn.talk:hover { background: #f3f6fb; }
+.start-join .talk svg { color: #5865f2; }
+@media (max-width: 1080px) { .join-go { flex-direction: column; } }
 .what h3 { font-size: 16px; margin: 0 0 6px; color: var(--s-ink); }
 .what p { margin: 0; line-height: 1.55; font-size: 15px; color: var(--s-muted); text-wrap: pretty; }
 .what .need-sub { max-width: 720px; margin-bottom: 24px; }

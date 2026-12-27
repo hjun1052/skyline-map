@@ -1603,4 +1603,5 @@ export const KO: Record<string, string> = {
   "No thanks": "괜찮아요",
   "the file has changed or is gone. Choose it again.": "파일이 바뀌었거나 없어졌어요. 다시 골라 주세요.",
   "This .cslmap is incomplete. Copy or export it again.": "이 .cslmap 파일은 끝이 잘려 있어요. 다시 복사하거나 내보내 주세요.",
+  "Chat on Discord": "디스코드에서 이야기하기",
 };

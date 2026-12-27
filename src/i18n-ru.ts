@@ -1603,4 +1603,5 @@ export const RU: Record<string, string> = {
   "No thanks": "Нет, спасибо",
   "the file has changed or is gone. Choose it again.": "файл изменился или удалён. Выберите его ещё раз.",
   "This .cslmap is incomplete. Copy or export it again.": "Этот файл .cslmap неполный. Скопируйте или экспортируйте его заново.",
+  "Chat on Discord": "Обсудить в Discord",
 };
