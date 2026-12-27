@@ -20,15 +20,26 @@ def img_url(shot):
 # the words around a post, by its language
 WORDS = {
     'en': dict(skip='Skip to content', blog='Blog', tour='Tour', open='Open your export', quick='Quick answer', updated='updated', cta='Open your city as a map.', locale='en_US',
-               note='Free, in your browser. Your file is read on your computer. Nothing is uploaded unless you share your city.', more='More guides', other='이 글을 한국어로 읽기'),
+               note='Free, in your browser. Your file is read on your computer. Nothing is uploaded unless you share your city.', more='More guides',
+               others={'ko': '이 글을 한국어로 읽기', 'ru': 'Читать это руководство на русском'}),
     'ko': dict(skip='본문으로 건너뛰기', blog='블로그', tour='둘러보기', open='내 도시 열기', quick='짧은 답', updated='수정', cta='내 도시를 지도로 열어 보세요.', locale='ko_KR',
-               note='브라우저에서 무료로 씁니다. 파일은 내 컴퓨터에서 읽고, 도시를 공유하지 않는 한 업로드하지 않습니다.', more='다른 가이드 (영어)', other='Read this guide in English'),
+               note='브라우저에서 무료로 씁니다. 파일은 내 컴퓨터에서 읽고, 도시를 공유하지 않는 한 업로드하지 않습니다.', more='다른 가이드 (영어)',
+               others={'en': 'Read this guide in English', 'ru': 'Читать это руководство на русском'}),
+    'ru': dict(skip='Перейти к содержанию', blog='Блог', tour='Обзор', open='Открыть свой экспорт', quick='Короткий ответ', updated='обновлено', cta='Откройте свой город как карту.', locale='ru_RU',
+               note='Бесплатно, прямо в браузере. Файл читается на вашем компьютере. Ничего не загружается, если вы сами не поделитесь городом.', more='Другие руководства (на английском)',
+               others={'en': 'Read this guide in English', 'ko': '이 글을 한국어로 읽기'}),
 }
+
+RU_MONTHS = {1:'января',2:'февраля',3:'марта',4:'апреля',5:'мая',6:'июня',7:'июля',8:'августа',9:'сентября',10:'октября',11:'ноября',12:'декабря'}
 
 
 def day(iso, lang):
     d = date.fromisoformat(iso)
-    return f'{d.year}년 {d.month}월 {d.day}일' if lang == 'ko' else f'{d:%B} {d.day}, {d.year}'
+    if lang == 'ko':
+        return f'{d.year}년 {d.month}월 {d.day}일'
+    if lang == 'ru':
+        return f'{d.day} {RU_MONTHS[d.month]} {d.year} г.'
+    return f'{d:%B} {d.day}, {d.year}'
 
 
 def head(title, desc, url, image, ld, og_type='article', lang='en', langs=None):
@@ -109,9 +120,15 @@ def new_tab(h):
 for i, p in enumerate(POSTS):
     url = f"{SITE}/blog/{p['slug']}"
     lang = p.get('lang', 'en'); w = WORDS[lang]; first = p.get('date', DATE); last = p.get('updated', first)
-    other = next((o for o in POSTS if o['slug'] == p.get('other')), None)
-    langs = {o.get('lang', 'en'): f"{SITE}/blog/{o['slug']}" for o in (p, other)} if other else {}
-    if langs: langs['x-default'] = langs['en']
+    other_slugs = p.get('other')
+    if isinstance(other_slugs, str):
+        other_slugs = [other_slugs]
+    others = [o for o in POSTS if o['slug'] in (other_slugs or [])]
+    langs = {o.get('lang', 'en'): f"{SITE}/blog/{o['slug']}" for o in [p, *others]}
+    if len(langs) > 1:
+        langs['x-default'] = langs['en']
+    else:
+        langs = {}
     ld = [
         {"@context": "https://schema.org", "@type": "BlogPosting", "@id": url + "#post", "mainEntityOfPage": url, "headline": p['title'],
          "description": p['desc'], "image": img_url(p['shot']), "datePublished": first, "dateModified": last, "inLanguage": lang,
@@ -122,15 +139,19 @@ for i, p in enumerate(POSTS):
             {"@type": "ListItem", "position": 2, "name": w['blog'], "item": SITE + "/blog/"},
             {"@type": "ListItem", "position": 3, "name": p['short'], "item": url}]},
     ]
-    english = [q for q in POSTS if q.get('lang', 'en') == 'en' and q is not p and q is not other]
+    english = [q for q in POSTS if q.get('lang', 'en') == 'en' and q is not p and q not in others]
     related = [english[(i + k) % len(english)] for k in (0, 1)]
+    other_links = ''.join(
+        f' / <a href="/blog/{o["slug"]}" hreflang="{o.get("lang", "en")}" lang="{o.get("lang", "en")}">{w["others"][o.get("lang", "en")]}</a>'
+        for o in others
+    )
     page = head(p['title'], p['desc'], url, img_url(p['shot']), ld, lang=lang, langs=langs) + f'''
   <main id="main" class="container post">
     <article>
       <nav class="crumbs" aria-label="Breadcrumb"><a href="/blog/">{w['blog']}</a> / {e(p['short'])}</nav>
       <h1>{e(p['title'])}</h1>
       <p class="lead">{e(p['lead'])}</p>
-      <p class="meta"><time datetime="{first}">{day(first, lang)}</time>{f', {w["updated"]} <time datetime="{last}">{day(last, lang)}</time>' if last != first else ''}{f' / <a href="/blog/{other["slug"]}" hreflang="{other.get("lang", "en")}" lang="{other.get("lang", "en")}">{w["other"]}</a>' if other else ''}</p>
+      <p class="meta"><time datetime="{first}">{day(first, lang)}</time>{f', {w["updated"]} <time datetime="{last}">{day(last, lang)}</time>' if last != first else ''}{other_links}</p>
       {f'<div class="answer"><h2>{w["quick"]}</h2><p>{e(p["answer"])}</p></div>' if 'answer' in p else ''}
       <div class="prose">{new_tab(p['body']).rstrip()}
       </div>

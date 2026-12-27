@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Как превратить город из Cities: Skylines в интерактивную карту</title>
+  <meta name="description" content="Как посмотреть свой город из Cities: Skylines на карте в стиле Google Maps. Экспортируйте город модом CSLMapView и откройте файл в браузере: маршруты, схема транспорта, спутниковый вид — бесплатно." />
+  <link rel="canonical" href="https://skylinemap.app/blog/cities-skylines-city-map-ru" />
+  <link rel="alternate" hreflang="ru" href="https://skylinemap.app/blog/cities-skylines-city-map-ru" />
+  <link rel="alternate" hreflang="ko" href="https://skylinemap.app/blog/cities-skylines-city-map-ko" />
+  <link rel="alternate" hreflang="en" href="https://skylinemap.app/blog/cities-skylines-city-map" />
+  <link rel="alternate" hreflang="x-default" href="https://skylinemap.app/blog/cities-skylines-city-map" />
+  <meta name="theme-color" content="#1a73e8" />
+  <meta name="color-scheme" content="light" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="alternate" type="application/rss+xml" title="Skyline Map blog" href="/blog/feed.xml" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="Skyline Map" />
+  <meta property="og:title" content="Как превратить город из Cities: Skylines в интерактивную карту" />
+  <meta property="og:description" content="Как посмотреть свой город из Cities: Skylines на карте в стиле Google Maps. Экспортируйте город модом CSLMapView и откройте файл в браузере: маршруты, схема транспорта, спутниковый вид — бесплатно." />
+  <meta property="og:url" content="https://skylinemap.app/blog/cities-skylines-city-map-ru" />
+  <meta property="og:image" content="https://skylinemap.app/showcase/d-hero-2400.webp" />
+  <meta property="og:locale" content="ru_RU" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Как превратить город из Cities: Skylines в интерактивную карту" />
+  <meta name="twitter:description" content="Как посмотреть свой город из Cities: Skylines на карте в стиле Google Maps. Экспортируйте город модом CSLMapView и откройте файл в браузере: маршруты, схема транспорта, спутниковый вид — бесплатно." />
+  <meta name="twitter:image" content="https://skylinemap.app/showcase/d-hero-2400.webp" />
+  <script type="application/ld+json">[{"@context": "https://schema.org", "@type": "BlogPosting", "@id": "https://skylinemap.app/blog/cities-skylines-city-map-ru#post", "mainEntityOfPage": "https://skylinemap.app/blog/cities-skylines-city-map-ru", "headline": "Как превратить город из Cities: Skylines в интерактивную карту", "description": "Как посмотреть свой город из Cities: Skylines на карте в стиле Google Maps. Экспортируйте город модом CSLMapView и откройте файл в браузере: маршруты, схема транспорта, спутниковый вид — бесплатно.", "image": "https://skylinemap.app/showcase/d-hero-2400.webp", "datePublished": "2026-12-26", "dateModified": "2026-12-26", "inLanguage": "ru", "author": {"@type": "Organization", "name": "Skyline Map", "url": "https://skylinemap.app/", "logo": {"@type": "ImageObject", "url": "https://skylinemap.app/icon-512.png"}}, "publisher": {"@type": "Organization", "name": "Skyline Map", "url": "https://skylinemap.app/", "logo": {"@type": "ImageObject", "url": "https://skylinemap.app/icon-512.png"}}, "about": {"@type": "VideoGame", "name": "Cities: Skylines"}, "isPartOf": {"@type": "Blog", "@id": "https://skylinemap.app/blog/#blog", "name": "Skyline Map blog", "url": "https://skylinemap.app/blog/"}}, {"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Skyline Map", "item": "https://skylinemap.app/"}, {"@type": "ListItem", "position": 2, "name": "Блог", "item": "https://skylinemap.app/blog/"}, {"@type": "ListItem", "position": 3, "name": "Превратите свой город в интерактивную карту", "item": "https://skylinemap.app/blog/cities-skylines-city-map-ru"}]}]</script>
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Chivo+Mono:wght@500;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/src/showcase/showcase.css" />
+  <link rel="stylesheet" href="/src/blog/blog.css" />
+  <script type="module" src="/src/consent.ts"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Перейти к содержанию</a>
+  <header class="top blog-top">
+    <div class="top-in">
+      <a class="mark" href="/"><span class="mark-pin" aria-hidden="true"></span>Skyline Map</a>
+      <nav aria-label="Site"><a href="/blog/">Блог</a><a href="/showcase">Обзор</a></nav>
+      <a class="btn btn-primary btn-sm" href="/">Открыть свой экспорт</a>
+    </div>
+  </header>
+
+  <main id="main" class="container post">
+    <article>
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="/blog/">Блог</a> / Превратите свой город в интерактивную карту</nav>
+      <h1>Как превратить город из Cities: Skylines в интерактивную карту</h1>
+      <p class="lead">В игре город видно только с одного ракурса за раз. С одним модом и браузером можно увидеть его целиком на настоящей карте: дороги, здания и линии транспорта.</p>
+      <p class="meta"><time datetime="2026-12-26">26 декабря 2026 г.</time> / <a href="/blog/cities-skylines-city-map-ko" hreflang="ko" lang="ko">이 글을 한국어로 읽기</a> / <a href="/blog/cities-skylines-city-map" hreflang="en" lang="en">Read this guide in English</a></p>
+      <div class="answer"><h2>Короткий ответ</h2><p>Нажмите Export в моде CSLMapView, затем перетащите получившийся файл .cslmap на skylinemap.app. Вы получите интерактивную карту с поиском, маршрутами и схемой транспорта — бесплатно, на Windows, Mac и Linux. Файл никуда не загружается, если вы сами не поделитесь городом.</p></div>
+      <div class="prose">
+        <figure class="frame">
+          <img data-shot="d-hero" data-sizes="(min-width: 50rem) 720px, 100vw" alt="Карта города из Cities: Skylines в Skyline Map: дороги, линии метро, названия мест" />
+          <figcaption>Ваш город как карта. Названия из игры сохраняются.</figcaption>
+        </figure>
+
+        <h2>Что понадобится</h2>
+        <ul>
+          <li><b>Cities: Skylines</b> (первая часть, не Cities: Skylines II).</li>
+          <li><b>Мод CSLMapView.</b> Подпишитесь на него в <a target="_blank" rel="noopener" href="https://steamcommunity.com/sharedfiles/filedetails/?id=845665815">Мастерской Steam</a>.</li>
+          <li><b>Современный браузер:</b> Chrome, Edge, Firefox или Safari.</li>
+        </ul>
+
+        <h2>1. Экспортируйте город в игре</h2>
+        <ol>
+          <li>Подпишитесь на CSLMapView в Мастерской и включите его в Менеджере контента.</li>
+          <li>Загрузите свой город.</li>
+          <li>Откройте настройки мода и нажмите <b>Export</b>.</li>
+        </ol>
+        <p>В настройках мода можно включить экспорт при каждом сохранении — тогда свежий файл всегда будет готов.</p>
+
+        <h2>2. Найдите файл</h2>
+        <p>Файл сохраняется в папку <code>CSLMapView</code> внутри папки с игрой.</p>
+        <ul>
+          <li>Windows: <code>C:\Program Files (x86)\Steam\steamapps\common\Cities_Skylines\CSLMapView</code></li>
+          <li>macOS: <code>~/Library/Application Support/Steam/steamapps/common/Cities_Skylines/CSLMapView</code></li>
+          <li>Linux: <code>~/.local/share/Steam/steamapps/common/Cities_Skylines/CSLMapView</code></li>
+        </ul>
+        <p>Если игра установлена на другом диске, в Steam нажмите правой кнопкой по игре, выберите <b>Управление</b>, затем <b>Просмотреть локальные файлы</b> — откроется папка установки.</p>
+
+        <h2>3. Откройте как карту</h2>
+        <p>Перетащите файл на <a target="_blank" rel="noopener" href="/">skylinemap.app</a>. Для большого города это займёт несколько секунд. Интерфейс автоматически откроется на русском, если язык браузера русский.</p>
+
+        <h2>Что можно делать с картой</h2>
+        <ul>
+          <li><b>Маршруты:</b> прокладывайте пути на машине, общественном транспорте, велосипеде и пешком по реальной сети дорог и линий вашего города.</li>
+          <li><b>Схема транспорта:</b> метро, поезда, трамваи, паромы и автобусы автоматически рисуются в виде схемы, как в настоящем метро.</li>
+          <li><b>Зона доступности:</b> посмотрите, куда можно добраться из точки за 15–60 минут.</li>
+          <li><b>Таймлапс:</b> посмотрите, как рос город, по старым экспортам.</li>
+          <li><b>Трафик и статистика:</b> добавьте файл сохранения (<code>.crp</code>), чтобы увидеть пробки, пассажиропоток, цену земли и даже жителей в пути.</li>
+          <li><b>Спутниковый вид и вид с улицы:</b> рисуются моделями вашей игры на вашем компьютере.</li>
+          <li><b>Поделиться:</b> отправьте ссылку — город откроется в браузере у человека без игры и без аккаунта.</li>
+        </ul>
+        <figure class="frame">
+          <img data-shot="d-satellite" data-sizes="(min-width: 50rem) 720px, 100vw" alt="Спутниковый вид города из Cities: Skylines: стадион, высотки, линия метро и река" />
+          <figcaption>Спутниковый вид. Здания, деревья и машины — как в сохранении.</figcaption>
+        </figure>
+
+        <h2>Частые вопросы</h2>
+        <h3>Это работает на Mac?</h3>
+        <p>Да. Встроенный просмотрщик CSLMapView (CSLMapView.exe) работает только на Windows, но сам файл экспорта можно открыть в браузере на Mac.</p>
+        <h3>Файл куда-то загружается?</h3>
+        <p>Нет. Браузер читает его на вашем компьютере. Загружаются только те города, которыми вы сами поделились.</p>
+        <h3>А Cities: Skylines II поддерживается?</h3>
+        <p>Нет. Поддерживаются только файлы экспорта первой части.</p>
+        <h3>Это бесплатно?</h3>
+        <p>Да. Это бесплатно, а <a target="_blank" rel="noopener" href="https://github.com/hjun1052/skyline-map">исходный код открыт</a>.</p>
+      </div>
+    </article>
+    <aside class="cta" aria-labelledby="cta-h">
+      <h2 id="cta-h">Откройте свой город как карту.</h2>
+      <p>Бесплатно, прямо в браузере. Файл читается на вашем компьютере. Ничего не загружается, если вы сами не поделитесь городом.</p>
+      <a class="btn btn-primary" href="/" target="_blank" rel="noopener">Открыть свой экспорт</a>
+    </aside>
+    <aside class="related" aria-labelledby="rel-h">
+      <h2 id="rel-h">Другие руководства (на английском)</h2>
+      <ul class="related-list">
+        <li><a class="card" href="/blog/cities-skylines-transit-map">
+          <img data-shot="d-schem" data-sizes="(min-width: 50rem) 360px, 100vw" alt="" />
+          <div class="card-body"><h3>Make a metro-style transit map of your Cities: Skylines city</h3><p>Generate a schematic transit map of your Cities: Skylines metro, train, tram, ferry and bus lines automatically, in the style of the London and Seoul maps, from a CSLMapView export.</p></div>
+        </a></li><li><a class="card" href="/blog/cities-skylines-route-planner">
+          <img data-shot="d-drive" data-sizes="(min-width: 50rem) 360px, 100vw" alt="" />
+          <div class="card-body"><h3>Driving, transit, walking and cycling directions in your Cities: Skylines city</h3><p>Plan Google Maps-style driving, public transit, walking and cycling routes on your own Cities: Skylines road and transit network, from a CSLMapView export. How it works and what it can&#x27;t know.</p></div>
+        </a></li>
+      </ul>
+    </aside>
+  </main>
+  <footer class="foot">
+    <div class="container foot-in">
+      <a class="mark" href="/"><span class="mark-pin" aria-hidden="true"></span>Skyline Map</a>
+      <p>A free map viewer for Cities: Skylines CSLMapView exports. Screenshots are the live app; place names in them are shown in English.</p>
+      <nav aria-label="Footer"><a href="/">Open the app</a><a href="/blog/">Blog</a><a href="/showcase">Tour</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="https://github.com/hjun1052/skyline-map">GitHub</a></nav>
+    </div>
+  </footer>
+</body>
+</html>
