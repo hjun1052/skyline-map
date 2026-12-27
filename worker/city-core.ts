@@ -69,14 +69,18 @@ export class CityStore {
     // who reported something today, for the limits
     sql('CREATE TABLE IF NOT EXISTS told (client TEXT NOT NULL, at INTEGER NOT NULL)');
     sql('CREATE INDEX IF NOT EXISTS told_at ON told (at)');
-    // the numbers of early mayors that were given, without whose: one stays given when its account is deleted
+    // the numbers of early mayors that were given, without whose
     sql('CREATE TABLE IF NOT EXISTS early (n INTEGER PRIMARY KEY)');
     this.number();
   }
-  /** the first mayors get their numbers, in the order of their first cities still here. A number is kept when the cities go */
+  /** the first mayors get their numbers, in the order of their first cities still here. A number is kept when the cities go.
+   *  When its account is deleted, it is free for the next one, so that nobody uses them up by signing up again and again; once all are given, that's it */
   private number() {
-    let n = this.count('SELECT COALESCE(MAX(n), 0) AS n FROM early');
-    if (n < CITY.early) for (const r of this.sql('SELECT city.account FROM city JOIN account ON account.id = city.account WHERE account.early IS NULL GROUP BY city.account ORDER BY MIN(city.created), MIN(city.rowid) LIMIT ?', CITY.early - n)) { this.sql('INSERT INTO early (n) VALUES (?)', ++n); this.sql('UPDATE account SET early = ? WHERE id = ?', n, r.account as string); }
+    if (this.count('SELECT COUNT(*) AS n FROM early') >= CITY.early) return;
+    this.sql('DELETE FROM early WHERE n NOT IN (SELECT early FROM account WHERE early IS NOT NULL)');
+    const given = new Set(this.sql('SELECT n FROM early').map((r) => r.n)), free = Array.from({ length: CITY.early }, (_, i) => i + 1).filter((n) => !given.has(n));
+    this.sql('SELECT city.account FROM city JOIN account ON account.id = city.account WHERE account.early IS NULL GROUP BY city.account ORDER BY MIN(city.created), MIN(city.rowid) LIMIT ?', free.length)
+      .forEach((r, i) => { this.sql('INSERT INTO early (n) VALUES (?)', free[i]); this.sql('UPDATE account SET early = ? WHERE id = ?', free[i], r.account as string); });
   }
   /** the badge of somebody who helped to build the site */
   helper = (name: string, on: boolean): boolean => !!this.sql('UPDATE account SET helper = ? WHERE name = ? RETURNING 1', +on, name).length;

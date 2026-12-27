@@ -341,9 +341,11 @@ const sqlOf = (db: DatabaseSync) => (q: string, ...v: (string | number | null)[]
   sql('UPDATE account SET early = NULL'); sql('DELETE FROM early'); s = new CityStore(sql); s = new CityStore(sql);
   ok(s.get(first)!.early === 1 && s.get(second)!.early === 2 && sql('SELECT COUNT(*) AS n FROM account WHERE early IS NOT NULL')[0].n === 2, 'numbers for those who had shared, once');
   s.removeAll(p[2].id, 1); const back = share(p[2]); ok(s.get(back)!.early === 1, 'a number stays when the cities go');
+  const again = Array.from({ length: 5 }, (_, i) => { a.signIn('again', 'sa' + i, 1); a.rename('sa' + i, 'Again' + i, 1); const me = a.who('sa' + i, 1)!, n = s.get(share(me))!.early; s.removeAll(me.id, 1); a.remove('sa' + i, 1); return n; });
+  ok(again.join() === '3,3,3,3,3', 'signing up again and again uses up no numbers');
   sql('DELETE FROM sent'); const ids = p.slice(3).map((x) => share(x)); // the limits aren't what this is about: under 200
   ok(s.get(ids[97])!.early === 100 && s.get(ids[98])!.early === null && s.get(ids[99])!.early === null && s.get(share(p[0]))!.early === null, 'a hundred numbers, no more');
-  s.removeAll(p[100].id, 1); a.remove('s100', 1); s = new CityStore(sql); ok(s.get(ids[98])!.early === null && !sql('SELECT 1 FROM account WHERE early = 100').length, 'a number isn\'t given again when its account is deleted');
+  s.removeAll(p[100].id, 1); a.remove('s100', 1); s = new CityStore(sql); ok(s.get(ids[98])!.early === null && !sql('SELECT 1 FROM account WHERE early = 100').length, 'once all are given, a deleted account\'s number goes to nobody');
   sql('UPDATE city SET listed = 1'); ok(s.helper('P1', true) && s.get(second)!.helper && s.mayor('P1')!.helper && !s.get(back)!.helper && !s.helper('Nobody', true) && s.helper('P1', false) && !s.get(second)!.helper, 'a contributor\'s badge is given and taken back');
 }
 
