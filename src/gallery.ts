@@ -95,7 +95,7 @@ export function gallery(d: GalleryDeps) {
     const mine = from === null ? ++turn : turn;
     try {
       const r = await fetch(`/city/${find.liked ? 'liked' : 'gallery'}${from === null ? '' : `/${from}`}${find.liked ? '' : query(find)}`);
-      if (mine === turn) out = !!find.liked && r.status === 401;
+      if (mine === turn && (out = !!find.liked && r.status === 401)) { cities = []; next = null; } // signed out: the list was theirs
       if (!r.ok) throw new Error(String(r.status));
       const page = (await r.json()) as { cities: SharedCity[]; more: number | null; mayor?: Mayor | null };
       if (mine !== turn) return;
