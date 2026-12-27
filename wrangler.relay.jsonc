@@ -24,6 +24,7 @@
   // docs/accounts.md). Without the send_email line nobody is offered mail, and none goes out
   "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["notify@skylinemap.app"] }],
   "triggers": { "crons": ["0 9 * * *"] },
+  // photos of shared cities need the OPENROUTER_KEY Worker secret ("Photos" in docs/accounts.md); without it nobody can add any
   // the files of shared cities (worker/city.ts). The bucket has to exist, or the deploy fails:
   // see "Opening" in docs/accounts.md. Without it nothing can be shared and /city/* refuses everything
   "r2_buckets": [{ "binding": "CITIES", "bucket_name": "skyline-map-cities" }],

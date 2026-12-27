@@ -40,6 +40,18 @@ Room to grow: with 200,000 accounts and 400,000 sessions every query uses an ind
 - **Badges** (`src/badges.ts`) stand beside a mayor's name and a city's figures; a press says what each means. A city's come from its own figures: 100,000 people, 10,000 buildings. A mayor's are kept in `account`: `early`, their number among the first 100 people to share a city (it stays when the cities go; that of a deleted account goes to the next one, until all 100 are given, and then to nobody), and `helper`, for somebody who helped to build the site. Whoever's id is in `ADMIN` gives that one, with the button on the mayor's page; it isn't worked out, because nicknames here aren't tied to GitHub accounts. None are for how much somebody writes or how often they come.
 - **Reports.** Anyone can report a city or a comment, ten times a day from one internet address, 500 in all (`told`, kept for a day). The answer is the same whether the thing is there or not. The first ten and the newest ten reports of each are kept, the city reported last is on top. The report is in the menu, in the corner of a shared city's map and under each city of the gallery. How many reports wait is shown behind "Your cities" in the menu of your account; nothing else tells you, so look now and then. Whoever's account id is in the `ADMIN` variable sees them under "Your cities" and can take cities down, or block the person: that deletes all their cities and keeps Google's id for them in `blocked`, so a new account doesn't help. To lift a block, delete the row there. The id: Cloudflare dashboard, the Worker, Durable Objects, `Accounts`, Data Studio, `SELECT id FROM account WHERE name = '…'`.
 
+## Photos
+
+Whoever shared a city can put up to ten screenshots from the game on it (`src/photos.ts`). They stand at the top of the panel beside its map, and those with a place also on the map; a press on a picture takes the map there, a press on its pin shows the picture.
+
+- **What is kept** (`worker/photo-core.ts`, in the `Accounts` object): `photo` (city, `rev`, size, text, place, whether it is the city's picture). The file is in R2 as `photo/<rev>`, with the same rules as a city's: a new one starts in the trash and leaves it when it is complete. They come along with the first page of the comments (`GET /city/talk/<id>`).
+- **Before it is uploaded** the browser draws it anew as a JPEG of 1,568 pixels at most, about 300 KB, so nothing else in the file goes along. The server takes only a JPEG of 280 to 1,568 pixels on each side and one megabyte.
+- **The check** (`worker/look.ts`). Before anything is kept, the picture goes to `typesafe/jev-1.16` through OpenRouter's Decisions API, on the route that keeps nothing (`zdr`), with the question what it shows and whether it is lewd or cruel. It is refused when the probability of a game city is below 0.1, or of something bad 0.1 or more. No answer lets nothing through. Tried on 2026-12-27 with 52 pictures from the game and 196 others: none of the 52 was refused, and 166 of the 196 were. What it lets through is mostly photographs of real cities, which hurt nobody. It costs about $0.00007 a picture, so the 500 a day in all are at most some 4 cents.
+- **The key.** `OPENROUTER_KEY` is a Worker secret: `npx wrangler secret put OPENROUTER_KEY -c wrangler.relay.jsonc`. Make one only for this at [openrouter.ai/keys](https://openrouter.ai/keys), with a small credit limit. Without it `POST /city/snap` answers `off` and nobody is offered to add photos; those that are there stay. When the credit is used up, people are told to try again later, and the log says `photo check 402` or `403`.
+- **The city's picture.** One photo can stand for the city instead of its map: on its card, and in the preview of its link.
+- **Limits** (`PHOTO`): ten for a city, 40 a day per person, 80 from one internet address, 500 in all, also counting those that were refused or deleted (`snapped`, kept for a day).
+- **Reports** are as for cities. Reported from two addresses (`PHOTO.hideAt`), a photo is hidden from everybody but its mayor until `ADMIN` has looked at it; "Dismiss" shows it again, and then reports don't hide it unless its text changes.
+
 ## Likes and comments
 
 They stand under a shared city in the panel beside its map (`src/talk.ts`, polls also `src/poll.ts`). Whoever can open the city reads them; both need an account with a nickname.
@@ -61,10 +73,13 @@ They stand under a shared city in the panel beside its map (`src/talk.ts`, polls
 |---|---|
 | `worker/city-core.ts` | the list, limits, names; no Cloudflare parts |
 | `worker/talk-core.ts` | likes and comments; no Cloudflare parts |
+| `worker/photo-core.ts` | photos: the list, limits, reports; no Cloudflare parts |
+| `worker/look.ts` | whether a photo is one of a game city |
 | `worker/city.ts` | the `/city/` requests and the `/c/<id>` page |
 | `src/skycity.ts` | the packed file |
 | `src/share-ui.ts` | the dialogs: share, your cities, notifications, report |
 | `src/talk.ts` | likes and comments in the panel |
+| `src/photos.ts` | photos in the panel, and adding them |
 | `src/badges.ts` | the badges |
 | `tools/city-check.ts` | `npm run check:city` |
 
