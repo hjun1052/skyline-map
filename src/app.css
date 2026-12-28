@@ -1388,6 +1388,7 @@ button.arr-row:hover { background: var(--hover); }
 .sim-scroll { overflow: auto; flex: 1; min-height: 0; padding: 0 16px 14px; overscroll-behavior: contain; }
 .sim-lede { margin: 2px 0 10px; font-size: 14px; line-height: 1.5; }
 .sim-tip { margin: 12px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--hover); font-size: 12.5px; line-height: 1.5; }
+.sim-tip:empty { display: none; }
 .sim-note { margin: 8px 0 0; font-size: 11.5px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
 .sim-note code { font-size: 11px; }
 .sim-progress { height: 4px; border-radius: 2px; background: var(--hover); overflow: hidden; margin-top: 10px; }
