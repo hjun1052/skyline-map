@@ -638,6 +638,14 @@ a.menu-item { color: inherit; text-decoration: none; box-sizing: border-box; }
 #dropOverlay { position: absolute; inset: 0; z-index: 40; background: rgba(26,115,232,.12); border: 3px dashed #1a73e8; display: grid; place-items: center; pointer-events: none; }
 #dropOverlay div { background: #1a73e8; color: #fff; padding: 12px 22px; border-radius: 24px; font-weight: 600; box-shadow: var(--shadow-lg); }
 #toast { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); background: #323232; color: #fff; padding: 12px 20px; border-radius: 8px; font-size: 14px; z-index: 50; box-shadow: var(--shadow-lg); max-width: 90vw; }
+#toast.has-link { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px; padding: 6px 6px 6px 20px; width: max-content; max-width: min(640px, calc(100vw - 24px)); }
+#toast.has-link[hidden] { display: none; }
+#toast.has-link span { flex: 1 1 240px; padding: 6px 8px 6px 0; }
+#toast a, #toast button { flex: none; min-height: 40px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 6px; background: none; color: #a8c7fa; font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; }
+#toast a { padding: 0 12px; margin-left: 8px; }
+#toast button { width: 40px; color: #fff; font-size: 20px; font-weight: 400; }
+#toast :is(a, button):hover { background: rgba(255, 255, 255, .12); }
+#toast :is(a, button):focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
 
 .maplibregl-popup-content { font: 13px Pretendard, sans-serif; border-radius: 10px; padding: 8px 12px; box-shadow: var(--shadow); }
 

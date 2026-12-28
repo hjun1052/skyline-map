@@ -114,6 +114,8 @@ async function made() {
   await bad('a part that is not the size it says', await save({ size: 77 }));
   await bad('a part that says it unpacks to 2 GB', await save({ size: 2 ** 31 - 1 }));
   await bad('a zip cut off', b.subarray(0, b.length - 100));
+  const said = await readCok(await save({ size: 77 })).catch((e) => e.params.cs2);
+  ok('what the player can report: the format and the part', said === 'format 0: a part has the wrong size', said);
 }
 
 function real(c: CityData) {

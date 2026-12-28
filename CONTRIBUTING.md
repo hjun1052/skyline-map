@@ -27,7 +27,7 @@ Click **Try a sample city** on the start screen to load a test city. To use your
 2. Keep each pull request to one change. Unrelated fixes go in separate pull requests.
 3. Follow the existing style: TypeScript, no new runtime dependencies unless discussed first, and short comments that explain why rather than what.
 4. **New text in the app:** every new UI string goes through `t()` and needs an entry in each `src/i18n-*.ts`; `npm run check:i18n` lists what's missing. For languages you don't speak, add your best attempt and say so in the pull request.
-5. **Data you didn't make:** never commit game saves (`.crp`), other people's exports or anything personal. Only the sample city in `public/samples/` is shipped.
+5. **Data you didn't make:** never commit game saves (`.crp`, `.cok`), other people's exports or anything personal. Only the sample city in `public/samples/` is shipped.
 6. If your change affects behaviour described in `docs/`, update the doc in the same pull request.
 
 ## Translations
@@ -38,6 +38,19 @@ Click **Try a sample city** on the start screen to load a test city. To use your
   2. Copy one of the `src/i18n-*.ts` files, translate it, and add it to `DICTS` in `src/i18n.ts`.
   3. Translate the cookie question in `src/consent.ts` and the mail in `worker/mail.ts`.
   4. Run `npm run build` and `npm run check:i18n`; they name whatever is still missing.
+
+## Cities: Skylines II
+
+Opening `.cok` saves is experimental, and the game changes its saves a little with each version. You can help in two ways.
+
+**With a save, no code needed.** Open your city on [skylinemap.app](https://skylinemap.app). If it doesn't open, press **Tell us** in the message; if it opens but looks wrong, use the [form](https://github.com/hjun1052/skyline-map/issues/new?template=cs2_save.yml). Saves from versions newer than February 2026 help most: none has been tested.
+
+**With code.** The reader is `src/cs2save.ts`; [docs/research/cs2-save.md](docs/research/cs2-save.md) explains the format, what is read and how sure each part is.
+
+- Check the reader on your own save: `npm run check:cs2 -- path/to/city.cok`. It tests whether things in the city agree with each other, such as roads with the ground and bus lines with one-way streets.
+- When a new version changes something, keep the older layouts working, and add the new one to the made-up save in `tools/cs2-check.ts`.
+- Still missing: population, traffic, land value and other city data; cargo lines.
+- Use your own findings. Don't copy code from the game, or from projects whose licence doesn't allow it.
 
 ## Run the checks
 

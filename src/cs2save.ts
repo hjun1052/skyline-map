@@ -16,7 +16,9 @@ import { FormatError, inflate, isZip, zipEntries, areaAt, type Entry, type StopI
 // i18n-keys: reading errors, shown translated by the page
 void ["This Cities: Skylines II save couldn't be read ({detail}). It may be damaged, or from a newer version of the game."];
 // end i18n-keys
-const damaged = (detail: string) => new FormatError("This Cities: Skylines II save couldn't be read ({detail}). It may be damaged, or from a newer version of the game.", { detail });
+const BROKEN = "This Cities: Skylines II save couldn't be read ({detail}). It may be damaged, or from a newer version of the game.";
+/** `cs2` is what the player can send us: the save's format number and what went wrong, nothing of the city */
+const damaged = (detail: string, cs2 = detail) => new FormatError(BROKEN, { detail, cs2 });
 
 /** a zip with a .SaveGameData in it; one that is cut off is recognised by its first name */
 export function isCok(b: Uint8Array): boolean {
@@ -247,8 +249,16 @@ export async function readCok(bytes: Uint8Array): Promise<CityData> {
   if (!main) throw damaged('no city in it');
   const { ZSTDDecoder } = await import('three/examples/jsm/libs/zstddec.module.js'), zstd = new ZSTDDecoder();
   await zstd.init();
-  try { return build(new Save(await inflate(bytes, main), (b, size) => zstd.decode(b, size)), await about(bytes, entry('.SaveGameMetadata'), main)); }
-  catch (e) { throw e instanceof FormatError ? e : e instanceof RangeError || e instanceof Error && /ZSTD/i.test(e.message) ? damaged('a part cannot be read') : e; }
+  let format = 'unknown';
+  try {
+    const data = await inflate(bytes, main);
+    format = String(view(data).getUint32(0, true));
+    return build(new Save(data, (b, size) => zstd.decode(b, size)), await about(bytes, entry('.SaveGameMetadata'), main));
+  } catch (e) {
+    const own = e instanceof FormatError && e.key === BROKEN ? e : damaged('a part cannot be read', String((e as Error)?.message ?? e).slice(0, 200));
+    own.params.cs2 = `format ${format}: ${own.params.cs2}`;
+    throw own;
+  }
 }
 
 /** the city's name, and when it was saved (the zip's own clock, which is the player's) */

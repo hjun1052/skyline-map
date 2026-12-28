@@ -1614,4 +1614,5 @@ export const RU: Record<string, string> = {
   "Rendered from a Cities: Skylines II save. Map data © the city's mayor. Fonts: Pretendard (OFL).": "Карта построена по сохранению Cities: Skylines II. Данные карты © мэр города. Шрифты: Pretendard (OFL).",
   "The time-lapse works with cities from the first game only.": "Таймлапс работает только с городами из первой игры.",
   "Cities: Skylines II keeps its saves (.cok) here. They open without a mod, as an experiment:": "Cities: Skylines II хранит сохранения (.cok) здесь. Они открываются без модов, экспериментально:",
+  "Tell us": "Сообщить нам",
 };

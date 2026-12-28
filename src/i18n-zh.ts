@@ -1622,4 +1622,5 @@ export const ZH: Record<string, string> = {
   "Rendered from a Cities: Skylines II save. Map data © the city's mayor. Fonts: Pretendard (OFL).": "根据《城市：天际线 2》存档绘制。地图数据 © 该城市的市长。字体：Pretendard (OFL)。",
   "The time-lapse works with cities from the first game only.": "延时摄影仅支持一代的城市。",
   "Cities: Skylines II keeps its saves (.cok) here. They open without a mod, as an experiment:": "《城市：天际线 2》的存档（.cok）在这里，无需模组即可打开（实验性功能）：",
+  "Tell us": "告诉我们",
 };

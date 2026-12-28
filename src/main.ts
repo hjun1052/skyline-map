@@ -200,7 +200,7 @@ worker.onmessage = (e) => {
     const more = !!(after || waiting);
     if (!after) document.body.classList.remove('g-opening');
     if (atGallery() && !more) return; // its reader went back to the gallery meanwhile
-    toast(t('Could not open map: {err}', { err: m.key ? t(m.key, m.params) : m.message }));
+    toast(t('Could not open map: {err}', { err: m.key ? t(m.key, m.params) : m.message }), m.params?.cs2 && { label: t('Tell us'), href: cs2Issue(m.params.cs2) });
     if (more) goOn(); else if (lost || shared) stay(); else if (!state.city) startPage();
   }
   else if (m.type === 'city') { parsing = false; if (pending && m.kept) pending.blob = new Blob([m.kept]); showCity(m.city as BuiltCity); goOn(); }
@@ -1436,6 +1436,7 @@ const sim = createSim(map, {
 /** resolves once a save on its way is there, or has failed */
 async function saveIn() { await finding; await sim.settled(); }
 const secondGame = () => state.city?.meta.source?.format === 'cs2';
+$('issuesLink').addEventListener('click', (e) => { (e.currentTarget as HTMLAnchorElement).href = secondGame() ? cs2Issue() : 'https://github.com/hjun1052/skyline-map/issues/new/choose'; });
 const street = createStreet(map, $('streetBtn'), {
   secondGame,
   worker, toast, city: () => state.city?.meta.name ?? null, saved: saveIn, saveDate: () => sim.saveDate(), openSave: () => sim.pick(), onModels: () => { satellite.reset(); leaveSatellite(); },
@@ -1788,7 +1789,25 @@ function explainNoLanes(laneFeature = false) {
     : head(t('Directions are off for this map'), '.vellummap') + `<p class="p-note">${esc(t("This .vellummap file has no lane data (one-way streets, speed limits, bike lanes, which lanes cars, buses and people may use), so routes can't be worked out reliably. Directions, travel-time areas, closure analysis and the cycling layer need a .cslmap export of the same city."))}</p>`);
 }
 $('cityInfo').addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('[data-why-no-route]')) { closeDrawer(); explainNoLanes(); } });
-function toast(msg: string) { const el = $('toast'); el.textContent = msg; el.hidden = false; clearTimeout(toastT); toastT = window.setTimeout(() => (el.hidden = true), 4500); }
+/** a line at the bottom; with a link it stays longer, and can be closed */
+function toast(msg: string, link?: { label: string; href: string }) {
+  const el = $('toast'), hide = () => (el.hidden = true);
+  const text = document.createElement('span'); text.textContent = msg;
+  el.replaceChildren(text); el.classList.toggle('has-link', !!link);
+  if (link) {
+    const a = document.createElement('a'), x = document.createElement('button');
+    a.textContent = link.label; a.href = link.href; a.target = '_blank'; a.rel = 'noopener'; a.onclick = hide;
+    x.textContent = '×'; x.type = 'button'; x.ariaLabel = t('Close'); x.onclick = hide;
+    el.append(a, x);
+  }
+  // above the cookie question, where a first visitor still has it in the way
+  el.style.bottom = ''; el.hidden = false;
+  const ask = document.querySelector('.cc')?.getBoundingClientRect(), at = el.getBoundingClientRect();
+  if (ask && at.left < ask.right && at.bottom > ask.top) el.style.bottom = `${innerHeight - ask.top + 12}px`;
+  clearTimeout(toastT); toastT = window.setTimeout(hide, link ? 30000 : 4500);
+}
+/** the form for Cities: Skylines II saves on GitHub, filled in with what the reader said; the save itself stays here */
+const cs2Issue = (error = '') => `https://github.com/hjun1052/skyline-map/issues/new?template=cs2_save.yml${error ? `&error=${encodeURIComponent(error)}` : ''}`;
 
 map.on('error', (e) => { if (!String(e.error?.message ?? '').includes('csldem')) console.warn('[map]', e.error?.message ?? e); });
 

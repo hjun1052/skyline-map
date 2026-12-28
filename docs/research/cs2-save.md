@@ -61,4 +61,6 @@ A service building's height can be that of its mast or chimney, so it is only us
 - Outside the playable area the world map is used, with the sea filled in up to the usual water level; the game doesn't save the water there. A map without a world map goes on as its edge is, smoothed: that ground is made up.
 - Everything unpacked is limited to 1 GB, one part to 256 MB. The browser keeps the map that was read, not the save.
 
+When a save can't be read, the message has a link to a form on GitHub, filled in with the format's number and the part that failed. Nothing is sent by itself, and the save stays in the browser.
+
 `npm run check:cs2` writes a tiny save itself and reads it back, damaged ones too. With `-- <file.cok>`, or a `.cok` in `tools/fixtures/local` (git-ignored), it runs the comparisons of the table on a real one. No real save is in this repository.

@@ -1614,4 +1614,5 @@ export const KO: Record<string, string> = {
   "Rendered from a Cities: Skylines II save. Map data © the city's mayor. Fonts: Pretendard (OFL).": "시티즈: 스카이라인 2 세이브로 그린 지도예요. 지도 데이터 © 도시의 시장. 글꼴: Pretendard (OFL).",
   "The time-lapse works with cities from the first game only.": "타임랩스는 1편 도시에서만 돼요.",
   "Cities: Skylines II keeps its saves (.cok) here. They open without a mod, as an experiment:": "시티즈: 스카이라인 2 세이브(.cok)는 여기에 있어요. 모드 없이 열려요 (실험 기능):",
+  "Tell us": "알려 주기",
 };
