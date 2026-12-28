@@ -2,7 +2,7 @@ import { isPackedMap, packCity, packMap, unpackMap } from './skycity';
 import { parseCity } from './parse';
 import { buildCity, buildContours } from './build';
 import { Router } from './router';
-import { inferOneWay } from './oneway';
+import { inferOneWay, type OneWayResult } from './oneway';
 import { detectTolls } from './tolls';
 import { setLang } from './i18n';
 import { bestSchematic } from './schematic-render';
@@ -24,6 +24,7 @@ import { briefOf } from './sim/brief';
 import type { Scenery } from './sim/scenery';
 import { SaveError } from './sim/reader';
 import { isCok, readCok } from './cs2save';
+import { isCrp, readSaveMap, type AssetNames } from './savemap';
 import { readVellummap, vellumToCity, vellumIdentities, isZip, FormatError } from './vellummap';
 import { isCmm, cmmIdentities, readCmm } from './cmm';
 
@@ -41,6 +42,8 @@ let schemInput: SchemInput | null = null;
 const schemCache = new Map<string, unknown>();
 
 let lastHeight: { h: Float32Array; size: number } | null = null;
+/** the one-way directions the open map was drawn with */
+let drawnWays: OneWayResult | null = null;
 let lastCity: CityData | null = null;
 /** station name per stop node of that map */
 let stopNames = new Map<number, string>();
@@ -69,6 +72,7 @@ async function readCity(buf: ArrayBuffer, p: (s: string) => void): Promise<CityD
   const bytes = await gunzip(buf);
   if (isPackedMap(bytes)) { p('Reading nodes'); return unpackMap(bytes); }
   if (isCmm(bytes)) { p('Reading nodes'); return readCmm(bytes, await laneCatalog()); } // (before the zip: a newer .cmm is one too)
+  if (isCrp(bytes)) { p('Reading nodes'); const m = await import('./asset-names.json'); return readSaveMap(bytes, (m.default ?? m) as unknown as AssetNames); }
   if (isCok(bytes)) { p('Reading nodes'); return readCok(bytes); }
   if (isZip(bytes)) { p('Reading nodes'); return vellumToCity(await readVellummap(bytes)); }
   return parseCity(new TextDecoder('utf-8').decode(bytes), p);
@@ -131,8 +135,9 @@ self.onmessage = async (e: MessageEvent) => {
       lastCity = city; history = null; lastSim = null; lastPeople = null; lastScenery = null;
       progress('Rendering', 96);
       const df = built.districtField;
-      // a Cities: Skylines II save is 100 times the size of the map in it: the browser keeps the map only
-      const kept = city.extras?.source === 'cs2' ? await packMap(city).catch(() => null) : null;
+      drawnWays = oneway;
+      // a save is many times the size of the map in it: the browser keeps the map only
+      const kept = city.extras?.source === 'cs2' || city.extras?.source === 'save' ? await packMap(city).catch(() => null) : null;
       self.postMessage({ type: 'city', city: built, kept }, { transfer: [built.dem.surface.buffer, ...(df ? [df.l1.buffer, df.d1.buffer, df.l2.buffer, df.d2.buffer, df.land.buffer] : [])] });
     } else if (msg.type === 'route') {
       // a trip through stops (points: start, stops…, destination) or, as before, just from and to
@@ -208,6 +213,8 @@ self.onmessage = async (e: MessageEvent) => {
         if (current) { const { routing: _r, context: _c, people, scenery, ...keep } = result; lastSim = { sim: structuredClone(keep) as SimData, city: forCity }; if (people) lastPeople = { people, city: forCity }; if (scenery) lastScenery = { scenery, city: forCity }; }
         // after the save's track and speed rules, which change how long a line takes
         if (current && result.lineVehicles) result.arrivals = router!.arrivals(result.lineVehicles);
+        // the arrows on the map were worked out from an export, which has no directions: those the save has otherwise are drawn anew
+        if (current && result.rules) result.ways = [...result.rules.oneway].filter(([id, way]) => drawnWays?.dir.get(id) !== way || drawnWays.source.get(id) === 'prior');
         delete result.rules; delete result.prefabs; delete result.people; delete result.scenery;
         result.commute = !!current && !!lastPeople;
         if (current && lastPeople?.people.movers?.citizen.length) result.follow = { shown: lastPeople.people.movers.citizen.length, moving: lastPeople.people.moving };

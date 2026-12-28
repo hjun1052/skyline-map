@@ -1,0 +1,41 @@
+name: "Map from a save (first game)"
+description: A .crp save doesn't open as a map, or opens but looks wrong
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Opening a save of the first Cities: Skylines without an exported map is experimental: roads and buildings from the Workshop that we don't know yet are estimated. Your report is how we find out. You don't need to know any code, and your save is **not** sent with this form.
+  - type: input
+    id: error
+    attributes:
+      label: What the page said
+      description: Filled in when you come from the message on the page. It holds the part of the save that couldn't be read, nothing about your city.
+      placeholder: "corrupt: NetManager: parse misaligned"
+  - type: dropdown
+    id: what
+    attributes:
+      label: What happened?
+      options:
+        - The save doesn't open
+        - It opens, but something is missing or wrong
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: What is missing or wrong?
+      description: Leave this empty if the save doesn't open. A screenshot of the map beside one of the game helps a lot.
+  - type: input
+    id: version
+    attributes:
+      label: Game version
+      description: It's on the game's main menu. If you don't know it, say roughly when you last saved the city.
+      placeholder: 1.21.1-f9, or "saved last week"
+    validations:
+      required: true
+  - type: input
+    id: save
+    attributes:
+      label: A link to the save (optional)
+      description: The quickest way to a fix. Saves are too big to attach here, so use a link to a file you uploaded elsewhere. Only do this if you're happy for anyone to download your city. We use it for testing and don't publish it.

@@ -68,7 +68,8 @@ export function validate(city: CityData, net: SaveNet, bld: SaveBuildings, lines
   const vellum = city.extras?.source === 'vellummap';
   // a .cmm has the prefab names but its own curve sampling (and node heights the game may have settled again): prefabs
   // and connections exact, geometry within the same tolerance as a .vellummap
-  const tolerant = vellum || city.extras?.source === 'cmm';
+  // a map made from a save is that save's own, but kept and shared to the centimetre (skycity.ts)
+  const saved = city.extras?.source === 'save', tolerant = vellum || saved || city.extras?.source === 'cmm';
   // ---- nodes: the export writes every created node, so this comparison is complete in both directions
   const nodes = { ...tally(), extraInSave: 0 };
   const nodeOk = new Uint8Array(net.nodeCount);
@@ -117,7 +118,7 @@ export function validate(city: CityData, net: SaveNet, bld: SaveBuildings, lines
       const sameType = bld.prefabNames[bld.prefab[b.id]] === b.name;
       const c = buildingCorners(bld, b.id);
       let same = b.pts.length === 4;
-      if (vellum) for (let i = 0; same && i < 4; i++) { let best = Infinity; for (let k = 0; k < 8; k += 2) best = Math.min(best, Math.hypot(b.pts[i].x - c[k], b.pts[i].z - c[k + 1])); same = best <= VELLUM.corner; }
+      if (vellum || saved) for (let i = 0; same && i < 4; i++) { let best = Infinity; for (let k = 0; k < 8; k += 2) best = Math.min(best, Math.hypot(b.pts[i].x - c[k], b.pts[i].z - c[k + 1])); same = best <= VELLUM.corner; }
       else for (let i = 0; same && i < 4; i++) same = f(b.pts[i].x) === c[i * 2] && f(b.pts[i].z) === c[i * 2 + 1];
       m = sameType && same ? M.Verified : !sameType && !same ? M.Replaced : M.Changed;
     }

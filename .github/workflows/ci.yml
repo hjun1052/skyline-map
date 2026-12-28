@@ -39,6 +39,8 @@ jobs:
         run: npm run check:cmm
       - name: "Cities: Skylines II save reader"
         run: npm run check:cs2
+      - name: Maps from a save (names table, refusals, packing)
+        run: npm run check:save-map
       - name: Send to Phone (protocol, encryption, relay rules)
         run: npm run check:phone
       - name: Accounts (sign-in, nicknames, sessions)

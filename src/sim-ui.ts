@@ -117,7 +117,7 @@ const num = (v: number) => v.toLocaleString(locale());
 const pct = (v: number) => `${v.toLocaleString(locale(), { maximumFractionDigits: 1 })}%`;
 
 export function createSim(map: MLMap, deps: {
-  worker: Worker; city: () => BuiltCity | null; onOpen: () => void; selectLine: (id: number) => void; toast: (m: string) => void; onRules: () => void; onLoaded?: (f: File) => void; onData?: () => void;
+  worker: Worker; city: () => BuiltCity | null; onOpen: () => void; selectLine: (id: number) => void; toast: (m: string) => void; onRules: () => void; onLoaded?: (f: File) => void; /** opens a save as a map of its own */ openMap: (f: File) => void; onData?: () => void;
   /** the open city's fares and toll prices, put into an exported .skysave */
   context?: () => Promise<unknown>;
   /** the viewer switched the traffic layer between the gradient and the simple view (the page keeps the choice) */
@@ -433,7 +433,7 @@ export function createSim(map: MLMap, deps: {
   /** how to get a save and a map export of the same moment, for the format this map came from */
   function tip() {
     const format = deps.city()?.meta.source?.format;
-    return format === 'cmm' ? t('Tip: export the city with CSLModernMap right after you save the game (or save right after exporting), so the save and the export show the same moment.')
+    return format === 'save' ? '' : format === 'cmm' ? t('Tip: export the city with CSLModernMap right after you save the game (or save right after exporting), so the save and the export show the same moment.')
       : format ? t('Tip: export the city with Vellum Bridge right after you save the game (or save right after exporting), so the save and the export show the same moment.')
       : t('Tip: in the CSLMapView mod options, turn on “Auto export on saving game”. Every time you save, the mod writes a map export of the same moment, so the save and the export always match.');
   }
@@ -463,15 +463,17 @@ export function createSim(map: MLMap, deps: {
       : f.code === 'damaged' ? [t('This save file is damaged'), t('Its contents don\'t match the checksum the game wrote into it. Try the original file, or save again in the game.')]
       : [t('This save couldn\'t be read'), t('It may be damaged, or a mod changed how the game stores this data.')];
     return `<div class="sim-status bad"><b>${esc(title)}</b><p>${esc(body)}</p>${f.save?.city ? `<p class="sim-note">${esc(t('Save: {city}', { city: f.save.city }))}${f.save.gameDate ? ' · ' + esc(t('In game {date}', { date: fmtDate(f.save.gameDate) })) : ''}</p>` : ''}</div>
-      <div class="tl-actions"><button class="pill primary" data-a="pick">${t('Choose another save')}</button></div>
+      <div class="tl-actions"><button class="pill primary" data-a="pick">${t('Choose another save')}</button>${f.code === 'incompatible' ? asMap() : ''}</div>
       <p class="sim-tip">${tip()}</p>`;
   }
+  /** a save that is not of this map's moment can be a map of its own */
+  const asMap = () => (st.src && !/\.skysave$/i.test(st.src.name) ? `<button class="pill" data-a="asmap">${t('Open the map from this save')}</button>` : '');
   function status(d: SimData) {
     const v = d.v;
     const near = v.verdict === 'near';
     return `<div class="sim-status ${near ? 'near' : 'ok'}"><b>${t(near ? 'Close match' : 'Matches this map')}</b>
       <p>${esc(near ? t('Some objects differ between the two files: they were built, removed or changed in between. Simulation values appear only where the two match exactly.') : t('Every road, junction and building on the map was found in the save, unchanged.'))}</p>
-      ${near ? `<p class="sim-note">${esc(t('{roads} of {nroads} roads and {blds} of {nblds} buildings match.', { roads: num(v.segments.verified), nroads: num(v.segments.exported), blds: num(v.buildings.verified), nblds: num(v.buildings.exported) }))}</p>` : ''}
+      ${near ? `<p class="sim-note">${esc(t('{roads} of {nroads} roads and {blds} of {nblds} buildings match.', { roads: num(v.segments.verified), nroads: num(v.segments.exported), blds: num(v.buildings.verified), nblds: num(v.buildings.exported) }))}</p><div class="tl-actions">${asMap()}</div>` : ''}
       ${d.savedLanes?.roads ? `<p class="sim-note">${esc(d.savedLanes.exact >= d.savedLanes.roads ? t('Directions now use this save\'s lanes and one-way streets.') : t('Directions now use this save\'s lanes and one-way streets on {pct}% of the road network (by length). The rest are still estimated from road types.', { pct: Math.floor(100 * d.savedLanes.lenShare) }))}</p>` : ''}
       <p class="sim-note">${[d.save.city ? esc(t('Save: {city}', { city: d.save.city })) : '', d.save.gameDate ? esc(t('In game {date}', { date: fmtDate(d.save.gameDate) })) : '', d.save.savedAt ? esc(t('Saved {date}', { date: fmtDate(d.save.savedAt, true) })) : ''].filter(Boolean).join(' · ')}</p></div>`;
   }
@@ -655,6 +657,7 @@ export function createSim(map: MLMap, deps: {
     const a = (tg.closest('[data-a]') as HTMLElement | null)?.dataset.a;
     if (a === 'close') return close();
     if (a === 'pick') return input.click();
+    if (a === 'asmap') { const f = st.src; close(); if (f) deps.openMap(f); return; }
     if (a === 'export') {
       void skysave(true).then((b) => {
         if (!b) return;

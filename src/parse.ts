@@ -53,7 +53,7 @@ export interface CityData {
 }
 
 export interface CityExtras {
-  source: 'vellummap' | 'cmm' | 'cs2';
+  source: 'vellummap' | 'cmm' | 'cs2' | 'save';
   /** what the file carries: lanes (routing, one-way streets, speeds) and sub-building chains */
   caps: { lanes: boolean; buildingParts: boolean; /** routing copy only: lanes estimated from road class and width (lane-infer.ts) */ lanesEstimated?: boolean };
   /** routing copy only: segments whose lanes are their real prefab's, named by a matched save (the rest are estimated) */
@@ -72,6 +72,8 @@ export interface CityExtras {
   inferredLegs?: Set<number>;
   /** .cmm: road and path segments whose lanes come from the file's facts alone (prefab unknown to the lane catalogue) */
   factsOnly?: Set<number>;
+  /** 'save': roads and buildings of a type the names table doesn't have, whose class or service is an estimate */
+  guessed?: { roads: number; buildings: number };
   /** .cmm: what the reader found, for the check tool and the docs */
   cmm?: import('./cmm').CmmInfo;
 }

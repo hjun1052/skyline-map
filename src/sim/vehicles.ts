@@ -55,6 +55,12 @@ export interface SavePaths {
   /** per path unit: first position in pos*, position count, next unit */
   start: Int32Array; count: Uint8Array; next: Uint32Array;
   posSeg: Uint16Array; posLane: Uint8Array;
+  /** where on the segment the step ends: 255 = its end node, 0 = its start node (so which way the lane is travelled) */
+  posOffset: Uint8Array;
+  /** per path unit: NetInfo.LaneType bits the search was for (1 vehicle, 2 pedestrian, ...) */
+  laneTypes: Uint8Array;
+  /** per path unit: VehicleInfo.VehicleType bits the search was for (1 car, 2 metro, 4 train, 64 tram, ...) */
+  vehicleTypes: Uint32Array;
 }
 
 /** turn: a quaternion each (x, y, z, w, the game's left-handed axes); seed: picks one of the model's colours; line: whose colour it has (0 = none) */
@@ -146,16 +152,18 @@ export function readPaths(sd: SaveData): SavePaths {
   const sec = section(sd, 'PathManager');
   if (!sec) throw new SaveError('corrupt', 'no PathManager section');
   const { s, end } = sec;
-  const used = s.eaU16(NPATH - 1);
+  const used = sd.version < 121011 ? s.eaU8(NPATH - 1) : s.eaU16(NPATH - 1);
   const start = new Int32Array(NPATH).fill(-1), count = new Uint8Array(NPATH), next = new Uint32Array(NPATH);
-  const seg: number[] = [], lane: number[] = [];
+  const seg: number[] = [], lane: number[] = [], offset: number[] = [], laneTypes = new Uint8Array(NPATH), vehicleTypes = new Uint32Array(NPATH);
   for (let u = 1; u < NPATH; u++) {
     if (!used[u - 1]) continue;
-    s.u8(); s.u8(); s.u32(); // path-find flags, lane types, vehicle types
+    s.u8(); laneTypes[u] = s.u8(); vehicleTypes[u] = s.u32(); // path-find flags, lane types, vehicle types
     const pc = s.u8(); next[u] = s.u24(); s.u32(); s.f32(); s.u8(); // count, next unit, build index, length, speed
     start[u] = seg.length; count[u] = pc;
-    for (let k = 0; k < pc; k++) { seg.push(s.u16()); s.u8(); lane.push(s.u8()); } // segment, offset, lane
+    for (let k = 0; k < pc; k++) { seg.push(s.u16()); offset.push(s.u8()); lane.push(s.u8()); } // segment, offset, lane
   }
+  // the last section has no next tag to land on: its end tag must be the string after the one that closed the section before
+  if (end === null && s.dv.getUint16(s.p) !== s.dv.getUint16(sd.sections.get('PathManager')! - 2) + 1) throw new SaveError('corrupt', 'PathManager: parse misaligned');
   endSection(s, end, 'PathManager');
-  return { start, count, next, posSeg: Uint16Array.from(seg), posLane: Uint8Array.from(lane) };
+  return { start, count, next, posSeg: Uint16Array.from(seg), posLane: Uint8Array.from(lane), posOffset: Uint8Array.from(offset), laneTypes, vehicleTypes };
 }

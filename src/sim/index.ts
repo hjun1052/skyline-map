@@ -64,6 +64,8 @@ export interface Arrival { v: number; line: number; eta: number; riders: number;
 
 export interface SimData {
   ok: true;
+  /** one-way roads the open map shows otherwise: segment, and 1 (start to end) or -1 (the worker fills it in) */
+  ways?: [number, 1 | -1][];
   save: SimSave;
   v: Validation;
   /** traffic by direction on two-way roads, estimated from the save's vehicles (sim/directional.ts); null when this save's

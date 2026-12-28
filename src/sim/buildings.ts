@@ -24,6 +24,10 @@ export interface SaveBuildings {
   angle: Float32Array;
   /** m_width / m_length in 8 m cells */
   width: Uint8Array; length: Uint8Array;
+  /** m_netNode: first network node the building owns or stands under (0 = none) */
+  netNode: Uint16Array;
+  /** m_subBuilding: next building of the asset's sub-building chain (0 = none) */
+  subBuilding: Uint16Array;
   /** m_citizenUnits: first CitizenUnit of the building's chain (0 = none) */
   citizenUnits: Uint32Array;
   /** m_level, 0-based (ItemClass.Level1 = 0). Zoned info panel shows m_level + 1 level bars (ZonedBuildingWorldInfoPanel.UpdateLevels). */
@@ -60,7 +64,8 @@ export function readBuildings(sd: SaveData): SaveBuildings {
   const pr = new BigUint64Array(s.eaI64(2 * n).buffer);
 
   const u16 = () => s.eaU16(n), u8 = () => s.eaU8(n);
-  for (let k = 0; k < 13; k++) u16(); // netNode subBuilding waterSource electricity water sewage heating garbage crime mail custom1 custom2 buildWaterHeight
+  const nets = u16(), subs = u16();
+  for (let k = 0; k < 11; k++) u16(); // waterSource electricity water sewage heating garbage crime mail custom1 custom2 buildWaterHeight
   for (let k = 0; k < 9; k++) u8();   // productionRate waterPollution constructState fireIntensity fireDamage productionState health childHealth seniorHealth
   const happ = u8();
   for (let k = 0; k < 5; k++) u8();   // citizenCount tempImport tempExport finalImport finalExport
@@ -82,8 +87,10 @@ export function readBuildings(sd: SaveData): SaveBuildings {
   const level = new Uint8Array(N), happiness = new Uint8Array(N), citizenUnits = new Uint32Array(N);
   const posX = new Float32Array(N), posY = new Float32Array(N), posZ = new Float32Array(N), angle = new Float32Array(N);
   const problems1 = new BigUint64Array(N), problems2 = new BigUint64Array(N);
+  const netNode = new Uint16Array(N), subBuilding = new Uint16Array(N);
   for (let k = 0; k < n; k++) {
     const id = ids[k];
+    netNode[id] = nets[k]; subBuilding[id] = subs[k];
     prefab[id] = pidx[k]; width[id] = wid[k]; length[id] = len[k]; level[id] = lvl[k]; happiness[id] = happ[k];
     problems1[id] = pr[2 * k]; problems2[id] = pr[2 * k + 1];
     s.u32(); // buildIndex
@@ -101,7 +108,7 @@ export function readBuildings(sd: SaveData): SaveBuildings {
   }
   endSection(s, end, 'BuildingManager');
 
-  return { count: n, flags, flags2, prefab, prefabNames, posX, posY, posZ, angle, width, length, citizenUnits, level, happiness, problems1, problems2 };
+  return { count: n, flags, flags2, prefab, prefabNames, posX, posY, posZ, angle, width, length, netNode, subBuilding, citizenUnits, level, happiness, problems1, problems2 };
 }
 
 const f = Math.fround;

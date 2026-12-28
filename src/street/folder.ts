@@ -64,7 +64,7 @@ export function pickFrom(files: Iterable<File>): Found {
 export const apart = (found: Found, as: string): File[] => [...found].filter(([k]) => k.startsWith(as)).map(([k, f]) => { found.delete(k); return f; });
 
 /** the city a save is of; only its first and last bytes are read */
-async function cityOf(save: File): Promise<string | undefined> {
+export async function cityOf(save: File): Promise<string | undefined> {
   const bytes = async (at: number, n: number) => new Uint8Array(await save.slice(at, at + n).arrayBuffer());
   const e = readCrp(await bytes(0, 1 << 16)).entries.find((x) => x.type === ASSET_SAVE_META);
   return e && readSaveMeta(await bytes(e.offset, e.size), { ...e, offset: 0 }).cityName;

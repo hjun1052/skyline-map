@@ -13,6 +13,7 @@ export interface SaveNet {
   nodePrefab: Uint16Array;        // index into prefabNames
   nodeBuilding: Uint16Array;      // m_building: the station, pillar or intersection it belongs to
   nodeLift: Uint8Array;           // m_heightOffset, 1/64 m
+  nodeElevation: Uint8Array;      // m_elevation (0 = at grade)
   segCount: number;
   segFlags: Uint32Array;          // NetSegment.m_flags (Created bit = 1)
   segFlags2: Uint32Array;         // NetSegment.m_flags2
@@ -22,6 +23,7 @@ export interface SaveNet {
   segStartDir: Float32Array; segEndDir: Float32Array; // 3 floats per segment (m_startDirection/m_endDirection)
   segTraffic: Uint8Array;         // m_trafficDensity (0-100, the % the game's Traffic info view colours by)
   segFirstLane: Uint32Array;      // m_lanes
+  segPath: Uint32Array;           // m_path: first path unit of a transit line's piece (0 = none)
   laneNext: Uint32Array;          // NetLane.m_nextLane
   laneFlags: Uint16Array;         // NetLane.m_flags by lane id (Forward 0x10, Left 0x20, Right 0x40: the effective lane arrows)
   prefabNames: (string | null)[]; // PrefabCollection<NetInfo> name table
@@ -47,7 +49,7 @@ export function readNet(sd: SaveData): SaveNet {
   let nn = 0;
   for (let i = 1; i < NNODE; i++) { nodeFlags2[i] = nf[2 * (i - 1) + 1]; if ((nodeFlags[i] = nf[2 * (i - 1)])) nn++; }
   s.eaI64(2 * nn); s.eaU8(nn); s.eaU16(2 * nn); // problems, maxWaitTime, temp/finalCounter
-  const nodeBuilding = new Uint16Array(NNODE), nodeLift = new Uint8Array(NNODE);
+  const nodeBuilding = new Uint16Array(NNODE), nodeLift = new Uint8Array(NNODE), nodeElevation = new Uint8Array(NNODE);
   const nodeX = new Float32Array(NNODE), nodeY = new Float32Array(NNODE), nodeZ = new Float32Array(NNODE);
   for (let i = 1; i < NNODE; i++) {
     if (!nodeFlags[i]) continue;
@@ -55,7 +57,8 @@ export function readNet(sd: SaveData): SaveNet {
     s.skip(2 * s.u8()); // segment ids
     s.skip(4); // buildIndex
     nodeBuilding[i] = s.u16();
-    s.skip(2 + 3 + 1 + 1); // nextBuildingNode, lane, laneOffset, elevation
+    s.skip(2 + 3 + 1); // nextBuildingNode, lane, laneOffset
+    nodeElevation[i] = s.u8();
     nodeLift[i] = s.u8();
     s.skip(1); // connectCount
     if (v >= 121007) s.skip(2); // eventRoute (Deserialize:807)
@@ -73,14 +76,14 @@ export function readNet(sd: SaveData): SaveNet {
   if (v >= 121030) s.eaU8(ns); // attractiveness (Deserialize:1060)
   const segStart = new Uint16Array(NSEG), segEnd = new Uint16Array(NSEG);
   const segStartDir = new Float32Array(3 * NSEG), segEndDir = new Float32Array(3 * NSEG);
-  const segTraffic = new Uint8Array(NSEG), segFirstLane = new Uint32Array(NSEG);
+  const segTraffic = new Uint8Array(NSEG), segFirstLane = new Uint32Array(NSEG), segPath = new Uint32Array(NSEG);
   const treeSegs: number[] = [];
   let nLeft = 0, nRight = 0;
   for (let i = 1; i < NSEG; i++) {
     if (!sf[i]) continue;
     s.skip(8); // buildIndex, modifiedIndex
     segFirstLane[i] = s.u24();
-    s.skip(3); // path
+    segPath[i] = s.u24();
     for (let k = 0; k < 3; k++) segStartDir[3 * i + k] = s.f32();
     for (let k = 0; k < 3; k++) segEndDir[3 * i + k] = s.f32();
     segStart[i] = s.u16(); segEnd[i] = s.u16();
@@ -112,8 +115,8 @@ export function readNet(sd: SaveData): SaveNet {
   s.eaI64(s.u24()); // adjustedSegments
   endSection(s, end, 'NetManager');
 
-  return { nodeCount: NNODE, nodeFlags, nodeFlags2, nodeX, nodeY, nodeZ, nodePrefab, nodeBuilding, nodeLift, segCount: NSEG, segFlags: sf, segFlags2, segTree, segStart, segEnd, segPrefab,
-    segStartDir, segEndDir, segTraffic, segFirstLane, laneNext, laneFlags, prefabNames };
+  return { nodeCount: NNODE, nodeFlags, nodeFlags2, nodeX, nodeY, nodeZ, nodePrefab, nodeBuilding, nodeLift, nodeElevation, segCount: NSEG, segFlags: sf, segFlags2, segTree, segStart, segEnd, segPrefab,
+    segStartDir, segEndDir, segTraffic, segFirstLane, segPath, laneNext, laneFlags, prefabNames };
 }
 
 // ---------------------------------------------------------------- export geometry

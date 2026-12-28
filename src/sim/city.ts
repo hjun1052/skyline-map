@@ -117,7 +117,7 @@ interface District0 {
   parkGrid: Uint8Array;
 }
 
-function readDistricts(sd: SaveData, all?: { pop: Map<number, number>; grid?: Uint8Array }): District0 {
+function readDistricts(sd: SaveData, all?: { pop: Map<number, number>; grid?: Uint8Array; parkGrid?: Uint8Array }): District0 {
   const sec = section(sd, 'DistrictManager');
   if (!sec) throw new SaveError('corrupt', 'DistrictManager section missing');
   const { s, end } = sec;
@@ -163,8 +163,8 @@ function readDistricts(sd: SaveData, all?: { pop: Map<number, number>; grid?: Ui
     if (i > 0) parks.push({ id: i, type: PARK_TYPES[h[18]] ?? 'none', level: h[19], weekResidents: h[15], weekTourists: h[17], totalVisitors: h[10],
       ticketPrice: h[13], ticketIncome: h[12], capacity: h[24], attractiveness: Math.trunc((h[29] + 50) / 100), attraction: h[29] });
   }
-  const grid = s.eaU8(GRID * 8), parkGrid = s.eaU8(GRID * 8).subarray(0, GRID); // district / park grids
-  if (all) all.grid = grid;
+  const grid = s.eaU8(GRID * 8), parkPlanes = s.eaU8(GRID * 8), parkGrid = parkPlanes.subarray(0, GRID); // district / park grids
+  if (all) { all.grid = grid; all.parkGrid = parkPlanes; }
   for (let i = 0; i < 19; i++) s.obj();
   s.u32(); s.u32(); s.u32();
   endSection(s, end, 'DistrictManager');
@@ -278,8 +278,8 @@ export function readCityStats(sd: SaveData, near?: { id: number; x: number; z: n
 
 /** Every district's population and the 512² district grid (4 id planes, then 4 alpha planes), for checking a
  *  .vellummap's own district data against the save (tools/vellum-sim-check.ts). */
-export function readDistrictData(sd: SaveData): { pop: Map<number, number>; grid: Uint8Array } {
-  const all: { pop: Map<number, number>; grid?: Uint8Array } = { pop: new Map() };
-  readDistricts(sd, all);
-  return { pop: all.pop, grid: all.grid! };
+export function readDistrictData(sd: SaveData): { pop: Map<number, number>; grid: Uint8Array; parkGrid: Uint8Array; parks: ParkStats[] } {
+  const all: { pop: Map<number, number>; grid?: Uint8Array; parkGrid?: Uint8Array } = { pop: new Map() };
+  const { parks } = readDistricts(sd, all);
+  return { pop: all.pop, grid: all.grid!, parkGrid: all.parkGrid!, parks };
 }

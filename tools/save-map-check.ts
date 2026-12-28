@@ -1,0 +1,74 @@
+// Checks for opening a save as a map: src/savemap.ts and src/asset-names.json.
+//
+// 1. Always (CI): the names table holds together, files that aren't saves are refused in words, and what is particular to
+//    such a map survives being packed for this browser or a link.
+// 2. With a real save and the .cslmap export of the same moment (tools/fixtures/local/match.crp and match.cslmap, git-ignored,
+//    or `npm run check:save-map -- <save.crp> <map.cslmap>`): the map from the save is the map from the export, also when the
+//    names table knows nothing from the Workshop; and the save loads over it as its city data.
+import { existsSync, readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
+import { parseCity, type CityData, type CSeg } from '../src/parse';
+import { isCrp, namesOf, readSaveMap, type AssetNames } from '../src/savemap';
+import { packMap, unpackMap } from '../src/skycity';
+import { loadSim } from '../src/sim/index';
+import { buildCity } from '../src/build';
+import { detectTolls } from '../src/tolls';
+import { FormatError } from '../src/vellummap';
+
+let failures = 0;
+const ok = (name: string, good: boolean, more: unknown = '') => { console.log(`${good ? '  ok ' : 'FAIL '} ${name}${more === '' ? '' : ` (${more})`}`); if (!good) failures++; };
+const table: AssetNames = JSON.parse(readFileSync('src/asset-names.json', 'utf8'));
+
+console.log('\n1. Always');
+{
+  const { roads, buildings, skip } = namesOf(table), all = Object.entries(roads);
+  ok('the table has the game\'s roads and buildings', all.length > 500 && Object.keys(buildings).length > 3000, `${all.length} roads, ${Object.keys(buildings).length} buildings`);
+  ok('every road has a class, a width and whole lanes', all.every(([, r]) => r.icls && r.width >= 0 && r.lanes.every((l) => l && l.type && l.dir && [l.pos, l.width, l.speed].every(Number.isFinite))));
+  ok('a highway is one-way with fast lanes', roads.Highway?.highway && roads.Highway.lanes.filter((l) => /Car/.test(l.vType)).every((l) => l.dir === 'Forward' && l.speed === 2));
+  ok('every building has a service and a class', Object.values(buildings).every((b) => b.srv && b.subsrv && b.icls));
+  ok('pipes are left out, and nothing is both', skip.has('Water Pipe') && [...skip].every((n) => !roads[n]));
+  ok('nothing somebody made only for themselves', [...all.map(([n]) => n), ...Object.keys(buildings)].every((n) => /^\d+\./.test(n) || !/_Data\b/.test(n)));
+  ok('a name from a stranger\'s file finds nothing it shouldn\'t', roads['constructor'] === undefined && buildings['__proto__'] === undefined);
+
+  const refused = (b: Uint8Array) => { try { readSaveMap(b, table); return 'opened'; } catch (e) { return e instanceof FormatError ? e.key : String(e); } };
+  ok('told by its first bytes', isCrp(Buffer.from('CRAP\x06\x00')) && !isCrp(Buffer.from('PK\x03\x04')) && !isCrp(new Uint8Array(2)));
+  // an empty package, as the game writes one: version, name, author, version, main asset, no assets, where they'd start
+  const str = (s: string) => Buffer.concat([Buffer.from([s.length]), Buffer.from(s)]), pack = Buffer.concat([Buffer.from('CRAP\x06\x00', 'latin1'), str('City'), str(''), Buffer.alloc(4), str(''), Buffer.alloc(12)]);
+  ok('a package without a save', refused(pack).startsWith('This .crp file isn\'t a saved game'));
+  ok('one that is cut off', refused(pack.subarray(0, 14)).startsWith('This save is damaged or incomplete'));
+
+  const sample = parseCity(gunzipSync(readFileSync('public/samples/seorang.cslmap.gz')).toString('utf8')), one = sample.segs[0].id;
+  const map: CityData = { ...sample, extras: { source: 'save', caps: { lanes: true, buildingParts: true }, producer: 'Cities: Skylines', districtStats: new Map(), stopInfo: new Map(), guessed: { roads: 3, buildings: 4 }, oneway: { dir: new Map([[one, -1]]), source: new Map([[one, 'exact']]), truth: new Map(), stats: { oneway: 1, groups: 1, conflicts: 0, bySource: { transit: 0, keepright: 0, prior: 0, exact: 1 } } } } };
+  const back = (await unpackMap(await packMap(map))).extras!;
+  ok('packed and read back', back.source === 'save' && back.guessed?.roads === 3 && back.guessed.buildings === 4 && back.oneway?.dir.get(one) === -1);
+}
+
+const [save = 'tools/fixtures/local/match.crp', exported = 'tools/fixtures/local/match.cslmap'] = process.argv.slice(2);
+if (existsSync(save) && existsSync(exported)) {
+  console.log('\n2. A real save beside its export');
+  const crp = new Uint8Array(readFileSync(save)), truth = parseCity(readFileSync(exported, 'utf8'));
+  const workshop = (n: string) => /^\d+\./.test(n);
+  const less: AssetNames = { ...table, roads: Object.fromEntries(Object.entries(table.roads).filter(([n]) => !workshop(n))), buildings: Object.fromEntries(Object.entries(table.buildings).map(([k, l]) => [k, l.filter((n) => !workshop(n))])) };
+  const map = readSaveMap(crp, table), cars = (c: CityData, s: CSeg) => (c.segTypes.get(s.name)?.lanes ?? []).filter((l) => /Car/.test(l.vType)).map((l) => l.dir).join();
+  for (const [what, c, floor] of [['the whole table', map, 1], ['nothing from the Workshop', readSaveMap(crp, less), 0.9]] as const) {
+    const segs = new Map(c.segs.map((s) => [s.id, s])), blds = new Map(c.buildings.map((b) => [b.id, b])), real = truth.segs.filter((s) => !s.path);
+    const share = (n: number, of: number) => n / of;
+    const same = (f: (s: CSeg, m: CSeg) => boolean) => share(real.filter((s) => { const m = segs.get(s.id); return m && f(s, m); }).length, real.length);
+    const road = [same((s, m) => s.icls === m.icls), same((s, m) => Math.abs(s.width - m.width) < 0.01), same((s, m) => cars(truth, s) === cars(c, m)), same((s, m) => s.sn === m.sn && s.en === m.en && s.pts.length === m.pts.length && s.customName === m.customName)];
+    const bld = share(truth.buildings.filter((b) => blds.get(b.id)?.srv === b.srv).length, truth.buildings.length), pct = (v: number) => `${(100 * v).toFixed(2)}%`;
+    ok(`${what}: roads' class, width, car lanes and shape`, road.every((v) => v >= floor * 0.999), road.map(pct).join(', '));
+    ok(`${what}: what buildings are`, bld >= floor * 0.99, pct(bld));
+  }
+  const lines = new Map(map.transports.map((l) => [l.id, l]));
+  ok('the same lines with the same stops', truth.transports.length === map.transports.length && truth.transports.every((l) => lines.get(l.id)?.stops.join() === l.stops.join()), truth.transports.length);
+  const off = truth.height.reduce((n, h, i) => n + +(Math.abs(h - map.height[i]) > 0.5), 0), wet = truth.water.reduce((n, h, i) => n + +((h > 0.5) !== (map.water[i] > 0.5)), 0);
+  ok('the same ground and water', off < truth.height.length * 0.002 && wet < truth.height.length * 0.002, `${off} and ${wet} of ${truth.height.length} cells differ`);
+  const kept = await unpackMap(await packMap(map)), r = await loadSim(crp.slice().buffer as ArrayBuffer, kept, () => {});
+  ok('its own save loads over it', r.ok && r.v.verdict === 'match', r.ok ? `${r.v.segments.verified} roads, ${r.v.buildings.verified} buildings` : r.code);
+  ok('its one-way roads are the save\'s', r.ok && !!r.rules && [...r.rules.oneway].every(([id, way]) => map.extras!.oneway!.dir.get(id) === way), r.ok ? r.rules?.oneway.size : '');
+  const built = buildCity(kept, () => {}, kept.extras!.oneway, detectTolls(kept));
+  ok('and it is drawn', built.meta.source?.format === 'save' && built.sources.roads.features.length > 1000 && built.sources.districts.features.length > 0, `${built.sources.roads.features.length} roads, ${built.meta.stats.buildings} buildings`);
+} else console.log('\n2. Skipped: no real save here');
+
+console.log(failures ? `\n${failures} failed` : '\nAll good');
+process.exit(failures ? 1 : 0);

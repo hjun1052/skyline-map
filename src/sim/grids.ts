@@ -41,6 +41,8 @@ export interface SaveGrids {
    * as the game hands them to its terrain shader (NaturalResourceManager.UpdateTexture, shader global _NaturalResources).
    */
   soil: Uint8Array;
+  /** how wooded each cell is, 0..255 (ResourceCell.m_tree, what CSLMapView exports as forest) */
+  forest: Uint8Array;
 }
 
 export function readGrids(sd: SaveData): SaveGrids {
@@ -59,10 +61,11 @@ export function readGrids(sd: SaveData): SaveGrids {
   const s = nat.s, M = NAT_RES * NAT_RES;
   const buf = new Uint8Array(M), ore = s.eaU8(M), oil = s.eaU8(M), sand = s.eaU8(M);
   s.eaU8(M, buf); // forest
-  let forest = 0;
-  for (let i = 0; i < M; i++) if (buf[i]) forest++;
-  s.eaU8(forest); // tree (forest cells only)
-  const rich = s.eaU8(M - forest), a = new Int16Array(M), b = new Int16Array(M); // fertility (the other cells)
+  let wooded = 0;
+  for (let i = 0; i < M; i++) if (buf[i]) wooded++;
+  const trees = s.eaU8(wooded), forest = new Uint8Array(M); // tree (forest cells only)
+  for (let i = 0, k = 0; i < M; i++) if (buf[i]) forest[i] = trees[k++];
+  const rich = s.eaU8(M - wooded), a = new Int16Array(M), b = new Int16Array(M); // fertility (the other cells)
   for (let i = 0, k = 0; i < M; i++) { a[i] = ore[i] - oil[i]; b[i] = sand[i] - (buf[i] ? 0 : rich[k++]); }
   s.eaU8(M, buf); s.eaU8(M, buf); // water, shore
   const groundPollution = s.eaU8(M);
@@ -79,5 +82,5 @@ export function readGrids(sd: SaveData): SaveGrids {
     }
     soil.set([128 + u / 124, 128 + v / 124, w / 62], 4 * (z * NAT_RES + x));
   }
-  return { landValue, noise, crime, groundPollution, soil };
+  return { landValue, noise, crime, groundPollution, soil, forest };
 }

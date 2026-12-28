@@ -30,7 +30,7 @@ export interface StreetDeps {
   /** how to make a map file; the desktop app found the game, and whether it has no exported maps */
   onGuide: () => void; onMapless: (none: boolean) => void;
   /** the saves in the folder: each map can have its own by itself */
-  onSaves: (saves: File[]) => void;
+  onSaves: (saves: File[], quiet?: boolean) => void;
 }
 
 export function createStreet(map: GlMap, button: HTMLElement, deps: StreetDeps) {
@@ -97,7 +97,7 @@ export function createStreet(map: GlMap, button: HTMLElement, deps: StreetDeps) 
     const found = pickFrom(field.files ?? []), maps = apart(found, 'maps/'), saves = apart(found, 'saves/');
     handed ||= [...found.keys()].some((k) => k.startsWith('game/'));
     field.value = ''; field.dataset.taken = String(+(field.dataset.taken ?? 0) + 1); // the app waits for this before the next one
-    if (saves.length) deps.onSaves(saves);
+    if (saves.length) deps.onSaves(saves, true);
     const now = new Map<string, File[]>();
     for (const f of maps) { const of = `${field.dataset.from}/${f.webkitRelativePath.split('/').at(-2)}`; now.set(of, [...now.get(of) ?? [], f]); }
     for (const [of, files] of now) exports.set(of, files);
@@ -138,14 +138,14 @@ export function createStreet(map: GlMap, button: HTMLElement, deps: StreetDeps) 
           if (saves.length) deps.onSaves(saves);
           if (saves.length && !maps.length && ![...found.keys()].some((k) => /^(game|workshop)\//.test(k))) { // the folder beside Steam's, with the saves and one's own assets
             if (found.size) void read(found).then((i) => { if (i) void keep(); }, (e) => console.error(e));
-            if (start) tell(t('Your saves are here. Now drop the Steam folder, or open a map.')); else d.close();
+            d.close();
             return;
           }
           if (start && (maps.length || found.size)) {
             // with a part missing, street view and satellite ask for the folder themselves
             const all = ['game/', 'workshop/'].every((p) => [...found.keys()].some((k) => k.startsWith(p)));
             if (all) void read(found).then(() => { if (deps.city()) deps.onModels(); void keep(); }, (e) => console.error(e));
-            if (maps.length) { d.close(); deps.onMaps(maps); } else { tell(t('There are no exported maps in this folder. Export your city with the CSLMapView mod first, or choose a .cslmap file.')); guide.hidden = false; }
+            if (maps.length) { d.close(); deps.onMaps(maps); } else if (saves.length) d.close(); else { tell(t('There are no exported maps in this folder. Drop the game\'s Saves folder to open your cities from their saves, or export a map with the CSLMapView mod.')); guide.hidden = false; }
             return;
           }
           const info = await read(found);

@@ -49,7 +49,7 @@ export function createTimelapse(map: MLMap, deps: { worker: Worker; city: () => 
       el.innerHTML = `${head}
         <p class="tl-lede">${esc(t('Watch {city} grow. Pick older exports of this city: the more saves, the smoother the time-lapse.', { city }))}</p>
         ${st.loading ? `<p class="tl-msg">${esc(st.msg)}</p>` : `<div class="tl-actions"><button class="pill primary" data-a="pick">${t('Choose older exports')}</button></div>
-        ${st.msg ? `<p class="tl-msg">${esc(st.msg)}</p>` : ''}<p class="tl-note">${deps.city()?.meta.source ? t('Vellum Bridge keeps every export as its own file in the city\'s folder.') : t('Tip: turn on timestamps in the CSLMapView settings so every export is kept.')}</p>`}`;
+        ${st.msg ? `<p class="tl-msg">${esc(st.msg)}</p>` : ''}<p class="tl-note">${deps.city()?.meta.source && deps.city()!.meta.source!.format !== 'save' ? t('Vellum Bridge keeps every export as its own file in the city\'s folder.') : t('Tip: turn on timestamps in the CSLMapView settings so every export is kept.')}</p>`}`;
       return;
     }
     const T = st.times[st.i], s = stats(T), n = st.times.length;

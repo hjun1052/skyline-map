@@ -30,7 +30,7 @@ import { mountFindFile } from './findfile';
 import { detectOS } from './findfile-os';
 import { keptSize } from './street/keep';
 import { forgetKept } from './street/models';
-import { saveOf } from './street/folder';
+import { cityOf as saveCity, saveOf } from './street/folder';
 import { exportTime } from './history';
 import { listRecent, rememberMap, rememberPicture, rememberSave, forget, listFolder, keepFolder, forgetFolder, pictureFolder, recentId, type Recent, type FromFolder, type MapFormat } from './recent';
 import { loadContext, saveContext, sanitizeContext, type CityContext } from './context';
@@ -150,7 +150,7 @@ function creditExporter(exporter: 'CSLMapView' | 'Vellum Bridge' | 'CSLModernMap
   about.textContent = t(about.dataset.i18n);
 }
 creditExporter('CSLMapView');
-const credit = (city: BuiltCity) => creditExporter(city.meta.source?.format === 'cs2' ? null : city.meta.source?.format === 'cmm' ? 'CSLModernMap' : city.meta.source ? 'Vellum Bridge' : 'CSLMapView', shared?.city.by);
+const credit = (city: BuiltCity) => creditExporter(city.meta.source?.format === 'cs2' || city.meta.source?.format === 'save' ? null : city.meta.source?.format === 'cmm' ? 'CSLModernMap' : city.meta.source ? 'Vellum Bridge' : 'CSLMapView', shared?.city.by);
 map.touchZoomRotate.enableRotation();
 document.documentElement.dataset.theme = state.mode === 'night' ? 'dark' : 'light';
 
@@ -200,7 +200,7 @@ worker.onmessage = (e) => {
     const more = !!(after || waiting);
     if (!after) document.body.classList.remove('g-opening');
     if (atGallery() && !more) return; // its reader went back to the gallery meanwhile
-    toast(t('Could not open map: {err}', { err: m.key ? t(m.key, m.params) : m.message }), m.params?.cs2 && { label: t('Tell us'), href: cs2Issue(m.params.cs2) });
+    toast(t('Could not open map: {err}', { err: m.key ? t(m.key, m.params) : m.message }), m.params?.cs2 ? { label: t('Tell us'), href: cs2Issue(m.params.cs2) } : m.params?.save && { label: t('Tell us'), href: saveIssue(m.params.save) });
     if (more) goOn(); else if (lost || shared) stay(); else if (!state.city) startPage();
   }
   else if (m.type === 'city') { parsing = false; if (pending && m.kept) pending.blob = new Blob([m.kept]); showCity(m.city as BuiltCity); goOn(); }
@@ -208,11 +208,17 @@ worker.onmessage = (e) => {
   else if (m.type === 'schematic') schem.onMessage(m);
   else if (m.type === 'reach') reach.onResult(m);
   else if (m.type === 'closure' || m.type === 'closureReach') closure.onMessage(m);
-  else if (m.type === 'sim' || m.type === 'simProgress' || m.type === 'skysave' || m.type === 'commute' || m.type === 'riders' || m.type === 'follow' || m.type === 'flow' || m.type === 'brief') sim.onMessage(m);
+  else if (m.type === 'sim' || m.type === 'simProgress' || m.type === 'skysave' || m.type === 'commute' || m.type === 'riders' || m.type === 'follow' || m.type === 'flow' || m.type === 'brief') { if (m.result?.ways?.length) turnArrows(m.result.ways); sim.onMessage(m); }
   else if (m.type === 'share') { packed.get(m.id)?.(m.buffer); packed.delete(m.id); }
   else if (m.type === 'scenery') street.onMessage(m);
   else if (m.type === 'contours') { (map.getSource('contours') as GeoJSONSource).setData(m.fc); state.contoursLoaded = true; }
 };
+/** the one-way arrows the save has the other way round, or for certain */
+function turnArrows(ways: [number, 1 | -1][]) {
+  const roads = state.city!.sources.roads, by = new Map(ways);
+  for (const f of roads.features) { const way = by.get(f.properties.id as number); if (way) { f.properties.ow = way; f.properties.owSure = 1; } }
+  styleReady.then(() => (map.getSource('roads') as GeoJSONSource).setData(roads as any));
+}
 function requestContours() { state.contoursLoaded = true; worker.postMessage({ type: 'contours', interval: 10, major: 50 }); }
 
 /** what is opened: a file's bytes, with what goes with them: `kept` in this browser, or a `link`'s city; `local`: its name on the development server */
@@ -265,7 +271,9 @@ async function vellumNotice(f: File): Promise<boolean> {
     dlg.showModal();
   });
 }
-async function openFile(f: File, update?: string) { if (!(await vellumNotice(f))) return; await openKept({ blob: f, file: f.name, update }); }
+async function openFile(f: File, update?: string) { if (!(await vellumNotice(f))) return; await openKept({ blob: f, file: f.name, update, ...(SAVE.test(f.name) && { save: { file: f.name, blob: f } }) }); }
+/** a save opened as a map is that map's city data too */
+const SAVE = /\.crp$/i;
 const openRecent = (r: Recent, update?: string) => openKept({ blob: r.map, file: r.file, save: r.save, update });
 /** something else is opened now: whatever was on its way isn't any more */
 const another = () => { fetching?.abort(); target = null; document.body.classList.remove('g-opening'); after = null; waiting = null; return ++choice; };
@@ -409,10 +417,12 @@ function cityTexts(city: BuiltCity) {
 // ------------------------------------------------------------------ welcome screen
 /** the exports on this computer, newest first, by city: cards among one's own cities. Those in the folder that is open, and the ones kept from it */
 interface Export { file: string; mtime: number; open: (update?: string) => void; get?: () => Promise<ArrayBuffer> }
-interface Found { name: string; maps: Export[]; kept: boolean; picture?: Blob }
+interface Found { name: string; maps: Export[]; kept: boolean; picture?: Blob; /** a save made after the newest export */ newer?: Export }
+/** the saves in the folder, by city */
+let savedCities = new Map<string, Export[]>();
 let folder: Export[] = [], found: Found[] = [], shown: Export[] = [], arrived = false, byApp = false, mapless = false;
-const cityOf = (file: string) => file.normalize('NFC').replace(/\.(cslmap(\.gz)?|vellummap|cmm(\.gz)?|cok)$/i, '').replace(/-\d{8}-\d{6}$/, '');
-const formatOf = (file: string): MapFormat => (/\.vellummap$/i.test(file) ? 'vellummap' : /\.cmm(\.gz)?$/i.test(file) ? 'cmm' : /\.cok$/i.test(file) ? 'cs2' : 'cslmap');
+const cityOf = (file: string) => file.normalize('NFC').replace(/\.(cslmap(\.gz)?|vellummap|cmm(\.gz)?|cok|crp)$/i, '').replace(/-\d{8}-\d{6}$/, '');
+const formatOf = (file: string): MapFormat => (/\.vellummap$/i.test(file) ? 'vellummap' : /\.cmm(\.gz)?$/i.test(file) ? 'cmm' : /\.cok$/i.test(file) ? 'cs2' : SAVE.test(file) ? 'save' : 'cslmap');
 function findCities(kept: FromFolder[]): Found[] {
   const cities = new Map<string, Found>(), add = (name: string, m: Export) => { const c = cities.get(name) ?? { name, maps: [], kept: false }; cities.set(name, c); c.maps.push(m); return c; };
   for (const m of folder) add(cityOf(m.file), m);
@@ -422,6 +432,8 @@ function findCities(kept: FromFolder[]): Found[] {
     at.kept = true; at.picture = k.picture;
   }
   for (const c of cities.values()) c.maps.sort((a, b) => b.mtime - a.mtime);
+  // a city that was never exported opens from its save. (The mods export while the game saves: those of one moment are at most minutes apart)
+  for (const [name, maps] of savedCities) { const c = cities.get(name); if (!c) cities.set(name, { name, maps, kept: false }); else if (maps[0].mtime > c.maps[0].mtime + 6e5) c.newer = maps[0]; }
   return [...cities.values()].sort((a, b) => b.maps[0].mtime - a.maps[0].mtime);
 }
 /** every export of one city, to open an older one */
@@ -445,11 +457,23 @@ async function findSave(kept?: ReturnType<typeof rememberMap>) {
   // another map, or a save chosen by hand while this one was looked for, comes first
   if (f && city === state.city && !sim.busy() && sim.saveDate() === null) void sim.load(f);
 }
+/** the saves of the folder: the city data of the open map, and cities to open */
+async function showSaves(l: File[], quiet: boolean) {
+  saves = l; if (state.city) finding = findSave();
+  const by = new Map<string, Export[]>();
+  await Promise.all(l.map(async (f) => {
+    const name = (await saveCity(f).catch(() => undefined))?.normalize('NFC'); // an asset, or cut off
+    if (name) by.set(name, [...by.get(name) ?? [], { file: f.name, mtime: f.lastModified, open: (update) => void openFile(f, update) }]);
+  }));
+  if (l !== saves) return; // another folder was dropped meanwhile
+  for (const maps of by.values()) maps.sort((a, b) => b.mtime - a.mtime);
+  savedCities = by; arrived ||= !quiet && !$('welcome').hidden; void renderMine();
+}
 /** the maps of the folder that was dropped or chosen on the start screen. The newest of each city is kept in this browser */
 async function showSteamMaps(maps: File[], quiet = false) {
   folder = maps.map((f) => ({ file: f.name, mtime: f.lastModified, open: (update?: string) => void openFile(f, update), get: () => f.arrayBuffer() }));
   byApp = quiet; arrived = !quiet; await renderMine();
-  const newest = findCities([]).map((c) => ({ name: c.name, map: maps.find((f) => f.name === c.maps[0].file)! }));
+  const newest = findCities([]).flatMap((c) => { const map = maps.find((f) => f.name === c.maps[0].file); return map ? [{ name: c.name, map }] : []; });
   if (await keepFolder(newest) && !$('welcome').hidden) void renderMine(); // now they can be removed, too
 }
 let autoOpened = false;
@@ -491,7 +515,7 @@ function drawMine(list: Recent[], models: number) {
   pictures = [];
   const X = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
   /** the format when it is not a .cslmap: a .cslmap of the same city is a separate entry */
-  const label = (r: Recent) => (r.format === 'cslmap' ? r.name : `${r.name} (.${r.format})`);
+  const label = (r: Recent) => (r.format === 'cslmap' ? r.name : `${r.name} (${extOf(r.format)})`), extOf = (f: MapFormat) => (f === 'save' ? '.crp' : `.${f}`), fromSave = t('Opens from the save (experimental)');
   const local = (b: Blob) => { const url = URL.createObjectURL(b); pictures.push(url); return url; };
   /** `take`: what its picture can be taken of (takePictures) */
   const tile = (name: string, open: string, end: string, src: string | null, about: string[], more: string, take = '') => `<li data-name="${esc(name.normalize('NFC').toLowerCase())}">${open}<span class="shared-shot"${src || !take ? '' : ` ${take}`}>${src ? `<img src="${esc(src)}" alt="" decoding="async">` : letter(name)}</span><b>${esc(name)}</b>${end}<div><p>${about.filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join('')}</p>${more}</div></li>`;
@@ -505,13 +529,13 @@ function drawMine(list: Recent[], models: number) {
   const inFolder = found.map((f, i) => {
     const r = list.find((r) => r.name.normalize('NFC') === f.name && r.format === formatOf(f.maps[0].file)), at = r ? exportTime(r.generated) : 0, newer = at > f.maps[0].mtime + 6e4, c = sharedOf(r?.name ?? f.name), n = f.maps.length, last = newer ? at : f.maps[0].mtime, from = newer ? `data-recent="${esc(r!.id)}"` : `data-found="${i}"`, pic = newer ? r!.picture ?? f.picture : f.picture ?? r?.picture;
     return { r, c, when: Math.max(f.maps[0].mtime, r?.opened ?? 0, c?.updated ?? 0), html: tile(f.name, `<button type="button" class="tile" ${from}>`, '</button>', pic ? local(pic) : c ? theirs(c) : null,
-      [t('Latest {date}', { date: fmtDate(last) }), c ? sharedAs(c, last) : ''],
-      (c ? updateBtn(c, last, from) : '') + (n > 1 ? `<button type="button" class="recent-models" data-history="${i}" aria-label="${esc(`${t('History')}: ${f.name}`)}">${esc(tn(n, '{n} save', '{n} saves'))}</button>` : '') + (c ? manageBtn(c) : '') + ((r || f.kept) && !(byApp && f.maps.some((m) => m.get)) ? forgetBtn(f.name, r, f) : ''), f.kept ? `data-shoot-folder="${esc(f.name)}"` : r ? `data-shoot="${esc(r.id)}"` : '') };
+      [t('Latest {date}', { date: fmtDate(last) }), formatOf(f.maps[0].file) === 'save' ? fromSave : '', c ? sharedAs(c, last) : ''],
+      (c ? updateBtn(c, last, from) : '') + (f.newer ? `<button type="button" class="recent-models" data-newer="${i}" title="${esc(fmtDate(f.newer.mtime))}" aria-label="${esc(`${t('Open the newer save')}: ${f.name}`)}">${esc(t('Open the newer save'))}</button>` : '') + (n > 1 ? `<button type="button" class="recent-models" data-history="${i}" aria-label="${esc(`${t('History')}: ${f.name}`)}">${esc(tn(n, '{n} save', '{n} saves'))}</button>` : '') + (c ? manageBtn(c) : '') + ((r || f.kept) && !(byApp && f.maps.some((m) => m.get)) ? forgetBtn(f.name, r, f) : ''), f.kept ? `data-shoot-folder="${esc(f.name)}"` : r ? `data-shoot="${esc(r.id)}"` : '') };
   });
   const kept = list.filter((r) => !inFolder.some((f) => f.r === r)).map((r) => {
     const c = sharedOf(r.name), at = exportTime(r.generated);
     return { c, when: Math.max(r.opened, c?.updated ?? 0), html: tile(r.name, `<button type="button" class="tile" data-recent="${esc(r.id)}">`, '</button>', r.picture ? local(r.picture) : c ? theirs(c) : null,
-      [t('Opened {date}', { date: fmtDate(r.opened) }), r.save ? t('with save') : '', r.format === 'cslmap' ? '' : `.${r.format}`, c ? sharedAs(c, at) : t('Only in this browser')],
+      [t('Opened {date}', { date: fmtDate(r.opened) }), r.format === 'save' ? fromSave : r.save ? t('with save') : '', r.format === 'cslmap' || r.format === 'save' ? '' : `.${r.format}`, c ? sharedAs(c, at) : t('Only in this browser')],
       (c ? updateBtn(c, at, `data-recent="${esc(r.id)}"`) + manageBtn(c) : '') + forgetBtn(label(r), r), `data-shoot="${esc(r.id)}"`) };
   });
   const others = sharedByMe.filter((c) => ![...inFolder, ...kept].some((k) => k.c === c)).map((c) => ({ when: c.updated, html: tile(c.name, `<a class="tile" href="/c/${esc(c.id)}">`, '</a>', theirs(c), [t('Shared by you')], manageBtn(c)) }));
@@ -556,10 +580,11 @@ async function takePictures() {
 function stopPictures() { shooting?.abort(); shooting = null; }
 $('mine').onclick = async (e) => {
   const el = e.target as HTMLElement, of = (what: string) => el.closest<HTMLElement>(`[data-${what}]`)?.dataset[what];
-  const gone = of('forget'), open = of('recent'), own = of('manage'), here = of('found'), older = of('history'), update = of('update');
+  const gone = of('forget'), open = of('recent'), own = of('manage'), here = of('found'), older = of('history'), update = of('update'), newer = of('newer');
   if (gone !== undefined) { const from = of('from'); if (gone) await forget(gone); if (from !== undefined) await forgetFolder(from); if (!(await listRecent()).length && !(await listFolder()).length) await forgetModels(); void renderMine(); }
   else if (el.closest('[data-models]')) { await forgetModels(); void renderMine(); }
   else if (here !== undefined) found[+here].maps[0].open(update);
+  else if (newer !== undefined) found[+newer].newer!.open();
   else if (older !== undefined) showHistory(found[+older]);
   else if (own) manage(sharedByMe.find((c) => c.id === own)!);
   else if (open !== undefined) { const r = (await listRecent()).find((x) => x.id === open); if (r) void openRecent(r, update); }
@@ -668,12 +693,19 @@ window.addEventListener('drop', (e) => {
   if (street.dropped(e.dataTransfer)) return;
   const f = e.dataTransfer?.files?.[0];
   // a save (or .skysave) dropped on an open map loads over it; anything else opens as a map
-  if (f && state.city && /\.(crp|skysave)$/i.test(f.name)) { sim.open(); void sim.load(f); }
+  if (f && state.city && $('welcome').hidden && /\.(crp|skysave)$/i.test(f.name)) { sim.open(); void sim.load(f); }
   else if (f) openFile(f);
 });
 
 // ------------------------------------------------------------------ drawer
 const fmtGenerated = (raw: string) => { const d = new Date(raw); return isNaN(+d) ? raw : d.toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' }); };
+/** a map from a save: how much of it is of types that aren't known here */
+function guessNote(city: BuiltCity) {
+  const g = city.meta.source?.guessed;
+  if (!g) return '';
+  const n = [g.roads && tn(g.roads, '{n} road segment', '{n} road segments'), g.buildings && tn(g.buildings, '{n} building', '{n} buildings')].filter(Boolean).join(', ');
+  return `${n ? `<br>${esc(t('Estimated, because their type is not in our list yet: {list}.', { list: n }))}` : ''} <a class="link-btn" href="${esc(saveIssue())}" target="_blank" rel="noopener">${esc(t('Something wrong? Tell us'))}</a>`;
+}
 function renderDrawer(city: BuiltCity) {
   const s = city.meta.stats;
   const n = (v: number | undefined) => (v ?? 0).toLocaleString(locale());
@@ -681,7 +713,7 @@ function renderDrawer(city: BuiltCity) {
     <div class="city-title">${esc(city.meta.name)}</div>
     ${shared ? `<div class="city-meta">${esc(t('Shared by {name}', { name: shared.city.by }))} <button type="button" class="recent-models" data-report>${esc(cities?.own() === shared.city.id ? t('Manage') : t('Report this city'))}</button></div>` : ''}
     <div class="city-meta">${t('Saved {date}', { date: esc(fmtGenerated(city.meta.generated)) })}${state.currentFile ? ' · ' + esc(state.currentFile) : ''}</div>
-    ${city.meta.source ? `<div class="city-source">${esc(city.meta.source.format === 'cs2' ? t('Opened from a Cities: Skylines II save') : city.meta.source.format === 'cmm' ? t('Opened from {producer} (.cmm)', { producer: city.meta.source.producer }) : t('Opened from {producer} (.vellummap)', { producer: city.meta.source.producer || 'Vellum' }))}${city.meta.source.format !== 'vellummap' ? ` <span class="exp-tag">${esc(t('Experimental'))}</span>` : ''}${city.meta.source.lanes ? '' : ` <button class="link-btn" data-why-no-route>${esc(!city.meta.source.approxRoutes ? t('Directions are off for this map') : sim.savedLanes() !== null ? t('Directions use lanes from your save') : t('Directions on this map are approximate'))}</button>`}</div>` : ''}
+    ${city.meta.source ? `<div class="city-source">${esc(city.meta.source.format === 'cs2' ? t('Opened from a Cities: Skylines II save') : city.meta.source.format === 'save' ? t('Opened from a save') : city.meta.source.format === 'cmm' ? t('Opened from {producer} (.cmm)', { producer: city.meta.source.producer }) : t('Opened from {producer} (.vellummap)', { producer: city.meta.source.producer || 'Vellum' }))}${city.meta.source.format !== 'vellummap' ? ` <span class="exp-tag">${esc(t('Experimental'))}</span>` : ''}${city.meta.source.lanes ? '' : ` <button class="link-btn" data-why-no-route>${esc(!city.meta.source.approxRoutes ? t('Directions are off for this map') : sim.savedLanes() !== null ? t('Directions use lanes from your save') : t('Directions on this map are approximate'))}</button>`}${guessNote(city)}</div>` : ''}
     <div class="stats">
       <div class="stat"><b>${n(s.buildings)}</b><span>${t('Buildings')}</span></div>
       <div class="stat"><b>${n(s.roads)}</b><span>${t('Road segments')}</span></div>
@@ -1234,7 +1266,7 @@ function showDistrict(name: string) {
   const about = (v: number | null) => (v ? (exact ? String(v) : '≈ ' + v) : null);
   const num = (v: unknown) => (typeof v === 'number' ? v.toLocaleString(locale()) : null);
   panel(head(name, exact ? t('District, from the game\'s district map') : t('District, estimated area')) + `<div class="p-rows">${row('Area', area ? (exact ? '' : '≈ ') + fmtAreaLarge(area) : null)}${row('Population', num(dp.pop))}${row('Homes', num(dp.homes))}${row('Jobs', num(dp.jobs))}${row('Specializations', dp.spec ? String(dp.spec) : null)}${row('Buildings', about(blds.length))}${row('Residential', about(by('residential')))}${row('Commercial / office', about(by('commercial') + by('office')))}${row('Industrial', about(by('industrial')))}${row('Stations', stations.join(', ') || null)}</div>
-    <p class="p-note">${exact ? (c.meta.source?.format === 'cs2' ? t('Boundaries come from the save itself.') : c.meta.source?.format === 'cmm' ? t('Boundaries come from the game itself (CSLModernMap export).') : t('Boundaries and figures come from the game itself (Vellum Bridge export).')) : t('The export has no district boundaries. This area is estimated from the district label and the transit stops that record it, so its edges and counts are approximate.')}</p>`, '#7d5fc4');
+    <p class="p-note">${exact ? (c.meta.source?.format === 'cs2' || c.meta.source?.format === 'save' ? t('Boundaries come from the save itself.') : c.meta.source?.format === 'cmm' ? t('Boundaries come from the game itself (CSLModernMap export).') : t('Boundaries and figures come from the game itself (Vellum Bridge export).')) : t('The export has no district boundaries. This area is estimated from the district label and the transit stops that record it, so its edges and counts are approximate.')}</p>`, '#7d5fc4');
 }
 function ringAreaLL(r: [number, number][]) { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const p = fromLngLat(r[i][0], r[i][1]), q = fromLngLat(r[j][0], r[j][1]); a += (q[0] - p[0]) * (q[1] + p[1]); } return a / 2; }
 function inPoly(pt: [number, number], rings: [number, number][][]) {
@@ -1410,6 +1442,7 @@ const closure = createClosure(map, {
 $('closureMenu').onclick = needRouting(() => closure.open());
 
 const sim = createSim(map, {
+  openMap: (f) => void openFile(f),
   worker, toast, city: () => state.city,
   onRules: () => dir.rulesChanged(),
   // a save was loaded, replaced or cleared: panels, the cycling chip and layer follow it
@@ -1440,7 +1473,7 @@ $('issuesLink').addEventListener('click', (e) => { (e.currentTarget as HTMLAncho
 const street = createStreet(map, $('streetBtn'), {
   secondGame,
   worker, toast, city: () => state.city?.meta.name ?? null, saved: saveIn, saveDate: () => sim.saveDate(), openSave: () => sim.pick(), onModels: () => { satellite.reset(); leaveSatellite(); },
-  onSaves: (l) => { saves = l; if (state.city) finding = findSave(); },
+  onSaves: (l, quiet = false) => { if (atGallery() && !quiet && !state.city) goHome(); void showSaves(l, quiet); },
   atStart: () => !$('welcome').hidden, onMaps: (maps, quiet) => { if (atGallery() && !quiet) goHome(); void showSteamMaps(maps, quiet); },
   onGuide: () => guide.showModal(), onMapless: (none) => { if (none !== mapless) { mapless = none; void renderMine(); } },
   onOpen: () => { sim.close(); closeDrawer(); closePanel(); hideCtx(); if (dir.isOpen()) dir.close(); if (reach.isActive()) reach.close(); if (measure.isActive()) measure.close(); if (timelapse.isActive()) timelapse.close(); discoveries.close(); closure.close(); },
@@ -1807,6 +1840,7 @@ function toast(msg: string, link?: { label: string; href: string }) {
   clearTimeout(toastT); toastT = window.setTimeout(hide, link ? 30000 : 4500);
 }
 /** the form for Cities: Skylines II saves on GitHub, filled in with what the reader said; the save itself stays here */
+const saveIssue = (error = '') => `https://github.com/hjun1052/skyline-map/issues/new?template=save_map.yml${error ? `&error=${encodeURIComponent(error)}` : ''}`;
 const cs2Issue = (error = '') => `https://github.com/hjun1052/skyline-map/issues/new?template=cs2_save.yml${error ? `&error=${encodeURIComponent(error)}` : ''}`;
 
 map.on('error', (e) => { if (!String(e.error?.message ?? '').includes('csldem')) console.warn('[map]', e.error?.message ?? e); });

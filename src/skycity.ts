@@ -207,7 +207,7 @@ function packExtras(x: CityExtras) {
     districts: [...x.districtStats].map(([id, s]) => ({ id, ...s })), stops: [...x.stopInfo].map(([id, s]) => ({ id, ...s })),
     ...(o && { oneway: { id: deltas(ids!), dir: planes(ids!.map((i) => o.dir.get(i)!)), source: planes(ids!.map((i) => SOURCES.indexOf(o.source.get(i)!))), truth: planes(ids!.map((i) => o.truth.get(i) ?? 0)) } }),
     ...(speeds && { speed: { id: deltas(speeds.map(([i]) => i)), v: planes(speeds.flatMap(([, v]) => v.map((k) => (k === null ? -1 : Math.round(k * FINE))))) } }),
-    ...(x.inferredLegs && { inferred: deltas([...x.inferredLegs]) }), ...(x.factsOnly && { facts: deltas([...x.factsOnly]) }),
+    ...(x.inferredLegs && { inferred: deltas([...x.inferredLegs]) }), ...(x.factsOnly && { facts: deltas([...x.factsOnly]) }), ...(x.guessed && { guessed: x.guessed }),
   };
 }
 const GRID = 900 * 900 * 8;
@@ -217,10 +217,11 @@ function readExtras(x: any): CityExtras {
   const maybe = <T>(v: unknown, f: (v: any) => T) => (v === undefined || v === null ? undefined : f(v));
   const rows = (a: unknown): any[] => { if (!Array.isArray(a) || !a.every((r) => r && typeof r === 'object')) throw new Error('bad list'); return a; };
   const dir = (v: number) => (v < 0 ? -1 : 1);
-  if ((x.source !== 'vellummap' && x.source !== 'cmm' && x.source !== 'cs2') || (x.grid !== undefined && !(x.grid instanceof Uint8Array && x.grid.length === GRID))) throw new Error('bad extras');
+  if ((x.source !== 'vellummap' && x.source !== 'cmm' && x.source !== 'cs2' && x.source !== 'save') || (x.grid !== undefined && !(x.grid instanceof Uint8Array && x.grid.length === GRID))) throw new Error('bad extras');
   const g = x.grid as Uint8Array | undefined, n = GRID / 8;
   return {
     source: x.source, caps: { lanes: x.lanes === true, buildingParts: x.parts === true }, producer: text(x.producer),
+    ...(x.guessed && { guessed: { roads: num(x.guessed.roads), buildings: num(x.guessed.buildings) } }),
     ...(g && { districtGrid: Uint8Array.from(g, (_, i) => g[(i & 7) * n + (i >> 3)]) }),
     districtStats: new Map(rows(x.districts).map((d) => [num(d.id), { population: maybe(d.population, num), homes: maybe(d.homes, num), jobs: maybe(d.jobs, (j) => ({ commercial: num(j.commercial), industrial: num(j.industrial), office: num(j.office) })), specializations: maybe(d.specializations, (a) => { if (!Array.isArray(a)) throw new Error('bad list'); return a.map(text); }) }])),
     stopInfo: new Map(rows(x.stops).map((s) => [num(s.id), { name: maybe(s.name, text), stationId: maybe(s.stationId, num) }])),
