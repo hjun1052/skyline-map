@@ -43,6 +43,7 @@ const linesOf = (r: Router) => (r as unknown as { lines: Line[] }).lines;
   ok(lap('ABCDB') === 'DDDAA' && lap('AB') === 'BA', 'stations skipped on the way back');
   ok(lap('ABCD') === '----' && lap('AAA') === '---' && lap('') === '', 'a circular line ends nowhere');
   ok(lap('ABC.CB') === '---AAA', 'an end without a name is not said');
+  ok(headsigns([0, 1, 2, 3, 4, 3, 2, 1].map((i) => ({ name: 'ABCDA'[i], at: [i * 1000, 0] as [number, number] }))).every((x) => !x), 'two ends of one name far apart: the name would not tell which way');
   const arr = city.transports.filter((t) => /Metro|Train/.test(t.type)).map((t) => { const nm = built.stopNames!; return headsigns(t.stops.map((s) => { const n = city.nodes.get(s)!; return { name: nm.get(s), at: [n.x, n.z] as [number, number] }; })).filter(Boolean).length / t.stops.length; });
   ok(arr.some((x) => x === 1), `${arr.filter(Boolean).length} of ${arr.length} rail lines of the sample city say where they end`);
 }

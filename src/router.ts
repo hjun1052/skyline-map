@@ -134,7 +134,8 @@ type Way = Pick<Arrival, 'to' | 'via' | 'dir'>;
 /**
  * Per stop of a line's lap, the station its vehicles end at from there, by name: where they next turn back. A line that
  * turns back at one end only (it skips stations one way, or runs round a loop at the other) has its other end at the
- * station farthest from that one. Nothing for a circular line, or where the last stop has no name.
+ * station farthest from that one. Nothing for a circular line, or where the last stop has no name or shares it
+ * with the line's other end.
  */
 export function headsigns(stops: { name?: string; at?: XY }[]): (string | undefined)[] {
   type S = (typeof stops)[number];
@@ -154,8 +155,11 @@ export function headsigns(stops: { name?: string; at?: XY }[]): (string | undefi
     for (let i = 0; i < n; i++) { const d = far(halts[one], halts[i]); if (i !== one && d < Infinity && d > most) { most = d; end = i; } }
     if (end >= 0) turns[end] = true;
   }
+  // two ends of one name, far apart: the name doesn't tell which way
+  const ends = new Map<string, S>(), twice = new Set<string>();
+  halts.slice(0, n).forEach((h, i) => { if (!turns[i] || !h.name) return; const e = ends.get(h.name); if (!e) ends.set(h.name, h); else if (!same(e, h)) twice.add(h.name); });
   const to: (string | undefined)[] = [];
-  for (let i = 2 * n - 1, next: string | undefined; i >= 0; i--) { to[i % n] = next === halts[i % n].name ? undefined : next; if (turns[i % n]) next = halts[i % n].name || undefined; }
+  for (let i = 2 * n - 1, next: string | undefined; i >= 0; i--) { to[i % n] = next === halts[i % n].name ? undefined : next; if (turns[i % n]) { const nm = halts[i % n].name; next = nm && !twice.has(nm) ? nm : undefined; } }
   return of.map((i) => to[i]);
 }
 
