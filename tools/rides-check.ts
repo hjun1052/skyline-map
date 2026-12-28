@@ -64,4 +64,11 @@ const linesOf = (r: Router) => (r as unknown as { lines: Line[] }).lines;
   ok(cut > 5000, `roads that a closure cuts off for cars are found (${Math.round(cut)} m)`);
 }
 { const t = city.segTypes.get('Basic Road')!; ok(laneInfo(t).driven === 2 && laneInfo(t).vehicle === 4, 'parking isn\'t counted as a lane'); }
+{
+  const lane = '<Lane type="Vehicle" vType="Car" dir="Forward" pos="0" width="3" speed="1"/>', n = 40_000, t = performance.now();
+  const types = (s: string) => [...parseCity(`<CSLExportXML><City>x</City><SegmentTypes>${s}</SegmentTypes></CSLExportXML>`).segTypes.values()].map((x) => x.name + x.lanes.length + x.highway).join();
+  ok(types(`<ST name="a" highway="true"/><ST name="b">${lane}</ST><ST name="c" />`) === 'a0true,b1false,c0false' && types('<ST name="a"/>') === 'a0false', 'road types with lanes and without are read');
+  types('<ST '.repeat(n)); types('<ST a>'.repeat(n)); types('<ST a>'.repeat(n) + '</ST>'); types('<ST a>' + '<Lane '.repeat(n) + '</ST>');
+  ok(performance.now() - t < 2000, 'a broken list of them doesn\'t take minutes');
+}
 if (failures) { console.error(`\n${failures} check(s) failed`); process.exit(1); }

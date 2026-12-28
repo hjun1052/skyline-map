@@ -198,9 +198,9 @@ export function parseCity(xml: string, progress: (msg: string) => void = () => {
 
   const segTypes = new Map<string, CSegType>();
   {
-    const s = closed(section(xml, 'SegmentTypes'), 'ST'), re = /<ST ([^<>]*?)\/?>([\s\S]*?)<\/ST>/g;
-    let m: RegExpExecArray | null;
-    while ((m = re.exec(s))) {
+    // a type without lanes can be `<ST … />`; after the last `</ST>` only those are left
+    const all = section(xml, 'SegmentTypes'), s = closed(all, 'ST');
+    for (const m of [...s.matchAll(/<ST ([^<>]*?)(?:\/>|>([\s\S]*?)<\/ST>)/g), ...all.slice(s.length).matchAll(/<ST ([^<>]*?)\/>/g)]) {
       const a = attrs(m[1]);
       const lanes: CLane[] = [];
       if (m[2]) {
