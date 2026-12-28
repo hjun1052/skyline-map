@@ -59,8 +59,8 @@ export interface SimLine {
 /** vehicles on matched transit lines at the moment of the save: the stop (node id) each heads for, where it is, and how many are aboard */
 export interface LineVehicles { line: Uint16Array; stop: Uint16Array; x: Float32Array; z: Float32Array; riders: Uint16Array }
 /** a vehicle that will reach a stop: seconds from the save (an estimate, router.ts arrivals), and where it goes
- *  from there: the next named stop, or the compass octant (geo.ts COMPASS) of the next one. `v`: its index in LineVehicles */
-export interface Arrival { v: number; line: number; eta: number; riders: number; to?: string; dir?: number }
+ *  from there: the station it ends at (`to`), else the next named one (`via`: a circular line, or an end without a name), or the compass octant (geo.ts COMPASS) of the next one. `v`: its index in LineVehicles */
+export interface Arrival { v: number; line: number; eta: number; riders: number; to?: string; via?: string; dir?: number }
 
 export interface SimData {
   ok: true;

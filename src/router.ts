@@ -129,6 +129,36 @@ interface LaneStates { base: number[]; mask: number[]; id: Map<number, number>; 
 /** a made-up file can have so many that the memory is full; without them the router keeps to turn bans */
 const LANE_STATES = 200_000;
 /** likewise vehicles times stops: see `arrivals` */
+type Way = Pick<Arrival, 'to' | 'via' | 'dir'>;
+
+/**
+ * Per stop of a line's lap, the station its vehicles end at from there, by name: where they next turn back. A line that
+ * turns back at one end only (it skips stations one way, or runs round a loop at the other) has its other end at the
+ * station farthest from that one. Nothing for a circular line, or where the last stop has no name.
+ */
+export function headsigns(stops: { name?: string; at?: XY }[]): (string | undefined)[] {
+  type S = (typeof stops)[number];
+  const far = (a: S, b: S) => (a.at && b.at ? Math.hypot(a.at[0] - b.at[0], a.at[1] - b.at[1]) : Infinity);
+  // two stations of one name can be far apart; stops without a name are one place when they are across the street
+  const same = (a: S, b: S) => (a.name || undefined) === (b.name || undefined) && far(a, b) < (a.name ? 400 : 120);
+  const halts: S[] = [], of: number[] = []; // neighbouring platforms of one station are one halt
+  for (const s of stops) { if (!halts.length || !same(halts[halts.length - 1], s)) halts.push(s); of.push(halts.length - 1); }
+  let n = halts.length;
+  if (n > 1 && same(halts[0], halts[n - 1])) { n--; for (let i = of.length - 1; of[i] === n; i--) of[i] = 0; }
+  if (n < 2) return stops.map(() => undefined);
+  const turns = halts.slice(0, n).map((_, i) => same(halts[(i + n - 1) % n], halts[(i + 1) % n]));
+  const one = turns.indexOf(true);
+  if (one < 0) return stops.map(() => undefined);
+  if (one === turns.lastIndexOf(true)) {
+    let end = -1, most = -1;
+    for (let i = 0; i < n; i++) { const d = far(halts[one], halts[i]); if (i !== one && d < Infinity && d > most) { most = d; end = i; } }
+    if (end >= 0) turns[end] = true;
+  }
+  const to: (string | undefined)[] = [];
+  for (let i = 2 * n - 1, next: string | undefined; i >= 0; i--) { to[i % n] = next === halts[i % n].name ? undefined : next; if (turns[i % n]) next = halts[i % n].name || undefined; }
+  return of.map((i) => to[i]);
+}
+
 const ARRIVALS = 2_000_000, LOOKED = 50_000_000, AHEAD = 256;
 const NO_LANES: LaneStates = { base: [], mask: [], id: new Map(), at: new Uint8Array(0) };
 
@@ -1586,7 +1616,7 @@ export class Router {
    * further hop with the time spent at the stops between, one lap at most. An estimate on the same times Directions uses.
    */
   arrivals(v: LineVehicles): Map<number, Arrival[]> {
-    const out = new Map<number, Arrival[]>(), byId = new Map(this.lines.map((l) => [l.id, l])), ways = new Map<string, { to?: string; dir?: number }>();
+    const out = new Map<number, Arrival[]>(), byId = new Map(this.lines.map((l) => [l.id, l])), ways = new Map<string, Way>(), ends = new Map<number, (string | undefined)[]>();
     let left = ARRIVALS, look = LOOKED;
     for (let i = 0; i < v.line.length && left > 0; i++) {
       const l = byId.get(v.line[i]), n = l?.stops.length ?? 0, k0 = l ? l.stops.indexOf(v.stop[i]) : -1;
@@ -1601,7 +1631,11 @@ export class Router {
       for (let j = 0; j < n; j++) {
         const k = (k0 + j) % n, at = l.id + ':' + k;
         let way = ways.get(at);
-        if (!way) ways.set(at, way = this.towards(l.stops, k));
+        if (!way) {
+          let to = ends.get(l.id);
+          if (!to) ends.set(l.id, to = headsigns(l.stops.map((s) => ({ name: this.stopNames.get(s), at: this.stopPos.get(s) }))));
+          ways.set(at, way = to[k] ? { to: to[k] } : this.towards(l.stops, k));
+        }
         if (j) eta += dwell + l.hops[(k - 1 + n) % n].time;
         const list = out.get(l.stops[k]) ?? [];
         if (!list.length) out.set(l.stops[k], list);
@@ -1612,9 +1646,9 @@ export class Router {
     return out;
   }
 
-  /** where a line goes from its stop `k`: the next station by name, or which way the next stop lies when the vehicle turns
+  /** where a line without a named last stop that way goes from its stop `k`: the next station by name, or which way the next stop lies when the vehicle turns
    *  round at an unnamed one or nothing further on has a name (bus stops) */
-  private towards(stops: number[], k: number): { to?: string; dir?: number } {
+  private towards(stops: number[], k: number): Way {
     const n = stops.length, here = this.stopNames.get(stops[k]), a = this.stopPos.get(stops[k]);
     let unnamed = false, dir: number | undefined;
     for (let q = 1; q < n && q <= AHEAD; q++) {
@@ -1622,7 +1656,7 @@ export class Router {
       // the stop across the street or the next platform says nothing about the way
       if (dir === undefined && a && b && Math.hypot(b[0] - a[0], b[1] - a[1]) > 60) dir = (Math.round(Math.atan2(b[1] - a[1], b[0] - a[0]) / (Math.PI / 4)) + 8) % 8;
       if (!nm) unnamed = true;
-      else if (nm !== here) return { to: nm };
+      else if (nm !== here) return { via: nm };
       else if (unnamed) break;
     }
     return dir === undefined ? {} : { dir };

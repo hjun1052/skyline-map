@@ -7,7 +7,7 @@ import { parseCity, type CityData } from '../src/parse';
 import { buildCity, laneInfo } from '../src/build';
 import { inferOneWay } from '../src/oneway';
 import { detectTolls } from '../src/tolls';
-import { Router } from '../src/router';
+import { Router, headsigns } from '../src/router';
 import { createClosures, segInfoFrom } from '../src/closure';
 
 let failures = 0;
@@ -35,6 +35,16 @@ const linesOf = (r: Router) => (r as unknown as { lines: Line[] }).lines;
   const tr = city.transports.find((t) => /Metro/.test(t.type) && t.stops.length > 6)!, half = tr.stops.slice(0, tr.stops.length >> 1), a = city.nodes.get(half[half.length - 1])!, b = city.nodes.get(half[0])!;
   const r = routerOf({ ...city, transports: [{ ...tr, stops: half }] }), trip = r.route([a.x, a.z], [b.x, b.z], 'transit', {});
   ok(!trip.some((x) => x.legs.some((l) => l.kind === 'ride')), 'nobody rides from the last stop of an unfinished line to its first');
+}
+{ // where a line's vehicles end, from each stop of its lap (one letter a station, a kilometre apart; '.' has no name)
+  const lap = (s: string) => headsigns([...s].map((c, i) => ({ name: c === '.' ? undefined : c, at: [c === '.' ? 9000 + i * 1000 : c.charCodeAt(0) * 1000, 0] as [number, number] }))).map((x) => x ?? '-').join('');
+  ok(lap('ABCDCB') === 'DDDAAA', 'there and back: the last station that way');
+  ok(lap('ABBCDDCBA') === 'DDDDAAAAD', 'two platforms of one station are one stop');
+  ok(lap('ABCDB') === 'DDDAA' && lap('AB') === 'BA', 'stations skipped on the way back');
+  ok(lap('ABCD') === '----' && lap('AAA') === '---' && lap('') === '', 'a circular line ends nowhere');
+  ok(lap('ABC.CB') === '---AAA', 'an end without a name is not said');
+  const arr = city.transports.filter((t) => /Metro|Train/.test(t.type)).map((t) => { const nm = built.stopNames!; return headsigns(t.stops.map((s) => { const n = city.nodes.get(s)!; return { name: nm.get(s), at: [n.x, n.z] as [number, number] }; })).filter(Boolean).length / t.stops.length; });
+  ok(arr.some((x) => x === 1), `${arr.filter(Boolean).length} of ${arr.length} rail lines of the sample city say where they end`);
 }
 { // the same city in a mirror drives on the left
   const m = (p: { x: number; y: number; z: number }) => ({ ...p, x: -p.x });

@@ -1651,4 +1651,5 @@ export const KO: Record<string, string> = {
   "Reload": "새로고침",
   "This file is damaged or incomplete. Copy or export it again.": "파일이 손상됐거나 덜 복사됐어요. 다시 복사하거나 내보내 주세요.",
   "This file isn't a map of a city. Open a map export or a save from the game.": "이 파일은 도시 지도가 아니에요. 게임에서 내보낸 지도나 세이브를 열어 주세요.",
+  "via {place}": "{place} 경유",
 };

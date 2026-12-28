@@ -921,12 +921,12 @@ export function createSim(map: MLMap, deps: {
     const b = (e.target as HTMLElement).closest<HTMLElement>('#panel [data-board]');
     if (b) openBoard(b.dataset.board!.split(',').map(Number), document.querySelector('#panel .p-title')?.textContent ?? '');
   });
-  const wayOf = (a: Arrival) => (a.to ? t('to {place}', { place: a.to }) : a.dir === undefined ? '' : t(COMPASS[a.dir]));
+  const wayOf = (a: Arrival) => (a.to ? t('to {place}', { place: a.to }) : a.via ? t('via {place}', { place: a.via }) : a.dir === undefined ? '' : t(COMPASS[a.dir]));
   function openBoard(stops: number[], name: string) {
     const lines = deps.city()?.meta.lines, seen = new Set<string>(), date = st.data?.save.gameDate;
     const rows = stops.flatMap((s) => st.data?.arrivals?.get(s) ?? []).sort((a, b) => a.eta - b.eta)
       // the same vehicle at the station's next platform; once more on its way back, as in arrivalsHtml
-      .filter((a) => { const k = `${a.line}:${a.to ?? a.dir}:${a.v}`; return !seen.has(k) && !!seen.add(k); })
+      .filter((a) => { const k = `${a.line}:${wayOf(a)}:${a.v}`; return !seen.has(k) && !!seen.add(k); })
       .flatMap((a) => { const l = lines?.find((x) => x.id === a.line); return l ? [`<tr><td><i style="background:${l.color}"></i>${esc(l.name)}</td><td>${esc(wayOf(a))}</td><td>${a.eta < 30 ? t('Arriving') : fmtTime(a.eta)}</td><td>${num(a.riders)}</td></tr>`] : []; });
     board.setAttribute('aria-label', t('Departure board'));
     board.innerHTML = `<div class="board-in"><div class="board-h"><h2>${esc(name)}</h2><button class="board-x" aria-label="${t('Close')}">×</button></div>
@@ -938,7 +938,7 @@ export function createSim(map: MLMap, deps: {
   function arrivalsHtml(stops: number[]) {
     const lines = deps.city()?.meta.lines, by = new Map<string, Arrival[]>();
     for (const a of stops.flatMap((s) => st.data?.arrivals?.get(s) ?? []).sort((a, b) => a.eta - b.eta)) {
-      const k = `${a.line}:${a.to ?? a.dir}`, l = by.get(k) ?? [];
+      const k = `${a.line}:${wayOf(a)}`, l = by.get(k) ?? [];
       if (!l.length) by.set(k, l);
       if (!l.some((x) => x.v === a.v)) l.push(a); // the same vehicle at the station's next platform
     }

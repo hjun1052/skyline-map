@@ -237,7 +237,7 @@ async function main() {
   const placed = new Set([...arr.values()].flat().map((x) => x.riders + ':' + x.line));
   check(lv.line.length === 233 && arr.size > 380 && [...arr.values()].every((l) => l.every((x, i) => x.eta >= 0 && x.eta < 7200 && (!i || l[i - 1].eta <= x.eta))), `${lv.line.length} line vehicles, next ones at ${arr.size} stops, soonest first (${placed.size} loads)`);
   const named = [...arr.values()].flat();
-  check(named.every((x) => x.to || x.dir !== undefined), 'every next vehicle says where it goes');
+  check(named.every((x) => x.to || x.via || x.dir !== undefined), 'every next vehicle says where it goes');
   const l0 = c.transports.find((x) => x.id === lv.line[0])!, k0 = l0.stops.indexOf(lv.stop[0]), etaAt = (k: number) => arr.get(l0.stops[(k0 + k) % l0.stops.length])!.filter((x) => x.line === l0.id && x.riders === lv.riders[0]);
   check(etaAt(0)[0].eta < etaAt(1).at(-1)!.eta, 'a vehicle reaches the stop it heads for before the one after');
   const tb = r.buildings!, roots = new Map(c.buildings.map((b) => [b.id, b.parent || b.id]));

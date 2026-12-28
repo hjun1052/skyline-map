@@ -25,7 +25,7 @@
 - **City data from the save:** what was going on at the moment you saved, on the map:
   - **On the move:** the citizens who were on their way somewhere, all at once, and the same for freight and city services. Follow one citizen from door to door, or save the animation as a video.
   - **Who lives and works where:** where a workplace's employees or a school's students live, and map layers for age, wealth and day and night population.
-  - **Transit:** the next vehicles at a stop with the passengers aboard, and a station's full-screen departure board. Times are estimates.
+  - **Transit:** the next vehicles at a stop, where each one ends, and the passengers aboard, and a station's full-screen departure board. Times are estimates.
   - **Places:** the busiest shops, parks and sights, park and tour figures, and buildings with problems.
   - **Compare saves:** population, jobs, happiness, transit and more over several saves of your city.
 - **CSLModernMap exports (experimental):** `.cmm` files (and the older `.cmm.gz`) open with the full map, lanes, exact one-way streets and speed limits (including TM:PE limits), the game's district boundaries and directions. Transit paths the file leaves out are rebuilt for ferries and walking tours and marked as estimated; ship and airplane lines aren't drawn. See `docs/research/cmm-format.md`.
