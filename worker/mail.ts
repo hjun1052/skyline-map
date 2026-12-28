@@ -10,7 +10,7 @@ export const MAIL = {
   gap: 20 * 3_600_000,
 };
 /** what somebody hasn't seen. `claimed`: when that was worked out, which counts as their last mail; `before`: when that was until then. `city`: the name of the reader's own city, when it is all about that one */
-export interface Due { account: string; mail: string; lang: Lang; stop: string; comments: string; likes: number; votes: number; updates: number; city: string | null; before: number; claimed: number }
+export interface Due { account: string; mail: string; lang: Lang; stop: string; comments: string; likes: number; votes: number; updates: number; city: string | null; before: number; turn: number; claimed: number }
 /** Cloudflare's Email Service */
 export interface Mailer { send(m: { to: string; from: { email: string; name: string }; subject: string; html: string; text: string; headers: Record<string, string> }): Promise<unknown> }
 

@@ -15,6 +15,8 @@ interface Env extends CityEnv {
   ROOMS: DurableObjectNamespace; BUDGET: DurableObjectNamespace;
   /** signs room tickets (`wrangler secret put RELAY_SECRET`); without it the relay refuses everything */
   RELAY_SECRET?: string;
+  /** set to anything: the relay refuses everything (the secret above also keys the hashes of addresses, so it stays) */
+  RELAY_OFF?: string;
   /** per-IP request limit, checked before any Durable Object is involved (approximate, per Cloudflare location) */
   RELAY_LIMIT?: RateLimit;
   /** test-only overrides (wrangler dev --var); unset in production */
@@ -55,7 +57,7 @@ export default {
     // a flood from one address is turned away here, before it costs a Durable Object request
     if (env.RELAY_LIMIT && !(await env.RELAY_LIMIT.limit({ key: clientOf(clientIp(req)) })).success) return new Response('Too many requests', { status: 429 });
     // fail closed: without the signing secret no ticket can be issued or checked
-    if (!env.RELAY_SECRET) return new Response('Send to phone is not configured', { status: 503 });
+    if (!env.RELAY_SECRET || env.RELAY_OFF) return new Response('Send to phone is not configured', { status: 503 });
     const now = Date.now();
     if (isNew) {
       // a fresh room id and a ticket for each side, valid for as long as a room can live; no Durable Object is involved
@@ -147,7 +149,7 @@ export class TransferRoom extends DurableObject<Env> {
     if (m.reserve) {
       // forwarding past this room's allowance needs another block from the day's budget
       if (!(await this.spend('bytes', m.reserve))) return this.shut('busy');
-      await this.save({ ...m.state, allowance: s.allowance + m.reserve });
+      await this.save({ ...m.state, allowance: s.allowance + m.reserve, reserved: (s.reserved ?? s.allowance) + m.reserve });
     } else {
       // counts are kept in memory and stored every 4 MB or 64 messages, so waking from hibernation (which forgets
       // memory) can under-count by at most that much

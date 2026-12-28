@@ -75,8 +75,9 @@ export class PhotoStore {
     if (this.owner(id) !== account) return 'not-found';
     const text = b.text === '' ? '' : oneLine(b.text, PHOTO.text), p = b.place as { name?: unknown; x?: unknown; z?: unknown } | null, name = p && (p.name === '' ? '' : oneLine(p.name, PHOTO.place));
     if (text === null || typeof b.cover !== 'boolean' || p === undefined || (p && (name === null || !metres(p.x) || !metres(p.z)))) return 'invalid';
-    // another text is something new to look at
-    this.sql('UPDATE photo SET fine = fine AND text = ?, text = ?, place = ? WHERE id = ?', text, text, p && JSON.stringify({ name, x: p.x, z: p.z }), id);
+    // another text or place is something new to look at
+    const place = p && JSON.stringify({ name, x: p.x, z: p.z });
+    this.sql('UPDATE photo SET fine = fine AND text = ? AND place IS ?, text = ?, place = ? WHERE id = ?', text, place, text, place, id);
     if (b.cover) this.sql('UPDATE photo SET cover = 0 WHERE city = (SELECT city FROM photo WHERE id = ?)', id);
     this.sql('UPDATE photo SET cover = ? WHERE id = ?', +b.cover, id);
     return 'ok';

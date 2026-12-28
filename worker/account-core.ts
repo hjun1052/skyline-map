@@ -101,11 +101,14 @@ export class AccountStore {
     for (const r of sql('SELECT id, name FROM account WHERE looks IS NULL AND name IS NOT NULL')) sql('UPDATE account SET looks = ? WHERE id = ?', looks(r.name as string), r.id as string);
     // mail: where to, in which language, when the last one went out, and the secret in the link that stops it
     if (!has.has('mail')) { for (const c of ['mail TEXT', 'lang TEXT', 'mailed INTEGER NOT NULL DEFAULT 0', 'stop TEXT']) sql(`ALTER TABLE account ADD COLUMN ${c}`); }
+    // when a mail to them last failed
+    if (!has.has('tried')) sql('ALTER TABLE account ADD COLUMN tried INTEGER NOT NULL DEFAULT 0');
     // which version of the terms they agreed to, and when
     if (!has.has('terms')) { for (const c of ['terms INTEGER NOT NULL DEFAULT 0', 'agreed INTEGER']) sql(`ALTER TABLE account ADD COLUMN ${c}`); }
     sql('CREATE INDEX IF NOT EXISTS account_stop ON account (stop)');
     sql('CREATE TABLE IF NOT EXISTS mails (day INTEGER PRIMARY KEY, n INTEGER NOT NULL)'); // how many today (UTC)
     sql('CREATE INDEX IF NOT EXISTS account_looks ON account (looks)');
+    sql('CREATE INDEX IF NOT EXISTS account_name ON account (name)');
     sql('CREATE TABLE IF NOT EXISTS session (hash TEXT PRIMARY KEY, account TEXT NOT NULL, expires INTEGER NOT NULL)');
     sql('CREATE INDEX IF NOT EXISTS session_account ON session (account, expires)');
     sql('CREATE INDEX IF NOT EXISTS session_expires ON session (expires)');
@@ -161,11 +164,11 @@ export class AccountStore {
     this.sql('UPDATE account SET mailed = ? WHERE id = ?', now, id);
     return true;
   }
-  /** it didn't go out */
-  unclaim(id: string, claimed: number, before: number) { this.sql('UPDATE account SET mailed = ? WHERE id = ? AND mailed = ?', before, id, claimed); }
+  /** it didn't go out: what was new stays new, but the others come first next time */
+  unclaim(id: string, claimed: number, before: number) { this.sql('UPDATE account SET mailed = ?, tried = ? WHERE id = ? AND mailed = ?', before, claimed, id, claimed); }
   /** who wants mail, gets no notifications from a browser and has had none for `gap`, those who wait longest first, after the one that is given, and since when they haven't looked */
-  waiting(now: number, gap: number, after: { before: number; account: string } | null = null) {
-    return this.sql('SELECT id, mail, lang, stop, mailed AS before, MAX(seen, mailed) AS since FROM account WHERE mail IS NOT NULL AND mailed <= ? AND (mailed, id) > (?, ?) AND NOT EXISTS (SELECT 1 FROM push JOIN session ON session.hash = push.session WHERE session.account = account.id AND session.expires > ?) ORDER BY mailed, id', now - gap, after?.before ?? -1, after?.account ?? '', now) as { id: string; mail: string; lang: Lang; stop: string; before: number; since: number }[];
+  waiting(now: number, gap: number, after: { turn: number; account: string } | null = null) {
+    return this.sql('SELECT id, mail, lang, stop, mailed AS before, MAX(mailed, tried) AS turn, MAX(seen, mailed) AS since FROM account WHERE mail IS NOT NULL AND MAX(mailed, tried) <= ? AND (MAX(mailed, tried), id) > (?, ?) AND NOT EXISTS (SELECT 1 FROM push JOIN session ON session.hash = push.session WHERE session.account = account.id AND session.expires > ?) ORDER BY turn, id', now - gap, after?.turn ?? -1, after?.account ?? '', now) as { id: string; mail: string; lang: Lang; stop: string; before: number; turn: number; since: number }[];
   }
   /** this browser from now on, or not any more */
   push(session: string, endpoint: string | null, lang: Lang, now: number) {

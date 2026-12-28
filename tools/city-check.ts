@@ -213,6 +213,7 @@ const sqlOf = (db: DatabaseSync) => (q: string, ...v: (string | number | null)[]
       s.settle(id); ok(seen() === 'B2' && !about() && tell('x', 'y', 'z') === 'B2' && about()!.n === 3, 'found harmless, it is back and stays');
       s.rename(bob.id, id, 'B2'); ok(tell('x', 'y', 'z') === 'B2', 'also under the same name'); s.settle(id);
       s.rename(bob.id, id, 'Bad'); ok(tell('x', 'y') === 'Bad' && tell('z') === '', 'another name can be doubted anew'); s.settle(id);
+      ok(s.ask(bob, id, 'Which one?', ['a', 'b'].map((text) => ({ text })), 'x', day5) === 'ok' && tell('x', 'y') === 'Bad' && tell('z') === '', 'so can a new question'); s.settle(id);
       { const r = start(bob, id, day5); ok(r.ok && s.finish(bob.id, id, r.rev, false, 'Bad', 9, true, day5) && tell('x', 'y', 'z') === '', 'so can another file'); }
       ok(s.list(null, id, false) && of().declined && !of().doubted && !about(), 'or it is kept out, and its reports are dealt with'); s.settle(id); ok(seen() === '' && of().declined, 'for good');
       const b3 = put(bob, 'B3'); s.tell(b3, 'bad', 'q', day5); ok(sql('SELECT * FROM doubt').length === 1, 'counted'); s.removeAll(bob.id, day5); ok(!sql('SELECT * FROM doubt').length && !s.gallery(null).cities.length, 'nothing of it stays with the account gone');
@@ -295,9 +296,9 @@ const sqlOf = (db: DatabaseSync) => (q: string, ...v: (string | number | null)[]
         ok(since(mia, 0) === J({ comments: '3', likes: 2, votes: 0, updates: 0, city: 'Newtown' }) && since(mia, 5) === J({ comments: '0', likes: 2, votes: 0, updates: 0, city: 'Newtown' }) && since(mia, 7) === 'null', 'how many comments and likes since then, on one\'s own city');
         ok(since(ned, 3) === J({ comments: '1', likes: 2, votes: 0, updates: 0, city: null }) && since(ola, 5) === 'null', 'somebody else\'s city isn\'t named');
         const two = put8(mia); s.like(ned.id, two, true, day8 + 8); ok(since(mia, 5) === J({ comments: '0', likes: 3, votes: 0, updates: 0, city: null }), 'nor one of several'); s.remove(mia.id, two, day8);
-        a.mail('sn1', 'mia@x.y', 'ko', day8 - 10); const w = () => a.waiting(day8 + 100, 50).map((x) => x.id + x.since).join();
-        ok(w() === `${mia.id}${day8 - 10}` && a.mailOf(ned.id) === null, 'only who asked, from then on'); ok(a.claim(mia.id, day8 + 60, 9) && w() === '', 'no two mails close together'); a.unclaim(mia.id, day8 + 59, 1); ok(w() === '', 'only what was claimed is given back'); a.unclaim(mia.id, day8 + 60, day8 + 30); ok(w() === `${mia.id}${day8 + 30}`, 'after a mail only what is newer');
-        s.talk.look(mia.id, day8 + 40); ok(w() === `${mia.id}${day8 + 40}`, 'nor what was seen on the site'); sql('UPDATE account SET seen = 0 WHERE id = ?', mia.id); a.unmail('id', mia.id); ok(w() === '' && !J(sql('SELECT * FROM account')).includes('mia@x.y'), 'off');
+        a.mail('sn1', 'mia@x.y', 'ko', day8 - 10); const w = (at = 100) => a.waiting(day8 + at, 50).map((x) => x.id + x.since).join();
+        ok(w() === `${mia.id}${day8 - 10}` && a.mailOf(ned.id) === null, 'only who asked, from then on'); ok(a.claim(mia.id, day8 + 60, 9) && w() === '', 'no two mails close together'); a.unclaim(mia.id, day8 + 59, 1); ok(w() === '', 'only what was claimed is given back'); a.unclaim(mia.id, day8 + 60, day8 + 30); ok(w() === '' && w(110) === `${mia.id}${day8 + 30}`, 'after a mail only what is newer');
+        s.talk.look(mia.id, day8 + 40); ok(w(110) === `${mia.id}${day8 + 40}`, 'nor what was seen on the site'); sql('UPDATE account SET seen = 0 WHERE id = ?', mia.id); a.unmail('id', mia.id); ok(w(110) === '' && !J(sql('SELECT * FROM account')).includes('mia@x.y'), 'off');
       }
       say8(ola, 'again', 21, first); ok(fresh(ned) === 1 && s.talk.news(ned.id)[0].text === 'again', 'what comes later is new');
       s.like(mia.id, first, false, day8 + 22); s.talk.unsay(ola.id, late); ok(!told(ned).includes('loved') && !s.talk.news(ned.id).some((x) => x.comment === late), 'taken back or deleted, it is gone from here');
@@ -555,6 +556,7 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
   { const tell = (at: string, about: object) => send('/city/report', undefined, { body: J({ ...about, reason: 'x' }), ip: at }).then((r) => r.status), rows = () => sql('SELECT client FROM told').map((r) => String(r.client));
     const got: number[] = []; for (let i = 0; i < CITY.reportsPerClientDay + 2; i++) got.push(await tell('203.0.113.7', i % 2 ? { id } : { comment: 900 + i }));
     ok(got.filter((x) => x === 200).length === CITY.reportsPerClientDay && got.at(-1) === 429 && (await tell('203.0.113.8', { id })) === 200, 'so many reports a day from one address, real ones or not');
+    const six: number[] = []; for (let i = 0; i < CITY.reportsPerClientDay + 1; i++) six.push(await tell(`2001:db8:1:${i}::1`, { comment: 900 + i })); ok(six.at(-2) === 200 && six.at(-1) === 429 && (await tell('2001:db8:2::1', { comment: 1 })) === 200, 'an IPv6 network of one customer counts as one address');
     ok(!rows().join().includes('203') && rows().includes(await signedClient('203.0.113.7', 'none')) && (await signedClient('203.0.113.7', 'none')) !== (await signedClient('203.0.113.7', 'key')), 'the address is kept under a key');
     const s = new CityStore(sql); for (let i = 0; i < CITY.reportsPerDay; i++) s.tell(id, 'x', 'c' + i, Date.now()); ok(s.tell(id, 'x', 'new', Date.now()) === 'reports' && s.nextDue()! <= Date.now() + 86_400_000, 'and in all');
     s.forget(Date.now() + 86_400_001); ok(!rows().length, 'forgotten after a day'); }
@@ -613,6 +615,7 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
     own('UPDATE account SET mailed = 1 WHERE mail IS NOT NULL'); const error = console.error; console.error = () => {}; let tries = 0;
     await sendMails(box, { send: async () => { tries++; throw Object.assign(new Error(), { code: 'E_DELIVERY_FAILED' }); } }); console.error = error;
     ok(tries === 3 && own('SELECT COUNT(*) AS n FROM account WHERE mailed = 1 AND mail IS NOT NULL')[0].n === 3, 'one that fails is tried once in a run, and again the next day');
+    own('UPDATE account SET tried = CASE mail WHEN ? THEN 0 ELSE ? END', 'c@x.y', Date.now() - 86_400_000); ok((await run()).startsWith('c'), 'then after those who weren\'t tried');
   }
   { // photos: every one is looked at first, by a stand-in for the model
     const real = globalThis.fetch, on = { OPENROUTER_KEY: 'secret' }; env.OPENROUTER_KEY = 'secret'; const asked: { url: string; auth: string; body: any }[] = []; let answer = (): Response => new Response('');

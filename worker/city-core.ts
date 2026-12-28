@@ -155,7 +155,9 @@ export class CityStore {
   /** comments on or off. Switched off they are kept, and come back when it is switched on */
   ask(account: { id: string; name: string | null }, id: string, question: unknown, options: unknown, client: string, now: number): SayResult {
     const google = this.googleOf(account.id);
-    return !account.name || !google ? 'no-name' : this.isBlocked(google) ? 'blocked' : this.talk.ask(account.id, google, id, question, options, client, now);
+    const r = !account.name || !google ? 'no-name' : this.isBlocked(google) ? 'blocked' : this.talk.ask(account.id, google, id, question, options, client, now);
+    if (r === 'ok') this.sql('UPDATE city SET fine = 0 WHERE id = ?', id); // the gallery shows the question: something new to look at
+    return r;
   }
   vote(account: string, id: string, poll: number, option: number, now: number) { return this.isBlocked(this.googleOf(account)) ? 'blocked' as const : this.talk.vote(account, id, poll, option, now); }
   setTalk(account: string, id: string, on: boolean): boolean {

@@ -17,7 +17,7 @@
 //   POST /city/snap          a form: id, photo (a JPEG): a screenshot for one's own city, looked at before it is kept (look.ts). Answers { photo }
 //   POST /city/caption       { photo, text, place: { name, x, z } | null, cover }
 //   POST /city/like, /city/delete, /city/settle, /city/block, /city/report   { id, … } for a city, { comment, … } for a comment, but for a like { photo, … } for a photo
-import { signedClient } from './room-core';
+import { networkOf, signedClient } from './room-core';
 import { TOKEN_RE, cookie, hash } from './account-core';
 import { SESSION, allowed, emptyShelf, fail, json, shelf, type AccountEnv } from './account';
 import { CITY, cityName, type About, type City, type Find } from './city-core';
@@ -30,6 +30,8 @@ export interface CityEnv extends AccountEnv { ASSETS: Fetcher }
 const store = (env: AccountEnv) => env.ACCOUNTS.get(env.ACCOUNTS.idFromName('accounts'));
 /** the internet address for the daily limits: only the Worker has the key, so what is stored can't be turned back into one */
 const client = (req: Request, env: AccountEnv) => signedClient(req.headers.get('CF-Connecting-IP') ?? 'unknown', env.RELAY_SECRET ?? 'none');
+/** for reports, where a few addresses are enough to hide something: an IPv6 network of 65,536 /64s, which one customer can have, counts as one */
+const reporter = (req: Request, env: AccountEnv) => { const ip = req.headers.get('CF-Connecting-IP') ?? 'unknown'; return signedClient(networkOf(ip) ?? ip, env.RELAY_SECRET ?? 'none'); };
 /** sharing works only with accounts and a place for the files */
 const open = (env: AccountEnv): env is AccountEnv & { CITIES: R2Bucket } => !!env.GOOGLE_CLIENT_ID && !!env.CITIES;
 
@@ -87,7 +89,7 @@ async function answer(req: Request, env: CityEnv, url: URL): Promise<Response> {
   if (what === 'report') {
     const b = await body(req), about = aim(b), reason = typeof b?.reason === 'string' ? b.reason.trim().slice(0, CITY.reason) : '';
     if (about === null || !reason) return fail(400, 'invalid');
-    return said(await store(env).report(about, reason, await client(req, env)));
+    return said(await store(env).report(about, reason, await reporter(req, env)));
   }
 
   if (!key) return fail(401, 'signed-out');

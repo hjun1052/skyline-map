@@ -67,6 +67,8 @@ export interface RoomState {
   msgs: number;
   /** bytes this room has reserved from the day's budget (it forwards no more without reserving another block) */
   allowance: number;
+  /** every block reserved so far, those written off after hibernation too (see `restore`) */
+  reserved?: number;
 }
 
 /** reasons a socket is refused or closed; sent to the client as `{ t: 'error', code }` before closing */
@@ -105,8 +107,10 @@ export function message(s: RoomState, size: number, now: number, l = LIMITS, b =
   if (expired(s, now, l)) return { ok: false, error: 'expired' };
   if (size > l.maxMessage) return { ok: false, error: 'too-big' };
   if (s.bytes + size > l.maxBytes || s.msgs + 1 > l.maxMessages) return { ok: false, error: 'limit' };
-  const bytes = s.bytes + size;
-  return { ok: true, state: { ...s, bytes, msgs: s.msgs + 1 }, reserve: bytes > s.allowance ? Math.max(b.block, bytes - s.allowance) : 0 };
+  const bytes = s.bytes + size, reserve = bytes > s.allowance ? Math.max(b.block, bytes - s.allowance) : 0;
+  // each wake-up writes a block off: a room that sleeps and wakes all the time mustn't use up everybody's day with a few bytes
+  if (reserve && (s.reserved ?? s.allowance) + reserve > l.maxBytes + 4 * b.block) return { ok: false, error: 'limit' };
+  return { ok: true, state: { ...s, bytes, msgs: s.msgs + 1 }, reserve };
 }
 
 // ------------------------------------------------------------------ tickets
