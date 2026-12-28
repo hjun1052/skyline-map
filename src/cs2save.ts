@@ -298,7 +298,9 @@ function build(save: Save, { name, saved }: { name: string; saved: string }): Ci
       if (!a || !b) continue;
       const kind = p.kind, icls = kind === 'TrackPrefab' ? ICLS.find(([re]) => re.test(p.name))?.[1] ?? 'Train Track' : kind === 'WaterwayPrefab' ? 'Ship Path' : kind === 'PowerLinePrefab' ? 'Electricity Wire' : kind === 'PipelinePrefab' ? 'Water Pipe' : kind === 'PathwayPrefab' ? 'Pedestrian Path' : /^Highway/.test(p.name) ? 'Highway' : '';
       const o = j * 48, first = vec(c, o), last = vec(c, o + 36), length = Math.hypot(last.x - first.x, last.z - first.z), mid = curveAt(c, o, 0.5);
-      const straight = Math.hypot((first.x + last.x) / 2 - mid.x, (first.z + last.z) / 2 - mid.z) < 0.3 && Math.abs((first.y + last.y) / 2 - mid.y) < 0.5, steps = straight ? 1 : Math.min(24, Math.max(4, Math.ceil(length / 12)));
+      // (three places: the middle of an S lies on the straight line too)
+      const off = (s: number) => { const p = curveAt(c, o, s), on = (a: number, b: number) => a + (b - a) * s; return Math.hypot(on(first.x, last.x) - p.x, on(first.z, last.z) - p.z) < 0.3 && Math.abs(on(first.y, last.y) - p.y) < 0.5; };
+      const straight = off(0.25) && off(0.5) && off(0.75), steps = straight ? 1 : Math.min(24, Math.max(4, Math.ceil(length / 12)));
       const seg: CSeg = { id, sn, en, icls, width: 8, name: p.name, customName: streets.get(id) ?? '', pts: Array.from({ length: steps + 1 }, (_, k) => curveAt(c, o, k / steps)), path: null };
       segs.push(seg);
       edges.set(id, { seg, road: kind === 'RoadPrefab', mid, dir: [last.x - first.x, last.z - first.z], lanes: [], speed: [0, 0] });
@@ -339,7 +341,9 @@ function build(save: Save, { name, saved }: { name: string; saved: string }): Ci
     const key = lanes.map((l) => l.type[0] + l.vType + l.dir[0]).join(), m = byAsset.get(seg.name) ?? byAsset.set(seg.name, new Map()).get(seg.name)!;
     (m.get(key) ?? m.set(key, []).get(key)!).push(seg);
     if (road && (speed[0] || speed[1])) carSpeed.set(seg.id, [speed[0] || null, speed[1] || null]);
-    const dirs = new Set(lanes.filter((l) => VEHICLE.test(l.vType)).map((l) => l.dir));
+    // one-way is for cars: a bus, bicycle or tram lane against them doesn't open the road to them
+    const cars = lanes.filter((l) => l.vType === 'Car'), open = cars.filter((l) => l.type === 'Vehicle');
+    const dirs = new Set((open.length ? open : cars.length ? cars : lanes.filter((l) => VEHICLE.test(l.vType))).map((l) => l.dir));
     if (dirs.size === 1 && !dirs.has('Both')) { oneway.dir.set(seg.id, dirs.has('Forward') ? 1 : -1); oneway.source.set(seg.id, 'exact'); oneway.stats.oneway++; oneway.stats.groups++; oneway.stats.bySource.exact++; }
   }
   for (const [asset, layouts] of byAsset) [...layouts.values()].sort((a, b) => b.length - a.length).forEach((list, i) => {

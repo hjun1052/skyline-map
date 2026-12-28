@@ -33,20 +33,20 @@ function pack(b: Uint8Array, size: number): Buffer {
 const FLAG: Record<string, number> = { 'Net.Curve': 34, 'Net.Node': 34, 'Net.Lane': 34, 'Prefabs.PrefabRef': 34, 'Areas.Node': 36, 'Net.CarLane': 2, 'Routes.Waypoint': 2 };
 /** groups of entities: per component one Buffer for all of them, or null for a tag */
 type Group = { count: number; parts: Record<string, Buffer | null> };
-const PREFABS = ['Small Road', 'Highway Oneway - 2 lanes', 'Car Drive Lane 3', 'Highway Drive Lane 4', 'Pedestrian Lane 3', 'EU_ResidentialLow01_L5_2x4', 'District Area', 'Bus Line', 'EU_BusStop02'];
+const PREFABS = ['Small Road', 'Highway Oneway - 2 lanes', 'Car Drive Lane 3', 'Highway Drive Lane 4', 'Pedestrian Lane 3', 'EU_ResidentialLow01_L5_2x4', 'District Area', 'Bus Line', 'EU_BusStop02', 'Bicycle Lane 2'];
 const P = (n: string) => PREFABS.indexOf(n); // the prefab entities come first, so this is also their id
 
 async function save(change: { size?: number; cut?: number; lot?: boolean } = {}): Promise<Uint8Array> {
   const line = (a: number[], b: number[]) => f32(...[0, 1 / 3, 2 / 3, 1].flatMap((s) => a.map((v, k) => v + (b[k] - v) * s))), Y = 100, HALF = Math.SQRT1_2;
-  const np = PREFABS.length, N = np, E = N + 3, L = E + 2, H = L + 5, D = H + 1, S = D + 1, B = S + 2, W = B + 1;
+  const np = PREFABS.length, N = np, E = N + 3, L = E + 2, H = L + 6, D = H + 1, S = D + 1, B = S + 2, W = B + 1;
   const groups: Group[] = [
     { count: np, parts: { 'Prefabs.PrefabData': u32(...PREFABS.map((_, i) => i)), 'Prefabs.ObjectGeometryData': Buffer.concat(PREFABS.map(() => f32(-7.8, 0, -15.8, 7.8, 9, 15.8))), 'Prefabs.BuildingData': Buffer.concat(PREFABS.map(() => u32(2, 4, 0))) } },
     { count: 3, parts: { 'Net.Node': Buffer.concat([[0, 0], [100, 0], [100, 200]].map(([x, z]) => f32(x, Y, z, 0, 0, 0, 1))) } },
-    // a two-way street eastwards, then a one-way road drawn northwards but driven southwards
-    { count: 2, parts: { 'Net.Edge': u32(N, N + 1, N + 1, N + 2), 'Net.Curve': Buffer.concat([line([0, Y, 0], [100, Y, 0]), line([100, Y, 0], [100, Y, 200])]), 'Prefabs.PrefabRef': u32(P('Small Road'), P('Highway Oneway - 2 lanes')) } },
-    { count: 4, parts: { 'Net.Lane': Buffer.alloc(4 * 24), 'Net.EdgeLane': null, 'Common.Owner': u32(E, E, E + 1, E + 1),
-      'Net.Curve': Buffer.concat([line([0, Y, -1.5], [100, Y, -1.5]), line([100, Y, 1.5], [0, Y, 1.5]), line([98, Y, 200], [98, Y, 0]), line([102, Y, 200], [102, Y, 0])]),
-      'Net.CarLane': Buffer.concat([22.2222, 22.2222, 55.5556, 55.5556].map((v) => Buffer.concat([u32(-1, 0), f32(v, v), Buffer.alloc(11)]))), 'Prefabs.PrefabRef': u32(P('Car Drive Lane 3'), P('Car Drive Lane 3'), P('Highway Drive Lane 4'), P('Highway Drive Lane 4')) } },
+    // a two-way street eastwards, then a one-way road in an S, drawn northwards but driven southwards, with a bicycle lane against the cars
+    { count: 2, parts: { 'Net.Edge': u32(N, N + 1, N + 1, N + 2), 'Net.Curve': Buffer.concat([line([0, Y, 0], [100, Y, 0]), f32(100, Y, 0, 140, Y, 60, 60, Y, 140, 100, Y, 200)]), 'Prefabs.PrefabRef': u32(P('Small Road'), P('Highway Oneway - 2 lanes')) } },
+    { count: 5, parts: { 'Net.Lane': Buffer.alloc(5 * 24), 'Net.EdgeLane': null, 'Common.Owner': u32(E, E, E + 1, E + 1, E + 1),
+      'Net.Curve': Buffer.concat([line([0, Y, -1.5], [100, Y, -1.5]), line([100, Y, 1.5], [0, Y, 1.5]), line([98, Y, 200], [98, Y, 0]), line([102, Y, 200], [102, Y, 0]), line([106, Y, 0], [106, Y, 200])]),
+      'Net.CarLane': Buffer.concat([22.2222, 22.2222, 55.5556, 55.5556, 0].map((v) => Buffer.concat([u32(-1, 0), f32(v, v), Buffer.alloc(11)]))), 'Prefabs.PrefabRef': u32(P('Car Drive Lane 3'), P('Car Drive Lane 3'), P('Highway Drive Lane 4'), P('Highway Drive Lane 4'), P('Bicycle Lane 2')) } },
     { count: 1, parts: { 'Net.Lane': Buffer.alloc(24), 'Net.EdgeLane': null, 'Net.PedestrianLane': Buffer.alloc(8), 'Common.Owner': u32(E), 'Net.Curve': line([0, Y, 6.5], [100, Y, 6.5]), 'Prefabs.PrefabRef': u32(P('Pedestrian Lane 3')) } },
     // a house turned a quarter: 16 m wide and 32 m deep, so 32 m from west to east
     { count: 1, parts: { 'Buildings.Building': Buffer.alloc(13), 'Buildings.ResidentialProperty': null, 'Objects.Transform': f32(50, Y, 40, 0, HALF, 0, HALF), 'Prefabs.PrefabRef': u32(P('EU_ResidentialLow01_L5_2x4')) } },
@@ -91,6 +91,7 @@ async function made() {
   const street = seg('Small Road'), one = seg('Highway Oneway - 2 lanes'), st = c.segTypes.get('Small Road')!, li = laneInfo(st);
   ok('two-way street: two car lanes, a sidewalk, 40 km/h', li.vehicle === 2 && !li.oneway && li.speed === 40 && st.lanes.some((l) => l.type === 'Pedestrian') && !c.extras!.oneway!.dir.has(street.id), JSON.stringify(li));
   ok('one-way road is driven against its drawing, 100 km/h', c.extras!.oneway!.dir.get(one.id) === -1 && laneInfo(c.segTypes.get(one.name)).speed === 100 && Math.abs(c.extras!.carSpeed!.get(one.id)![1]! * 3.6 - 100) < 0.1 && c.extras!.carSpeed!.get(one.id)![0] === null);
+  ok('a bend like an S keeps its shape', one.pts.length > 4 && Math.max(...one.pts.map((p) => p.x)) > 108 && Math.min(...one.pts.map((p) => p.x)) < 92 && street.pts.length === 2, `${one.pts.length} points`);
   const h = c.buildings[0], w = Math.max(...h.pts.map((p) => p.x)) - Math.min(...h.pts.map((p) => p.x)), d = Math.max(...h.pts.map((p) => p.z)) - Math.min(...h.pts.map((p) => p.z));
   ok('a turned lot', Math.abs(w - 32) < 0.01 && Math.abs(d - 16) < 0.01 && h.height === 9 && h.srv === 'Residential' && h.name === 'Residential Low', `${w.toFixed(1)} × ${d.toFixed(1)}, ${h.name}`);
   ok('names the player gave', h.myname === 'Zażół' && c.districts[0].name === '강남 A동', h.myname + ', ' + c.districts[0].name);
@@ -125,7 +126,7 @@ function real(c: CityData) {
     const a = byId.get(id)!, b = byId.get(l.path![i + 1]);
     if (!b) return;
     joins++; const at = [b.sn, b.en].find((n) => n === a.sn || n === a.en); if (at !== undefined) joined++;
-    const o = c.extras!.oneway!.dir.get(id); if (o && at !== undefined) { driven++; if ((at === a.en ? 1 : -1) !== o) wrong++; }
+    const o = c.extras!.oneway!.dir.get(id); if (o && at !== undefined) { driven++; const way = at === a.en ? 1 : -1, own = way > 0 ? 'Forward' : 'Backward'; if (way !== o && !c.segTypes.get(a.name)!.lanes.some((x) => x.type === 'TransportVehicle' && x.dir === own)) wrong++; } // (a bus lane may run against the cars)
   });
   ok('lines run along roads and tracks that meet', !ways.length || joined > joins * 0.97, `${ways.length} of ${legs.length} legs with a way, ${pct(joined, joins)} of the joints`);
   ok('lines follow the one-way streets', wrong <= driven * 0.02, `${driven} one-way roads driven, ${wrong} against`);

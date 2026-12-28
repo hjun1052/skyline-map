@@ -29,7 +29,7 @@ A packed column holds the first bytes of all elements, then the second bytes, an
 | On the map | From | Checked against the real save |
 |---|---|---|
 | Junctions, roads, tracks, paths | `Net.Node`, `Net.Edge`, `Net.Curve`; the asset's name from `PrefabSystem` | 98.1% of the ends lie within 12 m of their junction |
-| Lanes, one-way streets | `Net.Lane` entities whose owner is the road, their curve's direction against the road's | transit lines never drive a one-way street backwards (76 driven) |
+| Lanes, one-way streets | `Net.Lane` entities whose owner is the road, their curve's direction against the road's. One-way is what the car lanes say: a bus, bicycle or tram lane the other way doesn't change it | transit lines never drive a one-way street backwards (84 driven), except on a bus lane that runs against the cars |
 | Speed limits | `Net.CarLane`, metres per second at twice the real speed: the sign says `v × 1.8` km/h | round numbers: 22.2 is 40 km/h, 55.6 is 100 |
 | Buildings | `Buildings.Building`, `Objects.Transform`; lot size from `BuildingData` (cells of 8 m), height from `ObjectGeometryData` | sizes agree with asset names that state them (`…_2x4`) |
 | Ground | `TerrainSystem`: two maps of 4096 × 4096, first the world (57,344 m wide), then the playable part (14,336 m), 16 bits for 0–4096 m | 95.8% of junctions at ground level are within 3 m of it |
