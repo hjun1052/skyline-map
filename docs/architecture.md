@@ -76,7 +76,7 @@ Guides at `/blog/` (exporting, opening .cslmap files, satellite and street view,
 | `src/sim/`, `src/sim-ui.ts` | Optional simulation data from a game save (.crp): save readers, compatibility check against the open map, traffic/land value/noise/pollution/crime layers and info-panel rows (worker + page, `npm run check:sim`, see [docs/sim-data.md](sim-data.md)) |
 | `src/cmm.ts` | `.cmm` reader (CSLModernMap, JSON or a zip of it) onto the same `CityData`: lanes confirmed against the file's facts, exact one-ways and speeds, district grid, transit legs rebuilt where validated (`npm run check:cmm`) |
 | `src/cs2save.ts` | Cities: Skylines II save reader (`.cok`: a zip of Zstandard blocks with the game's entity tables) onto the same `CityData` (`npm run check:cs2`) |
-| `src/savemap.ts`, `src/asset-names.json` | A `.crp` save onto the same `CityData`, and what the road and building types it names are (`npm run asset-names`, `npm run check:save-map`) |
+| `src/savemap.ts`, `src/asset-names.json`, `src/asset-files.ts` | A `.crp` save onto the same `CityData`, and what the road and building types it names are (`npm run asset-names`; from the player's own Workshop files when the Steam folder is open; `npm run check:save-map`) |
 | `src/vellummap.ts` | `.vellummap` reader (zip + JSON modules) onto the same `CityData`, with zip-bomb and structure checks (`npm run check:vellummap`) |
 | `src/lane-infer.ts`, `src/lane-catalog.json` | Estimated lanes for files without them: class + width → lanes catalogue (built by `npm run lane-catalog` from .cslmap exports), fallbacks and evidence rules; a routing-only copy of the city (`npm run check:vellum-routes`) |
 | `src/tolls.ts` | Toll booths ↔ their gate/approach segments ↔ the roads they sit on |

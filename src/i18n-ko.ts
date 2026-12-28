@@ -1630,4 +1630,7 @@ export const KO: Record<string, string> = {
   "This save couldn't be read. A mod may have changed how the game stores something.": "세이브를 읽지 못했어요. 모드가 저장 방식을 바꿨을 수 있어요.",
   "Rendered from a Cities: Skylines save. Map data © the city's mayor. Fonts: Pretendard (OFL).": "시티즈: 스카이라인 세이브로 그린 지도예요. 지도 데이터 © 도시의 시장. 글꼴: Pretendard (OFL).",
   "No export? The game keeps your saves (.crp) here. They open without a mod, as an experiment:": "내보낸 맵이 없나요? 게임 세이브(.crp)는 여기에 있어요. 모드 없이도 열려요(실험):",
+  "Read them from your Steam folder": "Steam 폴더에서 정확히 읽기",
+  "Open the save file again, after your Steam folder.": "Steam 폴더를 먼저 연 다음, 세이브 파일을 다시 열어 주세요.",
+  "What the roads and buildings from the Workshop are is read from your own game files. Then the city opens again.": "창작마당 도로와 건물이 무엇인지 내 게임 파일에서 읽은 다음, 도시를 다시 열어요.",
 };

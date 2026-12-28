@@ -17,6 +17,7 @@ import { readDistrictData, PARK_TYPES } from './sim/city';
 import { readOccupancy, type BuildingOccupancy } from './sim/citizens';
 import type { OneWayResult } from './oneway';
 import { FormatError } from './vellummap';
+import type { AssetFiles } from './asset-files';
 import { waterDepth, type CArea, type CBuilding, type CityData, type CityExtras, type CLane, type CNode, type CSeg, type CSegType, type CTransport } from './parse';
 
 interface RoadFact { icls: string; width: number; highway: boolean; lanes: CLane[] }
@@ -34,7 +35,7 @@ export function namesOf(a: AssetNames): Names {
   return { roads, buildings, skip: new Set(a.skip) };
 }
 /** where a prefab's facts came from, best first */
-type Source = 'names' | 'variant' | 'similar' | 'lanes only' | 'occupancy';
+type Source = 'names' | 'files' | 'variant' | 'similar' | 'lanes only' | 'occupancy';
 interface Report { nets: Map<string, Source>; buildings: Map<string, Source>; generated: { districts: number[]; parks: number[]; lines: number[] }; defaultColours: number[]; areaMod: boolean; /** prefabs whose lanes in the table are not as many as the save's own roads have */ otherLanes: string[]; /** districts and parks with no cell in the grid that was read: another area mod keeps them elsewhere */ unplaced: string[] }
 
 const f = Math.fround;
@@ -153,14 +154,23 @@ function byCell({ n, cells }: AreaGrid): Uint8Array {
 
 // ------------------------------------------------------------------ what the exporter leaves out
 
-/** by name, for what `names` doesn't have */
+/** by name, for what `names` doesn't have; by class, for what is read from its file */
+const NO_NET = /^(Water Pipe|Transport Connection|Ship Path|Airplane Path)$/;
 const SKIP_NET_NAME = /^(Water Pipe|(Airplane|Ship) (Connection )?Path|(Pedestrian|Cargo) Connection\b.*)$/;
+const SKIP_BUILDING_CLASS = /^(Water Pipe|Electricity Wire|(Train|Monorail) Track|Pedestrian Path|Gravel Road|(Small|Medium|Large) Road|Highway)$/;
 const SKIP_BUILDING_NAME = /Pillar\b|\bPylon\b|^Electricity Pole|^Water Pipe Junction|^(Road|Train) Connection$|^Runway (Landing|Takeoff)/;
 
 // ------------------------------------------------------------------ roads
 
 const VEHICLES: [number, string][] = [[1, 'Car'], [2, 'Metro'], [4, 'Train'], [8, 'Ship'], [16, 'Plane'], [32, 'Bicycle'], [64, 'Tram'], [128, 'Helicopter'], [256, 'Meteor'], [512, 'Vortex'], [1024, 'Ferry'], [2048, 'Monorail'], [4096, 'CableCar'], [8192, 'Blimp'], [16384, 'Balloon'], [32768, 'Rocket'], [65536, 'Trolleybus']];
 const enumText = (v: number, table: [number, string][]) => { if (!v) return 'None'; let rest = v; const out: string[] = []; for (const [bit, name] of table) if (v & bit) { out.push(name); rest &= ~bit; } return rest ? String(v) : out.join(', '); };
+
+const LANE_TYPES: [number, string][] = [[1, 'Vehicle'], [2, 'Pedestrian'], [4, 'Parking'], [8, 'PublicTransport'], [16, 'CargoVehicle'], [32, 'TransportVehicle'], [64, 'EvacuationTransport'], [128, 'Tour']];
+const DIRS: Record<number, string> = { 0: 'None', 1: 'Forward', 2: 'Backward', 3: 'Both', 7: 'AvoidBackward', 11: 'AvoidForward', 15: 'AvoidBoth' };
+/** a road type as its asset file has it, in the words of an export */
+function fromFile(n: NonNullable<ReturnType<AssetFiles['net']>>): RoadFact {
+  return { icls: n.icls, width: short(n.halfWidth * 2), highway: /Highway/.test(n.icls), lanes: n.lanes.map((l) => ({ type: enumText(l.m_laneType, LANE_TYPES), vType: enumText(l.m_vehicleType, VEHICLES), dir: DIRS[l.m_direction] ?? String(l.m_direction), pos: short(l.m_position), width: short(l.m_width), speed: short(l.m_speedLimit) })) };
+}
 
 /** what the save shows of a prefab's lanes, by lane index */
 interface Evidence { lanes: number; forward: number[]; backward: number[]; onFoot: number[]; driven: number[]; arrows: number[]; /** vehicle types whose own routes (trams, trains, metros...) use it */ kinds: number[] }
@@ -311,9 +321,11 @@ class BuildingTable {
   private kinds = new Map<string, Tally>();
   private classes = new Map<string, Map<string, number>>();
   private vocabulary = new Set<string>();
+  /** by class: what buildings of it are */
+  readonly of = new Map<string, BuildingFact>();
   constructor(private names: Names['buildings']) {
     for (const [k, r] of Object.entries(names)) {
-      const t = this.kind(r); t.n++;
+      const t = this.kind(r); t.n++; if (!this.of.has(r.icls)) this.of.set(r.icls, r);
       for (const w of tokens(k)) { this.vocabulary.add(w); bump(t.words, w); }
       const key = r.srv + '/' + r.subsrv; bump(this.classes.get(key) ?? this.classes.set(key, new Map()).get(key)!, r.icls);
     }
@@ -338,7 +350,7 @@ class BuildingTable {
     return this.pick(best, level, name);
   }
   /** the usual class of a service at a level */
-  private pick(kind: string, level: number, name = ''): BuildingFact {
+  pick(kind: string, level: number, name = ''): BuildingFact {
     const all = this.classes.get(kind) ?? new Map([['', 1]]), lvl = (c: string) => +(/Level ?(\d)/.exec(c)?.[1] ?? 0);
     const max = Math.max(...[...all.keys()].map(lvl)), want = Math.max(1, Math.min(max, level + 1));
     const schools = kind === 'Education/None' ? /universit|college|campus/i.test(name) ? 'University' : /high ?school|\bhs\b/i.test(name) ? 'High School' : 'Elementary School' : undefined;
@@ -347,6 +359,14 @@ class BuildingTable {
     return { srv, subsrv, icls };
   }
 }
+
+/** services of the Ploppable RICO mod, which gives buildings other uses than their asset says */
+const RICO = new Map(Object.entries({
+  'residential/low': 'Residential/ResidentialLow', 'residential/high': 'Residential/ResidentialHigh', 'commercial/low': 'Commercial/CommercialLow', 'commercial/high': 'Commercial/CommercialHigh',
+  'commercial/none': 'Commercial/CommercialHigh', 'commercial/tourist': 'Commercial/CommercialTourist', 'commercial/leisure': 'Commercial/CommercialLeisure', 'commercial/eco': 'Commercial/CommercialEco',
+  'office/none': 'Office/OfficeGeneric', 'office/high': 'Office/OfficeGeneric', 'office/high tech': 'Office/OfficeHightech', 'office/financial': 'Office/OfficeFinancial', 'office/wall2wall': 'Office/OfficeWallToWall',
+  'industrial/none': 'Industrial/IndustrialGeneric', 'industrial/generic': 'Industrial/IndustrialGeneric', 'industrial/farming': 'Industrial/IndustrialFarming', 'industrial/forest': 'Industrial/IndustrialForestry', 'industrial/oil': 'Industrial/IndustrialOil', 'industrial/ore': 'Industrial/IndustrialOre',
+}));
 
 // ------------------------------------------------------------------ lines
 
@@ -394,7 +414,7 @@ function openSave(crp: Uint8Array) {
   return { sd: openSaveData(crp.subarray(data.offset, data.offset + data.size)), meta: info ? readSaveMeta(crp, info) : {} };
 }
 
-function convert({ sd, meta }: ReturnType<typeof openSave>, names: Names): { city: CityData; report: Report } {
+function convert({ sd, meta }: ReturnType<typeof openSave>, names: Names, files?: AssetFiles): { city: CityData; report: Report } {
   const net = readNet(sd), bld = readBuildings(sd), paths = readPaths(sd), called = readNames(sd), areas = readAreas(sd), { occupancy, unread } = readOccupancy(sd, bld);
   const report: Report = { nets: new Map(), buildings: new Map(), generated: { districts: [], parks: [], lines: [] }, defaultColours: [], areaMod: areas.mod, unplaced: [], otherLanes: [] };
 
@@ -406,8 +426,10 @@ function convert({ sd, meta }: ReturnType<typeof openSave>, names: Names): { cit
     if (r !== undefined) return r;
     const name = net.prefabNames[p] ?? '';
     const e = evidence.get(name) ?? { lanes: 0, forward: [], backward: [], onFoot: [], driven: [], arrows: [], kinds: [] };
+    let file: ReturnType<AssetFiles['net']> | undefined;
     if (names.roads[name]) { r = names.roads[name]; report.nets.set(name, 'names'); }
     else if (names.skip.has(name) || SKIP_NET_NAME.test(name)) r = null;
+    else if ((file = files?.net(name)) && (file.lanes.length === e.lanes || !evidence.has(name))) { r = NO_NET.test(file.icls) ? null : fromFile(file); report.nets.set(name, 'files'); }
     else { const d = table.derive(name, e); r = d.fact; report.nets.set(name, d.source); }
     if (r && evidence.has(name) && r.lanes.length !== e.lanes) report.otherLanes.push(name);
     roads.set(p, r);
@@ -470,7 +492,12 @@ function convert({ sd, meta }: ReturnType<typeof openSave>, names: Names): { cit
     const i = first.get(name)!, homes = occupancy.homes[i] >= 0, lost = unread.has(i), agrees = (b: BuildingFact | undefined): b is BuildingFact => !!b && (lost || (b.srv === 'Residential') === homes) && (!level.get(name) || ZONED.test(b.srv)); // only homes and businesses have levels
     const known = names.buildings[name];
     const settle = (b: BuildingFact | null, s?: Source) => { kinds.set(name, b); if (s) report.buildings.set(name, s); return b; };
+    const rico = files?.rico(name), kind = rico && RICO.get(rico.kind);
+    if (kind && agrees(guesses.pick(kind, rico.level - 1))) return settle(guesses.pick(kind, rico.level - 1), 'files');
     if (agrees(known)) return settle(known, 'names');
+    const file = known ? null : files?.building(name)?.icls, own = file ? guesses.of.get(file) : undefined;
+    if (file && SKIP_BUILDING_CLASS.test(file)) return settle(null);
+    if (agrees(own)) return settle(own, 'files');
     if (!known && (SKIP_BUILDING_NAME.test(name) || (onNode[i] && bld.flags[i] & UNTOUCHABLE))) return settle(null);
     kinds.set(name, { srv: 'Beautification', subsrv: 'None', icls: 'Beautification Item' }); // while its head is looked at
     let h = i; for (let g = 0; parent[h] && g < 64; g++) h = parent[h];
@@ -535,7 +562,7 @@ function convert({ sd, meta }: ReturnType<typeof openSave>, names: Names): { cit
   }
   oneway.stats.oneway = oneway.stats.groups = oneway.stats.bySource.exact = oneway.dir.size;
 
-  const guessed = (m: Map<string, Source>) => new Set([...m].filter(([, s]) => s !== 'names').map(([k]) => k)), newRoads = guessed(report.nets), newBuildings = guessed(report.buildings);
+  const guessed = (m: Map<string, Source>) => new Set([...m].filter(([, s]) => s !== 'names' && s !== 'files').map(([k]) => k)), newRoads = guessed(report.nets), newBuildings = guessed(report.buildings);
   const extras: CityExtras = {
     source: 'save', caps: { lanes: true, buildingParts: true }, producer: 'Cities: Skylines', districtGrid: byCell(areas.districts), districtStats: new Map(), stopInfo: new Map(), oneway,
     guessed: { roads: segs.reduce((n, s) => n + +(!s.path && newRoads.has(s.name)), 0), buildings: buildings.reduce((n, b) => n + +newBuildings.has(b.name), 0) },
@@ -550,8 +577,8 @@ export const isCrp = (b: Uint8Array) => b.length >= 4 && b[0] === 0x43 && b[1] =
 void ['This .crp file isn\'t a saved game. Open one from the game\'s Saves folder.', 'This save is from a version of the game that Skyline Map can\'t open yet (format {version}). Load the city in the game, save it again, and open the new save.', 'This save is damaged or incomplete. Try the original file, or save again in the game.', 'This save couldn\'t be read. A mod may have changed how the game stores something.'];
 // end i18n-keys
 /** a save as a map; what it can't read is a FormatError, with the technical reason in `params.save` for a report */
-export function readSaveMap(crp: Uint8Array, names: AssetNames): CityData {
-  try { return convert(openSave(crp), namesOf(names)).city; } catch (err) {
+export function readSaveMap(crp: Uint8Array, names: AssetNames, files?: AssetFiles): CityData {
+  try { return convert(openSave(crp), namesOf(names), files).city; } catch (err) {
     const code = err instanceof SaveError ? err.code : 'corrupt', save = `${code}: ${err instanceof Error ? err.message : err}`.slice(0, 200);
     if (code === 'not-crp' || code === 'not-save') throw new FormatError('This .crp file isn\'t a saved game. Open one from the game\'s Saves folder.');
     if (code === 'unsupported-version') throw new FormatError('This save is from a version of the game that Skyline Map can\'t open yet (format {version}). Load the city in the game, save it again, and open the new save.', { version: /\d{5,}/.exec(save)?.[0] ?? '?', save });

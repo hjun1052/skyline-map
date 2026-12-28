@@ -1630,4 +1630,7 @@ export const RU: Record<string, string> = {
   "This save couldn't be read. A mod may have changed how the game stores something.": "Не удалось прочитать сохранение. Возможно, мод изменил то, как игра хранит данные.",
   "Rendered from a Cities: Skylines save. Map data © the city's mayor. Fonts: Pretendard (OFL).": "Карта построена по сохранению Cities: Skylines. Данные карты © мэр города. Шрифты: Pretendard (OFL).",
   "No export? The game keeps your saves (.crp) here. They open without a mod, as an experiment:": "Нет экспорта? Игра хранит сохранения (.crp) здесь. Они открываются без мода, экспериментально:",
+  "Read them from your Steam folder": "Прочитать их из папки Steam",
+  "Open the save file again, after your Steam folder.": "Сначала откройте папку Steam, затем снова файл сохранения.",
+  "What the roads and buildings from the Workshop are is read from your own game files. Then the city opens again.": "Типы дорог и зданий из Мастерской читаются из файлов вашей игры, после чего город откроется снова.",
 };

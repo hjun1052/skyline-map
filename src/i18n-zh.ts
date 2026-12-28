@@ -1638,4 +1638,7 @@ export const ZH: Record<string, string> = {
   "This save couldn't be read. A mod may have changed how the game stores something.": "无法读取此存档。可能有模组改变了游戏的存储方式。",
   "Rendered from a Cities: Skylines save. Map data © the city's mayor. Fonts: Pretendard (OFL).": "根据《城市：天际线》存档绘制。地图数据 © 该城市的市长。字体：Pretendard (OFL)。",
   "No export? The game keeps your saves (.crp) here. They open without a mod, as an experiment:": "没有导出文件？游戏的存档（.crp）在这里，无需模组即可打开（实验性）：",
+  "Read them from your Steam folder": "从 Steam 文件夹读取",
+  "Open the save file again, after your Steam folder.": "请先打开 Steam 文件夹，再重新打开存档文件。",
+  "What the roads and buildings from the Workshop are is read from your own game files. Then the city opens again.": "将从您自己的游戏文件中读取创意工坊道路和建筑的类型，然后重新打开城市。",
 };

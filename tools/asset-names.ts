@@ -2,7 +2,9 @@
 // opening a save without an export (src/savemap.ts): from the installed game's own files, and from the .cslmap exports on
 // this computer (the newest of each city, or the files given), which also have what mods add and what they change. Only type
 // names and those facts go in; no models, places or anything personal. Types someone made for themselves (no Workshop number) are left out.
-//   npx tsx tools/asset-names.ts [files...]
+// With --shared, also from the shared cities of the site: of those only Workshop types (the name starts with the item's number),
+// and only what is said the same way by most of the cities that have it. The files are read and dropped, never kept or committed.
+//   npx tsx tools/asset-names.ts [--shared] [files...]
 import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
@@ -10,11 +12,12 @@ import { findFolders, nodeDisk } from '../local/folders';
 import { UnityGame, type Ref } from '../local/unity';
 import { parseCity, type CLane } from '../src/parse';
 import type { AssetNames } from '../src/savemap';
+import { unpackCity, unpackMap } from '../src/skycity';
 
 const at = findFolders();
 if (!at) throw new Error('Cities: Skylines is not installed here');
 const dir = path.join(at.game.split('/Cities_Skylines/')[0], 'Cities_Skylines/CSLMapView');
-let files = process.argv.slice(2);
+let files = process.argv.slice(2).filter((a) => a !== '--shared');
 if (!files.length) {
   const seen = new Set<string>(), time = (f: string) => statSync(path.join(dir, f)).mtimeMs;
   files = readdirSync(dir).filter((f) => /\.cslmap$/i.test(f)).sort((a, b) => time(b) - time(a))
@@ -69,11 +72,34 @@ for (const [name, r] of game.prefabs.get('NetInfo')!) {
   if (!theirs) roads.set(name, own);
 }
 
+// ---- Workshop types only the shared cities have
+let strangers = 0;
+if (process.argv.includes('--shared')) {
+  const SITE = 'https://skylinemap.app/city/', revs = new Set<string>();
+  for (let page: number | null = 0, n = 0; page !== null && n < 200; n++) { const d = await (await fetch(`${SITE}gallery${page ? `/${page}` : ''}`)).json() as { cities: { rev: string }[]; more: number | null }; for (const c of d.cities) revs.add(c.rev); page = d.more; }
+  // anyone can share a file with anything in it: names and classes have to look like the game's
+  const roadClass = new Set([...roads.values()].map((r) => r.icls)), buildingKind = new Set(buildings.values()), named = (n: string) => /^\d{6,12}\.[^<>\p{C}]{1,120}$/u.test(n);
+  const sound = (r: Road) => roadClass.has(r.icls) && r.width > 0 && r.width <= 200 && r.lanes.length <= 64 && r.lanes.every((l) => [l.pos, l.width, l.speed].every((v) => Number.isFinite(v) && Math.abs(v) <= 200) && [l.type, l.vType, l.dir].every((t) => /^[A-Za-z0-9, ]{1,120}$/.test(t)));
+  const votes = [new Map<string, Map<string, number>>(), new Map<string, Map<string, number>>()];
+  const vote = (m: Map<string, Map<string, number>>, name: string, says: string) => { const v = m.get(name) ?? m.set(name, new Map()).get(name)!; v.set(says, (v.get(says) ?? 0) + 1); };
+  for (const rev of revs) {
+    const c = await unpackMap((await unpackCity(new Uint8Array(await (await fetch(`${SITE}file/${rev}`)).arrayBuffer()))).map).catch(() => null);
+    if (!c || c.extras) continue; // estimated itself, or of another game
+    strangers++;
+    const seen = new Set<string>(), once = (n: string) => !seen.has(n) && !!seen.add(n);
+    for (const s of c.segs) { const st = c.segTypes.get(s.name), r = st && { icls: s.icls, width: s.width, highway: st.highway, lanes: st.lanes.map(({ type, vType, dir, pos, width, speed }) => ({ type, vType, dir, pos, width, speed })) }; if (r && !roads.has(s.name) && named(s.name) && once(s.name) && sound(r)) vote(votes[0], s.name, JSON.stringify(r)); }
+    for (const b of c.buildings) { const k = `${b.srv}|${b.subsrv}|${b.icls}`; if (!buildings.has(b.name) && named(b.name) && once(b.name) && buildingKind.has(k)) vote(votes[1], b.name, k); }
+  }
+  const most = (v: Map<string, number>) => { const [a, b] = [...v].sort((x, y) => y[1] - x[1]); return !b || a[1] > b[1] ? a[0] : null; };
+  for (const [name, v] of votes[0]) { const r = most(v); if (r) roads.set(name, JSON.parse(r)); }
+  for (const [name, v] of votes[1]) { const k = most(v); if (k) buildings.set(name, k); }
+}
+
 const lanes = new Map<string, number>(), out: AssetNames = { v: 1, lanes: [], roads: {}, buildings: {}, skip: [...skip].sort() };
 const by = <T>(m: Map<string, T>) => [...m].sort(([a], [b]) => (a < b ? -1 : 1));
 for (const [name, r] of by(roads)) out.roads[name] = [r.icls, r.width, r.highway ? 1 : 0, r.lanes.map((l) => { const k = [l.type, l.vType, l.dir, l.pos, l.width, l.speed].join('|'); let i = lanes.get(k); if (i === undefined) { lanes.set(k, i = lanes.size); out.lanes.push(k); } return i; })];
 for (const [name, kind] of by(buildings)) (out.buildings[kind] ??= []).push(name);
 const json = JSON.stringify(out);
 writeFileSync('src/asset-names.json', json + '\n');
-console.log(`${files.length} cities and the game → ${roads.size} roads (${exported[0]} exported), ${buildings.size} buildings (${exported[1]} exported), ${skip.size} left out; ${differ} differ between the two; ${(json.length / 1024).toFixed(0)} KB (${(Buffer.from(await new Response(new Blob([json]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).length / 1024).toFixed(0)} KB packed)`);
+console.log(`${files.length} cities, ${strangers} shared ones and the game → ${roads.size} roads (${exported[0]} exported), ${buildings.size} buildings (${exported[1]} exported), ${skip.size} left out; ${differ} differ between the two; ${(json.length / 1024).toFixed(0)} KB (${(Buffer.from(await new Response(new Blob([json]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).length / 1024).toFixed(0)} KB packed)`);
 if (unnamed.size) console.log('classes whose service no export names:', [...unnamed].join('; '));

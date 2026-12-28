@@ -29,7 +29,7 @@ import { mouseScrollRows } from './hscroll';
 import { mountFindFile } from './findfile';
 import { detectOS } from './findfile-os';
 import { keptSize } from './street/keep';
-import { forgetKept } from './street/models';
+import { forgetKept, typeFiles } from './street/models';
 import { cityOf as saveCity, saveOf } from './street/folder';
 import { exportTime } from './history';
 import { listRecent, rememberMap, rememberPicture, rememberSave, forget, listFolder, keepFolder, forgetFolder, pictureFolder, recentId, type Recent, type FromFolder, type MapFormat } from './recent';
@@ -238,10 +238,14 @@ function openBuffer(l: Load) {
   if (parsing) { waiting = l; return; }
   loadT0 = performance.now(); parsing = true;
   pending = l.kept ?? null; arriving = l.link ?? null; state.currentFile = l.local ?? '';
-  worker.postMessage({ type: 'load', buffer: l.buf }, [l.buf]);
+  // a save doesn't say what its types are: the game's folder does, if it was opened
+  const found = SAVE.test(l.label) ? typeFiles() : undefined; looked = !!found;
+  worker.postMessage({ type: 'load', buffer: l.buf, found }, [l.buf]);
 }
 /** a map opened from a file (or a remembered one): kept in the browser once it opens */
 /** `update`: the link that gets this map once it is open */
+/** the types of the city that is open were looked up in the game's folder too */
+let looked = false;
 let pending: { blob: Blob; file: string; save?: Recent['save']; update?: string } | null = null;
 /** the city of a link (/c/<id>) that is open, and the one on its way */
 type Shared = { city: SharedCity; save?: Uint8Array; above?: import('./skycity').FromAbove };
@@ -704,12 +708,21 @@ window.addEventListener('drop', (e) => {
 
 // ------------------------------------------------------------------ drawer
 const fmtGenerated = (raw: string) => { const d = new Date(raw); return isNaN(+d) ? raw : d.toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' }); };
+/** opens the save again, now with the folder that knows the types of its Workshop items */
+async function readTypes() {
+  const id = state.recentId;
+  closeDrawer(); await saveIn();
+  const r = (await listRecent()).find((x) => x.id === id);
+  if (!r?.save || state.recentId !== id) { toast(t('Open the save file again, after your Steam folder.')); return; }
+  if (!typeFiles() && !(await street.askFolder(t('Open your Steam folder'), 0, t('What the roads and buildings from the Workshop are is read from your own game files. Then the city opens again.')))) return;
+  if (state.recentId === id) void openKept({ blob: r.save.blob, file: r.save.file, save: r.save });
+}
 /** a map from a save: how much of it is of types that aren't known here */
 function guessNote(city: BuiltCity) {
   const g = city.meta.source?.guessed;
   if (!g) return '';
   const n = [g.roads && tn(g.roads, '{n} road segment', '{n} road segments'), g.buildings && tn(g.buildings, '{n} building', '{n} buildings')].filter(Boolean).join(', ');
-  return `${n ? `<br>${esc(t('Estimated, because their type is not in our list yet: {list}.', { list: n }))}` : ''} <a class="link-btn" href="${esc(saveIssue())}" target="_blank" rel="noopener">${esc(t('Something wrong? Tell us'))}</a>`;
+  return `${n ? `<br>${esc(t('Estimated, because their type is not in our list yet: {list}.', { list: n }))}${state.recentId && !looked && detectOS() ? ` <button type="button" class="link-btn" data-read-types>${esc(t('Read them from your Steam folder'))}</button><br>` : ''}` : ''} <a class="link-btn" href="${esc(saveIssue())}" target="_blank" rel="noopener">${esc(t('Something wrong? Tell us'))}</a>`;
 }
 function renderDrawer(city: BuiltCity) {
   const s = city.meta.stats;
@@ -1826,7 +1839,7 @@ function explainNoLanes(laneFeature = false) {
       : t("This .vellummap file has no lane data (one-way streets, speed limits, bike lanes, which lanes cars, buses and people may use). Directions, travel-time areas and closure analysis estimate it from each road's type and width, so routes and times are approximate, and a route may use a one-way street the wrong way. Add the save (.crp) the export was made from to use its real lanes, one-way streets and bike lanes, or open a .cslmap export of the same city (from CSLMapView) for the full lane data."))}</p>`
     : head(t('Directions are off for this map'), '.vellummap') + `<p class="p-note">${esc(t("This .vellummap file has no lane data (one-way streets, speed limits, bike lanes, which lanes cars, buses and people may use), so routes can't be worked out reliably. Directions, travel-time areas, closure analysis and the cycling layer need a .cslmap export of the same city."))}</p>`);
 }
-$('cityInfo').addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('[data-why-no-route]')) { closeDrawer(); explainNoLanes(); } });
+$('cityInfo').addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('[data-why-no-route]')) { closeDrawer(); explainNoLanes(); } else if ((e.target as HTMLElement).closest('[data-read-types]')) void readTypes(); });
 /** a line at the bottom; with a link it stays longer, and can be closed */
 function toast(msg: string, link?: { label: string; href: string }) {
   const el = $('toast'), hide = () => (el.hidden = true);

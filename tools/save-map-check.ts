@@ -8,6 +8,10 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { parseCity, type CityData, type CSeg } from '../src/parse';
+import { assetFiles } from '../src/asset-files';
+import { isAssetFile } from '../src/street/folder';
+import { inBlocks, type Disk } from '../local/disk';
+import { findFolders, nodeDisk } from '../local/folders';
 import { isCrp, namesOf, readSaveMap, type AssetNames } from '../src/savemap';
 import { readSaveMeta, SaveError } from '../src/sim/reader';
 import { packMap, unpackMap } from '../src/skycity';
@@ -30,6 +34,17 @@ console.log('\n1. Always');
   ok('pipes are left out, and nothing is both', skip.has('Water Pipe') && [...skip].every((n) => !roads[n]));
   ok('nothing somebody made only for themselves', [...all.map(([n]) => n), ...Object.keys(buildings)].every((n) => /^\d+\./.test(n) || !/_Data\b/.test(n)));
   ok('a name from a stranger\'s file finds nothing it shouldn\'t', roads['constructor'] === undefined && buildings['__proto__'] === undefined);
+
+  // the player's own files: what the Ploppable RICO mod's settings say, the player's before the author's, and nothing from what can't be read
+  const files = new Map([
+    ['workshop/123/PloppableRICODefinition.xml', '<Buildings><Building name="Big &amp; Tall" service="office" sub-service="" level="3"/><Building name="Off" enable-rico="false" service="office" level="1"/><Building name="Both" service="office" level="1"/></Buildings>'],
+    ['rico/LocalRICOSettings.xml', '<Building service="residential" sub-service="high" level="5" name="123.Both_Data" />'], ['workshop/123/broken.crp', 'CRAP, but not a package'], ['workshop/456/list.txt', ''],
+  ].map(([k, v]) => [k, new Uint8Array(Buffer.from(v))]));
+  const disk: Disk = { list: (dir) => [...files.keys()].filter((k) => k.startsWith(`${dir}/`)).map((k) => k.slice(dir.length + 1)), open: (k) => { const b = files.get(k); return b ? inBlocks(k, b.length, (at, n) => b.slice(at, at + n)) : null; } };
+  const own = assetFiles(disk), says = (n: string) => { const r = own.rico(n); return r && `${r.kind} ${r.level}`; };
+  ok('the mod\'s settings are read', says('123.Big & Tall_Data') === 'office/none 3' && says('123.Both_Data') === 'residential/high 5' && says('123.Off_Data') === null && says('Both') === null);
+  ok('a type without a file, or with a broken one, has nothing', [own.net('123.Road_Data'), own.building('123.Off_Data'), own.net('999.Road_Data'), own.net('Highway'), own.building('constructor.x')].every((v) => v === null));
+  ok('only assets and those settings are looked at', [...files.keys(), 'game/resources.assets', 'maps/a.cslmap'].filter(isAssetFile).length === 3);
 
   const refused = (b: Uint8Array) => { try { readSaveMap(b, table); return 'opened'; } catch (e) { return e instanceof FormatError ? e.key : String(e); } };
   ok('told by its first bytes', isCrp(Buffer.from('CRAP\x06\x00')) && !isCrp(Buffer.from('PK\x03\x04')) && !isCrp(new Uint8Array(2)));
@@ -57,7 +72,9 @@ if (existsSync(save) && existsSync(exported)) {
   const workshop = (n: string) => /^\d+\./.test(n);
   const less: AssetNames = { ...table, roads: Object.fromEntries(Object.entries(table.roads).filter(([n]) => !workshop(n))), buildings: Object.fromEntries(Object.entries(table.buildings).map(([k, l]) => [k, l.filter((n) => !workshop(n))])) };
   const map = readSaveMap(crp, table), cars = (c: CityData, s: CSeg) => (c.segTypes.get(s.name)?.lanes ?? []).filter((l) => /Car/.test(l.vType)).map((l) => l.dir).join();
-  for (const [what, c, floor] of [['the whole table', map, 1], ['nothing from the Workshop', readSaveMap(crp, less), 0.9]] as const) {
+  const at = findFolders(), real = (p: string) => p.replace(/^workshop/, at?.workshop ?? '/none').replace(/^addons/, at?.addons ?? '/none').replace(/^rico/, `${at?.game.split('/Cities_Skylines/')[0]}/Cities_Skylines`);
+  const steam = at?.workshop ? assetFiles({ list: (d) => nodeDisk.list(real(d)), open: (f) => nodeDisk.open(real(f)) }) : null;
+  for (const [what, c, floor] of [['the whole table', map, 1], ['nothing from the Workshop', readSaveMap(crp, less), 0.9], ...(steam ? [['nothing, but the player\'s files', readSaveMap(crp, less, steam), 1] as const] : [])] as const) {
     const segs = new Map(c.segs.map((s) => [s.id, s])), blds = new Map(c.buildings.map((b) => [b.id, b])), real = truth.segs.filter((s) => !s.path);
     const share = (n: number, of: number) => n / of;
     const same = (f: (s: CSeg, m: CSeg) => boolean) => share(real.filter((s) => { const m = segs.get(s.id); return m && f(s, m); }).length, real.length);

@@ -15,22 +15,26 @@ Skyline Map opens a save of the first Cities: Skylines as a map of its own (`src
 
 ## The names table
 
-A save has only the name of each type. `npm run asset-names` writes the table (it needs the game on the same computer) from two sources: the installed game's own files, and the `.cslmap` exports in the game's folder. It holds names and facts (class, width, lanes), no models, pictures or texts of the game. Assets that somebody made only for themselves (no Workshop number) are left out, and nothing is taken from cities that others shared on the site.
+A save has only the name of each type. `npm run asset-names` writes the table (it needs the game on the same computer) from the installed game's own files and the `.cslmap` exports in the game's folder. With `-- --shared` it adds the types of Workshop items that only cities shared on the site have: their name, class, width and lanes or service, and only what most of those cities agree on. Nothing else of those cities is taken, and maps that were themselves made from a save are left out. The table doesn't grow by itself: run it again now and then. It holds names and facts (class, width, lanes), no models, pictures or texts of the game. Assets that somebody made only for themselves (no Workshop number) are left out.
 
-A type that isn't in the table is estimated: from another variant of the same road (its bridge or tunnel), similar names, the lanes the save shows, the routes that run on them, and who lives or works in a building. The menu says how many roads and buildings that was (`extras.guessed`).
+## The player's own files
+
+When the Steam folder was opened, a type the table doesn't have is looked up in its asset file (`src/asset-files.ts`, in the browser): class, width and lanes of a road, class of a building. What the Ploppable RICO mod makes of a building comes first, from the author's settings beside the asset and the player's `LocalRICOSettings.xml`. Items that were unsubscribed and roads a mod makes while the game runs have no file and stay estimated.
+
+A type found in neither is estimated: from another variant of the same road (its bridge or tunnel), similar names, the lanes the save shows, the routes that run on them, and who lives or works in a building. The menu says how many roads and buildings that was (`extras.guessed`).
 
 ## Measured
 
 Against the export written at the same moment, four cities (13,296 road pieces, 9,664 buildings):
 
-| | Everything in the table | Without any Workshop name |
-|---|---|---|
-| Class of roads | 100% | 94.8 to 100% |
-| Width of roads | 100% | 91.2 to 100% |
-| Car lanes | 100% | 98.4 to 100% |
-| Service of buildings | 100% | 81.4 to 95.8% |
+| | Everything in the table | Without any Workshop name | Without them, but with the player's files |
+|---|---|---|---|
+| Class of roads | 100% | 94.8 to 100% | 100% |
+| Width of roads | 100% | 91.2 to 100% | 100% |
+| Car lanes | 100% | 98.4 to 100% | 100% |
+| Service of buildings | 100% | 81.4 to 95.8% | 100% |
 
-The first column is the best case: the table was made with exports of these very cities. Another player's city, with other Workshop items, is nearer to the second. In twelve cities that others shared, the table knows 31 to 100% of the road pieces and 37 to 96% of the buildings, measured before the last names were added; the rest is estimated.
+The first column is the best case: the table was made with exports of these very cities. Another player's city, with other Workshop items, is nearer to the second. In thirteen cities that others shared, a table made without that city knows 54 to 100% of the road pieces and 49 to 100% of the buildings; the rest is estimated, or read from the player's files.
 
 All 144 saves on one computer open, in 0.4 to 4 seconds. The formats read are 117013 (2024), 118011 and 121034; any other is refused, with the advice to save again in the game.
 

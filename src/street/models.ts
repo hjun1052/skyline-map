@@ -3,7 +3,7 @@
 import { MOM } from '../../local/mom';
 import type { Ground, Info, Prefab } from './assets';
 import type { CityScene } from './city';
-import type { Found } from './folder';
+import { isAssetFile, type Found } from './folder';
 import { forgetGame, keepCity, keptData, keptGround, keptInfo, keptPrefabs } from './keep';
 import type { Ask } from './models.worker';
 
@@ -38,6 +38,9 @@ async function open(more: Found | Promise<Found>): Promise<Info | null> {
   const mine = start();
   try { return known = (await Promise.all(mine.map((w) => ask('open', files, w))))[0] as Info; } catch (e) { if (pool === mine) { stop('no game'); files.clear(); } throw e; }
 }
+
+/** the files that say what a road or building type is, for opening a save as a map; undefined without a folder */
+export function typeFiles(): Found | undefined { const l = [...files].filter(([k]) => isAssetFile(k)); return l.length ? new Map(l) : undefined; }
 
 /** what there is to read from; null when nothing is */
 export async function modelInfo(): Promise<Info | null> {

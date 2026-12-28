@@ -25,6 +25,7 @@ import type { Scenery } from './sim/scenery';
 import { SaveError } from './sim/reader';
 import { isCok, readCok } from './cs2save';
 import { isCrp, readSaveMap, type AssetNames } from './savemap';
+import type { Found } from './street/folder';
 import { readVellummap, vellumToCity, vellumIdentities, isZip, FormatError } from './vellummap';
 import { isCmm, cmmIdentities, readCmm } from './cmm';
 
@@ -68,11 +69,16 @@ async function gunzip(buf: ArrayBuffer): Promise<Uint8Array> {
 }
 const laneCatalog = async () => { const m = await import('./lane-catalog.json'); return (m.default ?? m) as unknown as LaneCatalog; };
 /** open any format: a zip is a .vellummap, cmm JSON or a zip with city.json a .cmm (CSLModernMap), anything else is read as .cslmap XML */
-async function readCity(buf: ArrayBuffer, p: (s: string) => void): Promise<CityData> {
+/** the folder with the game's things, if one was opened, for the types only it knows */
+async function filesOf(found: Found) {
+  const [{ assetFiles }, { diskOf }] = await Promise.all([import('./asset-files'), import('./street/folder')]), reader = new FileReaderSync();
+  return assetFiles(diskOf(found, (b) => reader.readAsArrayBuffer(b)));
+}
+async function readCity(buf: ArrayBuffer, p: (s: string) => void, found?: Found): Promise<CityData> {
   const bytes = await gunzip(buf);
   if (isPackedMap(bytes)) { p('Reading nodes'); return unpackMap(bytes); }
   if (isCmm(bytes)) { p('Reading nodes'); return readCmm(bytes, await laneCatalog()); } // (before the zip: a newer .cmm is one too)
-  if (isCrp(bytes)) { p('Reading nodes'); const m = await import('./asset-names.json'); return readSaveMap(bytes, (m.default ?? m) as unknown as AssetNames); }
+  if (isCrp(bytes)) { p('Reading nodes'); const m = await import('./asset-names.json'); return readSaveMap(bytes, (m.default ?? m) as unknown as AssetNames, found && await filesOf(found)); }
   if (isCok(bytes)) { p('Reading nodes'); return readCok(bytes); }
   if (isZip(bytes)) { p('Reading nodes'); return vellumToCity(await readVellummap(bytes)); }
   return parseCity(new TextDecoder('utf-8').decode(bytes), p);
@@ -89,7 +95,7 @@ self.onmessage = async (e: MessageEvent) => {
       void ['Decoding file', 'Preparing directions', 'Finding discoveries', 'Rendering'];
       // end i18n-keys
       const p = (s: string) => progress(s, 8 + (steps.indexOf(s) + 1) * 8.5);
-      let city = await readCity(msg.buffer, p), kept: Uint8Array | null = null;
+      let city = await readCity(msg.buffer, p, msg.found), kept: Uint8Array | null = null;
       // a save is many times the size of the map in it: the browser keeps the map only, if it can be read back
       if (!msg.shot && (city.extras?.source === 'cs2' || city.extras?.source === 'save')) try {
         const small = await packMap(city), back = await unpackMap(small);

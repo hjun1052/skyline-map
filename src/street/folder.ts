@@ -4,7 +4,7 @@ import { inBlocks, type Disk } from '../../local/disk';
 import { MOM } from '../../local/mom';
 import { ASSET_SAVE_META, readCrp, readSaveMeta } from '../sim/reader';
 
-/** the files the models are read from, named game/…, workshop/<item>/… and addons/…, exported maps, named maps/…, and saves, named saves/… */
+/** the files the models are read from, named game/…, workshop/<item>/… and addons/…, the settings of the Ploppable RICO mod in rico/…, exported maps, named maps/…, and saves, named saves/… */
 export type Found = Map<string, File>;
 
 const BETWEEN = ['', 'common/', 'steamapps/', 'steamapps/common/', 'Steam/steamapps/', 'Steam/steamapps/common/'];
@@ -14,6 +14,12 @@ const OWN = ['', 'Cities_Skylines/', 'Colossal Order/Cities_Skylines/'];
 /** CSLMapView and CSLModernMap write beside the game */
 const MAPS = ['CSLMapView', 'CSLModernMap'], EXPORT = /\.(cslmap|cmm)(\.gz)?$/i;
 const CRP = /\.crp$/i;
+/** beside the game: the player's own settings for the Ploppable RICO mod */
+const RICO_OWN = 'LocalRICOSettings.xml';
+/** in a Workshop item's folder: its author's settings for the mod */
+export const RICO_FILE = 'PloppableRICODefinition.xml';
+/** of what was found, the files that say what a road or building type is (asset-files.ts) */
+export const isAssetFile = (path: string) => /^(workshop|addons|rico)\/.*\.(crp|xml)$/i.test(path);
 
 const isDir = (e: FileSystemEntry): e is FileSystemDirectoryEntry => e.isDirectory;
 const folder = (d: FileSystemDirectoryEntry, path: string) => path ? new Promise<FileSystemDirectoryEntry | null>((ok) => d.getDirectory(path.replace(/\/$/, ''), {}, (e) => ok(e as FileSystemDirectoryEntry), () => ok(null))) : Promise.resolve(d);
@@ -38,10 +44,12 @@ export async function findIn(dropped: FileSystemEntry[]): Promise<Found> {
     // another game's data has the same file: one dropped by itself has to be told by its name
     if (game && /Cities_Skylines|Cities_Data|Cities\.app|^\/(Data$|Contents\/)/.test(game.fullPath)) await take(out, game, 'game', () => true);
     const items = root.name === '255710' ? root : await first(ITEMS, (p) => folder(root, p));
-    if (items) await Promise.all((await inside(items)).filter(isDir).map((d) => take(out, d, `workshop/${d.name}`, d.name === MOM ? () => true : (n) => CRP.test(n), d.name === MOM)));
+    if (items) await Promise.all((await inside(items)).filter(isDir).map((d) => take(out, d, `workshop/${d.name}`, d.name === MOM ? () => true : (n) => CRP.test(n) || n === RICO_FILE, d.name === MOM)));
     const own = await first(OWN, (p) => folder(root, `${p}Addons/Assets`)), saves = root.name === 'Saves' ? root : await first(OWN, (p) => folder(root, `${p}Saves`));
     if (own) await take(out, own, 'addons', (n) => CRP.test(n));
     if (saves) await take(out, saves, 'saves', (n) => CRP.test(n));
+    const beside = await first(BETWEEN.flatMap((b) => [b, `${b}Cities_Skylines/`]), async (p) => { const d = await folder(root, p); return d && await new Promise<FileSystemDirectoryEntry | null>((ok) => d.getFile(RICO_OWN, {}, () => ok(d), () => ok(null))); });
+    if (beside) await take(out, beside, 'rico', (n) => n === RICO_OWN);
     for (const m of MAPS) { const d = root.name === m ? root : await first(BETWEEN.flatMap((b) => [`${b}${m}`, `${b}Cities_Skylines/${m}`]), (p) => folder(root, p)); if (d) await take(out, d, 'maps', (n) => EXPORT.test(n)); }
   }
   return out;
@@ -53,8 +61,9 @@ export function pickFrom(files: Iterable<File>): Found {
   for (const f of files) {
     const path = f.webkitRelativePath, game = /(?:^|\/)(?:Cities_Data|Cities\.app\/Contents\/Resources\/Data)\/([^/]+)$|^Data\/([^/]+)$/.exec(path), item = /(?:^|\/)255710\/((\d+)\/(?:.*\/)?([^/]+))$/.exec(path), own = /(?:^|\/)(Addons\/Assets|Saves)\/([^/]+)$/.exec(path);
     if (game) out.set(`game/${game[1] ?? game[2]}`, f);
-    else if (item) { if (item[2] === MOM || (CRP.test(item[3]) && item[1] === `${item[2]}/${item[3]}`)) out.set(`workshop/${item[1]}`, f); }
+    else if (item) { if (item[2] === MOM || ((CRP.test(item[3]) || item[3] === RICO_FILE) && item[1] === `${item[2]}/${item[3]}`)) out.set(`workshop/${item[1]}`, f); }
     else if (own && CRP.test(own[2])) out.set(`${own[1] === 'Saves' ? 'saves' : 'addons'}/${own[2]}`, f);
+    else if (f.name === RICO_OWN) out.set(`rico/${f.name}`, f);
     else if (EXPORT.test(f.name) && MAPS.includes(path.split('/').at(-2)!)) out.set(`maps/${f.name}`, f);
   }
   return out;
