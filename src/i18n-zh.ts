@@ -1612,4 +1612,5 @@ export const ZH: Record<string, string> = {
   "the file has changed or is gone. Choose it again.": "文件已更改或不存在，请重新选择。",
   "This .cslmap is incomplete. Copy or export it again.": "此 .cslmap 文件不完整，请重新复制或导出。",
   "Chat on Discord": "在 Discord 上交流",
+  "No line stops here": "没有线路在此停靠",
 };

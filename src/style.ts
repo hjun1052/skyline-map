@@ -1,5 +1,6 @@
 import { imperial, FEET_PER_METRE } from './units';
 import { t } from './i18n';
+import { EDGE } from './schematic-render';
 import type { StyleSpecification, LayerSpecification, ExpressionSpecification } from 'maplibre-gl';
 
 export type Theme = 'light' | 'dark';
@@ -229,7 +230,7 @@ export function buildStyle(o: StyleOptions, fontBase: string): StyleSpecificatio
       id: 'transit-casing', type: 'line', source: 'transit', layout: { visibility: vis(o.transit), 'line-join': 'round', 'line-cap': 'round' },
       filter: ['in', ['get', 'mode'], ['literal', o.bus ? ['metro', 'train', 'tram', 'monorail', 'cablecar', 'ferry', 'bus'] : ['metro', 'train', 'tram', 'monorail', 'cablecar']]],
       paint: {
-        'line-color': p.halo,
+        'line-color': o.theme === 'light' && !o.satellite ? ['case', ['==', ['get', 'tone'], 1], EDGE.light, p.halo] : ['case', ['==', ['get', 'tone'], -1], EDGE.dark, p.halo],
         'line-width': ['interpolate', ['linear'], ['zoom'], 11, ['match', ['get', 'mode'], 'bus', 2, 3.4], 15, ['match', ['get', 'mode'], 'bus', 3.6, 6], 18, ['match', ['get', 'mode'], 'bus', 5, 8]],
         'line-offset': ['interpolate', ['linear'], ['zoom'], 11, ['*', ['get', 'offset'], 1.8], 15, ['*', ['get', 'offset'], ['match', ['get', 'mode'], 'bus', 2.4, 3.6]], 18, ['*', ['get', 'offset'], ['match', ['get', 'mode'], 'bus', 3.4, 5]]],
         'line-opacity': ['match', ['get', 'mode'], 'bus', 0.7, 0.9],
@@ -366,7 +367,7 @@ export function buildStyle(o: StyleOptions, fontBase: string): StyleSpecificatio
       // last in the list = placed first, so stations win label collisions (as on Google Maps)
       id: 'station', type: 'symbol', source: 'places', filter: ['==', ['get', 'kind'], 'station'], minzoom: 11.5,
       layout: {
-        visibility: vis(o.labels && o.transit), 'icon-image': ['concat', 'st-', ['get', 'poi'], '-', ['get', 'color']], 'icon-size': ['interpolate', ['linear'], ['zoom'], 11.5, 0.7, 14, 0.9, 17, 1.05],
+        visibility: vis(o.labels && o.transit), 'icon-image': ['case', ['>', ['get', 'nlines'], 1], ['concat', 'st-x-', ['get', 'poi']], ['concat', 'st-', ['get', 'poi'], '-', ['get', 'color']]], 'icon-size': ['interpolate', ['linear'], ['zoom'], 11.5, 0.7, 14, 0.9, 17, 1.05],
         'text-field': ['step', ['zoom'], ['case', ['<=', ['get', 'rank'], 1], ['get', 'name'], ''], 13, ['case', ['<=', ['get', 'rank'], 2], ['get', 'name'], ''], 14.5, ['get', 'name']],
         'text-font': font('SemiBold'), 'text-size': ['interpolate', ['linear'], ['zoom'], 12, 11.5, 15, 13, 18, 15],
         'text-variable-anchor-offset': ['literal', ['top', [0, 1.05], 'bottom', [0, -1.05], 'right', [-1.15, 0], 'left', [1.15, 0], 'top-left', [0.8, 0.8], 'top-right', [-0.8, 0.8]]],

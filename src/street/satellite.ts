@@ -12,7 +12,7 @@ const EARTH = 40075016.68557849, SRC = 'satellite';
 /** the widest and the closest squares that are photographed (2.4 km and 76 m); wider ones, up to WIDE, are put together from four smaller ones */
 export const WIDE = 10, PHOTO = 14, CLOSE = 19;
 /** counts up when the pictures come out differently, so that old ones are not kept */
-const LOOK = 8;
+const LOOK = 8; // the 512 pixel ones once more (`b`): their roads were under the ground
 /** pictures of this many cities (or states of one) are kept */
 const CITIES = 3;
 export interface Tile { z: number; x: number; y: number }
@@ -217,7 +217,7 @@ export function createSatellite(map: GlMap, deps: { able: () => Promise<boolean>
     const made = new mod.Above(s, hour);
     await made.open();
     if (turn !== mine) { made.close(); return false; }
-    above = made; const name = `satellite-${LOOK}-${px}-${mark(s)}-${mark(info!)}`;
+    above = made; const name = `satellite-${LOOK}${px < 1024 ? 'b' : ''}-${px}-${mark(s)}-${mark(info!)}`;
     try {
       for (const old of (await caches.keys()).filter((k) => k.startsWith('satellite-') && k !== name).slice(0, -(CITIES - 1))) await caches.delete(old);
       const c = await caches.open(name), kept = (await c.keys()).map((r) => new URL(r.url).pathname.slice('/satellite/'.length));

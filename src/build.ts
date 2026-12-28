@@ -1,4 +1,6 @@
 import { parseShield } from './shields';
+import { swappedSides } from './sides';
+import { tone } from './schematic-render';
 import type { SchemInput } from './schematic';
 import type { CityData, CSeg, CSegType, CBuilding, Vec3 } from './parse';
 import type { OneWayResult } from './oneway';
@@ -95,7 +97,8 @@ export function classify(seg: CSeg, st: CSegType | undefined, lanes: ReturnType<
   // Workshop roads such as "Ramp over a Concrete wall" carry vehicles, unlike standalone walls.
   if (lanes.vehicle === 0 && /Wall/i.test(both)) return { cls: 'skip', group: 'skip', rank: 0 };
   // \bDam\b: a plain 'Dam' match also caught 'Damaged Road'
-  if (/Quay|\bDam\b|Fence|Ruins|Rumble|stands|Pipe|Power ?Line|Electricity|Water Pipe|Heating|Flood/i.test(both)) return { cls: 'skip', group: 'skip', rank: 0 };
+  // ("Tram Tracks - Without Fences", "fenceless" are tracks, not fences)
+  if (/Quay|\bDam\b|Fence|Ruins|Rumble|stands|Pipe|Power ?Line|Electricity|Water Pipe|Heating|Flood/i.test(both.replace(/without fences?|fenceless/gi, ''))) return { cls: 'skip', group: 'skip', rank: 0 };
   if (/Ferry|Ship/i.test(both)) return { cls: /Path/.test(n) ? 'ferry' : 'skip', group: /Path/.test(n) ? 'ferry' : 'skip', rank: 0 };
   if (/CableCar|Cable Car/i.test(both)) return { cls: 'cablecar', group: 'rail', rank: 0 };
   // roads with a monorail in the median are roads (they carry car lanes); only bare track is rail
@@ -628,6 +631,13 @@ export function buildCity(city: CityData, progress: (msg: string) => void = () =
   }
   const modeRank: Record<string, number> = { train: 0, metro: 1, monorail: 2, tram: 3, ferry: 4, cablecar: 5, bus: 6, tour: 7, air: 8, other: 9 };
   const trById = new Map(city.transports.map((t) => [t.id, t]));
+  // buses and what runs on rails are drawn beside each other among themselves
+  const onRoad = (id: number) => { const m = modeOf(trById.get(id)!.type); return m === 'bus' || m === 'tour'; };
+  const besides = [false, true].map((road) => {
+    const users = new Map([...segUsers].map(([id, l]) => [id, l.filter((u) => onRoad(u) === road)
+      .sort((a, b) => modeRank[modeOf(trById.get(a)!.type)] - modeRank[modeOf(trById.get(b)!.type)] || a - b)] as const));
+    return { users, swapped: swappedSides(city.segs, users) };
+  });
   for (const tr of city.transports) {
     const used = routeSegLists.get(tr.id);
     if (!used) continue;
@@ -637,13 +647,10 @@ export function buildCity(city: CityData, progress: (msg: string) => void = () =
     for (const id of used) {
       const s = segById.get(id);
       if (!s || s.pts.length < 2) continue;
-      // lines of the same "family" (rail vs bus) share offsets on a segment
-      const users = (segUsers.get(id) ?? []).filter((u) => { const m = modeOf(trById.get(u)!.type); return (m === 'bus' || m === 'tour') === (mode === 'bus' || mode === 'tour'); })
-        .sort((a, b) => modeRank[modeOf(trById.get(a)!.type)] - modeRank[modeOf(trById.get(b)!.type)] || a - b);
-      const slot = users.indexOf(tr.id);
-      const offset = slot - (users.length - 1) / 2;
+      const { users: all, swapped } = besides[+onRoad(tr.id)], users = all.get(id)!;
+      const offset = (users.indexOf(tr.id) - (users.length - 1) / 2) * (swapped.has(id) ? -1 : 1);
       for (const p of s.pts) { bb = [Math.min(bb[0], p.x), Math.min(bb[1], p.z), Math.max(bb[2], p.x), Math.max(bb[3], p.z)]; }
-      transit.push({ type: 'Feature', properties: { line: tr.id, seg: id, name: tr.name, mode, color, offset, n: users.length, underground: /Tunnel/i.test(s.name) || (city.nodes.get(s.sn)?.ug ?? false) ? 1 : 0, ...(estOnly.get(tr.id)?.has(id) ? { est: 1 } : {}) }, geometry: { type: 'LineString', coordinates: s.pts.map(ll) } });
+      transit.push({ type: 'Feature', properties: { line: tr.id, seg: id, name: tr.name, mode, color, tone: tone(color), offset, n: users.length, underground: /Tunnel/i.test(s.name) || (city.nodes.get(s.sn)?.ug ?? false) ? 1 : 0, ...(estOnly.get(tr.id)?.has(id) ? { est: 1 } : {}) }, geometry: { type: 'LineString', coordinates: s.pts.map(ll) } });
     }
     const valid = bb[0] !== Infinity;
     const sw = valid ? toLngLat(bb[0], bb[1]) : null, ne = valid ? toLngLat(bb[2], bb[3]) : null;
@@ -710,8 +717,9 @@ export function buildCity(city: CityData, progress: (msg: string) => void = () =
       stopStation.set(sid, st);
     }
   }
-  // named stations with no line serving them yet still get a marker
-  for (const ns of namedStations) if (!ns.used) stations.push({ x: ns.x, z: ns.z, lines: new Set(), modes: new Set(ns.modes), name: ns.name });
+  // named stations with no line serving them yet still get a marker, unless they are a part of one that is served
+  // (an unused train hall over a busy metro station of the same name)
+  for (const ns of namedStations) if (!ns.used && !stations.some((s) => s.lines.size && s.name === ns.name && Math.hypot(s.x - ns.x, s.z - ns.z) < 300)) stations.push({ x: ns.x, z: ns.z, lines: new Set(), modes: new Set(ns.modes), name: ns.name });
   const modeColor: Record<string, string> = { train: '#4f5d73', metro: '#2f6fe0', monorail: '#2f6fe0', tram: '#14957d', ferry: '#2f7fd6', cablecar: '#6a6f78' };
   for (const st of stations) {
     const ls = [...st.lines].map((id) => trById.get(id)!).sort((a, b) => modeRank[modeOf(a.type)] - modeRank[modeOf(b.type)]);

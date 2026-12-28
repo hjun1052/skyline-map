@@ -26,6 +26,14 @@ export function textOn(hex: string) {
   return 0.299 * r + 0.587 * g + 0.114 * b > 170 ? '#202124' : '#ffffff';
 }
 
+/** 1: so light that it is lost on a white map, -1: so dark that it is on a black one */
+export function tone(hex: string): -1 | 0 | 1 {
+  const n = parseInt(hex.slice(1), 16), [r, g, b] = [n >> 16, (n >> 8) & 255, n & 255].map((v) => (v / 255) ** 2.2), light = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return light > 0.72 ? 1 : light < 0.04 ? -1 : 0;
+}
+/** drawn round a line whose colour is lost otherwise */
+export const EDGE = { light: '#5f6368', dark: '#bdc1c6' };
+
 const WRAP = 118; // px: longer names break onto two lines
 /** a station name as one or two lines (split at the space nearest the middle) */
 export function wrapName(name: string, size: number): string[] {
@@ -218,6 +226,7 @@ export function drawnBounds(L: SchemLayout, labels: PlacedLabel[], badges: Badge
 export function renderSchematic(L: SchemLayout, o: RenderOpts): string {
   const dark = o.theme === 'dark';
   const bg = dark ? '#1f2023' : '#ffffff', ink = dark ? '#e8eaed' : '#1f1f1f';
+  const edge = EDGE[o.theme], lost = (c: string) => tone(c) === (dark ? -1 : 1);
   const { labels, badges } = placeLabels(L);
   const b = drawnBounds(L, labels, badges);
   const parts: string[] = [];
@@ -230,6 +239,7 @@ export function renderSchematic(L: SchemLayout, o: RenderOpts): string {
   parts.push('</g><g class="sm-lines" fill="none" stroke-linecap="round" stroke-linejoin="round">');
   for (const l of order) {
     const dash = l.mode === 'ferry' ? ` stroke-dasharray="${f(U * 0.32)} ${f(U * 0.2)}"` : l.mode === 'cablecar' ? ` stroke-dasharray="${f(U * 0.12)} ${f(U * 0.12)}"` : '';
+    if (lost(l.color)) parts.push(`<path class="sm-line" data-line="${l.id}" d="${linePath(l)}" stroke="${edge}" stroke-width="${f(lineWidth(l.mode) + 2.4)}"${dash}/>`);
     parts.push(`<path class="sm-line" data-line="${l.id}" d="${linePath(l)}" stroke="${l.color}" stroke-width="${f(lineWidth(l.mode))}"${dash}/>`);
   }
   // walking transfers between nearby stations: a slim capsule under the markers
@@ -244,12 +254,12 @@ export function renderSchematic(L: SchemLayout, o: RenderOpts): string {
   parts.push('</g><g class="sm-stations">');
   for (const s of L.stations) {
     const m = s.marker, cls = `sm-st${s.transfer ? ' x' : ''}`;
-    if (m.kind === 'dot') parts.push(`<circle class="${cls}" data-station="${s.id}" cx="${f(m.x * CELL)}" cy="${f(m.y * CELL)}" r="${f(U * 0.12)}" fill="${bg}" stroke="${m.color}" stroke-width="${f(U * 0.06)}"/>`);
+    if (m.kind === 'dot') parts.push(`<circle class="${cls}" data-station="${s.id}" cx="${f(m.x * CELL)}" cy="${f(m.y * CELL)}" r="${f(U * 0.12)}" fill="${bg}" stroke="${lost(m.color) ? edge : m.color}" stroke-width="${f(U * 0.06)}"/>`);
     else if (m.kind === 'ring') parts.push(`<circle class="${cls}" data-station="${s.id}" cx="${f(m.x * CELL)}" cy="${f(m.y * CELL)}" r="${f(m.r * CELL + U * 0.17)}" fill="${bg}" stroke="${ink}" stroke-width="${f(U * 0.065)}"/>`);
     else parts.push(`<g class="${cls}" data-station="${s.id}"><line x1="${f(m.x1 * CELL)}" y1="${f(m.y1 * CELL)}" x2="${f(m.x2 * CELL)}" y2="${f(m.y2 * CELL)}" stroke="${ink}" stroke-width="${f(U * 0.37)}" stroke-linecap="round"/><line x1="${f(m.x1 * CELL)}" y1="${f(m.y1 * CELL)}" x2="${f(m.x2 * CELL)}" y2="${f(m.y2 * CELL)}" stroke="${bg}" stroke-width="${f(U * 0.24)}" stroke-linecap="round"/></g>`);
   }
   parts.push('</g><g class="sm-badges">');
-  for (const b of badges) parts.push(`<g class="sm-badge" data-line="${b.line}"><rect x="${f(b.x - b.w / 2)}" y="${f(b.y - b.h / 2)}" width="${f(b.w)}" height="${f(b.h)}" rx="${f(b.h / 2)}" fill="${b.color}"/><text x="${f(b.x)}" y="${f(b.y)}" dy="0.35em" text-anchor="middle" font-size="${f(U * 0.27)}" font-weight="700" fill="${textOn(b.color)}">${esc(b.text)}</text></g>`);
+  for (const b of badges) parts.push(`<g class="sm-badge" data-line="${b.line}"><rect x="${f(b.x - b.w / 2)}" y="${f(b.y - b.h / 2)}" width="${f(b.w)}" height="${f(b.h)}" rx="${f(b.h / 2)}" fill="${b.color}"${lost(b.color) ? ` stroke="${edge}"` : ''}/><text x="${f(b.x)}" y="${f(b.y)}" dy="0.35em" text-anchor="middle" font-size="${f(U * 0.27)}" font-weight="700" fill="${textOn(b.color)}">${esc(b.text)}</text></g>`);
   parts.push(`</g><g class="sm-labels" fill="${ink}" stroke="${bg}" stroke-width="${f(U * 0.11)}" stroke-linejoin="round" paint-order="stroke">`);
   const byId = new Map(L.stations.map((s) => [s.id, s]));
   for (const lb of labels) {

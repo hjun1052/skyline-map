@@ -60,6 +60,8 @@ interface Stand { x: number; y: number; z: number; near: Model | null; far: Mode
 interface Grove { model: Model; tint: number[]; at: number[]; tints: number[] }
 interface Cell { i: number; j: number; lots: Lot[]; strips: Strip[]; bridges: Strip[]; stands: Stand[]; items: Stand[]; trees: Stand[]; /** the same for the map, by kind and ready to copy: there are tens of thousands */ groves: Map<string, Grove>; roads: T.Group | null; roadsFar: T.Group | null; height: Float32Array | null; level: Promise<void> | null; did: { b?: boolean; v?: boolean; i?: boolean; t?: boolean; r?: boolean; f?: boolean } }
 
+/** the largest squares of ground that are levelled under roads and buildings; pictures from above need no larger ones, or the ground hides the roads */
+const LEVELLED = 1080;
 const linear = (c: number[] | undefined): [number, number, number] => { const v = new T.Color().setRGB(c?.[0] ?? 1, c?.[1] ?? 1, c?.[2] ?? 1, T.SRGBColorSpace); return [v.r, v.g, v.b]; };
 const GONE = 2 | 0x80000 | 0x8000000, COLLAPSED = 0x400000;
 /** AI kinds with nothing to see from the street: routes, pipes, tunnels */
@@ -460,7 +462,7 @@ export class City {
   // ---- the ground, finer near the viewer
 
   private wantTiles() {
-    const want = new Set<string>(), least = Math.max(140, 460 * (this.above?.fine ?? 0)), split = (x: number, z: number, size: number) => {
+    const want = new Set<string>(), least = Math.min(LEVELLED, Math.max(140, 460 * (this.above?.fine ?? 0))), split = (x: number, z: number, size: number) => {
       if (size > least && this.off(x, z, size) < (this.above ? 1 : size * 1.1)) { const h = size / 2; for (const [a, b] of [[0, 0], [h, 0], [0, h], [h, h]]) split(x + a, z + b, h); } else want.add([x, z, size].join());
     };
     const S = 2160; // 8 x 8 of these cover the map
@@ -488,7 +490,7 @@ export class City {
   }
   private shade = new T.MeshDepthMaterial(); // not three's own, which holds on to the pictures of whatever it drew before
   private async tile(x0: number, z0: number, size: number) {
-    const n = 68, { lots, strips } = size <= 1100 ? await this.around(x0, z0, size) : { lots: [], strips: [] }, step = size / n, w = n + 1;
+    const n = 68, { lots, strips } = size <= LEVELLED ? await this.around(x0, z0, size) : { lots: [], strips: [] }, step = size / n, w = n + 1;
     const h = levelled(this.s, x0, z0, size, n, lots, strips), v = w * w, skirt = 4 * w, pos = new Float32Array(3 * (v + skirt)), uv = new Float32Array(2 * (v + skirt)), nor = new Float32Array(3 * (v + skirt)), idx: number[] = [];
     const H = (i: number, j: number) => i >= 0 && j >= 0 && i <= n && j <= n ? h[j * w + i] : rawHeight(this.s, x0 + i * step, z0 + j * step);
     for (let j = 0; j < w; j++) for (let i = 0; i < w; i++) {

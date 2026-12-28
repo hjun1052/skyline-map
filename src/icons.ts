@@ -1,6 +1,9 @@
 import type { Map as MLMap } from 'maplibre-gl';
+import { textOn, tone, EDGE } from './schematic-render';
 
-// Pictograms drawn on a 24-unit grid, white on a coloured badge.
+// Pictograms drawn on a 24-unit grid, white on a coloured badge (dark on a light one). The stroke colour stays the pictogram's own.
+/** windows and such: a shade darker on a white pictogram, lighter on a dark one */
+const hole = (c: CanvasRenderingContext2D) => c.strokeStyle === '#ffffff' ? 'rgba(0,0,0,.28)' : 'rgba(255,255,255,.75)';
 const GLYPHS: Record<string, (c: CanvasRenderingContext2D) => void> = {
   cross: (c) => { c.fillRect(10, 6, 4, 12); c.fillRect(6, 10, 12, 4); },
   cap: (c) => { c.beginPath(); c.moveTo(12, 6); c.lineTo(20, 10); c.lineTo(12, 14); c.lineTo(4, 10); c.closePath(); c.fill(); c.fillRect(7.5, 12, 9, 4.5); c.fillRect(18.6, 10, 1.4, 6); },
@@ -12,16 +15,16 @@ const GLYPHS: Record<string, (c: CanvasRenderingContext2D) => void> = {
   plane: (c) => { c.beginPath(); c.moveTo(12, 3.8); c.quadraticCurveTo(13.4, 4.2, 13.4, 7); c.lineTo(13.4, 10.2); c.lineTo(20, 14); c.lineTo(20, 15.8); c.lineTo(13.4, 13.6); c.lineTo(13.4, 17.2); c.lineTo(15.4, 18.8); c.lineTo(15.4, 20.2); c.lineTo(12, 19.2); c.lineTo(8.6, 20.2); c.lineTo(8.6, 18.8); c.lineTo(10.6, 17.2); c.lineTo(10.6, 13.6); c.lineTo(4, 15.8); c.lineTo(4, 14); c.lineTo(10.6, 10.2); c.lineTo(10.6, 7); c.quadraticCurveTo(10.6, 4.2, 12, 3.8); c.fill(); },
   factory: (c) => { c.beginPath(); c.moveTo(4.5, 19); c.lineTo(4.5, 10); c.lineTo(9, 13); c.lineTo(9, 10); c.lineTo(13.5, 13); c.lineTo(13.5, 6); c.lineTo(17, 6); c.lineTo(17, 13); c.lineTo(19.5, 13); c.lineTo(19.5, 19); c.closePath(); c.fill(); },
   ball: (c) => { c.lineWidth = 1.8; c.beginPath(); c.arc(12, 12, 6.2, 0, Math.PI * 2); c.stroke(); c.beginPath(); c.moveTo(5.8, 12); c.lineTo(18.2, 12); c.moveTo(12, 5.8); c.quadraticCurveTo(8, 12, 12, 18.2); c.moveTo(12, 5.8); c.quadraticCurveTo(16, 12, 12, 18.2); c.stroke(); },
-  train: (c) => { rr(c, 7, 4.5, 10, 12, 2.5); c.fill(); c.fillStyle = 'rgba(0,0,0,.28)'; c.fillRect(8.6, 6.5, 6.8, 4); c.fillStyle = '#fff'; c.beginPath(); c.moveTo(8.5, 17); c.lineTo(6.5, 20); c.lineTo(8.3, 20); c.lineTo(10, 17.5); c.moveTo(15.5, 17); c.lineTo(17.5, 20); c.lineTo(15.7, 20); c.lineTo(14, 17.5); c.fill(); },
+  train: (c) => { rr(c, 7, 4.5, 10, 12, 2.5); c.fill(); c.fillStyle = hole(c); c.fillRect(8.6, 6.5, 6.8, 4); c.fillStyle = c.strokeStyle; c.beginPath(); c.moveTo(8.5, 17); c.lineTo(6.5, 20); c.lineTo(8.3, 20); c.lineTo(10, 17.5); c.moveTo(15.5, 17); c.lineTo(17.5, 20); c.lineTo(15.7, 20); c.lineTo(14, 17.5); c.fill(); },
   metro: (c) => { c.font = 'bold 13px Pretendard, system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('M', 12, 12.8); },
-  tram: (c) => { rr(c, 7.5, 6.5, 9, 11, 2.5); c.fill(); c.fillRect(11.3, 3.5, 1.4, 3); c.fillRect(8.5, 3.2, 7, 1.3); c.fillStyle = 'rgba(0,0,0,.28)'; c.fillRect(9, 8.3, 6, 3.5); c.fillStyle = '#fff'; c.fillRect(8.5, 18, 1.6, 2); c.fillRect(13.9, 18, 1.6, 2); },
-  bus: (c) => { rr(c, 6.5, 5, 11, 12.5, 2.2); c.fill(); c.fillStyle = 'rgba(0,0,0,.3)'; c.fillRect(8, 7, 8, 4.5); c.fillStyle = '#fff'; c.fillRect(7.5, 17.5, 2.2, 2.2); c.fillRect(14.3, 17.5, 2.2, 2.2); },
+  tram: (c) => { rr(c, 7.5, 6.5, 9, 11, 2.5); c.fill(); c.fillRect(11.3, 3.5, 1.4, 3); c.fillRect(8.5, 3.2, 7, 1.3); c.fillStyle = hole(c); c.fillRect(9, 8.3, 6, 3.5); c.fillStyle = c.strokeStyle; c.fillRect(8.5, 18, 1.6, 2); c.fillRect(13.9, 18, 1.6, 2); },
+  bus: (c) => { rr(c, 6.5, 5, 11, 12.5, 2.2); c.fill(); c.fillStyle = hole(c); c.fillRect(8, 7, 8, 4.5); c.fillStyle = c.strokeStyle; c.fillRect(7.5, 17.5, 2.2, 2.2); c.fillRect(14.3, 17.5, 2.2, 2.2); },
   ship: (c) => { c.beginPath(); c.moveTo(4.5, 13.5); c.lineTo(19.5, 13.5); c.lineTo(17, 18.5); c.lineTo(7, 18.5); c.closePath(); c.fill(); c.fillRect(8, 9.5, 8, 3); c.fillRect(11, 5.5, 2, 4); },
   cable: (c) => { c.lineWidth = 1.4; c.beginPath(); c.moveTo(3, 6); c.lineTo(21, 4); c.stroke(); c.fillRect(11.3, 5, 1.4, 4); rr(c, 7, 9, 10, 9, 2); c.fill(); },
   lock: (c) => { c.fillRect(7, 11, 10, 8); c.lineWidth = 2; c.beginPath(); c.arc(12, 10.5, 3.4, Math.PI, 0); c.stroke(); },
   cemetery: (c) => { c.fillRect(11, 5.5, 2, 13); c.fillRect(7.5, 9, 9, 2); },
   // toll booth: kiosk with a barrier arm
-  toll: (c) => { c.fillRect(4.5, 7, 6, 11); c.fillStyle = 'rgba(0,0,0,.3)'; c.fillRect(6, 9, 3, 3); c.fillStyle = '#fff'; c.fillRect(10.5, 10, 9.5, 2.2); c.fillRect(18.5, 9, 1.5, 9); },
+  toll: (c) => { c.fillRect(4.5, 7, 6, 11); c.fillStyle = hole(c); c.fillRect(6, 9, 3, 3); c.fillStyle = c.strokeStyle; c.fillRect(10.5, 10, 9.5, 2.2); c.fillRect(18.5, 9, 1.5, 9); },
   dot: (c) => { c.beginPath(); c.arc(12, 12, 3.5, 0, Math.PI * 2); c.fill(); },
 };
 
@@ -55,7 +58,7 @@ export const POI_STYLE: Record<string, { color: string; glyph: string; square?: 
   toll: { color: '#d9822b', glyph: 'toll', square: true },
 };
 
-function badge(color: string, glyph: string, square: boolean, size: number, ring = '#ffffff'): ImageData {
+function badge(color: string, glyph: string, square: boolean, size: number, ring = tone(color) === 1 ? EDGE.light : '#ffffff'): ImageData {
   const pr = 2, px = size * pr;
   const cv = document.createElement('canvas');
   cv.width = cv.height = px;
@@ -71,11 +74,13 @@ function badge(color: string, glyph: string, square: boolean, size: number, ring
   c.fillStyle = color;
   if (square) rr(c, 2.4, 2.4, size - 4.8, size - 4.8, size * 0.19); else { c.beginPath(); c.arc(size / 2, size / 2, size / 2 - 2.4, 0, Math.PI * 2); }
   c.fill();
-  c.fillStyle = '#fff'; c.strokeStyle = '#fff';
+  c.fillStyle = c.strokeStyle = textOn(color);
   c.translate(size * 0.16, size * 0.16); c.scale(s * 0.68, s * 0.68);
   GLYPHS[glyph](c);
   return c.getImageData(0, 0, px, px);
 }
+
+const transferBadge = (mode: string) => badge('#ffffff', POI_STYLE[mode].glyph, false, 22, '#1f1f1f');
 
 export function addIcons(map: MLMap, stationColors: string[]) {
   const add = (id: string, img: ImageData) => { if (map.hasImage(id)) map.removeImage(id); map.addImage(id, img, { pixelRatio: 2 }); };
@@ -83,8 +88,9 @@ export function addIcons(map: MLMap, stationColors: string[]) {
     add('poi-' + k, badge(v.color, v.glyph, !!v.square, v.square ? 20 : 22));
     add('poi-sm-' + k, badge(v.color, v.glyph, !!v.square, 15));
   }
-  for (const col of stationColors) {
-    for (const m of ['train', 'metro', 'tram', 'monorail', 'ferry', 'cablecar']) add(`st-${m}-${col}`, badge(col, POI_STYLE[m].glyph, true, 20));
+  for (const m of ['train', 'metro', 'tram', 'monorail', 'ferry', 'cablecar']) {
+    add('st-x-' + m, transferBadge(m)); // where one can change lines, as on the transit map
+    for (const col of stationColors) add(`st-${m}-${col}`, badge(col, POI_STYLE[m].glyph, true, 20));
   }
   // one-way arrow, pointing along the line's drawing direction (east); rotated 180° for reversed segments
   {
