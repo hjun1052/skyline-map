@@ -169,7 +169,7 @@ export function gallery(d: GalleryDeps) {
     d.talk(d.body.querySelector<HTMLElement>('[data-g=talk]')!, c);
     // drawn anew where it was, not opened: whoever reads or writes there goes on
     if (!snap) { box.scrollTop = at; if (writing?.contains(held)) held!.focus({ preventScroll: true }); }
-    d.body.querySelector<HTMLElement>('[data-g=copy]')!.onclick = () => void navigator.clipboard.writeText(`${location.origin}/c/${c.id}`).then(() => d.toast(t('Link copied')), () => {});
+    d.body.querySelector<HTMLElement>('[data-g=copy]')!.onclick = () => void navigator.clipboard.writeText(`${location.origin}/c/${c.id}`).then(() => d.toast(t('Link copied')), () => d.toast(`${location.origin}/c/${c.id}`));
     d.body.querySelector<HTMLElement>('[data-g=report]')!.onclick = () => (mine(c) ? d.manage(c) : d.report(c));
     d.body.querySelector<HTMLDetailsElement>('.g-more')!.onkeydown = (e) => { const m = e.currentTarget as HTMLDetailsElement; if (e.key === 'Escape' && m.open) { e.stopPropagation(); m.open = false; m.querySelector('summary')!.focus(); } };
     d.body.querySelector<HTMLElement>('[data-g=list]')!.onclick = () => void browse();

@@ -468,8 +468,8 @@ export function createNav(d: NavDeps) {
     plan = null; playing = false; entering = false;
     el.hidden = true; document.body.classList.remove('nav-on');
     window.removeEventListener('keydown', onKey);
-    if (restore && saved) map.easeTo({ ...saved, padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 900 });
-    else map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
+    map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 }); // at once: a flight that is cut short would leave some
+    if (restore && saved) map.easeTo({ ...saved, duration: 900 });
     saved = null;
     d.onClose();
     if (back?.isConnected) back.focus({ preventScroll: true });
@@ -508,8 +508,9 @@ export function createNav(d: NavDeps) {
       // glide back to the car, then follow again
       b.hidden = true; follow = true; camKey = ''; settling = true;
       const at = pointAt(plan, stateAt(plan, tp).s).xy, id = session;
+      map.stop();
+      map.once('moveend', () => { if (id === session) settling = false; }); // first: with reduced motion the move is over at once
       map.easeTo({ center: toLngLat(at[0], at[1]), bearing: camB, zoom: camZ, pitch: pitch(), padding: padding(), duration: 600 });
-      map.once('moveend', () => { if (id === session) settling = false; });
       return;
     }
     if (b.dataset.speed) { speed = +b.dataset.speed; controls(); return; }

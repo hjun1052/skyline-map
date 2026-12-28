@@ -45,7 +45,7 @@ async function adoptContext(raw: unknown): Promise<void> {
   if (!r || typeof r.city !== 'string' || !r.city || r.city.length > 200 || typeof r.updated !== 'string') return;
   const ctx = sanitizeContext(r, r.city), mine = await loadContext(ctx.city);
   if (!(Date.parse(r.updated) <= Date.now() + 86_400_000)) return; // no date, or one that would win for ever
-  if (!mine || mine.updated < r.updated) await saveContext(ctx);
+  if (!mine || mine.updated < r.updated) { await saveContext(ctx); if (state.city?.meta.name === ctx.city) await pricing.attach(state.city); }
 }
 // Send to Phone is built in only when VITE_SEND_TO_PHONE=1 (it needs the relay of wrangler.relay.jsonc); otherwise the
 // menu item stays hidden and pairing links are ignored
@@ -196,6 +196,7 @@ worker.onmessage = (e) => {
   const m = e.data;
   if (m.type === 'progress') { $('loadingStep').textContent = t(m.step) + '…'; $('loadingBar').style.width = m.pct + '%'; }
   else if (m.type === 'error') {
+    away = false;
     const lost = !!arriving; parsing = false; pending = null; arriving = null; for (const no of packed.values()) no(null); packed.clear(); $('loading').hidden = true;
     const more = !!(after || waiting);
     if (!after) document.body.classList.remove('g-opening');
@@ -257,7 +258,8 @@ const VELLUM_NOTICE_OFF = 'atlas:vellumNoticeOff';
 /** Ask before opening a .vellummap; resolves false when cancelled. Other files open straight away. */
 async function vellumNotice(f: File): Promise<boolean> {
   try { if (localStorage.getItem(VELLUM_NOTICE_OFF) === '1') return true; } catch { /* storage blocked: ask every time */ }
-  const head = new Uint8Array(await f.slice(0, 39).arrayBuffer());
+  const head = await f.slice(0, 39).arrayBuffer().then((b) => new Uint8Array(b), () => null);
+  if (!head) return true; // changed or gone: opening it says so
   if (/\.(cmm|cok)$/i.test(f.name) || new TextDecoder().decode(head.subarray(30)) === 'city.json') return true; // CSLModernMap's zip
   if (!/\.vellummap(\.gz)?$/i.test(f.name) && !(head[0] === 0x50 && head[1] === 0x4b && head[2] === 3 && head[3] === 4)) return true;
   const dlg = document.createElement('dialog');
@@ -313,11 +315,14 @@ let parsing = false, fetching: AbortController | null = null, target: string | n
 function goOn() { const l = waiting, c = after; waiting = null; after = null; if (l) openBuffer(l); else if (c) void openShared(c, true); }
 /** its reader went elsewhere. One that is being read already still becomes the open map, behind the gallery */
 let away = false;
-function giveUp() { if (!target) return; away = parsing; fetching?.abort(); target = null; after = null; document.body.classList.remove('g-opening'); $('loading').hidden = true; }
+function giveUp() { if (!target) return; away = parsing; fetching?.abort(); target = null; after = null; document.body.classList.remove('g-opening'); $('loading').hidden = true; if (!parsing) beside(); }
+/** the panel is that of the city on the map again, not of the one that was on its way */
+function beside() { if (shared) { const { city } = shared; void galleryUi().then((g) => { if (shared?.city === city && !target) g.opened(city); }); } else closeCity(); }
 /** a shared city couldn't be opened: the one before stays */
 function stay() {
   target = null; document.body.classList.remove('g-opening');
-  if (shared) { history.replaceState(null, '', `/c/${shared.city.id}`); const { city } = shared; void galleryUi().then((g) => g.opened(city)); }
+  beside();
+  if (shared) history.replaceState(null, '', `/c/${shared.city.id}`);
   else { dropSample(); if (!state.city) startPage(); }
 }
 async function openShared(c: SharedCity | string, waited = false) {
@@ -353,6 +358,7 @@ function showCity(city: BuiltCity) {
   shared = arriving; arriving = null; if (!after) { target = null; document.body.classList.remove('g-opening'); }
   if (shared) city.meta.name = shared.city.name; // it may have been renamed since
   if (nav.isActive()) nav.stop();
+  street.close();
   if (reach.isActive()) reach.close();
   if (measure.isActive()) measure.close();
   dir.reset();
@@ -704,6 +710,7 @@ window.addEventListener('drop', (e) => {
   e.preventDefault(); dragDepth = 0; $('dropOverlay').hidden = true;
   if (street.dropped(e.dataTransfer)) return;
   const f = e.dataTransfer?.files?.[0];
+  if (f) street.close(); // what opens now would be hidden behind it
   // a save (or .skysave) dropped on an open map loads over it; anything else opens as a map
   if (f && state.city && (/\.skysave$/i.test(f.name) || ($('welcome').hidden && /\.crp$/i.test(f.name)))) { sim.open(); void sim.load(f); }
   else if (f) openFile(f);
@@ -1003,7 +1010,6 @@ if (GUARDED) window.addEventListener('popstate', () => {
   if (id && id === target) return;
   const here = !!shared && !parsing && id === shared.city.id;
   if (id && !here) { void openShared(cities?.find(id) ?? id); return; }
-  if (target && here) cities?.opened(shared!.city);
   giveUp();
   // "/" with a shared city open: that was the start page
   if (!here && (shared || atGallery() || !state.city)) openStart(atGallery() ? galleryTop : 0); else closeStart();
@@ -1071,7 +1077,7 @@ $('sendPhone').onclick = () => {
     skysave: () => sim.skysave(false),
   }));
 };
-const openStart = (at = 0) => { closeDrawer(); void renderMine(); $('startBack').hidden = !state.city; startPage(); if (state.city) $('startBack').focus({ preventScroll: true }); $('welcome').scrollTop = at; };
+const openStart = (at = 0) => { if (nav.isActive()) nav.stop(); street.close(); closeDrawer(); void renderMine(); $('startBack').hidden = !state.city; startPage(); if (state.city) $('startBack').focus({ preventScroll: true }); $('welcome').scrollTop = at; };
 $('openOther').onclick = () => openStart();
 // reopened over a map: a way back to it (button or Esc)
 $('startBack').onclick = closeStart;
@@ -1655,11 +1661,10 @@ function choose(s: SearchEntry) {
   sim.close(); discoveries.close();
   const tool = measure.isActive() || reach.isActive() || closure.isActive();
   if (s.kind === 'line' && !tool) { const l = state.city!.meta.lines.find((x) => x.name === s.name); if (l) return selectLine(l.id, true); }
-  if (s.bbox) map.fitBounds([[s.bbox[0], s.bbox[1]], [s.bbox[2], s.bbox[3]]], { padding: { top: 100, bottom: 60, left: innerWidth > 700 ? 420 : 40, right: 60 }, maxZoom: 16.5 });
-  else map.flyTo({ center: s.center, zoom: s.zoom, speed: 1.6 });
-  if (tool) return;
-  if (s.kind === 'road') showSearchedRoad(s.name);
+  const go = () => { if (s.bbox) map.fitBounds([[s.bbox[0], s.bbox[1]], [s.bbox[2], s.bbox[3]]], { padding: { top: 100, bottom: 60, left: innerWidth > 700 ? 420 : 40, right: 60 }, maxZoom: 16.5 }); else map.flyTo({ center: s.center, zoom: s.zoom, speed: 1.6 }); };
+  if (tool || s.kind === 'road') { go(); if (!tool) showSearchedRoad(s.name); }
   else {
+    map.stop(); // the end of a movement still going on isn't this one's
     map.once('moveend', () => {
       const pt = map.project(s.center);
       // a landmark's own place, found by position: its label may be hidden behind another one
@@ -1669,6 +1674,7 @@ function choose(s: SearchEntry) {
       else if (f) describe(f, s.center[0], s.center[1]);
       else panel(head(s.name, s.kind === 'district' ? t('District') : L(s.sub) ?? s.sub));
     });
+    go(); // after the listener: with reduced motion the map is there at once
   }
 }
 searchInput.addEventListener('input', runSearch);

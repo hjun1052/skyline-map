@@ -302,7 +302,7 @@ export function createClosure(map: MLMap, deps: { worker: Worker; land: () => Di
   }
   function close() {
     if (!st.active) return;
-    st.active = false; st.res = null; st.pick = null; st.grids = null; el.hidden = true; sheet.hide(); marker.remove();
+    st.active = false; st.res = null; st.pick = null; st.grids = null; st.busy = st.rbusy = false; st.id++; st.rid++; el.hidden = true; sheet.hide(); marker.remove();
     drawLines(); drawReach(); document.body.classList.remove('closure-open');
   }
 
