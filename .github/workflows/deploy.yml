@@ -48,6 +48,20 @@ jobs:
         env:
           VITE_SEND_TO_PHONE: '1'
           VITE_ACCOUNTS: '1'
+      # A page that was opened before this deploy fetches its other parts (street view, the gallery …) when they are first used, by
+      # names that this build no longer has. The files of earlier versions stay for a week after the version that replaced them.
+      - name: Files of earlier versions
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: kept
+          key: assets-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: assets-
+      - name: Keep the files of earlier versions
+        run: bash tools/keep-assets.sh
+        env:
+          BEFORE: ${{ github.event.before }}
+          VITE_SEND_TO_PHONE: '1'
+          VITE_ACCOUNTS: '1'
       - name: Self-checks
         run: npm run check && npm run check:i18n
       - name: Deploy to Cloudflare
@@ -59,6 +73,11 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Remember this version's files
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: kept
+          key: assets-${{ github.run_id }}-${{ github.run_attempt }}
       # Cloudflare's bot protection answers GitHub's runners with 403, so the check asks Cloudflare which
       # version serves all traffic instead of fetching the page.
       - name: Confirm this version serves all traffic

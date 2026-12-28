@@ -1647,4 +1647,6 @@ export const RU: Record<string, string> = {
   "Blimp": "Дирижабль",
   "Helicopter": "Вертолёт",
   "Pedestrian": "Пешеходный маршрут",
+  "Part of the page could not be loaded. There may be a new version: reload the page.": "Не удалось загрузить часть страницы. Возможно, вышла новая версия: обновите страницу.",
+  "Reload": "Обновить",
 };

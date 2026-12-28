@@ -1846,13 +1846,16 @@ function explainNoLanes(laneFeature = false) {
 }
 $('cityInfo').addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('[data-why-no-route]')) { closeDrawer(); explainNoLanes(); } else if ((e.target as HTMLElement).closest('[data-read-types]')) void readTypes(); });
 /** a line at the bottom; with a link it stays longer, and can be closed */
-function toast(msg: string, link?: { label: string; href: string }) {
+// A part of the page that is fetched when it is first used isn't there: usually because a newer version went live since the page was opened.
+// Said after whoever asked for the part has said that it failed
+window.addEventListener('vite:preloadError', () => setTimeout(() => toast(t('Part of the page could not be loaded. There may be a new version: reload the page.'), { label: t('Reload'), href: '', go: () => location.reload() })));
+function toast(msg: string, link?: { label: string; href: string; go?: () => void }) {
   const el = $('toast'), hide = () => (el.hidden = true);
   const text = document.createElement('span'); text.textContent = msg;
   el.replaceChildren(text); el.classList.toggle('has-link', !!link);
   if (link) {
     const a = document.createElement('a'), x = document.createElement('button');
-    a.textContent = link.label; a.href = link.href; a.target = '_blank'; a.rel = 'noopener'; a.onclick = hide;
+    a.textContent = link.label; a.href = link.href; a.target = '_blank'; a.rel = 'noopener'; a.onclick = (e) => { hide(); if (link.go) { e.preventDefault(); link.go(); } };
     x.textContent = '×'; x.type = 'button'; x.ariaLabel = t('Close'); x.onclick = hide;
     el.append(a, x);
   }

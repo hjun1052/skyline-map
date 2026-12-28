@@ -1655,4 +1655,6 @@ export const ZH: Record<string, string> = {
   "Blimp": "飞艇",
   "Helicopter": "直升机",
   "Pedestrian": "步行游览",
+  "Part of the page could not be loaded. There may be a new version: reload the page.": "页面的一部分无法加载。可能有新版本，请刷新页面。",
+  "Reload": "刷新",
 };

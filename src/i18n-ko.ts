@@ -1647,4 +1647,6 @@ export const KO: Record<string, string> = {
   "Blimp": "비행선",
   "Helicopter": "헬리콥터",
   "Pedestrian": "도보 투어",
+  "Part of the page could not be loaded. There may be a new version: reload the page.": "페이지 일부를 불러오지 못했어요. 새 버전이 나왔을 수 있으니 새로고침해 주세요.",
+  "Reload": "새로고침",
 };
