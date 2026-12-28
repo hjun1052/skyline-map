@@ -1,6 +1,6 @@
 // What a map says about lines, one-way roads and stations, on the sample city and changed copies of it:
 // rides follow the line, an unfinished line isn't ridden across its gap, left-hand traffic, stations of one name.
-//   npm run check:data
+//   npm run check:rides
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { parseCity, type CityData } from '../src/parse';
