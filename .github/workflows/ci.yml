@@ -51,6 +51,8 @@ jobs:
         run: npm run check:skysave
       - name: Trips through stops
         run: npm run check:route-stops
+      - name: Rides, one-way roads and stations
+        run: npm run check:rides
       - name: Route shield recognition
         run: npm run check:shields
       - name: Traffic layer colours
