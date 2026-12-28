@@ -126,7 +126,7 @@ function points(s: string): Vec3[] {
   while ((m = P_RE.exec(s))) out.push({ x: +m[1], y: +m[2], z: +m[3] });
   if (out.length === 0) {
     // attribute order differs in some exporter versions
-    const re = /<P ([^>]*)\/>/g;
+    const re = /<P ([^<>]*)\/>/g;
     while ((m = re.exec(s))) { const a = attrs(m[1]); out.push({ x: +a.x, y: +a.y, z: +a.z }); }
   }
   return out;
@@ -204,7 +204,7 @@ export function parseCity(xml: string, progress: (msg: string) => void = () => {
       const a = attrs(m[1]);
       const lanes: CLane[] = [];
       if (m[2]) {
-        const lr = /<Lane ([^>]*)\/>/g; let q: RegExpExecArray | null;
+        const lr = /<Lane ([^<>]*)\/>/g; let q: RegExpExecArray | null;
         while ((q = lr.exec(m[2]))) {
           const l = attrs(q[1]);
           lanes.push({ type: l.type ?? '', vType: l.vType ?? '', dir: l.dir ?? '', pos: +l.pos || 0, width: +l.width || 0, speed: +l.speed || 0 });
@@ -217,7 +217,7 @@ export function parseCity(xml: string, progress: (msg: string) => void = () => {
 
   const areas = (tag: string, el: string): CArea[] => {
     const out: CArea[] = [];
-    const re = new RegExp(`<${el} ([^>]*)>([\\s\\S]*?)</${el}>`, 'g');
+    const re = new RegExp(`<${el} ([^<>]*)>([\\s\\S]*?)</${el}>`, 'g');
     const s = closed(section(xml, tag), el);
     let m: RegExpExecArray | null;
     while ((m = re.exec(s))) {
@@ -233,12 +233,12 @@ export function parseCity(xml: string, progress: (msg: string) => void = () => {
 
   const transports: CTransport[] = [];
   {
-    const re = /<Trans ([^>]*)>([\s\S]*?)<\/Trans>/g;
+    const re = /<Trans ([^<>]*)>([\s\S]*?)<\/Trans>/g;
     const s = closed(section(xml, 'Transports'), 'Trans');
     let m: RegExpExecArray | null;
     while ((m = re.exec(s))) {
       const a = attrs(m[1]);
-      const c = /<color ([^>]*)\/>/.exec(m[2]);
+      const c = /<color ([^<>]*)\/>/.exec(m[2]);
       const ca = c ? attrs(c[1]) : { r: '128', g: '128', b: '128' };
       const stops: number[] = [];
       const sr = /<Stop node="(\d+)"/g; let q: RegExpExecArray | null;

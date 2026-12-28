@@ -143,7 +143,7 @@ export function openSendDialog(deps: SendDeps) {
       control: (c) => {
         if (c.t === 'joined') { deadline = c.opened + c.pairMs; if (c.peer) phoneJoined(); else countdown(); }
         else if (c.t === 'peer') { if (c.on) phoneJoined(); else if (sender && !sender.done && !sender.stopped) { sender.pause(); say(t('The phone disconnected. Waiting for it to come back…')); } }
-        else if (c.t === 'error') finish(c.code === 'busy' ? t('Send to phone has reached its limit for today. Please try again tomorrow.') : c.code === 'expired' ? t('This link has expired. Choose Send to phone again.') : c.code === 'limit' || c.code === 'too-big' ? abortText('too-large') : t('The transfer was interrupted and could not continue.'));
+        else if (c.t === 'error') finish(c.code === 'busy' ? t('Send to phone has reached its limit for today. Please try again tomorrow.') : c.code === 'expired' ? t('This link has expired. Choose Send to phone again.') : c.code === 'too-big' ? abortText('too-large') : t('The transfer was interrupted and could not continue.'));
       },
       lost: () => { if (!sender?.done) say(t('Connection lost. Reconnecting…')); },
       unreachable: () => finish(t('Couldn\'t reach the transfer service. Check your connection and try again.')),

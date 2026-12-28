@@ -391,7 +391,8 @@ function showCity(city: BuiltCity) {
   document.body.dataset.loadedOnce = '1';
 
   $('welcome').hidden = !atGallery() && !away; away = false;
-  if (shared && $('welcome').hidden && LINK.exec(location.pathname)?.[1] !== shared.city.id) history.replaceState(null, '', `/c/${shared.city.id}`);
+  // (not when another one is to be opened next: the address is that one's already)
+  if (shared && !after && !waiting && $('welcome').hidden && LINK.exec(location.pathname)?.[1] !== shared.city.id) history.replaceState(null, '', `/c/${shared.city.id}`);
   $('startBack').hidden = false; $('loading').hidden = true;
   for (const id of ['topbar', 'layerSwitch', 'controls', 'dirFab']) $(id).hidden = false;
   $('cityChip').textContent = city.meta.name;
