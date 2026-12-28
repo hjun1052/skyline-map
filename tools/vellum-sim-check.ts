@@ -69,7 +69,7 @@ ok(!!V.grids && !!V.city && V.unavailable.length === 0, 'grids and city statisti
   let n = 0, same = 0;
   for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) {
     const c = j * G + i; let id = 0, a = 0;
-    for (let k = 0; k < 4; k++) if (g[k * P + c] && g[(4 + k) * P + c] > a) { a = g[(4 + k) * P + c]; id = g[k * P + c]; }
+    for (let k = 0; k < 4; k++) if (g[(4 + k) * P + c] > a) { a = g[(4 + k) * P + c]; id = g[k * P + c]; }
     const vv = areaAt(dg, (i + 0.5) * 19.2 - G * 9.6, (j + 0.5) * 19.2 - G * 9.6);
     if (!id && !vv) continue; n++; if (id === vv) same++;
   }
@@ -91,7 +91,7 @@ ok(!!V.savedLanes && V.savedLanes.exact / V.savedLanes.roads > 0.9, 'most drivin
     if (f.prefab !== x.name) continue;
     if (f.lanes === undefined) { if (f.speed !== undefined || f.oneway !== undefined) unknownWithLanes++; continue; }
     known++;
-    if (f.lanes === li.vehicle && (f.speed ?? 0) === (li.speed > 0 && li.speed < 200 ? li.speed : 0) && f.oneway === li.oneway) same++;
+    if (f.lanes === li.driven && (f.speed ?? 0) === (li.speed > 0 && li.speed < 200 ? li.speed : 0) && f.oneway === li.oneway) same++;
     bikeKnownRoads++; if (!!f.bike === (li.bike || /Bicycle|Bike/i.test(x.name))) bikeSame++;
   }
   ok(known > 8000 && same === known && unknownWithLanes === 0, 'road panel facts from the save equal the CSLMapView export (lanes, speed limit, one-way)', `${same}/${known}`);

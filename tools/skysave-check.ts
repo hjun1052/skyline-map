@@ -114,6 +114,8 @@ async function unit() {
   ok(parks.ok && parks.city?.parks?.[0]?.ticketPrice === 1061, 'park areas load');
   const oldPark = await loadSkysave(await encodeSkysave({ ...file, sim: { ...sim, city: { ...sim.city, parks: [{ ...park, attraction: undefined }] } } as any }), city, step) as any;
   ok(oldPark.ok && oldPark.city?.parks?.length === 1, 'parks from before their panel figure was read still load');
+  const withRules = async (x: object) => (await loadSkysave(await encodeSkysave({ ...file, sim: { ...sim, rules: { ...sim.rules, ...x } } as any }), city, step) as any).rules;
+  ok(!!(await withRules({})) && !(await withRules({ speed: new Map([[7, [-50, -50]]]) })) && !(await withRules({ trackLimit: new Map([[7, new Map([['Tram', -1]])]]) })) && !(await withRules({ restrictFactor: -1 })), 'speeds below zero are dropped: no route search would end');
   const badPark = await loadSkysave(await encodeSkysave({ ...file, sim: { ...sim, city: { ...sim.city, parks: [{ ...park, type: '<b>' }] } } as any }), city, step) as any;
   ok(badPark.ok && badPark.city === null && badPark.unavailable.includes('city'), 'a park of an unknown type drops the city figures');
   const fleet = { line: Uint16Array.from([2]), stop: Uint16Array.from([24864]), x: Float32Array.from([1]), z: Float32Array.from([2]), riders: Uint16Array.from([40]) };

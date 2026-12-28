@@ -81,7 +81,7 @@ export function buildRules(city: CityData, net: SaveNet, seg: Uint8Array, tmpe: 
     if (seg[s.id] !== M.Verified) continue;
     const st = city.segTypes.get(s.name);
     if (!st) continue;
-    const veh = st.lanes.filter((l) => VEH.test(l.vType));
+    const own = st.lanes.filter(CAR_LANE), veh = own.length ? own : st.lanes.filter((l) => VEH.test(l.vType)); // (as in oneway.ts)
     if (veh.length && !leftHand) {
       const ds = veh.map((l) => laneDir(s.id, l));
       if (ds.every((d) => d === 'Forward' || d === 'AvoidBackward')) oneway.set(s.id, 1);

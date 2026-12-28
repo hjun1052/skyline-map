@@ -1,6 +1,6 @@
 // Directions engine: builds walk / bike / drive graphs from road segments and
 // a transit graph from the game's lines, then runs Dijkstra. Runs in the worker.
-import type { CityData, CSeg } from './parse';
+import type { CityData, CNode, CSeg } from './parse';
 import { classify, laneInfo, modeOf, buildingGroups } from './build';
 import { toLngLat, fromLngLat, pointInRing, distToRing, nearestOnLine, type XY } from './geo';
 import type { OneWayResult } from './oneway';
@@ -64,7 +64,7 @@ interface Edge {
   tp?: number; tpd?: [number, number];
 }
 
-type Hop = { pts: XY[]; len: number; time: number; segs: number[]; x?: boolean; timeOf: (limit?: PieceLimit) => number };
+type Hop = { pts: XY[]; len: number; time: number; segs: number[]; x?: boolean; /** the line isn't joined here (unfinished) */ gap?: boolean; timeOf: (limit?: PieceLimit) => number };
 /** km/h override for a piece of track/road and the vehicle type riding it, or undefined to keep the export's */
 type PieceLimit = (seg: CSeg, vType: string) => number | undefined;
 type RuleFields = Pick<Edge, 'ow' | 'sure' | 'confirmed' | 'speed' | 'spd' | 'noCar'>;
@@ -126,6 +126,10 @@ const len = (p: XY[]) => { let l = 0; for (let i = 1; i < p.length; i++) l += Ma
 
 /** lane search states (Router.laneStates) */
 interface LaneStates { base: number[]; mask: number[]; id: Map<number, number>; at: Uint8Array }
+/** a made-up file can have so many that the memory is full; without them the router keeps to turn bans */
+const LANE_STATES = 200_000;
+/** likewise vehicles times stops: see `arrivals` */
+const ARRIVALS = 2_000_000, AHEAD = 256;
 const NO_LANES: LaneStates = { base: [], mask: [], id: new Map(), at: new Uint8Array(0) };
 
 class Heap {
@@ -215,25 +219,27 @@ export class Router {
     }
 
     // transit lines: hop geometry between consecutive stops from the route segments
-    const routeSegs = new Map<string, number[]>();
-    for (const s of city.segs) if (s.path) routeSegs.set(s.sn + ',' + s.en, s.path);
+    const routeSegs = new Map<string, number[]>(), legs = new Set<string>();
+    for (const s of city.segs) { if (s.path) routeSegs.set(s.sn + ',' + s.en, s.path); legs.add(s.sn + ',' + s.en); }
     for (const tr of city.transports) {
       const mode = modeOf(tr.type);
       if (tr.stops.length < 2 || mode === 'air' || mode === 'tour') continue; // guided walking tours are sightseeing, not transport
+      // a line that isn't finished has no piece from its last stop to its first: nothing rides there
+      const joined = tr.stops.some((a, i) => legs.has(a + ',' + tr.stops[(i + 1) % tr.stops.length]));
       const hops = tr.stops.map((a, i) => {
         const b = tr.stops[(i + 1) % tr.stops.length];
         const segs = (routeSegs.get(a + ',' + b) ?? []).filter((id, k, arr) => k === 0 || id !== arr[k - 1]).map((id) => segById.get(id)).filter((s): s is CSeg => !!s);
         const na = city.nodes.get(a), nb = city.nodes.get(b);
-        // stops sit part-way along a segment, but the path lists whole segments at both ends: trim to the stops
-        const pts = trimTo(chain(segs, na, nb), na, nb);
+        const { pts, head, tail } = ride(segs, city.nodes, na, nb);
         const L = Math.max(30, len(pts));
         // hop time from its pieces; kept as a function so a save's speed rules can recompute it (applyRules)
         const timeOf = (limit?: PieceLimit) => {
-          const pcs = this.pieces(segs, mode, na, limit);
-          if (pcs.length) { const raw = pcs.reduce((t, q) => t + q.len, 0), cut = raw - L; trimPieces(pcs, cut, len(chain(segs, na, nb)), pts, na); }
+          const pcs = this.pieces(segs, mode, na, nb, limit);
+          if (pcs.length) { pcs[0].len = Math.max(1, pcs[0].len - head); const z = pcs[pcs.length - 1]; z.len = Math.max(1, z.len - tail); }
           return hopTime(pcs, mode) || L / 8;
         };
-        return { pts, len: L, time: timeOf(), segs: segs.map((q) => q.id), timeOf };
+        const gap = joined && !legs.has(a + ',' + b);
+        return { pts, len: L, time: timeOf(), segs: segs.map((q) => q.id), timeOf, ...(gap && { gap, x: true }) };
       });
       this.lines.push({ id: tr.id, name: tr.name, color: '#' + tr.color.map((v) => v.toString(16).padStart(2, '0')).join(''), mode, stops: tr.stops, hops });
       for (const sid of tr.stops) {
@@ -380,14 +386,13 @@ export class Router {
   }
 
   /** Road/track pieces of one hop with their speed limits, and the junction + turn between pieces. */
-  private pieces(segs: CSeg[], mode: string, start?: { x: number; z: number }, override?: PieceLimit): Piece[] {
+  private pieces(segs: CSeg[], mode: string, a?: CNode, b?: CNode, override?: PieceLimit): Piece[] {
     const vType = modeParams(mode).vType;
     const out: Piece[] = [];
-    let cur: XY | null = start ? [start.x, start.z] : null;
+    const ways = along(segs, this.city.nodes, a, b);
     let prevPts: XY[] | null = null;
     segs.forEach((s, k) => {
-      let pts: XY[] = s.pts.map((p) => [p.x, p.z]);
-      if (cur && Math.hypot(pts[pts.length - 1][0] - cur[0], pts[pts.length - 1][1] - cur[1]) < Math.hypot(pts[0][0] - cur[0], pts[0][1] - cur[1])) pts = pts.reverse();
+      const pts = ways[k];
       const st = this.city.segTypes.get(s.name);
       const lanes = (st?.lanes ?? []).filter((l) => hasVehicle(l.vType, vType) || (vType === 'Car' && hasVehicle(l.vType, 'Tram')));
       const limit = override?.(s, vType) ?? Math.max(0, ...lanes.map((l) => l.speed)) * 50;
@@ -400,7 +405,7 @@ export class Router {
         out[out.length - 1].junction = { degree: idx === undefined ? 2 : this.driveDegree(idx), turn };
       }
       out.push({ len: len(pts), limit, highway: !!st?.highway });
-      prevPts = pts; cur = pts[pts.length - 1];
+      prevPts = pts;
     });
     return out;
   }
@@ -697,6 +702,7 @@ export class Router {
     };
     for (const k of moves.keys()) { const v = k % 1048576; out.at[v] = 1; reach(this.edges[this.edgeOfSeg.get(Math.floor(k / 1048576))!], v, -1); }
     while (queue.length) {
+      if (out.base.length > LANE_STATES) return NO_LANES;
       const i = queue.pop()!, ns = out.base[i], e = this.edges[ns >> 1];
       reach(e, ns & 1 ? e.a : e.b, out.mask[i]);
     }
@@ -1401,7 +1407,7 @@ export class Router {
 
   setClosure(segs: Set<number> | null, stops: Set<number> | null) {
     for (const e of this.edges) e.x = !!segs && segs.has(e.id);
-    for (const l of this.lines) for (const h of l.hops) h.x = !!segs && h.segs.some((id) => segs.has(id));
+    for (const l of this.lines) for (const h of l.hops) h.x = !!h.gap || (!!segs && h.segs.some((id) => segs.has(id)));
     this.closedStops = stops ?? new Set();
   }
   /** Graph node index of an export node id (-1 when it isn't on the walk/drive network). */
@@ -1507,21 +1513,29 @@ export class Router {
       }
       return seen;
     };
-    // a reference junction in the largest network, as far from the closure as possible
     const { id, size } = this.comp(mode);
     const big = size.indexOf(Math.max(...size));
     let cx = 0, cz = 0, n = 0;
     for (const e of this.edges) if (closed.has(e.id)) { cx += e.pts[0][0]; cz += e.pts[0][1]; n++; }
     if (!n || big < 0) return [];
     cx /= n; cz /= n;
-    let ref = -1, rd = -1;
-    for (let i = 0; i < N; i++) if (id[i] === big) { const d = Math.hypot(this.pos[i][0] - cx, this.pos[i][1] - cz); if (d > rd) { rd = d; ref = i; } }
     const saved = this.edges.map((e) => e.x);
     for (const e of this.edges) e.x = false;
-    const f0 = bfs(ref, false), b0 = bfs(ref, true);
+    // the part of the largest network where every place can be driven to and from every other, not a road off the map's
+    // edge that only leads in. ponytail: found from up to 16 places, Tarjan if a city ever has it smaller than a tenth
+    const all = Array.from(id.keys()).filter((i) => id[i] === big);
+    let core = new Uint8Array(N), most = 0;
+    for (let k = 0; k < 16 && most < all.length / 2; k++) {
+      const s = all[Math.floor(((k + 0.5) * all.length) / 16)], f = bfs(s, false), b = bfs(s, true);
+      let c = 0; for (let i = 0; i < N; i++) c += f[i] &= b[i];
+      if (c > most) { most = c; core = f; }
+    }
+    // a reference junction in it, as far from the closure as possible
+    let ref = -1, rd = -1;
+    for (let i = 0; i < N; i++) if (core[i]) { const d = Math.hypot(this.pos[i][0] - cx, this.pos[i][1] - cz); if (d > rd) { rd = d; ref = i; } }
     this.edges.forEach((e, i) => (e.x = saved[i]));
     const f1 = bfs(ref, false), b1 = bfs(ref, true);
-    const lost = (v: number) => f0[v] && b0[v] && !(f1[v] && b1[v]);
+    const lost = (v: number) => core[v] && !(f1[v] && b1[v]);
     return this.edges.filter((e) => !e.x && (mode === 'drive' ? e.acc.drive : e.acc.walk) && lost(e.a) && lost(e.b)).map((e) => e.id);
   }
 
@@ -1530,7 +1544,7 @@ export class Router {
     const cut: ReturnType<Router['closureLines']>['cut'] = [], skipped: ReturnType<Router['closureLines']>['skipped'] = [];
     for (const l of this.lines) {
       l.hops.forEach((h, k) => {
-        if (!h.x) return;
+        if (!h.x || h.gap) return;
         const a = l.stops[k], b = l.stops[(k + 1) % l.stops.length];
         cut.push({ id: l.id, name: l.name, color: l.color, mode: l.mode, a, b, from: this.stopLabel(a), to: this.stopLabel(b), pa: this.stopPos.get(a) ?? null, pb: this.stopPos.get(b) ?? null });
       });
@@ -1572,8 +1586,9 @@ export class Router {
    * further hop with the time spent at the stops between, one lap at most. An estimate on the same times Directions uses.
    */
   arrivals(v: LineVehicles): Map<number, Arrival[]> {
-    const out = new Map<number, Arrival[]>(), byId = new Map(this.lines.map((l) => [l.id, l]));
-    for (let i = 0; i < v.line.length; i++) {
+    const out = new Map<number, Arrival[]>(), byId = new Map(this.lines.map((l) => [l.id, l])), ways = new Map<string, { to?: string; dir?: number }>();
+    let left = ARRIVALS;
+    for (let i = 0; i < v.line.length && left > 0; i++) {
       const l = byId.get(v.line[i]), n = l?.stops.length ?? 0, k0 = l ? l.stops.indexOf(v.stop[i]) : -1;
       if (!l || k0 < 0) continue;
       const cur = l.hops[(k0 - 1 + n) % n], dwell = modeParams(l.mode).dwell;
@@ -1581,12 +1596,15 @@ export class Router {
       const rest = restOf(cur.pts, [v.x[i], v.z[i]]);
       if (rest === null) continue;
       let eta = cur.time * rest;
+      left -= n;
       for (let j = 0; j < n; j++) {
-        const k = (k0 + j) % n;
+        const k = (k0 + j) % n, at = l.id + ':' + k;
+        let way = ways.get(at);
+        if (!way) ways.set(at, way = this.towards(l.stops, k));
         if (j) eta += dwell + l.hops[(k - 1 + n) % n].time;
         const list = out.get(l.stops[k]) ?? [];
         if (!list.length) out.set(l.stops[k], list);
-        list.push({ v: i, line: l.id, eta, riders: v.riders[i], ...this.towards(l.stops, k) });
+        list.push({ v: i, line: l.id, eta, riders: v.riders[i], ...way });
       }
     }
     for (const list of out.values()) list.sort((a, b) => a.eta - b.eta);
@@ -1598,7 +1616,7 @@ export class Router {
   private towards(stops: number[], k: number): { to?: string; dir?: number } {
     const n = stops.length, here = this.stopNames.get(stops[k]), a = this.stopPos.get(stops[k]);
     let unnamed = false, dir: number | undefined;
-    for (let q = 1; q < n; q++) {
+    for (let q = 1; q < n && q <= AHEAD; q++) {
       const s = stops[(k + q) % n], nm = this.stopNames.get(s), b = this.stopPos.get(s);
       // the stop across the street or the next platform says nothing about the way
       if (dir === undefined && a && b && Math.hypot(b[0] - a[0], b[1] - a[1]) > 60) dir = (Math.round(Math.atan2(b[1] - a[1], b[0] - a[0]) / (Math.PI / 4)) + 8) % 8;
@@ -1745,49 +1763,37 @@ function restOf(pts: XY[], p: XY): number | null {
   }
   return best > 100 ? null : along ? 1 - at / along : 1;
 }
-function trimTo(pts: XY[], a?: { x: number; z: number }, b?: { x: number; z: number }): XY[] {
-  if (pts.length < 2 || !a || !b) return pts;
-  const proj = (p: { x: number; z: number }, from: number) => {
-    let best = { d: Infinity, i: from, t: 0, q: pts[from] as XY };
-    for (let i = from; i < pts.length - 1; i++) {
-      const [x1, z1] = pts[i], [x2, z2] = pts[i + 1], dx = x2 - x1, dz = z2 - z1, l2 = dx * dx + dz * dz || 1e-9;
-      const t = Math.max(0, Math.min(1, ((p.x - x1) * dx + (p.z - z1) * dz) / l2));
-      const q: XY = [x1 + t * dx, z1 + t * dz], d = Math.hypot(q[0] - p.x, q[1] - p.z);
-      if (d < best.d) best = { d, i, t, q };
+/** Each road of a ride in the direction it is driven: on from the node reached, or out by the node shared with the next. Where the nodes can't tell (one road alone, a turn back on the same one) it is the way from where the ride is. */
+function along(segs: CSeg[], nodes: CityData['nodes'], a?: CNode, b?: CNode): XY[][] {
+  let at: number | undefined, cur: { x: number; z: number } | undefined = a;
+  return segs.map((s, k) => {
+    const pts = s.pts.map((p): XY => [p.x, p.z]), next = segs[k + 1], z = pts[pts.length - 1];
+    const by = (n: { x: number; z: number }) => Math.hypot(z[0] - n.x, z[1] - n.z) < Math.hypot(pts[0][0] - n.x, pts[0][1] - n.z); // it ends there
+    if (at !== s.sn && at !== s.en && next) { // the first, or one after a road that is missing from the path
+      const on = [s.sn, s.en].filter((n) => n === next.sn || n === next.en);
+      if (on.length === 1) at = on[0] === s.sn ? s.en : s.sn;
     }
-    return best;
-  };
-  // only trim within the first / last ~segment so a stop near a mid-route point can't cut the route short
-  const s = proj(a, 0), e = proj(b, s.i);
-  if (s.d > 80 || e.d > 80) return pts;
-  const out: XY[] = [s.q, ...pts.slice(s.i + 1, e.i + 1), e.q];
-  return out.length >= 2 ? out : pts;
+    const from = at === s.sn || at === s.en ? at : undefined, n = from === undefined ? undefined : nodes.get(from);
+    let back = false;
+    if (n) back = s.sn !== s.en && by(n);
+    else if (segs.length === 1 && a && b) back = nearestOnLine([a.x, a.z], pts).along > nearestOnLine([b.x, b.z], pts).along;
+    else if (cur) back = by(cur);
+    at = from !== undefined ? (from === s.sn ? s.en : s.sn) : undefined;
+    if (back) pts.reverse();
+    cur = { x: pts[pts.length - 1][0], z: pts[pts.length - 1][1] };
+    return pts;
+  });
 }
-/** Remove `cut` metres from the hop's pieces, from both ends. */
-function trimPieces(pcs: Piece[], cut: number, rawLen: number, trimmed: XY[], a?: { x: number; z: number }) {
-  if (cut <= 0 || !a) return;
-  // stops sit near segment middles, so split the cut evenly between the two ends
-  const startCut = Math.min(cut, Math.max(0, (rawLen - len(trimmed)) / 2));
-  let head = startCut, tail = cut - startCut;
-  for (const p of pcs) { const d = Math.min(head, p.len - 1); p.len -= d; head -= d; if (head <= 0) break; }
-  for (let i = pcs.length - 1; i >= 0 && tail > 0; i--) { const d = Math.min(tail, pcs[i].len - 1); pcs[i].len -= d; tail -= d; }
-}
-
-/** Orient and join route segments into one polyline from node a to node b. */
-function chain(segs: CSeg[], a?: { x: number; z: number }, b?: { x: number; z: number }): XY[] {
-  const out: XY[] = [];
-  let cur: XY | null = a ? [a.x, a.z] : null;
-  for (const s of segs) {
-    let pts: XY[] = s.pts.map((p) => [p.x, p.z]);
-    if (cur) {
-      const d0 = Math.hypot(pts[0][0] - cur[0], pts[0][1] - cur[1]), d1 = Math.hypot(pts[pts.length - 1][0] - cur[0], pts[pts.length - 1][1] - cur[1]);
-      if (d1 < d0) pts = pts.reverse();
-    }
-    out.push(...(out.length ? pts.slice(1) : pts));
-    cur = pts[pts.length - 1];
-  }
-  if (!out.length && a && b) return [[a.x, a.z], [b.x, b.z]];
-  return out;
+/** A ride from stop a to stop b as one line, and what was cut off its ends: the stops lie part-way along the first and the
+ *  last road, but the path lists whole roads. Only those two are cut, so a stop that is passed again on the way isn't the end. */
+function ride(segs: CSeg[], nodes: CityData['nodes'], a?: CNode, b?: CNode): { pts: XY[]; head: number; tail: number } {
+  const ways = along(segs, nodes, a, b), whole = { pts: ways.flatMap((w, i) => (i ? w.slice(1) : w)), head: 0, tail: 0 };
+  if (!a || !b) return whole;
+  if (!ways.length) return { ...whole, pts: [[a.x, a.z], [b.x, b.z]] };
+  const first = ways[0], last = ways[ways.length - 1], s = nearestOnLine([a.x, a.z], first), e = nearestOnLine([b.x, b.z], last);
+  if (s.d > 80 || e.d > 80 || (first === last && e.along <= s.along)) return whole;
+  const start: XY[] = [s.pt, ...first.slice(s.i + 1, first === last ? e.i + 1 : undefined)], end: XY[] = first === last ? [e.pt] : [...last.slice(1, e.i + 1), e.pt];
+  return { pts: [...start, ...ways.slice(1, -1).flatMap((w) => w.slice(1)), ...end], head: s.along, tail: len(last) - e.along };
 }
 
 const headRad = (pts: XY[]) => { let i = 1; while (i < pts.length - 1 && Math.hypot(pts[i][0] - pts[0][0], pts[i][1] - pts[0][1]) < 10) i++; return Math.atan2(pts[i][1] - pts[0][1], pts[i][0] - pts[0][0]); };

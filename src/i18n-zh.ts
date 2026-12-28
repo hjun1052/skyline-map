@@ -1657,4 +1657,6 @@ export const ZH: Record<string, string> = {
   "Pedestrian": "步行游览",
   "Part of the page could not be loaded. There may be a new version: reload the page.": "页面的一部分无法加载。可能有新版本，请刷新页面。",
   "Reload": "刷新",
+  "This file is damaged or incomplete. Copy or export it again.": "文件已损坏或不完整。请重新复制或导出。",
+  "This file isn't a map of a city. Open a map export or a save from the game.": "这不是城市地图文件。请打开导出的地图或游戏存档。",
 };

@@ -32,13 +32,15 @@ export function inferOneWay(city: CityData, opts: { hideTruth?: Set<number> } = 
   const byId = new Map(segs.map((s) => [s.id, s]));
   // vehicle segments and their one-way kind (+1 lanes Forward, -1 lanes Backward)
   const veh = new Map<number, CSeg>();
-  const kind = new Map<number, 1 | -1>();
+  const kind = new Map<number, 1 | -1>(), contra = new Set<number>();
   for (const s of segs) {
     if (s.path || s.pts.length < 2 || !nodes.has(s.sn) || !nodes.has(s.en)) continue;
     const lanes = (city.segTypes.get(s.name)?.lanes ?? []).filter((l) => vehicle(l.vType));
     if (!lanes.length) continue;
     veh.set(s.id, s);
-    const dirs = new Set(lanes.map((l) => l.dir));
+    // where cars have lanes of their own, a bus or tram lane the other way doesn't make it a two-way road
+    const own = lanes.filter((l) => l.type === 'Vehicle' && /\bCar\b/.test(l.vType)), dirs = new Set((own.length ? own : lanes).map((l) => l.dir));
+    if (own.length && lanes.some((l) => !dirs.has(l.dir))) contra.add(s.id);
     if ([...dirs].every((d) => d === 'Forward' || d === 'AvoidBackward')) kind.set(s.id, 1);
     else if ([...dirs].every((d) => d === 'Backward' || d === 'AvoidForward')) kind.set(s.id, -1);
   }
@@ -61,7 +63,7 @@ export function inferOneWay(city: CityData, opts: { hideTruth?: Set<number> } = 
       if (k + 1 < seq.length) { const sh = shared(byId.get(seq[k + 1])!); if (sh.length === 1) end = sh[0]; }
       else if (k > 0) { const sh = shared(byId.get(seq[k - 1])!); if (sh.length === 1) end = sh[0] === s.sn ? s.en : s.sn; }
       else if (stop) { const a = nodes.get(s.sn)!, b = nodes.get(s.en)!; end = Math.hypot(a.x - stop.x, a.z - stop.z) < Math.hypot(b.x - stop.x, b.z - stop.z) ? s.en : s.sn; }
-      if (end !== undefined && kind.has(id)) votes.set(id, (votes.get(id) ?? 0) + (end === s.en ? 1 : -1));
+      if (end !== undefined && kind.has(id) && !contra.has(id)) votes.set(id, (votes.get(id) ?? 0) + (end === s.en ? 1 : -1));
     });
   }
   const truth = new Map<number, 1 | -1>();
@@ -132,6 +134,11 @@ export function inferOneWay(city: CityData, opts: { hideTruth?: Set<number> } = 
     }
     if (best && best.cos < 0) keepRight.set(o.id, best.cross > 0 ? 1 : -1);
   }
+
+  // on the left, if that is where most of what was seen driving goes; nothing seen: on the right, like most cities
+  let right = 0, left = 0;
+  for (const [id, v] of keepRight) { const t = opts.hideTruth?.has(id) ? undefined : truth.get(id); if (t) { if (t === v) right++; else left++; } }
+  if (left > right && left >= 5) for (const [id, v] of keepRight) keepRight.set(id, -v as 1 | -1);
 
   // ---- orient each group
   const groups = new Map<number, [number, number][]>();

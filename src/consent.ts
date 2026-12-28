@@ -31,7 +31,7 @@ function loadGA() {
   window.dataLayer = window.dataLayer || [];
   window.gtag = function () { window.dataLayer!.push(arguments); };
   window.gtag('js', new Date());
-  window.gtag('config', GA_ID, { cookie_domain: location.hostname });
+  window.gtag('config', GA_ID, { cookie_domain: location.hostname, page_title: 'Skyline Map' /* the page's own title has the city's name */ });
   const s = document.createElement('script');
   s.async = true; s.src = `https://www.googletagmanager.com/gtag/js?id=${GA_ID}`;
   document.head.appendChild(s);

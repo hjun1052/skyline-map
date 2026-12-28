@@ -1102,8 +1102,8 @@ const ERRORS = ['Not a Skyline Map context file'];
 void ERRORS;
 // end i18n-keys
 /** translated label, or undefined when there is none (so `??` fallbacks still work) */
-const L = (k: string | undefined) => (k && LABELS[k] !== undefined ? t(LABELS[k]) : undefined);
-const modeName = (m: string) => (MODES[m] ? t(MODES[m]) : m);
+const L = (k: string | undefined) => (k && Object.hasOwn(LABELS, k) ? t(LABELS[k]) : undefined);
+const modeName = (m: string) => (Object.hasOwn(MODES, m) ? t(MODES[m]) : m);
 /** names the export leaves generic ("Toll booth") are shown in the UI language */
 const nameOf = (p: { name?: string; named?: number }) => (p.name && !p.named && GENERIC_NAMES.includes(p.name) ? t(p.name) : p.name ?? '');
 void BOOTH_KINDS;
@@ -1546,7 +1546,7 @@ function closurePickAt(pt: { x: number; y: number }) {
   const layers = (ids: string[]) => ids.filter((id) => map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== 'none');
   // stations first (small targets on top of track), then whatever is drawn on top
   const st = map.queryRenderedFeatures(box, { layers: layers(['station', 'busstop']) })[0];
-  if (st) { const c = (st.geometry as any).coordinates as [number, number]; return closure.pick({ kind: 'station', name: st.layer.id === 'station' ? (st.properties.name || undefined) : undefined, at: fromLngLat(c[0], c[1]), scope: st.layer.id === 'busstop' ? 'road' : 'stretch' }); }
+  if (st) { const c = (st.geometry as any).coordinates as [number, number]; return closure.pick({ kind: 'station', name: st.layer.id === 'station' ? (st.properties.name || undefined) : undefined, at: fromLngLat(c[0], c[1]), scope: st.layer.id === 'busstop' ? 'road' : 'stretch', stops: st.layer.id === 'station' && st.properties.name && st.properties.sids ? String(st.properties.sids).split(',').map(Number) : undefined }); }
   const RAIL = ['ground-rail', 'bridge-rail', 'tunnel-rail', 'ground-subway', 'bridge-subway', 'ground-tram', 'bridge-tram', 'tunnel-tram'];
   // a drawn transit line is also the only way to reach metro tunnels (they aren't drawn): it closes the track under it
   for (const f of map.queryRenderedFeatures(box, { layers: layers([...RAIL, 'transit-line', 'bridge-fill', 'road-fill', 'tunnel-fill']) })) {

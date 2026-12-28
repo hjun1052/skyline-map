@@ -110,6 +110,9 @@ function section(xml: string, tag: string): string {
   return xml.slice(a + tag.length + 2, b < 0 ? undefined : b);
 }
 
+/** up to the last `</tag>`: looking for an end that never comes, from every start, takes minutes in a broken file */
+const closed = (s: string, tag: string) => { const z = s.lastIndexOf(`</${tag}>`); return z < 0 ? '' : s.slice(0, z + tag.length + 3); };
+
 function tagText(xml: string, tag: string): string {
   const m = new RegExp(`<${tag}>([^<]*)</${tag}>`).exec(xml);
   return m ? unescapeXml(m[1]) : '';
@@ -137,7 +140,7 @@ export function whole(xml: string) { if (xml.lastIndexOf('</CSLExportXML>') < 0)
 
 export function parseCity(xml: string, progress: (msg: string) => void = () => {}): CityData {
   if (xml.charCodeAt(0) === 0xfeff) xml = xml.slice(1);
-  if (xml.indexOf('<CSLExportXML') < 0) throw new Error('Not a CSLMapView export (missing <CSLExportXML>)');
+  if (xml.indexOf('<CSLExportXML') < 0) throw new FormatError('This file isn\'t a map of a city. Open a map export or a save from the game.');
   whole(xml);
 
   const name = tagText(xml, 'City') || 'Untitled city';
@@ -161,7 +164,7 @@ export function parseCity(xml: string, progress: (msg: string) => void = () => {
   const segs: CSeg[] = [];
   {
     const re = /<Seg ([^>]*)>([\s\S]*?)<\/Seg>/g;
-    const s = section(xml, 'Segments');
+    const s = closed(section(xml, 'Segments'), 'Seg');
     let m: RegExpExecArray | null;
     while ((m = re.exec(s))) {
       const a = attrs(m[1]); const body = m[2];
@@ -185,7 +188,7 @@ export function parseCity(xml: string, progress: (msg: string) => void = () => {
   const buildings: CBuilding[] = [];
   {
     const re = /<Buil ([^>]*)>([\s\S]*?)<\/Buil>/g;
-    const s = section(xml, 'Buildings');
+    const s = closed(section(xml, 'Buildings'), 'Buil');
     let m: RegExpExecArray | null;
     while ((m = re.exec(s))) {
       const a = attrs(m[1]);
@@ -195,8 +198,7 @@ export function parseCity(xml: string, progress: (msg: string) => void = () => {
 
   const segTypes = new Map<string, CSegType>();
   {
-    const re = /<ST ([^>]*?)\/?>(?:([\s\S]*?)<\/ST>)?/g;
-    const s = section(xml, 'SegmentTypes');
+    const s = section(xml, 'SegmentTypes'), re = s.includes('</ST>') ? /<ST ([^>]*?)\/?>(?:([\s\S]*?)<\/ST>)?/g : /<ST ([^>]*?)\/?>()/g;
     let m: RegExpExecArray | null;
     while ((m = re.exec(s))) {
       const a = attrs(m[1]);
@@ -216,7 +218,7 @@ export function parseCity(xml: string, progress: (msg: string) => void = () => {
   const areas = (tag: string, el: string): CArea[] => {
     const out: CArea[] = [];
     const re = new RegExp(`<${el} ([^>]*)>([\\s\\S]*?)</${el}>`, 'g');
-    const s = section(xml, tag);
+    const s = closed(section(xml, tag), el);
     let m: RegExpExecArray | null;
     while ((m = re.exec(s))) {
       const a = attrs(m[1]); const p = points(m[2])[0];
@@ -232,7 +234,7 @@ export function parseCity(xml: string, progress: (msg: string) => void = () => {
   const transports: CTransport[] = [];
   {
     const re = /<Trans ([^>]*)>([\s\S]*?)<\/Trans>/g;
-    const s = section(xml, 'Transports');
+    const s = closed(section(xml, 'Transports'), 'Trans');
     let m: RegExpExecArray | null;
     while ((m = re.exec(s))) {
       const a = attrs(m[1]);
@@ -246,7 +248,7 @@ export function parseCity(xml: string, progress: (msg: string) => void = () => {
   }
 
   progress('Reading terrain');
-  const ter = section(xml, 'Terrains');
+  const ter = closed(section(xml, 'Terrains'), 'Ter');
   const terText = /<Ter>([\s\S]*?)<\/Ter>/.exec(ter)?.[1] ?? '';
   let count = 0;
   for (let i = 0; i < terText.length; i++) if (terText.charCodeAt(i) === 44) count++;

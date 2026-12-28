@@ -66,12 +66,12 @@ export interface RoadClass { cls: string; group: 'road' | 'path' | 'rail' | 'aer
 export const modeOf = (t: string) => (/Metro|Subway/i.test(t) ? 'metro' : /Train/i.test(t) ? 'train' : /Tram/i.test(t) ? 'tram' : /Monorail/i.test(t) ? 'monorail' : /Ship|Ferry/i.test(t) ? 'ferry' : /Cable/i.test(t) ? 'cablecar' : /Bus|Trolley|Evacuation|Taxi/i.test(t) ? 'bus' : /Pedestrian|Tour|Walking/i.test(t) ? 'tour' : /Plane|Blimp|Helicopter/i.test(t) ? 'air' : 'other');
 
 export function laneInfo(st: CSegType | undefined) {
-  if (!st) return { vehicle: 0, span: 0, tram: false, bike: false, oneway: false, center: 0, speed: 0 };
-  let lo = Infinity, hi = -Infinity, vehicle = 0, tram = false, bike = false, fwd = 0, back = 0, speed = 0;
+  if (!st) return { vehicle: 0, driven: 0, span: 0, tram: false, bike: false, oneway: false, center: 0, speed: 0 };
+  let lo = Infinity, hi = -Infinity, vehicle = 0, tram = false, bike = false, fwd = 0, back = 0, speed = 0, driven = 0;
   for (const l of st.lanes) {
     if (l.type.includes('Vehicle') || l.type.includes('TransportVehicle') || l.vType.includes('Car') || l.vType.includes('Tram') || l.vType.includes('Bicycle') || l.vType.includes('Train') || l.vType.includes('Metro')) {
       const car = l.vType.split(',').some((v) => v.trim() === 'Car'); // not "CableCar"
-      if (car || l.vType.includes('Tram')) { vehicle++; if (car) speed = Math.max(speed, l.speed); }
+      if (car || l.vType.includes('Tram')) { vehicle++; if (!l.type.includes('Parking')) driven++; if (car) speed = Math.max(speed, l.speed); }
       if (l.vType.includes('Tram')) tram = true;
       if (l.vType.includes('Bicycle')) bike = true;
       if (l.dir === 'Forward' || l.dir === 'AvoidBackward') fwd++;
@@ -80,7 +80,7 @@ export function laneInfo(st: CSegType | undefined) {
       lo = Math.min(lo, l.pos - l.width / 2); hi = Math.max(hi, l.pos + l.width / 2);
     }
   }
-  return { vehicle, span: hi > lo ? hi - lo : 0, tram, bike, oneway: vehicle > 0 && (fwd === 0 || back === 0), center: hi > lo ? (hi + lo) / 2 : 0, speed: Math.round(speed * 50) };
+  return { vehicle, /** of these, the ones to drive on: not for parking */ driven, span: hi > lo ? hi - lo : 0, tram, bike, oneway: vehicle > 0 && (fwd === 0 || back === 0), center: hi > lo ? (hi + lo) / 2 : 0, speed: Math.round(speed * 50) };
 }
 
 export function classify(seg: CSeg, st: CSegType | undefined, lanes: ReturnType<typeof laneInfo>, noLaneTable = false): RoadClass {
@@ -197,7 +197,8 @@ function modeOfService(subsrv: string, icls: string, name: string): string | nul
 }
 
 function cleanName(nm: string): string {
-  return nm.replace(/^\d{6,}\./, '').replace(/_Data$/, '').replace(/["“”]/g, '').replace(/\s+(by|from|made by)\s+\S.*$/i, '')
+  // short and with single spaces first: the patterns below try every run of them
+  return nm.replace(/\s+/g, ' ').slice(0, 200).replace(/^\d{6,}\./, '').replace(/_Data$/, '').replace(/["“”]/g, '').replace(/\s+(by|from|made by)\s+\S.*$/i, '')
     .replace(/^(jp|BTB|DC|EU|US|NA|UK)\s+/i, '').replace(/[_]+/g, ' ').replace(/\s+(0?\d{1,2}|[A-Z]|v\d+(\.\d+)?)$/i, '').replace(/\s{2,}/g, ' ').trim();
 }
 
@@ -396,7 +397,7 @@ export function buildCity(city: CityData, progress: (msg: string) => void = () =
     w = Math.round(w * 10) / 10;
 
     const name = seg.customName || '';
-    const props: Props = { id: seg.id, cls: c.cls, w, brunnel, rank: c.rank, z: Math.round(avgY * 10) / 10, name, type: city.segTypes.size === 0 ? seg.icls : seg.name, lanes: lanes.vehicle, oneway: lanes.oneway ? 1 : 0, len: Math.round(polylineLength(pts2)), toll: tolls?.gateOf.has(seg.id) ? 2 : tolls?.boothOf.has(seg.id) ? 1 : 0, ow: oneway?.dir.get(seg.id) ?? 0, owSure: oneway && oneway.source.get(seg.id) !== 'prior' ? 1 : 0, speed: fileSpeed(seg.id) ?? lanes.speed, bike: lanes.bike || /Bicycle|Bike/i.test(seg.name) ? 1 : 0, district: districtAt(seg.pts[seg.pts.length >> 1].x, seg.pts[seg.pts.length >> 1].z) };
+    const props: Props = { id: seg.id, cls: c.cls, w, brunnel, rank: c.rank, z: Math.round(avgY * 10) / 10, name, type: city.segTypes.size === 0 ? seg.icls : seg.name, lanes: lanes.driven, oneway: lanes.oneway ? 1 : 0, len: Math.round(polylineLength(pts2)), toll: tolls?.gateOf.has(seg.id) ? 2 : tolls?.boothOf.has(seg.id) ? 1 : 0, ow: oneway?.dir.get(seg.id) ?? 0, owSure: oneway && oneway.source.get(seg.id) !== 'prior' ? 1 : 0, speed: fileSpeed(seg.id) ?? lanes.speed, bike: lanes.bike || /Bicycle|Bike/i.test(seg.name) ? 1 : 0, district: districtAt(seg.pts[seg.pts.length >> 1].x, seg.pts[seg.pts.length >> 1].z) };
     const f: Feature = { type: 'Feature', id: seg.id, properties: props, geometry: { type: 'LineString', coordinates: coords } };
     bump('seg:' + c.cls);
 
@@ -676,7 +677,14 @@ export function buildCity(city: CityData, progress: (msg: string) => void = () =
   const stations: { x: number; z: number; lines: Set<number>; modes: Set<string>; name: string; sids?: number[] }[] = [];
   const stopName = new Map<number, string>();
   const stopStation = new Map<number, (typeof stations)[number]>();
-  const byName = new Map<string, (typeof stations)[number]>();
+  /** the station of that name here: two far apart can have the same one */
+  const byName = new Map<string, (typeof stations)[number][]>();
+  const stationOf = (key: string, name: string, at: { x: number; z: number }) => {
+    const all = byName.get(key) ?? [];
+    let st = all.find((s) => Math.hypot(s.x - at.x, s.z - at.z) < 500);
+    if (!st) { st = { x: at.x, z: at.z, lines: new Set(), modes: new Set(), name }; byName.set(key, [...all, st]); stations.push(st); }
+    return st;
+  };
   const busStops: { x: number; z: number; lines: Set<number>; sids: number[] }[] = [];
   /** a station stop's station from the file itself: its building id, and its name when the file gives one */
   const fileStation = (sid: number) => {
@@ -709,14 +717,12 @@ export function buildCity(city: CityData, progress: (msg: string) => void = () =
       if (best) {
         best.used = true;
         stopName.set(sid, best.name);
-        st = byName.get(best.name);
-        if (!st) { st = { x: best.x, z: best.z, lines: new Set(), modes: new Set(), name: best.name }; byName.set(best.name, st); stations.push(st); }
+        st = stationOf(best.name, best.name, best);
       } else if ((fst = fileStation(sid))) {
         // no named building nearby, but the file names the stop's station (.vellummap): every platform of that
         // station building shares it, so they group by building, not by distance
         if (fst.name) stopName.set(sid, fst.name);
-        st = byName.get(fst.key);
-        if (!st) { st = { x: n.x, z: n.z, lines: new Set(), modes: new Set(), name: fst.name }; byName.set(fst.key, st); stations.push(st); }
+        st = stationOf(fst.key, fst.name, n);
       } else {
         // unnamed: merge only with other unnamed platforms of the same spot
         st = stations.find((c) => !c.name && Math.hypot(c.x - n.x, c.z - n.z) < 120);

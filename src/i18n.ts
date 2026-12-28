@@ -58,7 +58,7 @@ export function josa(word: string, k: string): string {
 
 /** translate; vars fill {placeholders} */
 export function t(key: string, vars?: Record<string, string | number>): string {
-  const s = DICTS[lang][key] ?? key;
+  const s = Object.hasOwn(DICTS[lang], key) ? DICTS[lang][key] : key; // (a name from a file can be "constructor")
   if (!vars && !s.includes('{')) return s;
   return s.replace(/\{(\w+)(?:\|(\w+))?\}/g, (m, k: string, j?: string) => {
     if (!vars || !(k in vars)) return m;

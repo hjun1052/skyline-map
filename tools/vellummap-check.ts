@@ -197,6 +197,7 @@ async function doc(mods: Mods, o: { version?: string; manifestExtra?: object; mo
   ok(serviceOf('Metro Facility', 'PublicTransportMetro') === 'PublicTransport' && serviceOf('High Residential - Level3', 'ResidentialHigh') === 'Residential' && serviceOf('Mod Hospital Thing', 'None') === 'HealthCare' && serviceOf('', 'None') === '', 'services from item classes');
   const grid = new Uint8Array(A * A * 8); const c = (10 * A + 10) * 8; grid[c] = 5; grid[c + 1] = 6; grid[c + 4] = 40; grid[c + 5] = 200;
   ok(areaAt(grid, 10 * 19.2 - 8640 + 1, 10 * 19.2 - 8640 + 1) === 6 && areaAt(grid, 0, 0) === 0, 'strongest area of a grid cell');
+  grid[c + 6] = 201; ok(areaAt(grid, 10 * 19.2 - 8640 + 1, 10 * 19.2 - 8640 + 1) === 0, 'a cell that is mostly in no district is in none');
 }
 
 // ------------------------------------------------------------ 2. reference converter output

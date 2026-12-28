@@ -23,6 +23,7 @@ import { isSkysave, loadSkysave, makeSkysave } from './skysave';
 import { briefOf } from './sim/brief';
 import type { Scenery } from './sim/scenery';
 import { SaveError } from './sim/reader';
+import { loadBytes } from './gunzip';
 import { isCok, readCok } from './cs2save';
 import { inWords, isCrp, readSaveMap, type AssetNames } from './savemap';
 import type { Found } from './street/folder';
@@ -58,15 +59,8 @@ let history: HistoryKeys | null = null;
 /** bumped by every sim load and clear: an older load that finishes late must not apply its rules */
 let simToken = 0;
 
-/** the file's bytes, gunzipped when gzip (a .cslmap.gz, or any map kept in the browser's recent cities) */
-async function gunzip(buf: ArrayBuffer): Promise<Uint8Array> {
-  const head = new Uint8Array(buf, 0, Math.min(2, buf.byteLength));
-  if (head[0] === 0x1f && head[1] === 0x8b) {
-    const stream = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'));
-    buf = await new Response(stream).arrayBuffer();
-  }
-  return new Uint8Array(buf);
-}
+/** the bytes of an opened file */
+const gunzip = (buf: ArrayBuffer) => loadBytes(buf).catch(() => { throw new FormatError('This file is damaged or incomplete. Copy or export it again.'); });
 const laneCatalog = async () => { const m = await import('./lane-catalog.json'); return (m.default ?? m) as unknown as LaneCatalog; };
 /** open any format: a zip is a .vellummap, cmm JSON or a zip with city.json a .cmm (CSLModernMap), anything else is read as .cslmap XML */
 /** the folder with the game's things, if one was opened, for the types only it knows */

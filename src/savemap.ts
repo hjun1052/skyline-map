@@ -554,7 +554,7 @@ function convert({ sd, meta }: ReturnType<typeof openSave>, names: Names, files?
   const oneway: OneWayResult = { dir: new Map(), source: new Map(), truth: new Map(), stats: { oneway: 0, groups: 0, conflicts: 0, bySource: { transit: 0, keepright: 0, prior: 0, exact: 0 } } };
   for (const s of segs) {
     if (s.path) continue;
-    const lanes = segTypes.get(s.name)!.lanes.filter((l) => ONEWAY_VEHICLES.test(l.vType));
+    const all = segTypes.get(s.name)!.lanes.filter((l) => ONEWAY_VEHICLES.test(l.vType)), own = all.filter((l) => l.type === 'Vehicle' && /\bCar\b/.test(l.vType)), lanes = own.length ? own : all; // (as in oneway.ts)
     if (!lanes.length) continue;
     let way: 1 | -1 | 0 = lanes.every((l) => l.dir === 'Forward' || l.dir === 'AvoidBackward') ? 1 : lanes.every((l) => l.dir === 'Backward' || l.dir === 'AvoidForward') ? -1 : 0;
     if (!way) continue;

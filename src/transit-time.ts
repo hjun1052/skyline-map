@@ -31,7 +31,7 @@ export const MODES: Record<string, ModeParams> = {
   ferry: { cap: 30, accel: 0.25, brake: 0.3, dwell: 60, wait: 300, street: 1, highway: 1, junctions: false, vType: 'Ferry' },
   cablecar: { cap: 22, accel: 0.5, brake: 0.5, dwell: 30, wait: 90, street: 1, highway: 1, junctions: false, vType: 'CableCar' },
 };
-export const modeParams = (mode: string) => MODES[mode] ?? MODES.bus;
+export const modeParams = (mode: string) => (Object.hasOwn(MODES, mode) ? MODES[mode] : MODES.bus);
 
 export interface Piece {
   len: number;

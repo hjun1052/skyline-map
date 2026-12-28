@@ -10,6 +10,7 @@ import { readVellummap, vellumToCity } from '../src/vellummap';
 import catalog from '../src/lane-catalog.json' with { type: 'json' };
 import type { LaneCatalog } from '../src/lane-infer';
 import { buildingGroups } from '../src/build';
+import { detectTolls } from '../src/tolls';
 import { packCity, packMap, SQUARE_PX, SQUARES, unpackCity, unpackMap } from '../src/skycity';
 import { WHOLE } from '../src/street/satellite';
 import { AccountStore, hash, random } from '../worker/account-core';
@@ -108,7 +109,7 @@ for (const f of ['tools/fixtures/seorang.vellummap', 'tools/fixtures/local/match
     // each on its own two nodes, all on the same 20 metres: every road would be compared with every other
     'thousands of roads on one spot': { nodes: new Map(Array.from({ length: 12_000 }, (_, i) => node(i + 1, (i % 2) * 20))), segs: Array.from({ length: 6000 }, (_, i) => ({ ...seg, id: i + 1, sn: 2 * i + 1, en: 2 * i + 2, pts: [{ x: 0, y: 0, z: 0 }, { x: 20, y: 0, z: 0 }] })) },
     'bent roads with one middle': { segs: Array.from({ length: 6000 }, (_, i) => { const x = i - 3000; return { ...seg, id: i + 1, sn: 2 * i + 1, en: 2 * i + 2, pts: [{ x, y: 0, z: x }, { x: x * 2, y: 0, z: 3000 }, { x: -x, y: 0, z: -x }] }; }) },
-    'thousands of buildings on one spot': { buildings: Array.from({ length: 6000 }, (_, i) => ({ ...c.buildings[0], id: i + 1 })) }, '2,000 lines': { transports: Array(2000).fill(c.transports[0]) }, 'a mountain of 9 km': { height: new Float32Array([9000]) }, 'water below nothing': { water: new Float32Array([-5]) }, 'a sea in the sky': { seaLevel: 9000 },
+    'thousands of buildings on one spot': { buildings: Array.from({ length: 6000 }, (_, i) => ({ ...c.buildings[0], id: i + 1 })) }, 'a building of 5,000 corners': { buildings: [{ ...c.buildings[0], pts: Array(5000).fill(there) }] }, '2,000 lines': { transports: Array(2000).fill(c.transports[0]) }, 'a mountain of 9 km': { height: new Float32Array([9000]) }, 'water below nothing': { water: new Float32Array([-5]) }, 'a sea in the sky': { seaLevel: 9000 },
     'more buildings than any game': { buildings: Array.from({ length: 262_145 }, (_, i) => ({ ...c.buildings[0], id: i + 1, pts: [] })) }, 'a road of 1,000 lanes': { segTypes: new Map([[type.name, { ...type, lanes: Array(1000).fill(type.lanes[0]) }]]) },
   };
   wild['one long name on every building'] = { buildings: Array.from({ length: 40_000 }, (_, i) => ({ ...c.buildings[0], id: i + 1, name: 'N'.repeat(2000), myname: '', parent: 0, pts: [] })) };
@@ -117,6 +118,11 @@ for (const f of ['tools/fixtures/seorang.vellummap', 'tools/fixtures/local/match
   Object.assign(wild, { 'more stops than a game has nodes': { transports: Array.from({ length: 1000 }, (_, i) => line(i + 1, Array(60).fill(1))) },
     'lines that take thousands of roads to every stop': { segs: [{ ...roads(1, [there]).segs[0], path: Array(20_000).fill(1) }], transports: Array.from({ length: 200 }, (_, i) => line(i + 1, [roads(1, [there]).segs[0].sn, roads(1, [there]).segs[0].en])) } });
   for (const [what, x] of Object.entries(wild)) { const f = await packMap({ ...tiny, ...x }); ok(await throws(() => unpackMap(f)), `refused: ${what}`); }
+  { // booths and toll roads all over the map, and names full of spaces: slow for whoever looks at each with each
+    const t0 = performance.now(), N = 20_000, x = (i: number) => (i % 200) * 80 - 8000, z = (i: number) => Math.floor(i / 200) * 80 - 8000, p = (i: number, d: number) => ({ x: x(i) + d, y: 0, z: z(i) + d });
+    detectTolls({ ...tiny, buildings: Array.from({ length: N }, (_, i) => ({ ...c.buildings[0], id: i + 1, parent: 0, name: 'Toll Booth', pts: [p(i, 0), p(i, 5), { ...p(i, 0), x: x(i) + 5 }] })), segs: Array.from({ length: N }, (_, i) => ({ ...seg, id: i + 1, sn: 2 * i + 1, en: 2 * i + 2, name: 'Toll Road', pts: [p(i, 20), p(i, 30)] })) });
+    ok(performance.now() - t0 < 2000, `20,000 toll booths and roads are read in ${Math.round(performance.now() - t0)} ms`);
+  }
   // parts of one building, each hanging from the one before, listed from either end
   for (const step of [1, -1]) {
     const parts = Array.from({ length: 100_000 }, (_, i) => ({ ...c.buildings[0], id: i + 1, parent: i })), t0 = performance.now(), g = buildingGroups(step > 0 ? parts : parts.reverse());

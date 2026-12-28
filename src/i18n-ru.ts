@@ -1649,4 +1649,6 @@ export const RU: Record<string, string> = {
   "Pedestrian": "Пешеходный маршрут",
   "Part of the page could not be loaded. There may be a new version: reload the page.": "Не удалось загрузить часть страницы. Возможно, вышла новая версия: обновите страницу.",
   "Reload": "Обновить",
+  "This file is damaged or incomplete. Copy or export it again.": "Файл повреждён или скопирован не полностью. Скопируйте или экспортируйте его ещё раз.",
+  "This file isn't a map of a city. Open a map export or a save from the game.": "Это не карта города. Откройте экспорт карты или сохранение игры.",
 };

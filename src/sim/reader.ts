@@ -356,12 +356,4 @@ export function endSection(s: Stream, end: number | null, name: string) {
   if (end !== null && s.p !== end) throw new SaveError('corrupt', `${name}: parse misaligned by ${end - s.p} bytes`);
 }
 
-/** Read a whole file, un-gzipping if needed (browsers' DecompressionStream; works in workers). */
-export async function loadBytes(buf: ArrayBuffer): Promise<Uint8Array> {
-  const head = new Uint8Array(buf, 0, Math.min(2, buf.byteLength));
-  if (head[0] === 0x1f && head[1] === 0x8b) {
-    const stream = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'));
-    return new Uint8Array(await new Response(stream).arrayBuffer());
-  }
-  return new Uint8Array(buf);
-}
+export { loadBytes } from '../gunzip';

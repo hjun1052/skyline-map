@@ -1649,4 +1649,6 @@ export const KO: Record<string, string> = {
   "Pedestrian": "도보 투어",
   "Part of the page could not be loaded. There may be a new version: reload the page.": "페이지 일부를 불러오지 못했어요. 새 버전이 나왔을 수 있으니 새로고침해 주세요.",
   "Reload": "새로고침",
+  "This file is damaged or incomplete. Copy or export it again.": "파일이 손상됐거나 덜 복사됐어요. 다시 복사하거나 내보내 주세요.",
+  "This file isn't a map of a city. Open a map export or a save from the game.": "이 파일은 도시 지도가 아니에요. 게임에서 내보낸 지도나 세이브를 열어 주세요.",
 };

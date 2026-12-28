@@ -55,23 +55,22 @@ export function detectTolls(city: CityData): TollData {
   for (const s of city.segs) if (!s.path) for (const n of [s.sn, s.en]) { const l = at.get(n); if (l) l.push(s); else at.set(n, [s]); }
 
   const gateOf = new Map<number, number>(), boothOf = new Map<number, number>();
+  const parts = new Map<number, CityData['buildings'][number]['pts'][]>();
+  for (const x of city.buildings) if (x.parent) { const l = parts.get(x.parent); if (l) l.push(x.pts); else parts.set(x.parent, [x.pts]); }
+  let work = 20_000_000; // a real city needs a few thousand: a made-up file with booths and toll roads everywhere mustn't take minutes
   for (const b of parents) {
-    const polys = [b.pts, ...city.buildings.filter((x) => x.parent === b.id).map((x) => x.pts)];
+    const polys = [b.pts, ...(parts.get(b.id) ?? [])], corners = polys.reduce((n, p) => n + p.length, 1);
     for (const s of tollSegs) {
+      if (--work < 0) break;
       if (gateOf.has(s.id)) continue;
+      work -= corners;
       const m = s.pts[s.pts.length >> 1];
       if (polys.some((p) => inside(m, p))) { gateOf.set(s.id, b.id); boothOf.set(s.id, b.id); }
     }
   }
   // approach lanes: toll segments chained to a claimed one
-  for (let changed = true; changed;) {
-    changed = false;
-    for (const s of tollSegs) {
-      if (boothOf.has(s.id)) continue;
-      const owner = [s.sn, s.en].flatMap((n) => at.get(n) ?? []).find((o) => boothOf.has(o.id));
-      if (owner) { boothOf.set(s.id, boothOf.get(owner.id)!); changed = true; }
-    }
-  }
+  const toll = new Set(tollSegs.map((s) => s.id)), chained = tollSegs.filter((s) => boothOf.has(s.id));
+  for (const s of chained) for (const o of [s.sn, s.en].flatMap((n) => at.get(n) ?? [])) if (toll.has(o.id) && !boothOf.has(o.id)) { boothOf.set(o.id, boothOf.get(s.id)!); chained.push(o); }
   // toll lanes no booth claims: the booth building is missing from the export (removed in game, or
   // not exported). Each connected chain becomes an "unconfirmed" toll: flagged, but it may not charge.
   const orphans: number[] = tollSegs.filter((s) => !boothOf.has(s.id)).map((s) => s.id);
@@ -88,8 +87,10 @@ export function detectTolls(city: CityData): TollData {
     extra.push({ id, segs: chain });
   }
 
+  const lanes = new Map<number, CSeg[]>();
+  for (const s of tollSegs) { const id = boothOf.get(s.id)!, l = lanes.get(id); if (l) l.push(s); else lanes.set(id, [s]); }
   const booths: TollBooth[] = parents.map((b) => {
-    const mine = tollSegs.filter((s) => boothOf.get(s.id) === b.id);
+    const mine = lanes.get(b.id) ?? [];
     const roads = new Map<string, number>(), types = new Set<string>();
     for (const s of mine) for (const n of [s.sn, s.en]) for (const o of at.get(n) ?? []) {
       if (TOLL_SEG.test(o.name)) continue;

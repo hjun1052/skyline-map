@@ -189,7 +189,7 @@ export async function loadSim(buf: ArrayBuffer, city: CityData, step: (s: string
         const x = known.has(id) ? rSeg.get(id) : undefined;
         if (!x) { roadFacts.set(id, { prefab: sp.name, ...(named ? { bike: true } : {}) }); continue; }
         const li = laneInfo(routing.city.segTypes.get(x.name));
-        roadFacts.set(id, { prefab: sp.name, lanes: li.vehicle, ...(li.speed > 0 && li.speed < 200 ? { speed: li.speed } : {}), oneway: li.oneway, bike: li.bike || named });
+        roadFacts.set(id, { prefab: sp.name, lanes: li.driven, ...(li.speed > 0 && li.speed < 200 ? { speed: li.speed } : {}), oneway: li.oneway, bike: li.bike || named });
       }
     }
     const traffic = trafficOf(city, net, m.seg);

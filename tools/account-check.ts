@@ -118,7 +118,7 @@ console.log('accounts and sessions');
 
 console.log('mail');
 {
-  const due = (more: Partial<Due> = {}): Due => ({ account: 'a1', mail: 'mina@example.com', lang: 'en', stop: 's'.repeat(43), comments: '2', likes: 3, votes: 0, updates: 0, city: 'Port <b> & "Co"', before: 1, claimed: 2, ...more });
+  const due = (more: Partial<Due> = {}): Due => ({ account: 'a1', mail: 'mina@example.com', lang: 'en', stop: 's'.repeat(43), comments: '2', likes: 3, votes: 0, updates: 0, city: 'Port <b> & "Co"', before: 1, turn: 1, claimed: 2, ...more });
   const m = letter(due()), url = `https://skylinemap.app/account/stop?t=${'s'.repeat(43)}&l=en`;
   ok(m.subject === 'New reactions to Port <b> & "Co"' && m.html.includes('Port &lt;b&gt; &amp; &quot;Co&quot;') && !m.html.includes('<b>') && m.text.includes('Comments and replies: 2\nLikes: 3\n') && m.text.includes(url), 'how many comments and likes, the city\'s name made safe, and how to stop it');
   ok(m.headers['List-Unsubscribe'] === `<${url}>` && m.headers['List-Unsubscribe-Post'] === 'List-Unsubscribe=One-Click' && m.to === 'mina@example.com', 'mail programs can stop it too');

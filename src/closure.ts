@@ -8,7 +8,7 @@ import { toLngLat, COMPASS, type XY } from './geo';
 
 export interface SegInfo { group: 'road' | 'rail'; cls: string; brunnel: string; name: string }
 export type ClosureKind = 'road' | 'rail' | 'station';
-export interface ClosurePick { kind: ClosureKind; seg?: number; name?: string; at?: XY; scope?: 'stretch' | 'road' }
+export interface ClosurePick { kind: ClosureKind; seg?: number; name?: string; at?: XY; scope?: 'stretch' | 'road'; /** a station's own stops: another one can have its name */ stops?: number[] }
 export type Verdict = 'cut' | 'long' | 'detour' | 'minor' | 'none';
 type LL = [number, number];
 export interface Trip { mode: 'drive' | 'walk' | 'transit'; dir: string; from?: string; to?: string; line?: { name: string; color: string }; before: number | null; after: number | null; beforeLen?: number; afterLen?: number; how?: 'transit' | 'walk'; via?: string; beforePath: LL[]; afterPath: LL[] }
@@ -138,7 +138,8 @@ export function createClosures(city: CityData, router: Router, info: Map<number,
     if (p.kind === 'station') {
       const at = p.at!;
       let stops: number[] = [];
-      if (p.name) stops = [...stopNames].filter(([, n]) => n === p.name).map(([id]) => id);
+      if (p.stops?.length) stops = p.stops;
+      else if (p.name) stops = [...stopNames].filter(([, n]) => n === p.name).map(([id]) => id);
       if (!stops.length) {
         // unnamed: the stops of rail-type lines (or, for a bus stop, bus lines) right here
         for (const tr of city.transports) {

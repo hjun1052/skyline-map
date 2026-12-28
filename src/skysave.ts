@@ -13,6 +13,7 @@
 // A .skysave is tied to the export it was made from by a fingerprint of that map (ids, positions and connections), so it
 // is never applied to another map. Files can come from anyone (Send to Phone, Discord), so everything is checked before
 // use: sizes, types and ranges; anything that doesn't check out is left out, as an unreadable part of a .crp would be.
+import { gunzip } from './gunzip';
 import { AREA_KEYS, AREA_RES } from './sim/areas';
 import type { CityData } from './parse';
 import type { SimData, SimResult, RoadFact } from './sim';
@@ -109,22 +110,6 @@ export async function gzip(parts: Uint8Array[]): Promise<Uint8Array> {
   const s = new Blob(parts as BlobPart[]).stream().pipeThrough(new CompressionStream('gzip'));
   return new Uint8Array(await new Response(s).arrayBuffer());
 }
-/** gunzip, refusing to grow past `max` bytes (a small file can't unpack into gigabytes) */
-export async function gunzip(b: Uint8Array, max: number): Promise<Uint8Array> {
-  const r = new Blob([b as BlobPart]).stream().pipeThrough(new DecompressionStream('gzip')).getReader();
-  const chunks: Uint8Array[] = []; let n = 0;
-  for (;;) {
-    const { done, value } = await r.read();
-    if (done) break;
-    n += value.length;
-    if (n > max) { void r.cancel(); throw new Error('too large'); }
-    chunks.push(value);
-  }
-  const out = new Uint8Array(n); let o = 0;
-  for (const c of chunks) { out.set(c, o); o += c.length; }
-  return out;
-}
-
 export async function encodeSkysave(s: Skysave): Promise<Uint8Array> {
   const bin: Uint8Array[] = [], at = { n: 0 };
   const header = new TextEncoder().encode(JSON.stringify(pack(s, bin, at)));
@@ -158,6 +143,8 @@ const isObj = (x: unknown): x is Record<string, any> => !!x && typeof x === 'obj
 const isNum = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
 const isInt = (x: unknown): x is number => Number.isSafeInteger(x) && (x as number) >= 0;
 const numOrNull = (x: unknown) => x === null || isNum(x);
+/** a speed or a factor a route search multiplies with: below zero it would never end */
+const sane = (x: unknown) => x === null || (isNum(x) && x >= 0 && x <= 10_000);
 const str = (x: unknown, max = 400): x is string => typeof x === 'string' && x.length <= max;
 const allTA = <T extends TA>(o: any, keys: readonly string[], T: { new (...a: any[]): T }) => keys.every((k) => o[k] instanceof T);
 const sameLen = (o: any, keys: readonly string[]) => keys.every((k) => o[k].length === o[keys[0]].length);
@@ -187,16 +174,16 @@ const check: { [K in keyof Skysave['sim']]?: (x: any) => boolean } = {
   city: (x) => cityOk(x),
   rules: (x) => isObj(x)
     && x.oneway instanceof Map && [...x.oneway].every(([k, v]) => isInt(k) && (v === 1 || v === -1))
-    && x.speed instanceof Map && [...x.speed].every(([k, v]) => isInt(k) && pair(v, numOrNull))
+    && x.speed instanceof Map && [...x.speed].every(([k, v]) => isInt(k) && pair(v, sane))
     && x.carRestrict instanceof Map && [...x.carRestrict].every(([k, v]) => isInt(k) && pair(v, (b) => typeof b === 'boolean'))
-    && numOrNull(x.restrictFactor)
+    && (x.restrictFactor === null || (sane(x.restrictFactor) && x.restrictFactor >= 1))
     && Array.isArray(x.uturnBan) && x.uturnBan.every((u: any) => isObj(u) && isInt(u.seg) && isInt(u.node))
     && Array.isArray(x.turnBan) && x.turnBan.every((u: any) => isObj(u) && isInt(u.from) && isInt(u.node) && isInt(u.to))
     // (absent in files made before lane moves: the router then keeps to turn bans)
     && (x.laneMoves === undefined || (Array.isArray(x.laneMoves) && x.laneMoves.every((m: any) => isObj(m) && isInt(m.from) && isInt(m.node) && isInt(m.to)
       && Array.isArray(m.lanes) && Array.isArray(m.targets) && m.lanes.length === m.targets.length && m.lanes.every(isInt)
       && m.targets.every((t: any) => t === null || (Array.isArray(t) && t.every(lane))))))
-    && x.trackLimit instanceof Map && [...x.trackLimit].every(([k, v]) => isInt(k) && v instanceof Map && [...v].every(([t, n]) => str(t, 40) && isNum(n)))
+    && x.trackLimit instanceof Map && [...x.trackLimit].every(([k, v]) => isInt(k) && v instanceof Map && [...v].every(([t, n]) => str(t, 40) && n !== null && sane(n)))
     && summaryOk(x.summary),
   rulesSummary: (x) => summaryOk(x),
   savedLanes: (x) => isObj(x) && isInt(x.exact) && isInt(x.roads) && isNum(x.lenShare),
