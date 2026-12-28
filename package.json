@@ -32,6 +32,7 @@
     "check:traffic-dir": "tsx tools/traffic-dir-check.ts",
     "lane-catalog": "tsx tools/lane-catalog.ts",
     "check:cmm": "tsx tools/cmm-check.ts",
+    "check:cs2": "tsx tools/cs2-check.ts",
     "check:phone": "tsx tools/phone-check.ts",
     "check:account": "tsx tools/account-check.ts",
     "check:city": "tsx tools/city-check.ts",

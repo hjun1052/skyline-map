@@ -437,7 +437,9 @@ export function createSim(map: MLMap, deps: {
       : format ? t('Tip: export the city with Vellum Bridge right after you save the game (or save right after exporting), so the save and the export show the same moment.')
       : t('Tip: in the CSLMapView mod options, turn on “Auto export on saving game”. Every time you save, the mod writes a map export of the same moment, so the save and the export always match.');
   }
+  const secondGame = () => deps.city()?.meta.source?.format === 'cs2';
   function intro() {
+    if (secondGame()) return `<p class="sim-lede">${t('This map already comes from a save. Traffic, population and other city data can\'t be read from Cities: Skylines II saves yet.')}</p>`;
     return `<p class="sim-lede">${t('Enhance your map with real traffic, population, transit, and other data from your Cities: Skylines save.')}</p>
       <div class="tl-actions"><button class="pill primary" data-a="pick">${t('Choose a save (.crp)')}</button></div>
       <p class="sim-tip">${tip()}</p>
@@ -998,7 +1000,7 @@ export function createSim(map: MLMap, deps: {
     refresh() { if (st.data && st.layer !== 'none' && !map.getLayer(st.layer === 'traffic' ? TRAFFIC : RASTER)) draw(); if (st.commute && !map.getSource(COMMUTE)) st.commute(); follow.refresh(); flow.refresh(); syncPins(); },
     /** the place panel closed or shows something else: take the commute lines off the map */
     hideCommute,
-    pick: () => { open(); input.click(); },
+    pick: () => { open(); if (!secondGame()) input.click(); },
     /** a save is loaded over the open map */
     hasSave: () => !!st.data,
     population: () => st.data?.city?.population ?? null,

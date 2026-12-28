@@ -89,7 +89,7 @@ export async function packMap(c: CityData): Promise<Uint8Array> {
     v: SKYCITY_VERSION, name: c.name, generated: c.generated, seaLevel: planes([Math.round(c.seaLevel * FINE)]),
     nodes: { id: col(nodes, (n) => n.id), ...at(nodes), flags: planes(nodes.map((n) => (n.ug ? 1 : 0) | (n.og === null ? 0 : n.og ? 4 : 2))), srv: ref(nodes, (n) => n.srv), sub: ref(nodes, (n) => n.subsrv), dist: col(nodes, (n) => n.dist), elev: planes(nodes.map((n) => n.elev)) },
     segs: { id: col(c.segs, (s) => s.id), sn: col(c.segs, (s) => s.sn), en: planes(c.segs.map((s) => s.en - s.sn)), cls: ref(c.segs, (s) => s.icls), width: planes(c.segs.map((s) => Math.round(s.width * FINE))), name: ref(c.segs, (s) => s.name), custom: ref(c.segs, (s) => s.customName), pts: points(c.segs.map((s) => s.pts), (i) => c.nodes.get(c.segs[i].sn)), pathN: planes(c.segs.map((s) => (s.path ? s.path.length : -1))), path: deltas(paths.flat()) },
-    buildings: { id: col(c.buildings, (b) => b.id), name: ref(c.buildings, (b) => b.name), my: ref(c.buildings, (b) => b.myname), srv: ref(c.buildings, (b) => b.srv), sub: ref(c.buildings, (b) => b.subsrv), cls: ref(c.buildings, (b) => b.icls), parent: planes(c.buildings.map((b) => b.parent)), part: planes(c.buildings.map((b) => b.sub)), pts: points(c.buildings.map((b) => b.pts), (i) => c.buildings[i - 1]?.pts[0]) },
+    buildings: { id: col(c.buildings, (b) => b.id), name: ref(c.buildings, (b) => b.name), my: ref(c.buildings, (b) => b.myname), srv: ref(c.buildings, (b) => b.srv), sub: ref(c.buildings, (b) => b.subsrv), cls: ref(c.buildings, (b) => b.icls), parent: planes(c.buildings.map((b) => b.parent)), part: planes(c.buildings.map((b) => b.sub)), pts: points(c.buildings.map((b) => b.pts), (i) => c.buildings[i - 1]?.pts[0]), ...(c.buildings.some((b) => b.height) && { tall: planes(c.buildings.map((b) => Math.round((b.height ?? 0) * 10))) }) },
     types: { name: ref(types, (t) => t.name), highway: planes(types.map((t) => +t.highway)), lanes: planes(types.map((t) => t.lanes.length)) },
     lanes: { type: ref(lanes, (l) => l.type), vType: ref(lanes, (l) => l.vType), dir: ref(lanes, (l) => l.dir), pos: planes(lanes.map((l) => Math.round(l.pos * FINE))), width: planes(lanes.map((l) => Math.round(l.width * FINE))), speed: planes(lanes.map((l) => Math.round(l.speed * FINE))) },
     districts: areas(c.districts), parks: areas(c.parks),
@@ -172,8 +172,8 @@ export async function unpackMap(file: Uint8Array): Promise<CityData> {
   const G = f.segs, gid = summed(G.id), g = gid.length, sn = summed(G.sn, g), en = whole(G.en, g), gc = whole(G.cls, g), gw = whole(G.width, g), gn = whole(G.name, g), gm = whole(G.custom, g), gp = points(G.pts, g, (i) => nodes.get(sn[i])), paths = pieces(whole(G.pathN, g), summed(G.path));
   const segs: CSeg[] = list(gid, (i) => ({ id: gid[i], sn: sn[i], en: sn[i] + en[i], icls: text(gc[i]), width: gw[i] / FINE, name: text(gn[i]), customName: text(gm[i]), pts: gp[i], path: paths[i] }));
 
-  const B = f.buildings, bid = summed(B.id), b = bid.length, bn = whole(B.name, b), bm = whole(B.my, b), bs = whole(B.srv, b), bu = whole(B.sub, b), bc = whole(B.cls, b), pa = whole(B.parent, b), pt = whole(B.part, b), bp = points(B.pts, b, (i, done) => done[i - 1]?.[0]);
-  const buildings: CBuilding[] = list(bid, (i) => ({ id: bid[i], name: text(bn[i]), myname: text(bm[i]), srv: text(bs[i]), subsrv: text(bu[i]), icls: text(bc[i]), parent: pa[i], sub: pt[i], pts: bp[i] }));
+  const B = f.buildings, bid = summed(B.id), b = bid.length, bn = whole(B.name, b), bm = whole(B.my, b), bs = whole(B.srv, b), bu = whole(B.sub, b), bc = whole(B.cls, b), pa = whole(B.parent, b), pt = whole(B.part, b), bp = points(B.pts, b, (i, done) => done[i - 1]?.[0]), tall = B.tall && whole(B.tall, b);
+  const buildings: CBuilding[] = list(bid, (i) => ({ id: bid[i], name: text(bn[i]), myname: text(bm[i]), srv: text(bs[i]), subsrv: text(bu[i]), icls: text(bc[i]), parent: pa[i], sub: pt[i], pts: bp[i], ...(tall?.[i] > 0 && tall[i] < 15000 && { height: tall[i] / 10 }) }));
 
   const L = f.lanes, lt = whole(L.type), l = lt.length, lv = whole(L.vType, l), ld = whole(L.dir, l), lp = whole(L.pos, l), lw = whole(L.width, l), ls = whole(L.speed, l);
   const T = f.types, tn = whole(T.name), th = whole(T.highway, tn.length), tl = pieces(whole(T.lanes, tn.length), Int32Array.from({ length: l }, (_, i) => i));
@@ -217,7 +217,7 @@ function readExtras(x: any): CityExtras {
   const maybe = <T>(v: unknown, f: (v: any) => T) => (v === undefined || v === null ? undefined : f(v));
   const rows = (a: unknown): any[] => { if (!Array.isArray(a) || !a.every((r) => r && typeof r === 'object')) throw new Error('bad list'); return a; };
   const dir = (v: number) => (v < 0 ? -1 : 1);
-  if ((x.source !== 'vellummap' && x.source !== 'cmm') || (x.grid !== undefined && !(x.grid instanceof Uint8Array && x.grid.length === GRID))) throw new Error('bad extras');
+  if ((x.source !== 'vellummap' && x.source !== 'cmm' && x.source !== 'cs2') || (x.grid !== undefined && !(x.grid instanceof Uint8Array && x.grid.length === GRID))) throw new Error('bad extras');
   const g = x.grid as Uint8Array | undefined, n = GRID / 8;
   return {
     source: x.source, caps: { lanes: x.lanes === true, buildingParts: x.parts === true }, producer: text(x.producer),

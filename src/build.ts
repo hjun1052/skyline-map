@@ -19,7 +19,7 @@ export interface BuiltCity {
   meta: {
     name: string; generated: string; bounds: [XY, XY];
     /** set for formats other than .cslmap: where the map came from and what it can do (see CityExtras.caps) */
-    source?: { format: 'vellummap' | 'cmm'; producer: string; lanes: boolean; exactDistricts: boolean; /** routing runs on estimated lanes: every route is approximate */ approxRoutes?: boolean };
+    source?: { format: 'vellummap' | 'cmm' | 'cs2'; producer: string; lanes: boolean; exactDistricts: boolean; /** routing runs on estimated lanes: every route is approximate */ approxRoutes?: boolean };
     stats: Record<string, number>;
     elevation: { min: number; max: number };
     lines: { id: number; name: string; type: string; color: string; stops: number; bbox: [number, number, number, number] | null; stopNames?: string[]; shape?: 'both' | 'loop'; /** part of the path is rebuilt from the network, not exported (.cmm) */ estimated?: true }[];
@@ -112,7 +112,7 @@ export function classify(seg: CSeg, st: CSegType | undefined, lanes: ReturnType<
   if (/Beautification/i.test(ic)) return seg.width >= 6 && /Pavement|Path/i.test(n) ? { cls: 'footway', group: 'path', rank: 0 } : { cls: 'skip', group: 'skip', rank: 0 };
   if (/Gravel/i.test(both)) return { cls: 'track', group: 'road', rank: 1 };
   if (st?.highway || /Highway/i.test(ic)) {
-    if (/Ramp|Connection|Link/i.test(n)) return { cls: 'motorway_link', group: 'road', rank: 7 };
+    if (/Ramp|Connection|Link/i.test(n) || /^Highway Oneway - 1 lane/.test(n)) return { cls: 'motorway_link', group: 'road', rank: 7 };
     if (/Two Lane Highway|Rural|1L|Highway1L|NExtHighway/i.test(both) && !/Four|2L2W/.test(both)) return { cls: 'trunk', group: 'road', rank: 7 };
     return { cls: 'motorway', group: 'road', rank: 9 };
   }
@@ -516,7 +516,8 @@ export function buildCity(city: CityData, progress: (msg: string) => void = () =
       const r = rnd(gid); // one height factor per asset, so its parts read as one building
       const f = Math.min(0.95, cat.inset * (0.92 + rnd(b.id) * 0.14));
       const inner = ordered.map(([x, z]) => llxy([cx + (x - cx) * f, cz + (z - cz) * f]));
-      const h = Math.round(cat.height * (0.75 + r * 0.5) * (cat.cat === 'residential_high' || cat.cat === 'office' || cat.cat === 'commercial' ? Math.min(1.6, Math.max(0.8, Math.sqrt(area) / 26)) : 1));
+      // a model's own height; a service building's may be its chimney or mast, so it is only taken when lower than the estimate
+      const guess = Math.round(cat.height * (0.75 + r * 0.5) * (cat.cat === 'residential_high' || cat.cat === 'office' || cat.cat === 'commercial' ? Math.min(1.6, Math.max(0.8, Math.sqrt(area) / 26)) : 1)), tall = Math.max(1, Math.round(b.height ?? guess)), h = /^(residential|commercial|office)/.test(cat.cat) ? tall : Math.min(tall, guess);
       blds.push({ type: 'Feature', id: b.id, properties: { ...base, h }, geometry: { type: 'Polygon', coordinates: [inner] } });
     }
     // stations the player named are attached to the transit markers below

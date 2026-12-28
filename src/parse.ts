@@ -19,7 +19,8 @@ export interface CSeg {
 
 export interface CBuilding { id: number; name: string; /** name the player gave in game */ myname: string; srv: string; subsrv: string; icls: string;
   /** `prntb`: previous building in the asset's sub-building chain (0 = none); see buildingGroups */ parent: number;
-  /** `subb`: next building in that chain (0 = none) */ sub: number; pts: Vec3[] }
+  /** `subb`: next building in that chain (0 = none) */ sub: number; pts: Vec3[];
+  /** the model's height in metres, where the file has it (Cities: Skylines II); others are estimated from the kind of building */ height?: number }
 
 export interface CLane { type: string; vType: string; dir: string; pos: number; width: number; speed: number }
 export interface CSegType { name: string; highway: boolean; lanes: CLane[] }
@@ -52,7 +53,7 @@ export interface CityData {
 }
 
 export interface CityExtras {
-  source: 'vellummap' | 'cmm';
+  source: 'vellummap' | 'cmm' | 'cs2';
   /** what the file carries: lanes (routing, one-way streets, speeds) and sub-building chains */
   caps: { lanes: boolean; buildingParts: boolean; /** routing copy only: lanes estimated from road class and width (lane-infer.ts) */ lanesEstimated?: boolean };
   /** routing copy only: segments whose lanes are their real prefab's, named by a matched save (the rest are estimated) */

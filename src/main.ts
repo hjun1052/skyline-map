@@ -134,23 +134,23 @@ const scaleBar = new maplibregl.ScaleControl({ maxWidth: 110, unit: imperial() ?
 map.addControl(scaleBar, 'bottom-right');
 // i18n-keys
 void ['Road class']; // panel row label for .vellummap roads (row() translates it)
-void ["Rendered from a Vellum Bridge export. Map data © the city's mayor. Fonts: Pretendard (OFL).", "Rendered from a CSLModernMap export. Map data © the city's mayor. Fonts: Pretendard (OFL)."];
+void ["Rendered from a Vellum Bridge export. Map data © the city's mayor. Fonts: Pretendard (OFL).", "Rendered from a CSLModernMap export. Map data © the city's mayor. Fonts: Pretendard (OFL).", "Rendered from a Cities: Skylines II save. Map data © the city's mayor. Fonts: Pretendard (OFL)."];
 // end i18n-keys
 /** the map corner credits the mod that exported the open map (CSLMapView before one is open) */
 let attribution: maplibregl.AttributionControl | null = null;
 const REPORT = '#report';
 /** `by`: who shared the open city. Reporting it is offered here too, where maps have their "report a problem" */
-function creditExporter(exporter: 'CSLMapView' | 'Vellum Bridge' | 'CSLModernMap', by?: string) {
+function creditExporter(exporter: 'CSLMapView' | 'Vellum Bridge' | 'CSLModernMap' | null, by?: string) {
   if (attribution) map.removeControl(attribution);
-  attribution = new maplibregl.AttributionControl({ compact: true, customAttribution: `Cities: Skylines · ${exporter}${by ? ` · ${esc(t('Shared by {name}', { name: by }))} · <a href="${REPORT}">${esc(t('Report this city'))}</a>` : ''}` });
+  attribution = new maplibregl.AttributionControl({ compact: true, customAttribution: `${exporter ? `Cities: Skylines · ${exporter}` : 'Cities: Skylines II'}${by ? ` · ${esc(t('Shared by {name}', { name: by }))} · <a href="${REPORT}">${esc(t('Report this city'))}</a>` : ''}` });
   map.addControl(attribution, 'bottom-right');
   const about = document.querySelector<HTMLElement>('#about [data-i18n]')!;
-  about.dataset.i18n = about.dataset.i18nSrc = exporter === 'CSLMapView' ? "Rendered from CSLMapView exports. Map data © the city's mayor. Fonts: Pretendard (OFL)."
+  about.dataset.i18n = about.dataset.i18nSrc = !exporter ? "Rendered from a Cities: Skylines II save. Map data © the city's mayor. Fonts: Pretendard (OFL)." : exporter === 'CSLMapView' ? "Rendered from CSLMapView exports. Map data © the city's mayor. Fonts: Pretendard (OFL)."
     : exporter === 'CSLModernMap' ? "Rendered from a CSLModernMap export. Map data © the city's mayor. Fonts: Pretendard (OFL)." : "Rendered from a Vellum Bridge export. Map data © the city's mayor. Fonts: Pretendard (OFL).";
   about.textContent = t(about.dataset.i18n);
 }
 creditExporter('CSLMapView');
-const credit = (city: BuiltCity) => creditExporter(city.meta.source?.format === 'cmm' ? 'CSLModernMap' : city.meta.source ? 'Vellum Bridge' : 'CSLMapView', shared?.city.by);
+const credit = (city: BuiltCity) => creditExporter(city.meta.source?.format === 'cs2' ? null : city.meta.source?.format === 'cmm' ? 'CSLModernMap' : city.meta.source ? 'Vellum Bridge' : 'CSLMapView', shared?.city.by);
 map.touchZoomRotate.enableRotation();
 document.documentElement.dataset.theme = state.mode === 'night' ? 'dark' : 'light';
 
@@ -203,7 +203,7 @@ worker.onmessage = (e) => {
     toast(t('Could not open map: {err}', { err: m.key ? t(m.key, m.params) : m.message }));
     if (more) goOn(); else if (lost || shared) stay(); else if (!state.city) startPage();
   }
-  else if (m.type === 'city') { parsing = false; showCity(m.city as BuiltCity); goOn(); }
+  else if (m.type === 'city') { parsing = false; if (pending && m.kept) pending.blob = new Blob([m.kept]); showCity(m.city as BuiltCity); goOn(); }
   else if (m.type === 'route') { if (!schem.onRoute(m)) dir.onResult(m); }
   else if (m.type === 'schematic') schem.onMessage(m);
   else if (m.type === 'reach') reach.onResult(m);
@@ -243,7 +243,7 @@ const VELLUM_NOTICE_OFF = 'atlas:vellumNoticeOff';
 async function vellumNotice(f: File): Promise<boolean> {
   try { if (localStorage.getItem(VELLUM_NOTICE_OFF) === '1') return true; } catch { /* storage blocked: ask every time */ }
   const head = new Uint8Array(await f.slice(0, 39).arrayBuffer());
-  if (/\.cmm$/i.test(f.name) || new TextDecoder().decode(head.subarray(30)) === 'city.json') return true; // CSLModernMap's zip
+  if (/\.(cmm|cok)$/i.test(f.name) || new TextDecoder().decode(head.subarray(30)) === 'city.json') return true; // CSLModernMap's zip
   if (!/\.vellummap(\.gz)?$/i.test(f.name) && !(head[0] === 0x50 && head[1] === 0x4b && head[2] === 3 && head[3] === 4)) return true;
   const dlg = document.createElement('dialog');
   dlg.className = 'card vellum-notice'; dlg.setAttribute('aria-labelledby', 'vnTitle');
@@ -411,8 +411,8 @@ function cityTexts(city: BuiltCity) {
 interface Export { file: string; mtime: number; open: (update?: string) => void; get?: () => Promise<ArrayBuffer> }
 interface Found { name: string; maps: Export[]; kept: boolean; picture?: Blob }
 let folder: Export[] = [], found: Found[] = [], shown: Export[] = [], arrived = false, byApp = false, mapless = false;
-const cityOf = (file: string) => file.normalize('NFC').replace(/\.(cslmap(\.gz)?|vellummap|cmm(\.gz)?)$/i, '').replace(/-\d{8}-\d{6}$/, '');
-const formatOf = (file: string): MapFormat => (/\.vellummap$/i.test(file) ? 'vellummap' : /\.cmm(\.gz)?$/i.test(file) ? 'cmm' : 'cslmap');
+const cityOf = (file: string) => file.normalize('NFC').replace(/\.(cslmap(\.gz)?|vellummap|cmm(\.gz)?|cok)$/i, '').replace(/-\d{8}-\d{6}$/, '');
+const formatOf = (file: string): MapFormat => (/\.vellummap$/i.test(file) ? 'vellummap' : /\.cmm(\.gz)?$/i.test(file) ? 'cmm' : /\.cok$/i.test(file) ? 'cs2' : 'cslmap');
 function findCities(kept: FromFolder[]): Found[] {
   const cities = new Map<string, Found>(), add = (name: string, m: Export) => { const c = cities.get(name) ?? { name, maps: [], kept: false }; cities.set(name, c); c.maps.push(m); return c; };
   for (const m of folder) add(cityOf(m.file), m);
@@ -681,7 +681,7 @@ function renderDrawer(city: BuiltCity) {
     <div class="city-title">${esc(city.meta.name)}</div>
     ${shared ? `<div class="city-meta">${esc(t('Shared by {name}', { name: shared.city.by }))} <button type="button" class="recent-models" data-report>${esc(cities?.own() === shared.city.id ? t('Manage') : t('Report this city'))}</button></div>` : ''}
     <div class="city-meta">${t('Saved {date}', { date: esc(fmtGenerated(city.meta.generated)) })}${state.currentFile ? ' · ' + esc(state.currentFile) : ''}</div>
-    ${city.meta.source ? `<div class="city-source">${esc(city.meta.source.format === 'cmm' ? t('Opened from {producer} (.cmm)', { producer: city.meta.source.producer }) : t('Opened from {producer} (.vellummap)', { producer: city.meta.source.producer || 'Vellum' }))}${city.meta.source.format === 'cmm' ? ` <span class="exp-tag">${esc(t('Experimental'))}</span>` : ''}${city.meta.source.lanes ? '' : ` <button class="link-btn" data-why-no-route>${esc(!city.meta.source.approxRoutes ? t('Directions are off for this map') : sim.savedLanes() !== null ? t('Directions use lanes from your save') : t('Directions on this map are approximate'))}</button>`}</div>` : ''}
+    ${city.meta.source ? `<div class="city-source">${esc(city.meta.source.format === 'cs2' ? t('Opened from a Cities: Skylines II save') : city.meta.source.format === 'cmm' ? t('Opened from {producer} (.cmm)', { producer: city.meta.source.producer }) : t('Opened from {producer} (.vellummap)', { producer: city.meta.source.producer || 'Vellum' }))}${city.meta.source.format !== 'vellummap' ? ` <span class="exp-tag">${esc(t('Experimental'))}</span>` : ''}${city.meta.source.lanes ? '' : ` <button class="link-btn" data-why-no-route>${esc(!city.meta.source.approxRoutes ? t('Directions are off for this map') : sim.savedLanes() !== null ? t('Directions use lanes from your save') : t('Directions on this map are approximate'))}</button>`}</div>` : ''}
     <div class="stats">
       <div class="stat"><b>${n(s.buildings)}</b><span>${t('Buildings')}</span></div>
       <div class="stat"><b>${n(s.roads)}</b><span>${t('Road segments')}</span></div>
@@ -1234,7 +1234,7 @@ function showDistrict(name: string) {
   const about = (v: number | null) => (v ? (exact ? String(v) : '≈ ' + v) : null);
   const num = (v: unknown) => (typeof v === 'number' ? v.toLocaleString(locale()) : null);
   panel(head(name, exact ? t('District, from the game\'s district map') : t('District, estimated area')) + `<div class="p-rows">${row('Area', area ? (exact ? '' : '≈ ') + fmtAreaLarge(area) : null)}${row('Population', num(dp.pop))}${row('Homes', num(dp.homes))}${row('Jobs', num(dp.jobs))}${row('Specializations', dp.spec ? String(dp.spec) : null)}${row('Buildings', about(blds.length))}${row('Residential', about(by('residential')))}${row('Commercial / office', about(by('commercial') + by('office')))}${row('Industrial', about(by('industrial')))}${row('Stations', stations.join(', ') || null)}</div>
-    <p class="p-note">${exact ? (c.meta.source?.format === 'cmm' ? t('Boundaries come from the game itself (CSLModernMap export).') : t('Boundaries and figures come from the game itself (Vellum Bridge export).')) : t('The export has no district boundaries. This area is estimated from the district label and the transit stops that record it, so its edges and counts are approximate.')}</p>`, '#7d5fc4');
+    <p class="p-note">${exact ? (c.meta.source?.format === 'cs2' ? t('Boundaries come from the save itself.') : c.meta.source?.format === 'cmm' ? t('Boundaries come from the game itself (CSLModernMap export).') : t('Boundaries and figures come from the game itself (Vellum Bridge export).')) : t('The export has no district boundaries. This area is estimated from the district label and the transit stops that record it, so its edges and counts are approximate.')}</p>`, '#7d5fc4');
 }
 function ringAreaLL(r: [number, number][]) { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const p = fromLngLat(r[i][0], r[i][1]), q = fromLngLat(r[j][0], r[j][1]); a += (q[0] - p[0]) * (q[1] + p[1]); } return a / 2; }
 function inPoly(pt: [number, number], rings: [number, number][][]) {
@@ -1391,7 +1391,8 @@ const timelapse = createTimelapse(map, {
   folder: () => LINK.test(location.pathname) || new URL(location.href).searchParams.has('sample') ? [] : folder.flatMap((m) => (m.get && cityOf(m.file) === state.city?.meta.name.normalize('NFC') ? [{ name: m.file, get: m.get }] : [])),
   onOpen: () => { leaveSatellite(); closeDrawer(); closePanel(); sim.close(); if (reach.isActive()) reach.close(); if (measure.isActive()) measure.close(); discoveries.close(); closure.close(); },
 });
-$('timelapseBtn').onclick = () => timelapse.open();
+// (Cities: Skylines II numbers everything anew in each save: what is new can't be told)
+$('timelapseBtn').onclick = () => { if (secondGame()) toast(t('The time-lapse works with cities from the first game only.')); else timelapse.open(); };
 
 const discoveries = createDiscoveries(map, {
   onOpen: () => { sim.close(); closeDrawer(); closePanel(); hideCtx(); if (dir.isOpen()) dir.close(); if (reach.isActive()) reach.close(); if (measure.isActive()) measure.close(); if (timelapse.isActive()) timelapse.close(); closure.close(); },
@@ -1434,7 +1435,9 @@ const sim = createSim(map, {
 });
 /** resolves once a save on its way is there, or has failed */
 async function saveIn() { await finding; await sim.settled(); }
+const secondGame = () => state.city?.meta.source?.format === 'cs2';
 const street = createStreet(map, $('streetBtn'), {
+  secondGame,
   worker, toast, city: () => state.city?.meta.name ?? null, saved: saveIn, saveDate: () => sim.saveDate(), openSave: () => sim.pick(), onModels: () => { satellite.reset(); leaveSatellite(); },
   onSaves: (l) => { saves = l; if (state.city) finding = findSave(); },
   atStart: () => !$('welcome').hidden, onMaps: (maps, quiet) => { if (atGallery() && !quiet) goHome(); void showSteamMaps(maps, quiet); },

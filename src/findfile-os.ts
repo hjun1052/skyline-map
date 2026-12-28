@@ -19,6 +19,8 @@ export const BRIDGE_DIRS: Record<OS, string> = {
   windows: '%USERPROFILE%\\Documents\\Vellum Bridge',
   linux: '~/Vellum Bridge',
 };
+/** Cities: Skylines II runs on Windows, and on Linux through Proton, whose folders differ: its own folder is only given for Windows */
+export const CS2_DIR = '%USERPROFILE%\\AppData\\LocalLow\\Colossal Order\\Cities Skylines II\\Saves';
 export const OS_NAMES: Record<OS, string> = { mac: 'macOS', windows: 'Windows', linux: 'Linux' };
 
 /** The desktop OS this page runs on, or null on phones and tablets (the game is not there). */

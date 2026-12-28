@@ -1,0 +1,442 @@
+// Reader for Cities: Skylines II saves (.cok): the city straight from the save, no mod needed. Experimental.
+//
+// A .cok is a zip with <city>.SaveGameData. That holds the game's entities as Zstandard blocks: the component types, the
+// systems, the archetypes (which components a group of entities has, and how many entities), then one block per archetype
+// with a column per component, then one block per system. An entity's id is its place in that order. Details, and how each
+// part was checked against a real save: docs/research/cs2-save.md. Ids here are one more than the save's, whose first entity is
+// 0 and whose "none" is -1: 0 means none in our data.
+//
+// What the map gets: roads, paths and tracks with their real lanes, directions and speed limits; buildings with their lots and
+// heights; terrain, water and trees; districts; bus, tram, train and subway lines with the way they drive. Not in a save, so
+// not on the map: the game's own (translated) names of streets, districts and buildings the player didn't name.
+import type { CArea, CBuilding, CityData, CLane, CNode, CSeg, CSegType, CTransport, Vec3 } from './parse';
+import type { OneWayResult } from './oneway';
+import { FormatError, inflate, isZip, zipEntries, areaAt, type Entry, type StopInfo } from './vellummap';
+
+// i18n-keys: reading errors, shown translated by the page
+void ["This Cities: Skylines II save couldn't be read ({detail}). It may be damaged, or from a newer version of the game."];
+// end i18n-keys
+const damaged = (detail: string) => new FormatError("This Cities: Skylines II save couldn't be read ({detail}). It may be damaged, or from a newer version of the game.", { detail });
+
+/** a zip with a .SaveGameData in it; one that is cut off is recognised by its first name */
+export function isCok(b: Uint8Array): boolean {
+  if (!isZip(b)) return false;
+  try { return zipEntries(b).some((e) => e.name.endsWith('.SaveGameData')); } catch { return /\.SaveGame/.test(new TextDecoder().decode(b.subarray(30, 286))); }
+}
+
+// ------------------------------------------------------------------ the save's tables
+
+/** most bytes one block, and the blocks a map needs together, may unpack to */
+const LIMIT = { block: 256 << 20, all: 1024 << 20 };
+const COMPONENT = { tag: 1, enableable: 16, packed: 32 };
+interface Archetype { index: number; count: number; /** id of its first entity */ base: number; types: number[]; names: Set<string> }
+interface Table { count: number; base: number; has(name: string): boolean; /** a component of `size` bytes, packed `unit` bytes at a time */ col(name: string, size: number, unit?: number): DataView | null; raw(name: string): Uint8Array | null }
+
+/** bytes stored as steps from the one before, all first bytes of the `size`-byte items, then all second bytes, … */
+export function unpackColumn(b: Uint8Array, size: number, sum = 0): Uint8Array {
+  const n = Math.floor(b.length / size), out = new Uint8Array(n * size);
+  for (let k = 0, i = 0; k < size; k++) for (let j = 0; j < n; j++, i++) { sum = (sum + b[i]) & 255; out[j * size + k] = sum; }
+  return out;
+}
+/** the entity a component points to, as our id */
+const ref = (v: DataView, at: number) => v.getInt32(at, true) + 1;
+const view = (b: Uint8Array) => new DataView(b.buffer, b.byteOffset, b.byteLength);
+
+class Save {
+  private blocks: { at: number; packed: number; size: number }[] = [];
+  private flags = new Map<string, number>();
+  private types: string[] = [];
+  private systems: string[] = [];
+  private archetypes: Archetype[] = [];
+  private spent = 0;
+
+  constructor(private data: Uint8Array, private unzip: (b: Uint8Array, size: number) => Uint8Array) {
+    const v = view(data);
+    let p = 20;
+    for (let tags = v.getUint16(18, true); tags--;) p += 4 + v.getUint32(p, true);
+    while (p < data.length) {
+      const size = v.getUint32(p, true), packed = v.getUint32(p + 4, true);
+      if (p + 8 + packed > data.length) throw damaged('it ends too early');
+      this.blocks.push({ at: p + 8, packed, size });
+      p += 8 + packed;
+    }
+    const names = (b: Uint8Array, flagged: boolean) => {
+      const t = view(b), out: string[] = [];
+      for (let i = t.getUint32(0, true), q = 4; i--; q += 4 + t.getUint32(q, true)) {
+        const at = q + 4 + (flagged ? 1 : 0), full = new TextDecoder().decode(b.subarray(at + 4, at + 4 + t.getUint32(at, true)));
+        const name = full.split(',')[0].replace(/^Game\./, '');
+        out.push(name); if (flagged) this.flags.set(name, b[q + 4]);
+      }
+      return out;
+    };
+    this.types = names(this.block(0), true);
+    this.systems = names(this.block(1), false);
+    const a = view(this.block(2));
+    let base = 1;
+    for (let i = 0, q = 4, n = a.getUint32(0, true); i < n; i++) {
+      const count = a.getUint32(q + 4, true), types: number[] = [];
+      for (let k = a.getUint32(q + 8, true), at = q + 12; k--; at += 4) types.push(a.getUint32(at, true));
+      this.archetypes.push({ index: i, count, base, types, names: new Set(types.map((t) => this.types[t])) });
+      q += 12 + types.length * 4; base += count;
+    }
+  }
+
+  private block(i: number): Uint8Array {
+    const b = this.blocks[i];
+    if (!b) throw damaged('a part is missing');
+    if (!b.packed) return new Uint8Array(0);
+    if (b.size > LIMIT.block || (this.spent += b.size) > LIMIT.all) throw damaged('it unpacks to too much');
+    const out = this.unzip(this.data.subarray(b.at, b.at + b.packed), b.size);
+    if (out.length !== b.size) throw damaged('a part has the wrong size');
+    return out;
+  }
+
+  /** the block of a system, null when the save has none */
+  system(name: string): Uint8Array | null { const i = this.systems.indexOf(name); return i < 0 ? null : this.block(3 + this.archetypes.length + i); }
+
+  /** the entities with all these components, one table per archetype */
+  *with(...need: string[]): Generator<Table> {
+    for (const a of this.archetypes) if (a.count && need.every((n) => a.names.has(n))) {
+      const b = this.block(3 + a.index), v = view(b), cols = new Map<string, Uint8Array>();
+      let p = 0;
+      for (const t of a.types) {
+        const name = this.types[t], f = this.flags.get(name)!;
+        if ((f & COMPONENT.tag) && !(f & COMPONENT.enableable)) continue;
+        const l = v.getUint32(p, true);
+        cols.set(name, b.subarray(p + 4, p + 4 + l)); p += 4 + l;
+      }
+      if (p !== b.length) throw damaged('a part has the wrong layout');
+      yield {
+        count: a.count, base: a.base, has: (n) => a.names.has(n), raw: (n) => cols.get(n) ?? null,
+        col: (n, size, unit = size) => {
+          const c = cols.get(n);
+          if (!c) return null;
+          if (c.length !== a.count * size) throw damaged(`${n} has an unknown layout`);
+          return view(this.flags.get(n)! & COMPONENT.packed ? unpackColumn(c, unit) : c);
+        },
+      };
+    }
+  }
+  packed(name: string) { return !!((this.flags.get(name) ?? 0) & COMPONENT.packed); }
+
+  /** prefab (asset) name and kind by the entity that stands for it */
+  prefabs(): Map<number, { kind: string; name: string }> {
+    const b = this.system('Prefabs.PrefabSystem');
+    if (!b) throw damaged('no asset list');
+    const v = view(b), n = v.getUint32(4, true), out = new Map<number, { kind: string; name: string }>();
+    let list: { kind: string; name: string }[] = [];
+    for (const id of [16, 0]) try { // newer saves have a 16-byte id after each name
+      list = []; let p = 12;
+      const text = () => { const l = v.getUint32(p, true); if (l > 1000) throw new RangeError(); const s = new TextDecoder().decode(b.subarray(p + 4, p + 4 + l)); p += 4 + l; return s; };
+      for (let i = 0; i < n; i++) { list.push({ kind: text().split(',')[0].split('.').pop()!, name: text() }); p += id; }
+      if (p > b.length) throw new RangeError();
+      break;
+    } catch (e) { if (!(e instanceof RangeError) || !id) throw damaged('the asset list has an unknown layout'); }
+    for (const t of this.with('Prefabs.PrefabData')) { const c = t.col('Prefabs.PrefabData', 4)!; for (let j = 0; j < t.count; j++) { const p = list[c.getInt32(j * 4, true)]; if (p) out.set(t.base + j, p); } }
+    return out;
+  }
+
+  /** the names the player gave, by entity */
+  names(): Map<number, string> {
+    const b = this.system('UI.NameSystem'), out = new Map<number, string>();
+    if (!b || b.length < 8) return out;
+    const v = view(b);
+    for (let i = v.getUint32(4, true), p = 8; i-- && p + 8 <= b.length;) {
+      const id = ref(v, p);
+      let q = p + 8, chars = v.getUint32(p + 4, true); // counted in UTF-16 units, stored as UTF-8
+      for (; chars > 0 && q < b.length; chars--) { const c = b[q]; q += c < 0x80 ? 1 : c < 0xe0 ? 2 : c < 0xf0 ? 3 : 4; if (c >= 0xf0) chars--; }
+      out.set(id, new TextDecoder().decode(b.subarray(p + 8, q)).trim());
+      p = q;
+    }
+    return out;
+  }
+}
+
+// ------------------------------------------------------------------ the map
+
+const T = 1081, HALF = 8640, F = 512, A = 900, DISTRICT = 19.2;
+/** the playable map: 14,336 m a side, inside our 17,280 m square; the rest shows the game's wider, coarser terrain */
+const PLAY = 7168, WORLD = 28672, SIDE = 4096, WET = 2048;
+
+/** heights and water depths on our 16 m grid */
+function ground(save: Save): { height: Float32Array; water: Float32Array; sea: number } {
+  const t = save.system('Simulation.TerrainSystem'), w = save.system('Simulation.WaterSystem'), half = SIDE * SIDE * 2;
+  if (!t || view(t).getUint32(20, true) !== SIDE || t.length < 28 + half + 8 + half + 8) throw damaged('unknown terrain');
+  // the world's heights, then (after its own width and height) the playable map's
+  const wide = view(unpackColumn(t.subarray(28, 28 + half), 2)), near = view(unpackColumn(t.subarray(36 + half, 36 + half * 2), 2));
+  const scale = view(t).getFloat32(36 + half * 2, true) || 4096; // metres of the highest value
+  if (!w || view(w).getUint32(20, true) !== WET || w.length < 28 + WET * WET * 16) throw damaged('unknown water');
+  const wet = view(unpackColumn(w.subarray(28, 28 + WET * WET * 16), 16));
+  const height = new Float32Array(T * T), water = new Float32Array(T * T), at = (o: number, size: number, n: number, v: number) => Math.min(n - 1, Math.floor((v + o) / size * n));
+  const shore: number[] = [];
+  for (let j = 0; j < T; j++) for (let i = 0; i < T; i++) {
+    const x = i * 16 - HALF, z = j * 16 - HALF, k = j * T + i, inside = Math.abs(x) <= PLAY && Math.abs(z) <= PLAY;
+    height[k] = (inside ? near.getUint16((at(PLAY, PLAY * 2, SIDE, z) * SIDE + at(PLAY, PLAY * 2, SIDE, x)) * 2, true) : wide.getUint16((at(WORLD, WORLD * 2, SIDE, z) * SIDE + at(WORLD, WORLD * 2, SIDE, x)) * 2, true)) / 65535 * scale;
+    if (!inside) continue;
+    const d = wet.getFloat32((at(PLAY, PLAY * 2, WET, z) * WET + at(PLAY, PLAY * 2, WET, x)) * 16, true); // dry land: below zero
+    if (d > 0.08) { water[k] = d; if (d > 1) shore.push(height[k] + d); }
+  }
+  // the save has water for the playable map only: beyond it, land below the usual water level is under water
+  shore.sort((a, b) => a - b);
+  const sea = shore.length > 200 ? shore[shore.length >> 1] : 0;
+  for (let k = 0; sea && k < T * T; k++) { const x = (k % T) * 16 - HALF, z = Math.floor(k / T) * 16 - HALF; if (Math.abs(x) > PLAY || Math.abs(z) > PLAY) water[k] = Math.max(0, sea - height[k]); }
+  return { height, water, sea };
+}
+
+/** "EU_CommercialLow01_L5_2x6" → "Commercial Low"; names made of words stay as they are */
+export const tidy = (n: string) => n.replace(/^(EU|NA|USNE|USSW|UK|FR|DE|JP|CN|KR|SC|[A-Z]{2,4}\d?)_/, '').replace(/_?L\d_\d+x\d+$/, '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/([A-Za-z])\d+(?=\s|_|$)/g, '$1').replace(/_/g, ' ').trim() || n;
+
+/** service, sub-service and class as the drawing code (build.ts) knows them from the first game */
+function serviceOf(has: (n: string) => boolean, name: string): [string, string, string] {
+  const b = (n: string) => has('Buildings.' + n), level = ` - Level${/_L(\d)/.exec(name)?.[1] ?? 1}`;
+  if (b('ResidentialProperty') && !b('School')) { const high = /High|Mixed|LowRent/.test(name); return ['Residential', high ? 'ResidentialHigh' : 'ResidentialLow', (high ? 'High' : 'Low') + ' Residential' + level]; }
+  if (b('CommercialProperty')) return ['Commercial', /High/.test(name) ? 'CommercialHigh' : 'CommercialLow', 'Commercial' + level];
+  if (b('OfficeProperty')) return ['Office', 'OfficeGeneric', 'Office' + level];
+  if (b('School') || b('ResearchFacility')) return ['Education', 'None', /University|College/.test(name) ? 'University' : 'School'];
+  if (b('DeathcareFacility')) return ['HealthCare', 'None', 'DeathCare Facility'];
+  if (b('Hospital')) return ['HealthCare', 'None', 'Healthcare Facility'];
+  if (b('Prison')) return ['PoliceDepartment', 'None', 'Prison'];
+  if (b('PoliceStation')) return ['PoliceDepartment', 'None', 'Police Facility'];
+  if (b('FireStation') || b('EmergencyShelter')) return ['FireDepartment', 'None', 'Fire Facility'];
+  if (b('TransportDepot') || (b('TransportStation') && !b('PublicTransportStation'))) return ['PublicTransport', 'None', 'Transport Depot'];
+  if (b('TransportStation')) return ['PublicTransport', /Subway/.test(name) ? 'PublicTransportMetro' : /Train/.test(name) ? 'PublicTransportTrain' : /Tram/.test(name) ? 'PublicTransportTram' : /Harbor|Ship|Ferry/.test(name) ? 'PublicTransportShip' : /Air/.test(name) ? 'PublicTransportPlane' : 'PublicTransportBus', 'Transport Station'];
+  if (b('Park')) return ['Beautification', 'BeautificationParks', 'Park'];
+  if (b('ElectricityProducer') || b('Transformer') || b('Battery')) return ['Electricity', 'None', 'Electricity Facility'];
+  if (b('WaterPumpingStation') || b('SewageOutlet')) return ['Water', 'None', 'Water Facility'];
+  if (b('GarbageFacility')) return ['Garbage', 'None', 'Garbage Facility'];
+  if (b('IndustrialProperty')) return ['Industrial', 'IndustrialGeneric', 'Industrial' + level];
+  if (b('ParkingFacility')) return ['Road', 'None', 'Parking Facility'];
+  if (b('Signature')) return ['Monument', 'None', 'Landmark'];
+  return ['', 'None', 'City Service'];
+}
+
+type Lane = CLane & { car: boolean };
+const VEHICLE = /Car|Train|Metro|Tram|Bicycle/;
+/** km/h on the game's signs: a save's m/s are twice the real speed (a 40 km/h street says 22.2) */
+const SIGN = 1.8;
+
+export async function readCok(bytes: Uint8Array): Promise<CityData> {
+  let entries: Entry[];
+  try { entries = zipEntries(bytes); } catch { throw damaged('it ends too early'); }
+  const entry = (end: string) => entries.find((e) => e.name.endsWith(end));
+  const main = entry('.SaveGameData');
+  if (!main) throw damaged('no city in it');
+  const { ZSTDDecoder } = await import('three/examples/jsm/libs/zstddec.module.js'), zstd = new ZSTDDecoder();
+  await zstd.init();
+  try { return build(new Save(await inflate(bytes, main), (b, size) => zstd.decode(b, size)), await about(bytes, entry('.SaveGameMetadata'), main)); }
+  catch (e) { throw e instanceof FormatError ? e : e instanceof RangeError || e instanceof Error && /ZSTD/i.test(e.message) ? damaged('a part cannot be read') : e; }
+}
+
+/** the city's name, and when it was saved (the zip's own clock, which is the player's) */
+async function about(bytes: Uint8Array, meta: Entry | undefined, main: Entry): Promise<{ name: string; saved: string }> {
+  let name = '';
+  try { if (meta && meta.usize < 1 << 20) name = String(JSON.parse(new TextDecoder().decode(await inflate(bytes, meta))).cityName ?? ''); } catch { /* the file's own name will do */ }
+  const v = view(bytes), t = v.getUint16(main.start + 10, true), d = v.getUint16(main.start + 12, true), z = (n: number) => String(n).padStart(2, '0');
+  return { name: name || main.name.replace(/\.SaveGameData$/, ''), saved: d >> 9 > 40 ? `${1980 + (d >> 9)}-${z((d >> 5) & 15)}-${z(d & 31)}T${z(t >> 11)}:${z((t >> 5) & 63)}:${z((t & 31) * 2)}` : '' };
+}
+
+function build(save: Save, { name, saved }: { name: string; saved: string }): CityData {
+  const prefabs = save.prefabs(), names = save.names(), { height, water, sea } = ground(save);
+  const prefabOf = (t: Table) => { const c = t.col('Prefabs.PrefabRef', 4); return (j: number) => (c && prefabs.get(ref(c, j * 4))) || { kind: '', name: '' }; };
+  const vec = (c: DataView, o: number): Vec3 => { const p = { x: c.getFloat32(o, true), y: c.getFloat32(o + 4, true), z: c.getFloat32(o + 8, true) }; if (!Number.isFinite(p.x + p.y + p.z)) throw damaged('a place is not a number'); return p; };
+  const owners = new Map<number, number>();
+
+  // districts: numbered 1, 2, … for our grid (entity ids don't fit it)
+  const districts: CArea[] = [];
+  let districtGrid: Uint8Array | undefined;
+  for (const t of save.with('Areas.District', 'Areas.Node')) {
+    const raw = t.raw('Areas.Node')!, all = save.packed('Areas.Node') ? null : raw;
+    if (!all && raw.length < t.count * 4) throw damaged('districts have an unknown layout');
+    const counts = view(unpackColumn(raw.subarray(0, t.count * 4), 4)), sum = raw.subarray(0, t.count * 4).reduce((a, b) => (a + b) & 255, 0);
+    const pts = all ? view(all) : view(unpackColumn(raw.subarray(t.count * 4), 16, sum));
+    for (let j = 0, p = 0; j < t.count; j++) {
+      let n: number;
+      if (all) { n = pts.getInt32(p, true); p += 4; } else n = counts.getInt32(j * 4, true);
+      if (n < 0 || p + n * 16 > pts.byteLength) throw damaged('districts have an unknown layout');
+      const ring = Array.from({ length: n }, (_, k) => vec(pts, p + k * 16)), id = districts.length + 1;
+      p += n * 16;
+      if (n < 3) continue;
+      // cells inside, row by row: crossings of the outline with the row's middle
+      const cells = id < 256 ? (districtGrid ??= new Uint8Array(A * A * 8)) : null;
+      let sx = 0, sz = 0, in_ = 0;
+      for (let r = 0; r < A; r++) {
+        const z = (r + 0.5) * DISTRICT - HALF, xs: number[] = [];
+        ring.forEach((a, k) => { const b = ring[(k + 1) % n]; if (a.z > z !== b.z > z) xs.push(a.x + (z - a.z) / (b.z - a.z) * (b.x - a.x)); });
+        xs.sort((a, b) => a - b);
+        for (let k = 0; k + 1 < xs.length; k += 2) for (let c = Math.max(0, Math.ceil((xs[k] + HALF) / DISTRICT - 0.5)); c < A && (c + 0.5) * DISTRICT - HALF < xs[k + 1]; c++) {
+          sx += (c + 0.5) * DISTRICT - HALF; sz += z; in_++;
+          if (cells) { const o = (r * A + c) * 8; cells[o] = id; cells[o + 4] = 255; }
+        }
+      }
+      districts.push({ id, name: names.get(t.base + j) || `District ${id}`, x: in_ ? sx / in_ : ring[0].x, y: ring[0].y, z: in_ ? sz / in_ : ring[0].z });
+    }
+  }
+  const distAt = (p: Vec3) => (districtGrid ? areaAt(districtGrid, p.x, p.z) : 0);
+
+  // networks: nodes, then edges with the middle line's curve
+  const nodes = new Map<number, CNode>(), pos = new Map<number, { p: Vec3; elev: number }>();
+  for (const t of save.with('Net.Node')) {
+    const c = t.col('Net.Node', 28)!, e = t.col('Net.Elevation', 8);
+    for (let j = 0; j < t.count; j++) pos.set(t.base + j, { p: vec(c, j * 28), elev: e ? (e.getFloat32(j * 8, true) + e.getFloat32(j * 8 + 4, true)) / 2 : 0 });
+  }
+  const segs: CSeg[] = [], edges = new Map<number, { seg: CSeg; road: boolean; mid: Vec3; dir: [number, number]; lanes: Lane[]; speed: [number, number] }>();
+  const curveAt = (c: DataView, o: number, s: number): Vec3 => {
+    const w = [(1 - s) ** 3, 3 * s * (1 - s) ** 2, 3 * s * s * (1 - s), s ** 3], q = [0, 12, 24, 36].map((k) => vec(c, o + k));
+    return { x: q.reduce((a, p, k) => a + p.x * w[k], 0), y: q.reduce((a, p, k) => a + p.y * w[k], 0), z: q.reduce((a, p, k) => a + p.z * w[k], 0) };
+  };
+  const streets = new Map<number, string>(); // edge → the name the player gave its street
+  if (names.size) for (const t of save.with('Net.AggregateElement')) {
+    const raw = t.raw('Net.AggregateElement')!, v = view(raw);
+    for (let j = 0, p = 0; j < t.count && p + 4 <= raw.length; j++) { const n = v.getInt32(p, true), nm = names.get(t.base + j); if (nm) for (let k = 0; k < n; k++) streets.set(ref(v, p + 4 + k * 4), nm); p += 4 + n * 4; }
+  }
+  const ICLS: [RegExp, string][] = [[/Subway/, 'Metro Track'], [/Tram/, 'Tram Track'], [/Train/, 'Train Track']];
+  for (const t of save.with('Net.Edge', 'Net.Curve')) {
+    if (t.has('Net.Marker')) continue; // invisible paths across lots and car parks
+    const e = t.col('Net.Edge', 8)!, c = curves(t), prefab = prefabOf(t);
+    for (let j = 0; j < t.count; j++) {
+      const p = prefab(j), id = t.base + j, sn = ref(e, j * 8), en = ref(e, j * 8 + 4), a = pos.get(sn), b = pos.get(en);
+      if (!a || !b) continue;
+      const kind = p.kind, icls = kind === 'TrackPrefab' ? ICLS.find(([re]) => re.test(p.name))?.[1] ?? 'Train Track' : kind === 'WaterwayPrefab' ? 'Ship Path' : kind === 'PowerLinePrefab' ? 'Electricity Wire' : kind === 'PipelinePrefab' ? 'Water Pipe' : kind === 'PathwayPrefab' ? 'Pedestrian Path' : /^Highway/.test(p.name) ? 'Highway' : '';
+      const o = j * 48, first = vec(c, o), last = vec(c, o + 36), length = Math.hypot(last.x - first.x, last.z - first.z), mid = curveAt(c, o, 0.5);
+      const straight = Math.hypot((first.x + last.x) / 2 - mid.x, (first.z + last.z) / 2 - mid.z) < 0.3 && Math.abs((first.y + last.y) / 2 - mid.y) < 0.5, steps = straight ? 1 : Math.min(24, Math.max(4, Math.ceil(length / 12)));
+      const seg: CSeg = { id, sn, en, icls, width: 8, name: p.name, customName: streets.get(id) ?? '', pts: Array.from({ length: steps + 1 }, (_, k) => curveAt(c, o, k / steps)), path: null };
+      segs.push(seg);
+      edges.set(id, { seg, road: kind === 'RoadPrefab', mid, dir: [last.x - first.x, last.z - first.z], lanes: [], speed: [0, 0] });
+      const srv = kind === 'RoadPrefab' ? 'Road' : kind === 'TrackPrefab' ? 'PublicTransport' : kind === 'PathwayPrefab' ? 'Beautification' : kind === 'WaterwayPrefab' ? 'PublicTransport' : 'Electricity';
+      for (const [nid, n] of [[sn, a], [en, b]] as const) if (!nodes.has(nid) || srv === 'Road') nodes.set(nid, { id: nid, ...n.p, ug: n.elev < -6, srv, subsrv: 'None', dist: distAt(n.p), og: Math.abs(n.elev) < 1, elev: 0 });
+    }
+  }
+
+  // lanes: each lane is an entity of its own that knows its road, its line and (cars) its speed limit
+  const laneRoad = new Map<number, number>(); // lane → road, for the lines' routes
+  for (const t of save.with('Net.Lane', 'Net.Curve', 'Common.Owner')) {
+    const o = t.col('Common.Owner', 4)!;
+    for (let j = 0; j < t.count; j++) { const id = ref(o, j * 4); if (edges.has(id)) laneRoad.set(t.base + j, id); }
+    const car = t.col('Net.CarLane', 27), track = t.has('Net.TrackLane'), foot = t.has('Net.PedestrianLane');
+    if (!t.has('Net.EdgeLane') || t.has('Net.MasterLane') || !(car || track || foot)) continue; // (a master stands for the lanes of one direction together)
+    const c = curves(t), prefab = prefabOf(t);
+    for (let j = 0; j < t.count; j++) {
+      const e = edges.get(ref(o, j * 4));
+      if (!e) continue;
+      const nm = prefab(j).name, m = curveAt(c, j * 48, 0.5), L = Math.hypot(...e.dir) || 1, a = vec(c, j * 48), b = vec(c, j * 48 + 36);
+      const side = ((m.x - e.mid.x) * e.dir[1] - (m.z - e.mid.z) * e.dir[0]) / L, ahead = (b.x - a.x) * e.dir[0] + (b.z - a.z) * e.dir[1] >= 0;
+      const bike = /Bicycle|Bike/.test(nm), v = car ? car.getFloat32(j * 27 + 12, true) : 0, w = Number(/ (\d(?:\.\d)?)(?= |$)/.exec(nm)?.[1]) || 3;
+      const lane: Lane = foot ? { type: 'Pedestrian', vType: 'None', dir: 'Both', pos: side, width: w, speed: 0, car: false }
+        : { type: car && /Public Transport/.test(nm) ? 'TransportVehicle' : 'Vehicle', vType: track ? (/Subway/.test(nm) ? 'Metro' : /Tram/.test(nm) ? 'Tram' : 'Train') : bike ? 'Bicycle' : 'Car', dir: /Twoway/.test(nm) ? 'Both' : ahead ? 'Forward' : 'Backward', pos: side, width: w, speed: v > 0 && v < 200 ? v * SIGN / 50 : 0, car: !!car && !bike };
+      // a lane cut in pieces (a crossing in the middle of a road) is one lane
+      if (e.lanes.some((l) => l.vType === lane.vType && l.dir === lane.dir && l.type === lane.type && Math.abs(l.pos - side) < 1)) continue;
+      e.lanes.push(lane);
+      if (lane.car && v > 0 && v < 200) { const k = ahead ? 0 : 1; e.speed[k] = Math.max(e.speed[k], v / 2); }
+    }
+  }
+
+  // one road type per asset and lane layout: an asset's usual layout has its plain name
+  const segTypes = new Map<string, CSegType>(), carSpeed = new Map<number, [number | null, number | null]>(), byAsset = new Map<string, Map<string, CSeg[]>>();
+  const oneway: OneWayResult = { dir: new Map(), source: new Map(), truth: new Map(), stats: { oneway: 0, groups: 0, conflicts: 0, bySource: { transit: 0, keepright: 0, prior: 0, exact: 0 } } };
+  for (const { seg, lanes, speed, road } of edges.values()) {
+    lanes.sort((a, b) => a.pos - b.pos);
+    if (lanes.length) seg.width = Math.round((Math.max(...lanes.map((l) => l.pos + l.width / 2)) - Math.min(...lanes.map((l) => l.pos - l.width / 2))) * 10) / 10;
+    const key = lanes.map((l) => l.type[0] + l.vType + l.dir[0]).join(), m = byAsset.get(seg.name) ?? byAsset.set(seg.name, new Map()).get(seg.name)!;
+    (m.get(key) ?? m.set(key, []).get(key)!).push(seg);
+    if (road && (speed[0] || speed[1])) carSpeed.set(seg.id, [speed[0] || null, speed[1] || null]);
+    const dirs = new Set(lanes.filter((l) => VEHICLE.test(l.vType)).map((l) => l.dir));
+    if (dirs.size === 1 && !dirs.has('Both')) { oneway.dir.set(seg.id, dirs.has('Forward') ? 1 : -1); oneway.source.set(seg.id, 'exact'); oneway.stats.oneway++; oneway.stats.groups++; oneway.stats.bySource.exact++; }
+  }
+  for (const [asset, layouts] of byAsset) [...layouts.values()].sort((a, b) => b.length - a.length).forEach((list, i) => {
+    const type = i ? `${asset} (${i + 1})` : asset, lanes = edges.get(list[0].id)!.lanes.map(({ car: _, ...l }) => l);
+    segTypes.set(type, { name: type, highway: /^Highway|- Highway/.test(asset) || lanes.some((l) => l.speed > 1.8), lanes });
+    for (const s of list) s.name = type;
+  });
+
+  // buildings: the lot is the asset's, in 8 m cells; the height is the model's
+  const size = new Map<number, { w: number; d: number; h: number }>();
+  for (const t of save.with('Prefabs.ObjectGeometryData')) { const g = t.raw('Prefabs.ObjectGeometryData')!, z = g.length / t.count, v = view(g); if (z < 24) continue; for (let j = 0; j < t.count; j++) { const o = j * z, f = (k: number) => v.getFloat32(o + k * 4, true); size.set(t.base + j, { w: f(3) - f(0), d: f(5) - f(2), h: f(4) }); } }
+  for (const t of save.with('Prefabs.BuildingData')) { const g = t.raw('Prefabs.BuildingData')!, z = g.length / t.count, v = view(g); for (let j = 0; j < t.count; j++) { const s = size.get(t.base + j); if (s) { s.w = v.getInt32(j * z, true) * 8; s.d = v.getInt32(j * z + 4, true) * 8; } } }
+  const buildings: CBuilding[] = [];
+  for (const t of save.with('Buildings.Building', 'Objects.Transform', 'Prefabs.PrefabRef')) {
+    const c = t.col('Objects.Transform', 28)!, asset = t.col('Prefabs.PrefabRef', 4)!, own = t.col('Common.Owner', 4), prefab = prefabOf(t);
+    for (let j = 0; j < t.count; j++) {
+      const s = size.get(ref(asset, j * 4)), p = vec(c, j * 28), n = prefab(j).name, id = t.base + j;
+      if (!s || !(s.w > 0 && s.d > 0 && s.w < 4000 && s.d < 4000)) continue;
+      const [qx, qy, qz, qw] = [12, 16, 20, 24].map((k) => c.getFloat32(j * 28 + k, true)), cos = 1 - 2 * (qy * qy + qx * qx), sin = 2 * (qw * qy + qx * qz);
+      const pts = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => { const x = a * s.w / 2, z = b * s.d / 2; return { x: p.x + x * cos + z * sin, y: p.y, z: p.z - x * sin + z * cos }; });
+      const [srv, subsrv, icls] = serviceOf(t.has, n), parent = own ? ref(own, j * 4) : 0;
+      if (parent) owners.set(id, parent);
+      buildings.push({ id, name: tidy(n), myname: names.get(id) ?? '', srv, subsrv, icls, parent, sub: 0, pts, ...(s.h > 0 && s.h < 1500 ? { height: s.h } : {}) });
+    }
+  }
+  const isBuilding = new Set(buildings.map((b) => b.id));
+  for (const b of buildings) if (!isBuilding.has(b.parent)) b.parent = 0;
+
+  // stops: where they stand, and the station they belong to
+  const stops = new Map<number, { p: Vec3; station?: number }>(), stopInfo = new Map<number, StopInfo>();
+  for (const t of save.with('Routes.TransportStop', 'Objects.Transform')) {
+    const c = t.col('Objects.Transform', 28)!, own = t.col('Common.Owner', 4);
+    for (let j = 0; j < t.count; j++) { let o = own ? ref(own, j * 4) : 0; for (let up = 0; owners.has(o) && up < 20; up++) o = owners.get(o)!; stops.set(t.base + j, { p: vec(c, j * 28), station: isBuilding.has(o) ? o : undefined }); }
+  }
+
+  // lines: way points and the stretches between them, in order
+  interface Line { points: { i: number; stop: number; p: Vec3 }[]; ways: Map<number, number[]> }
+  const lines = new Map<number, Line>(), line = (id: number) => lines.get(id) ?? lines.set(id, { points: [], ways: new Map() }).get(id)!;
+  for (const t of save.with('Routes.Waypoint', 'Routes.Position', 'Common.Owner')) {
+    const i = t.col('Routes.Waypoint', 4)!, c = t.col('Routes.Position', 12)!, o = t.col('Common.Owner', 4)!, at = t.col('Routes.Connected', 4);
+    for (let j = 0; j < t.count; j++) line(ref(o, j * 4)).points.push({ i: i.getInt32(j * 4, true), stop: at ? ref(at, j * 4) : 0, p: vec(c, j * 12) });
+  }
+  for (const t of save.with('Routes.Segment', 'Pathfind.PathElement', 'Common.Owner')) {
+    const i = t.col('Routes.Segment', 4)!, o = t.col('Common.Owner', 4)!, all = paths(t.raw('Pathfind.PathElement')!, t.count);
+    for (let j = 0; j < t.count; j++) line(ref(o, j * 4)).ways.set(i.getInt32(j * 4, true), all?.[j] ?? []);
+  }
+  const transports: CTransport[] = [];
+  let leg = -1;
+  for (const t of save.with('Routes.TransportLine', 'Prefabs.PrefabRef')) {
+    const color = t.raw('Routes.Color'), number = t.col('Routes.RouteNumber', 4), prefab = prefabOf(t);
+    for (let j = 0; j < t.count; j++) {
+      const id = t.base + j, type = prefab(j).name, l = lines.get(id);
+      if (!l || /Cargo/.test(type)) continue;
+      l.points.sort((a, b) => a.i - b.i);
+      const at = l.points.flatMap((p, k) => (p.stop ? [{ ...p, k }] : []));
+      for (const s of at) {
+        const known = stops.get(s.stop), p = known?.p ?? s.p;
+        nodes.set(s.stop, { id: s.stop, ...p, ug: false, srv: 'PublicTransport', subsrv: 'None', dist: distAt(p), og: false, elev: 0 });
+        if (names.has(s.stop) || known?.station) stopInfo.set(s.stop, { name: names.get(s.stop), stationId: known?.station });
+      }
+      at.forEach((a, n) => {
+        const b = at[(n + 1) % at.length], path: number[] = [];
+        if (at.length < 2) return;
+        for (let k = a.k; k !== b.k; k = (k + 1) % l.points.length) for (const lane of l.ways.get(l.points[k].i) ?? []) { const r = laneRoad.get(lane); if (r !== undefined && r !== path[path.length - 1]) path.push(r); }
+        segs.push({ id: leg--, sn: a.stop, en: b.stop, icls: type, width: 0, name: type, customName: '', pts: [a.p, b.p], path: path.length ? path : null });
+      });
+      const c = color ? [0, 1, 2].map((k) => color[j * 4 + k]) : [90, 90, 90];
+      transports.push({ id, name: names.get(id) || `${type.replace(/^Passenger | Line$/g, '')} ${number?.getInt32(j * 4, true) ?? ''}`.trim(), type, color: c as [number, number, number], stops: at.map((s) => s.stop) });
+    }
+  }
+
+  const forest = new Uint8Array(F * F);
+  for (const t of save.with('Objects.Tree', 'Objects.Transform')) {
+    const c = t.col('Objects.Transform', 28)!;
+    for (let j = 0; j < t.count; j++) { const x = Math.floor((c.getFloat32(j * 28, true) + HALF) / 33.75), z = Math.floor((c.getFloat32(j * 28 + 8, true) + HALF) / 33.75); if (x >= 0 && z >= 0 && x < F && z < F) forest[z * F + x] = Math.min(255, forest[z * F + x] + 60); }
+  }
+
+  return {
+    name: name || 'Untitled city', generated: saved, seaLevel: sea, nodes, segs, buildings, segTypes, districts, parks: [], transports, height, water, terrainSize: T, forest, forestSize: F,
+    extras: { source: 'cs2', caps: { lanes: true, buildingParts: true }, producer: 'Cities: Skylines II', districtGrid, districtStats: new Map(), stopInfo, oneway, carSpeed, inferredLegs: new Set(), factsOnly: new Set() },
+  };
+}
+
+/** a curve per entity: four points of 12 bytes */
+const curves = (t: Table) => t.col('Net.Curve', 48, 12)!;
+
+/** lanes along each way; a way's ends on a lane are written only when they aren't its own ends (0 or 1). null when the
+ *  layout is another: the line then has no way drawn, rather than a wrong one */
+function paths(b: Uint8Array, count: number): number[][] | null {
+  const v = view(b), out: number[][] = [];
+  let p = 0;
+  try {
+    for (let i = 0; i < count; i++) {
+      const way: number[] = [];
+      for (let n = v.getInt32(p, true), k = (p += 4, 0); k < n; k++) { way.push(ref(v, p)); const e = b[p + 4]; p += 6 + ((e & 15) === 2 ? 4 : 0) + (e >> 4 === 2 ? 4 : 0); }
+      out.push(way);
+    }
+  } catch { return null; }
+  return p === b.length ? out : null;
+}

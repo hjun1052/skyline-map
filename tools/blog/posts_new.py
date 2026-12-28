@@ -195,7 +195,7 @@ body=f'''
         <h3>The file doesn't open</h3>
         <p>If the name ends in <code>.gz</code>, the viewer may not read compressed files: unpack it first, or turn off compression in the mod's settings.</p>
         <h3>Is there a viewer for Cities: Skylines II?</h3>
-        <p>Not for this format. gansaku has a separate program for the second game, <a href="https://github.com/gansaku/CS2MapView">CS2MapView</a>, for Windows, with its own export mod.</p>
+        <p>Not for this format. gansaku has a separate program for the second game, <a href="https://github.com/gansaku/CS2MapView">CS2MapView</a>, for Windows, with its own export mod. Skyline Map opens the second game's saves (<code>.cok</code>) as an experiment.</p>
 '''),
 # ------------------------------------------------------------------------------------------------
 dict(
@@ -254,7 +254,7 @@ body=f'''
         <h3>파일이 업로드되나요?</h3>
         <p>아니요. 브라우저가 내 컴퓨터에서 읽습니다. 로그인해서 직접 공유한 도시만 업로드됩니다.</p>
         <h3>시티즈: 스카이라인 2도 되나요?</h3>
-        <p>안 됩니다. 1편의 내보내기 파일만 읽습니다.</p>
+        <p>실험 기능으로 됩니다. 모드 없이 게임의 <code>Saves</code> 폴더에 있는 세이브(<code>.cok</code> 파일)를 열면 됩니다. 위성 지도, 스트리트 뷰, 교통량 데이터는 1편에서만 됩니다.</p>
         <h3>돈을 내야 하나요?</h3>
         <p>아니요. 무료이고 <a href="https://github.com/hjun1052/skyline-map">소스 코드도 공개</a>되어 있습니다.</p>
 '''),
@@ -315,7 +315,7 @@ body=f'''
         <h3>Файл куда-то загружается?</h3>
         <p>Нет. Браузер читает его на вашем компьютере. Загружаются только те города, которыми вы сами поделились.</p>
         <h3>А Cities: Skylines II поддерживается?</h3>
-        <p>Нет. Поддерживаются только файлы экспорта первой части.</p>
+        <p>Да, экспериментально и без модов: откройте сохранение — файл <code>.cok</code> из папки <code>Saves</code> игры. Вид со спутника, просмотр улиц и данные о трафике работают только с первой игрой.</p>
         <h3>Это бесплатно?</h3>
         <p>Да. Это бесплатно, а <a href="https://github.com/hjun1052/skyline-map">исходный код открыт</a>.</p>
 '''),

@@ -27,7 +27,7 @@ import type { OneWayResult } from './oneway';
 import { FormatError, LIMIT, areaAt, inflate, isZip, zipEntries, type Entry } from './vellummap';
 
 // i18n-keys: reading errors, shown translated by the page
-void ['This .cmm is damaged: {detail}', 'This .cmm uses format {version}, which Skyline Map does not read yet.', 'This is a Cities: Skylines II city, which Skyline Map can\'t open yet.'];
+void ['This .cmm is damaged: {detail}', 'This .cmm uses format {version}, which Skyline Map does not read yet.', 'This is a Cities: Skylines II city. Open its save (.cok) from the game\'s Saves folder instead.'];
 // end i18n-keys
 const damaged = (detail: string) => new FormatError('This .cmm is damaged: {detail}', { detail });
 
@@ -362,7 +362,7 @@ export async function readCmm(bytes: Uint8Array, cat: LaneCatalog): Promise<City
   const { json, trees } = await unpack(bytes), { d, grids } = parseDoc(json);
   if (!d || typeof d !== 'object' || Array.isArray(d)) throw damaged('not a JSON object');
   const ver = str(d.schema_version);
-  if (d.metadata?.origin?.game === 'cs2') throw new FormatError('This is a Cities: Skylines II city, which Skyline Map can\'t open yet.');
+  if (d.metadata?.origin?.game === 'cs2') throw new FormatError('This is a Cities: Skylines II city. Open its save (.cok) from the game\'s Saves folder instead.');
   if (!['cmm-v1', 'cmm1.1', 'cmm1.2'].includes(ver)) {
     if (/^cmm(-|\d)/.test(ver)) throw new FormatError('This .cmm uses format {version}, which Skyline Map does not read yet.', { version: ver.slice(0, 20) });
     throw damaged('missing format version');

@@ -1,0 +1,145 @@
+// Cities: Skylines II save reader checks: src/cs2save.ts.
+//
+// 1. Always (CI): a tiny made-up save, written here the way the game writes one (tables, archetypes, packed columns), with a
+//    two-way street, a one-way street, a rotated house, a district, a bus line and a lake; then damaged versions of it.
+// 2. With a real save (`npm run check:cs2 -- <file.cok>`, or tools/fixtures/local/*.cok, git-ignored): what the save says in
+//    two places must agree: roads and the ground under them, curves and junctions, lots and asset names, bus routes and roads.
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { zstdCompressSync } from 'node:zlib';
+import { isCok, readCok, tidy, unpackColumn } from '../src/cs2save';
+import { isCmm } from '../src/cmm';
+import { buildCity, laneInfo, makeTerrainSampler } from '../src/build';
+import { Router } from '../src/router';
+import { detectTolls } from '../src/tolls';
+import { packMap, unpackMap } from '../src/skycity';
+import { FormatError } from '../src/vellummap';
+import type { CityData } from '../src/parse';
+import { zip } from './zip';
+
+let failures = 0;
+const ok = (name: string, good: boolean, more: unknown = '') => { console.log(`${good ? '  ok ' : 'FAIL '} ${name}${more === '' ? '' : ` (${more})`}`); if (!good) failures++; };
+
+// ------------------------------------------------------------------ writing a save
+const u32 = (...v: number[]) => { const b = Buffer.alloc(v.length * 4); v.forEach((x, i) => b.writeInt32LE(x | 0, i * 4)); return b; };
+const f32 = (...v: number[]) => { const b = Buffer.alloc(v.length * 4); v.forEach((x, i) => b.writeFloatLE(x, i * 4)); return b; };
+const text = (s: string) => Buffer.concat([u32(Buffer.byteLength(s)), Buffer.from(s)]);
+/** the reverse of unpackColumn */
+function pack(b: Uint8Array, size: number): Buffer {
+  const n = b.length / size, out = Buffer.alloc(b.length);
+  let last = 0;
+  for (let k = 0, i = 0; k < size; k++) for (let j = 0; j < n; j++, i++) { const v = b[j * size + k]; out[i] = v - last; last = v; }
+  return out;
+}
+const FLAG: Record<string, number> = { 'Net.Curve': 34, 'Net.Node': 34, 'Net.Lane': 34, 'Prefabs.PrefabRef': 34, 'Areas.Node': 36, 'Net.CarLane': 2, 'Routes.Waypoint': 2 };
+/** groups of entities: per component one Buffer for all of them, or null for a tag */
+type Group = { count: number; parts: Record<string, Buffer | null> };
+const PREFABS = ['Small Road', 'Highway Oneway - 2 lanes', 'Car Drive Lane 3', 'Highway Drive Lane 4', 'Pedestrian Lane 3', 'EU_ResidentialLow01_L5_2x4', 'District Area', 'Bus Line', 'EU_BusStop02'];
+const P = (n: string) => PREFABS.indexOf(n); // the prefab entities come first, so this is also their id
+
+async function save(change: { size?: number; cut?: number; lot?: boolean } = {}): Promise<Uint8Array> {
+  const line = (a: number[], b: number[]) => f32(...[0, 1 / 3, 2 / 3, 1].flatMap((s) => a.map((v, k) => v + (b[k] - v) * s))), Y = 100, HALF = Math.SQRT1_2;
+  const np = PREFABS.length, N = np, E = N + 3, L = E + 2, H = L + 5, D = H + 1, S = D + 1, B = S + 2, W = B + 1;
+  const groups: Group[] = [
+    { count: np, parts: { 'Prefabs.PrefabData': u32(...PREFABS.map((_, i) => i)), 'Prefabs.ObjectGeometryData': Buffer.concat(PREFABS.map(() => f32(-7.8, 0, -15.8, 7.8, 9, 15.8))), 'Prefabs.BuildingData': Buffer.concat(PREFABS.map(() => u32(2, 4, 0))) } },
+    { count: 3, parts: { 'Net.Node': Buffer.concat([[0, 0], [100, 0], [100, 200]].map(([x, z]) => f32(x, Y, z, 0, 0, 0, 1))) } },
+    // a two-way street eastwards, then a one-way road drawn northwards but driven southwards
+    { count: 2, parts: { 'Net.Edge': u32(N, N + 1, N + 1, N + 2), 'Net.Curve': Buffer.concat([line([0, Y, 0], [100, Y, 0]), line([100, Y, 0], [100, Y, 200])]), 'Prefabs.PrefabRef': u32(P('Small Road'), P('Highway Oneway - 2 lanes')) } },
+    { count: 4, parts: { 'Net.Lane': Buffer.alloc(4 * 24), 'Net.EdgeLane': null, 'Common.Owner': u32(E, E, E + 1, E + 1),
+      'Net.Curve': Buffer.concat([line([0, Y, -1.5], [100, Y, -1.5]), line([100, Y, 1.5], [0, Y, 1.5]), line([98, Y, 200], [98, Y, 0]), line([102, Y, 200], [102, Y, 0])]),
+      'Net.CarLane': Buffer.concat([22.2222, 22.2222, 55.5556, 55.5556].map((v) => Buffer.concat([u32(-1, 0), f32(v, v), Buffer.alloc(11)]))), 'Prefabs.PrefabRef': u32(P('Car Drive Lane 3'), P('Car Drive Lane 3'), P('Highway Drive Lane 4'), P('Highway Drive Lane 4')) } },
+    { count: 1, parts: { 'Net.Lane': Buffer.alloc(24), 'Net.EdgeLane': null, 'Net.PedestrianLane': Buffer.alloc(8), 'Common.Owner': u32(E), 'Net.Curve': line([0, Y, 6.5], [100, Y, 6.5]), 'Prefabs.PrefabRef': u32(P('Pedestrian Lane 3')) } },
+    // a house turned a quarter: 16 m wide and 32 m deep, so 32 m from west to east
+    { count: 1, parts: { 'Buildings.Building': Buffer.alloc(13), 'Buildings.ResidentialProperty': null, 'Objects.Transform': f32(50, Y, 40, 0, HALF, 0, HALF), 'Prefabs.PrefabRef': u32(P('EU_ResidentialLow01_L5_2x4')) } },
+    { count: 1, parts: { 'Areas.District': u32(0), 'Areas.Node': Buffer.concat([u32(4), ...[[-300, -300], [300, -300], [300, 300], [-300, 300]].map(([x, z]) => f32(x, Y, z, 0))]), 'Prefabs.PrefabRef': u32(P('District Area')) } },
+    { count: 2, parts: { 'Routes.TransportStop': Buffer.alloc(32), 'Objects.Transform': f32(10, Y, 5, 0, 0, 0, 1, 100, Y, 150, 0, 0, 0, 1) } },
+    { count: 1, parts: { 'Routes.TransportLine': Buffer.alloc(16), 'Routes.RouteNumber': u32(7), 'Routes.Color': Buffer.from([10, 20, 30, 255]), 'Prefabs.PrefabRef': u32(P('Bus Line')) } },
+    { count: 2, parts: { 'Routes.Waypoint': u32(1, 0), 'Routes.Position': f32(100, Y, 150, 10, Y, 0), 'Routes.Connected': u32(S + 1, S), 'Common.Owner': u32(B, B) } },
+    // from the first stop along a street lane and a highway lane; the second lane's end is written out (a stop on the way)
+    { count: 2, parts: { 'Routes.Segment': u32(0, 1), 'Common.Owner': u32(B, B), 'Pathfind.PathElement': Buffer.concat([u32(2, L), Buffer.from([0x10, 0]), u32(L + 2), Buffer.from([0x20]), f32(0.25), Buffer.from([0]), u32(0)]) } },
+    { count: 3, parts: { 'Objects.Tree': Buffer.alloc(6), 'Objects.Transform': f32(...[1, 2, 3].flatMap((i) => [-1000 + i, Y, -1000, 0, 0, 0, 1])) } },
+  ];
+  const types = [...new Set(groups.flatMap((g) => Object.keys(g.parts)))], flag = (t: string) => FLAG[t] ?? (groups.some((g) => g.parts[t]) ? 2 : 1);
+  const table = (rows: Buffer[]) => Buffer.concat([u32(rows.length), ...rows.map((r) => Buffer.concat([u32(r.length), r]))]);
+  const column = (t: string, b: Buffer, count: number) => {
+    if (!(flag(t) & 32)) return b;
+    if (t !== 'Areas.Node') return pack(b, t === 'Net.Curve' ? 12 : b.length / count);
+    // counts and corners share one running sum
+    const head = pack(b.subarray(0, 4), 4), rest = pack(b.subarray(4), 16); rest[0] -= b[3]; return Buffer.concat([head, rest]);
+  };
+  const map = (n: number, bytes: number) => Buffer.concat([u32(0), Buffer.alloc(16), u32(n, n), Buffer.alloc(bytes)]);
+  // ground 100 m (1600/65535 of 4096 m), a lake 5 m deep in the north-east corner of the playable map
+  const flat = Buffer.alloc(4096 * 4096 * 2); for (let i = 0; i < flat.length; i += 2) flat.writeUInt16LE(1600, i);
+  const lake = Buffer.alloc(2048 * 2048 * 16); for (let j = 0; j < 2048; j++) for (let i = 0; i < 2048; i++) lake.writeFloatLE(i > 1500 && j > 1500 ? 5 : -20, (j * 2048 + i) * 16);
+  const packed = pack(flat, 2), terrain = Buffer.concat([map(4096, 0), packed, u32(4096, 4096), packed, f32(0, 0, 4096, 0, -7168, -7168, 14336, 14336, -28672, -28672, 57344, 57344)]);
+  const systems: Record<string, Buffer> = {
+    'Prefabs.PrefabSystem': Buffer.concat([u32(0, PREFABS.length, 0), ...PREFABS.map((n) => Buffer.concat([text(/Road|Highway Oneway/.test(n) ? 'Game.Prefabs.RoadPrefab' : 'Game.Prefabs.OtherPrefab'), text(n), Buffer.alloc(16)]))]),
+    'Simulation.TerrainSystem': terrain, 'Simulation.WaterSystem': Buffer.concat([map(2048, 0), pack(lake, 16)]),
+    'UI.NameSystem': Buffer.concat([u32(0, 2, H), u32(5), Buffer.from('Zażół'), u32(D, 6), Buffer.from('강남 A동')]),
+  };
+  const blocks = [table(types.map((t) => Buffer.concat([Buffer.from([flag(t)]), text(`Game.${t}, Game`)]))), table(Object.keys(systems).map((n) => text(`Game.${n}, Game`))),
+    Buffer.concat([u32(groups.length), ...groups.map((g) => { const ks = Object.keys(g.parts); return u32(0, g.count, ks.length, ...ks.map((k) => types.indexOf(k))); })]),
+    ...groups.map((g) => Buffer.concat(Object.entries(g.parts).flatMap(([t, b]) => (b ? [u32(column(t, b, g.count).length), column(t, b, g.count)] : [])))), ...Object.values(systems)];
+  const data = Buffer.concat([Buffer.alloc(18), Buffer.from([0, 0]), ...blocks.map((b, i) => { const z = zstdCompressSync(b); return Buffer.concat([u32(i === 3 && change.size ? change.size : b.length, z.length), z]); })]);
+  return zip([{ name: 'Test.SaveGameData', data: change.cut ? data.subarray(0, change.cut) : data, store: true }, { name: 'Test.SaveGameMetadata', data: Buffer.from('\ufeff' + JSON.stringify({ cityName: 'Próba' })) }]);
+}
+
+async function made() {
+  console.log('a made-up save');
+  const b = await save(), c = await readCok(b), seg = (n: string) => c.segs.find((s) => s.name === n)!;
+  ok('recognised by its contents, and not as a .cmm', isCok(b) && !isCmm(b) && !isCok(new Uint8Array(40)) && isCok(b.subarray(0, 400)));
+  ok('name from the file’s own data', c.name === 'Próba', c.name);
+  const street = seg('Small Road'), one = seg('Highway Oneway - 2 lanes'), st = c.segTypes.get('Small Road')!, li = laneInfo(st);
+  ok('two-way street: two car lanes, a sidewalk, 40 km/h', li.vehicle === 2 && !li.oneway && li.speed === 40 && st.lanes.some((l) => l.type === 'Pedestrian') && !c.extras!.oneway!.dir.has(street.id), JSON.stringify(li));
+  ok('one-way road is driven against its drawing, 100 km/h', c.extras!.oneway!.dir.get(one.id) === -1 && laneInfo(c.segTypes.get(one.name)).speed === 100 && Math.abs(c.extras!.carSpeed!.get(one.id)![1]! * 3.6 - 100) < 0.1 && c.extras!.carSpeed!.get(one.id)![0] === null);
+  const h = c.buildings[0], w = Math.max(...h.pts.map((p) => p.x)) - Math.min(...h.pts.map((p) => p.x)), d = Math.max(...h.pts.map((p) => p.z)) - Math.min(...h.pts.map((p) => p.z));
+  ok('a turned lot', Math.abs(w - 32) < 0.01 && Math.abs(d - 16) < 0.01 && h.height === 9 && h.srv === 'Residential' && h.name === 'Residential Low', `${w.toFixed(1)} × ${d.toFixed(1)}, ${h.name}`);
+  ok('names the player gave', h.myname === 'Zażół' && c.districts[0].name === '강남 A동', h.myname + ', ' + c.districts[0].name);
+  ok('district on the grid', c.nodes.get(street.sn)!.dist === 1 && Math.abs(c.districts[0].x) < 20);
+  const t = c.transports[0], legs = c.segs.filter((s) => s.icls === 'Bus Line');
+  ok('bus line, its stops in order and its way', t.name === 'Bus 7' && t.stops.length === 2 && c.nodes.get(t.stops[0])!.x === 10 && legs[0].path?.join() === `${street.id},${one.id}` && legs[1].path === null, legs.map((l) => String(l.path)).join(' | '));
+  const T = makeTerrainSampler(c);
+  ok('ground and lake', Math.abs(T.ground(0, 0) - 100) < 0.1 && T.surf(0, 0) === T.ground(0, 0) && Math.abs(T.surf(5000, 5000) - T.ground(5000, 5000) - 5) < 0.01 && Math.abs(c.seaLevel - 105) < 0.1);
+  ok('trees', c.forest.reduce((a, v) => a + v, 0) === 180);
+  const back = await unpackMap(await packMap(c));
+  ok('the same after sharing', back.extras!.source === 'cs2' && back.buildings[0].height === 9 && back.segs.length === c.segs.length && back.extras!.oneway!.dir.get(one.id) === -1);
+  ok('asset names', tidy('EU_CommercialLow01_L5_2x6') === 'Commercial Low' && tidy('HighSchool01') === 'High School' && tidy('CCP4_CommercialLowSignature11') === 'Commercial Low Signature' && tidy('My Own Tower') === 'My Own Tower');
+  ok('unpacking undoes packing', Buffer.from(unpackColumn(pack(Buffer.from([1, 2, 250, 4, 5, 6]), 3), 3)).equals(Buffer.from([1, 2, 250, 4, 5, 6])));
+  const bad = async (name: string, f: Uint8Array) => { let e: unknown; try { await readCok(f); } catch (x) { e = x; } ok(name, e instanceof FormatError, e instanceof Error ? e.message : 'opened'); };
+  await bad('a save cut off in the middle', await save({ cut: 3000 }));
+  await bad('a part that is not the size it says', await save({ size: 77 }));
+  await bad('a part that says it unpacks to 2 GB', await save({ size: 2 ** 31 - 1 }));
+  await bad('a zip cut off', b.subarray(0, b.length - 100));
+}
+
+function real(c: CityData) {
+  const T = makeTerrainSampler(c), pct = (n: number, all: number) => `${(100 * n / Math.max(1, all)).toFixed(1)}%`;
+  const flat = [...c.nodes.values()].filter((n) => n.og && n.srv === 'Road' && Math.abs(n.x) < 7100 && Math.abs(n.z) < 7100), near = flat.filter((n) => Math.abs(n.y - T.ground(n.x, n.z)) < 3).length;
+  ok('junctions on the ground are within 3 m of it', near > flat.length * 0.9, pct(near, flat.length));
+  const roads = c.segs.filter((s) => s.id > 0), ends = roads.filter((s) => [[s.pts[0], s.sn], [s.pts.at(-1)!, s.en]].every(([p, n]: any) => { const d = c.nodes.get(n)!; return Math.hypot(p.x - d.x, p.z - d.z) < 12; })).length;
+  ok('roads end at their junctions', ends > roads.length * 0.98, pct(ends, roads.length));
+  const lots = c.buildings.filter((b) => /^(Residential|Commercial|Office|Industrial)$/.test(b.srv)), dry = lots.filter((b) => { const p = b.pts[0]; return T.surf(p.x, p.z) - T.ground(p.x, p.z) < 0.5; }).length;
+  ok('houses stand on dry land', dry > lots.length * 0.98, pct(dry, lots.length));
+  const byId = new Map(roads.map((s) => [s.id, s])), legs = c.segs.filter((s) => s.id < 0), ways = legs.filter((s) => s.path);
+  let joins = 0, joined = 0, wrong = 0, driven = 0;
+  for (const l of ways) l.path!.forEach((id, i) => {
+    const a = byId.get(id)!, b = byId.get(l.path![i + 1]);
+    if (!b) return;
+    joins++; const at = [b.sn, b.en].find((n) => n === a.sn || n === a.en); if (at !== undefined) joined++;
+    const o = c.extras!.oneway!.dir.get(id); if (o && at !== undefined) { driven++; if ((at === a.en ? 1 : -1) !== o) wrong++; }
+  });
+  ok('lines run along roads and tracks that meet', !ways.length || joined > joins * 0.97, `${ways.length} of ${legs.length} legs with a way, ${pct(joined, joins)} of the joints`);
+  ok('lines follow the one-way streets', wrong <= driven * 0.02, `${driven} one-way roads driven, ${wrong} against`);
+  const built = buildCity(c, () => {}, c.extras!.oneway, detectTolls(c)), r = new Router(c, built.stopNames ?? new Map(), c.extras!.oneway, detectTolls(c));
+  let found = 0; const n = 40, some = (i: number) => { const p = lots[Math.floor(i * 7919) % lots.length].pts[0]; return [p.x, p.z] as [number, number]; };
+  for (let i = 1; i <= n; i++) if (r.route(some(i), some(i + 101), 'drive', {}).length) found++;
+  ok('trips by car between homes and shops', found > n * 0.9, `${found} of ${n}`);
+  console.log(`  ${c.name}: ${roads.length} roads and tracks, ${c.buildings.length} buildings, ${c.transports.length} lines, ${c.districts.length} districts, water at ${c.seaLevel.toFixed(1)} m`);
+}
+
+await made();
+const dir = new URL('./fixtures/local/', import.meta.url).pathname, given = process.argv.slice(2).filter((a) => a.endsWith('.cok'));
+const files = given.length ? given : existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.cok')).map((f) => dir + f) : [];
+for (const f of files) { console.log(`\n${f.split('/').pop()}`); real(await readCok(new Uint8Array(readFileSync(f)))); }
+if (!files.length) console.log('\nno .cok in tools/fixtures/local: real-save comparison skipped');
+if (failures) { console.error(`\n${failures} problems`); process.exit(1); }
+console.log('\nCities: Skylines II save checks passed (real-save numbers describe that save, not a guarantee for other cities)');

@@ -23,6 +23,7 @@ import { isSkysave, loadSkysave, makeSkysave } from './skysave';
 import { briefOf } from './sim/brief';
 import type { Scenery } from './sim/scenery';
 import { SaveError } from './sim/reader';
+import { isCok, readCok } from './cs2save';
 import { readVellummap, vellumToCity, vellumIdentities, isZip, FormatError } from './vellummap';
 import { isCmm, cmmIdentities, readCmm } from './cmm';
 
@@ -68,6 +69,7 @@ async function readCity(buf: ArrayBuffer, p: (s: string) => void): Promise<CityD
   const bytes = await gunzip(buf);
   if (isPackedMap(bytes)) { p('Reading nodes'); return unpackMap(bytes); }
   if (isCmm(bytes)) { p('Reading nodes'); return readCmm(bytes, await laneCatalog()); } // (before the zip: a newer .cmm is one too)
+  if (isCok(bytes)) { p('Reading nodes'); return readCok(bytes); }
   if (isZip(bytes)) { p('Reading nodes'); return vellumToCity(await readVellummap(bytes)); }
   return parseCity(new TextDecoder('utf-8').decode(bytes), p);
 }
@@ -129,7 +131,9 @@ self.onmessage = async (e: MessageEvent) => {
       lastCity = city; history = null; lastSim = null; lastPeople = null; lastScenery = null;
       progress('Rendering', 96);
       const df = built.districtField;
-      self.postMessage({ type: 'city', city: built }, { transfer: [built.dem.surface.buffer, ...(df ? [df.l1.buffer, df.d1.buffer, df.l2.buffer, df.d2.buffer, df.land.buffer] : [])] });
+      // a Cities: Skylines II save is 100 times the size of the map in it: the browser keeps the map only
+      const kept = city.extras?.source === 'cs2' ? await packMap(city).catch(() => null) : null;
+      self.postMessage({ type: 'city', city: built, kept }, { transfer: [built.dem.surface.buffer, ...(df ? [df.l1.buffer, df.d1.buffer, df.l2.buffer, df.d2.buffer, df.land.buffer] : [])] });
     } else if (msg.type === 'route') {
       // a trip through stops (points: start, stops…, destination) or, as before, just from and to
       const routes = !router ? [] : Array.isArray(msg.points) && msg.points.length > 2

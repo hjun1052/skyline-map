@@ -25,6 +25,7 @@ export interface StreetDeps {
   /** the models come from other files now: what was made with the old ones is of no use */
   onModels: () => void;
   /** the start screen is up, where the folder is dropped for the maps in it */
+  /** the open city is from Cities: Skylines II, whose models can't be read */ secondGame: () => boolean;
   atStart: () => boolean; onMaps: (maps: File[], quiet?: boolean) => void;
   /** how to make a map file; the desktop app found the game, and whether it has no exported maps */
   onGuide: () => void; onMapless: (none: boolean) => void;
@@ -54,6 +55,7 @@ export function createStreet(map: GlMap, button: HTMLElement, deps: StreetDeps) 
     d.showModal();
   }
   async function able(title?: string): Promise<boolean> {
+    if (deps.secondGame()) { deps.toast(t('Satellite view, street view and real models work with cities from the first game only.')); return false; }
     await deps.saved();
     if (deps.saveDate() === null) { explain(title); return false; }
     if (await modelInfo()) return true;
