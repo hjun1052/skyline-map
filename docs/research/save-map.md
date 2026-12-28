@@ -32,7 +32,7 @@ Against the export written at the same moment, four cities (13,296 road pieces, 
 
 The first column is the best case: the table was made with exports of these very cities. Another player's city, with other Workshop items, is nearer to the second. In twelve cities that others shared, the table knows 31 to 100% of the road pieces and 37 to 96% of the buildings, measured before the last names were added; the rest is estimated.
 
-134 of 144 saves on one computer open, in 0.4 to 4 seconds. The other ten have the format of an older game version (117013) and are refused, with the advice to save again in the game; the formats read are 118011 and 121034.
+All 144 saves on one computer open, in 0.4 to 4 seconds. The formats read are 117013 (2024), 118011 and 121034; any other is refused, with the advice to save again in the game.
 
 **Not tested:** saves of other players, cities with left-hand traffic.
 

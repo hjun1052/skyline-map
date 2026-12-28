@@ -38,6 +38,7 @@ import { buildCity } from '../src/build';
 import { toLngLat } from '../src/geo';
 import { inferOneWay } from '../src/oneway';
 import { detectTolls } from '../src/tolls';
+import { readSaveMap } from '../src/savemap';
 
 const SAVES = process.env.CS_SAVES_DIR ?? path.join(os.homedir(), 'Library/Application Support/Colossal Order/Cities_Skylines/Saves');
 const EXPORTS = process.env.CSLMAP_DIR ?? path.join(os.homedir(), 'Library/Application Support/Steam/steamapps/common/Cities_Skylines/CSLMapView');
@@ -518,14 +519,22 @@ async function main() {
   const f2 = bytes.slice(); f2[de.offset + 30_000_000] ^= 1; // one flipped bit deep in the vehicle data
   const fr2 = await sim(f2, c);
   check(!fr2.ok && fr2.code === 'damaged', `one flipped bit → ${fr2.ok ? 'accepted!' : fr2.code}`);
-  const old = saveFile('20240914_11pm.crp');
-  if (!old) skip('format 117013 save'); else { const rr = await sim(old, c); check(!rr.ok && rr.code === 'unsupported-version', `format 117013 → ${rr.ok ? 'ok?' : rr.code}`); }
+  // the same save saying it is of another format, its checksum made one that isn't looked at
+  const odd = bytes.slice(); odd[Buffer.from(odd.buffer).indexOf(de.checksum)] = 0x7a; new DataView(odd.buffer).setUint32(de.offset, 117000);
+  const ot = await sim(odd, c);
+  check(!ot.ok && ot.code === 'unsupported-version', `an unknown format → ${ot.ok ? 'ok?' : ot.code}`);
   const asset = existsSync(path.join(WORKSHOP, '1174471092/Damaged Road.crp')) ? path.join(WORKSHOP, '1174471092/Damaged Road.crp') : null;
   if (!asset) skip('workshop asset .crp'); else { const rr = await sim(asset, c); check(!rr.ok && rr.code === 'not-save', `asset package → ${rr.ok ? 'ok?' : rr.code}`); }
 
   console.log('\n8. Format 118011 (previous game build) pair');
   const e118 = exportFile('서랑시-20260308-151443.cslmap'), s118 = saveFile('!w_nweg_21%002E2.crp');
   if (!e118 || !s118) skip('118011 pair'); else { const rr = await sim(s118, city(e118)); check(rr.ok && rr.v.verdict === 'match' && rr.unavailable.length === 0, `118011 pair: ${rr.ok ? rr.v.verdict + (rr.unavailable.length ? ', missing ' + rr.unavailable.join(', ') : '') : rr.code}`); }
+  // no export of the same moment as a 117013 save is known: it is opened as a map itself (its .cslmap is four days younger)
+  const old = saveFile('20240914_11pm.crp');
+  if (!old) skip('117013 save'); else {
+    const b = new Uint8Array(readFileSync(old)), m = readSaveMap(b, JSON.parse(readFileSync('src/asset-names.json', 'utf8'))), rr = await sim(b, m);
+    check(rr.ok && rr.v.verdict === 'match' && rr.unavailable.length === 0, `117013 save over its own map: ${rr.ok ? rr.v.verdict + (rr.unavailable.length ? ', missing ' + rr.unavailable.join(', ') : '') : rr.code}`);
+  }
   report();
 }
 
