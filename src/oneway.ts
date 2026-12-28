@@ -136,8 +136,11 @@ export function inferOneWay(city: CityData, opts: { hideTruth?: Set<number> } = 
   }
 
   // on the left, if that is where most of what was seen driving goes; nothing seen: on the right, like most cities
+  // (a road that was seen is compared with what the rule says for all the roads its direction hangs together with)
+  const rule = new Map<number, number>();
+  for (const [id, v] of keepRight) { const [r, k] = find(id); rule.set(r, (rule.get(r) ?? 0) + v * k); }
   let right = 0, left = 0;
-  for (const [id, v] of keepRight) { const t = opts.hideTruth?.has(id) ? undefined : truth.get(id); if (t) { if (t === v) right++; else left++; } }
+  for (const [id, t] of truth) { if (!kind.has(id) || opts.hideTruth?.has(id)) continue; const [r, k] = find(id), v = Math.sign(rule.get(r) ?? 0) * k; if (v) { if (t === v) right++; else left++; } }
   if (left > right && left >= 5) for (const [id, v] of keepRight) keepRight.set(id, -v as 1 | -1);
 
   // ---- orient each group

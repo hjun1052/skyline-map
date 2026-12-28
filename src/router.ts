@@ -129,7 +129,7 @@ interface LaneStates { base: number[]; mask: number[]; id: Map<number, number>; 
 /** a made-up file can have so many that the memory is full; without them the router keeps to turn bans */
 const LANE_STATES = 200_000;
 /** likewise vehicles times stops: see `arrivals` */
-const ARRIVALS = 2_000_000, AHEAD = 256;
+const ARRIVALS = 2_000_000, LOOKED = 50_000_000, AHEAD = 256;
 const NO_LANES: LaneStates = { base: [], mask: [], id: new Map(), at: new Uint8Array(0) };
 
 class Heap {
@@ -1587,11 +1587,12 @@ export class Router {
    */
   arrivals(v: LineVehicles): Map<number, Arrival[]> {
     const out = new Map<number, Arrival[]>(), byId = new Map(this.lines.map((l) => [l.id, l])), ways = new Map<string, { to?: string; dir?: number }>();
-    let left = ARRIVALS;
+    let left = ARRIVALS, look = LOOKED;
     for (let i = 0; i < v.line.length && left > 0; i++) {
       const l = byId.get(v.line[i]), n = l?.stops.length ?? 0, k0 = l ? l.stops.indexOf(v.stop[i]) : -1;
       if (!l || k0 < 0) continue;
       const cur = l.hops[(k0 - 1 + n) % n], dwell = modeParams(l.mode).dwell;
+      if ((look -= cur.pts.length) < 0) break;
       // off its line: still coming from the depot, at a time the line's own path can't tell
       const rest = restOf(cur.pts, [v.x[i], v.z[i]]);
       if (rest === null) continue;

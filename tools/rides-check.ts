@@ -39,8 +39,11 @@ const linesOf = (r: Router) => (r as unknown as { lines: Line[] }).lines;
 { // the same city in a mirror drives on the left
   const m = (p: { x: number; y: number; z: number }) => ({ ...p, x: -p.x });
   const left = inferOneWay({ ...city, nodes: new Map([...city.nodes].map(([k, n]) => [k, { ...n, x: -n.x }])), segs: city.segs.map((s) => ({ ...s, pts: s.pts.map(m) })) });
-  let same = 0; for (const [id, d] of oneway.dir) if (left.dir.get(id) === d) same++;
-  ok(same / oneway.dir.size > 0.98, `in a city that drives on the left, ${same} of ${oneway.dir.size} one-way roads are read right`);
+  const same = (o: typeof left) => [...oneway.dir].filter(([id, d]) => o.dir.get(id) === d).length / oneway.dir.size;
+  ok(same(left) > 0.98, `in a city that drives on the left, ${(same(left) * 100).toFixed(1)}% of the one-way roads are read right`);
+  const some = new Set(city.transports.filter((t) => /Bus/.test(t.type)).slice(0, 6).flatMap((t) => t.stops.map((a, i) => a + ',' + t.stops[(i + 1) % t.stops.length])));
+  const few = inferOneWay({ ...city, nodes: new Map([...city.nodes].map(([k, n]) => [k, { ...n, x: -n.x }])), segs: city.segs.filter((s) => !s.path || some.has(s.sn + ',' + s.en)).map((s) => ({ ...s, pts: s.pts.map(m) })) });
+  ok(same(few) > 0.9, `with few lines to tell from, ${(same(few) * 100).toFixed(1)}%`);
 }
 { // a bus lane against the traffic
   const s = city.segs.find((x) => oneway.dir.has(x.id) && city.segTypes.get(x.name)!.lanes.some((l) => l.type === 'Vehicle' && l.vType === 'Car'))!, t = city.segTypes.get(s.name)!, car = t.lanes.find((l) => l.type === 'Vehicle' && l.vType === 'Car')!;

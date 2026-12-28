@@ -150,7 +150,7 @@ export function parseCity(xml: string, progress: (msg: string) => void = () => {
   progress('Reading nodes');
   const nodes = new Map<number, CNode>();
   {
-    const re = /<Node ([^>]*)>\s*<Pos ([^>]*)\/>/g;
+    const re = /<Node ([^<>]*)>\s*<Pos ([^<>]*)\/>/g;
     const s = section(xml, 'Nodes');
     let m: RegExpExecArray | null;
     while ((m = re.exec(s))) {
@@ -163,7 +163,7 @@ export function parseCity(xml: string, progress: (msg: string) => void = () => {
   progress('Reading segments');
   const segs: CSeg[] = [];
   {
-    const re = /<Seg ([^>]*)>([\s\S]*?)<\/Seg>/g;
+    const re = /<Seg ([^<>]*)>([\s\S]*?)<\/Seg>/g;
     const s = closed(section(xml, 'Segments'), 'Seg');
     let m: RegExpExecArray | null;
     while ((m = re.exec(s))) {
@@ -187,7 +187,7 @@ export function parseCity(xml: string, progress: (msg: string) => void = () => {
   progress('Reading buildings');
   const buildings: CBuilding[] = [];
   {
-    const re = /<Buil ([^>]*)>([\s\S]*?)<\/Buil>/g;
+    const re = /<Buil ([^<>]*)>([\s\S]*?)<\/Buil>/g;
     const s = closed(section(xml, 'Buildings'), 'Buil');
     let m: RegExpExecArray | null;
     while ((m = re.exec(s))) {
@@ -198,7 +198,7 @@ export function parseCity(xml: string, progress: (msg: string) => void = () => {
 
   const segTypes = new Map<string, CSegType>();
   {
-    const s = section(xml, 'SegmentTypes'), re = s.includes('</ST>') ? /<ST ([^>]*?)\/?>(?:([\s\S]*?)<\/ST>)?/g : /<ST ([^>]*?)\/?>()/g;
+    const s = closed(section(xml, 'SegmentTypes'), 'ST'), re = /<ST ([^<>]*?)\/?>([\s\S]*?)<\/ST>/g;
     let m: RegExpExecArray | null;
     while ((m = re.exec(s))) {
       const a = attrs(m[1]);

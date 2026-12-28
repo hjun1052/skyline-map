@@ -109,7 +109,7 @@ export function message(s: RoomState, size: number, now: number, l = LIMITS, b =
   if (s.bytes + size > l.maxBytes || s.msgs + 1 > l.maxMessages) return { ok: false, error: 'limit' };
   const bytes = s.bytes + size, reserve = bytes > s.allowance ? Math.max(b.block, bytes - s.allowance) : 0;
   // each wake-up writes a block off: a room that sleeps and wakes all the time mustn't use up everybody's day with a few bytes
-  if (reserve && (s.reserved ?? s.allowance) + reserve > l.maxBytes + 4 * b.block) return { ok: false, error: 'limit' };
+  if (reserve && (s.reserved ?? s.allowance) + reserve - bytes > 11 * b.block) return { ok: false, error: 'limit' };
   return { ok: true, state: { ...s, bytes, msgs: s.msgs + 1 }, reserve };
 }
 

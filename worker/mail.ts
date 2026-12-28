@@ -50,7 +50,7 @@ export function stopPage(url: URL, /** null: not pressed yet; false: nobody has 
 }
 
 /** `next`: whoever comes after `last`, claimed at that moment, so that no other run takes them too; null when nobody is left or the day's mails are used up. `back`: it didn't go out, their turn comes again */
-interface Book { next(last: Due | null): Promise<Due | null>; back(d: Due): Promise<void>; unmail(account: string): Promise<void> }
+interface Book { next(last: Due | null): Promise<Due | null>; back(d: Due, failed: boolean): Promise<void>; unmail(account: string): Promise<void> }
 /** the daily run. One at a time: who has switched it off meanwhile gets none, and what is new meanwhile is in the next one */
 export async function sendMails(book: Book, mailer: Mailer): Promise<number> {
   let n = 0, bad = 0;
@@ -60,9 +60,10 @@ export async function sendMails(book: Book, mailer: Mailer): Promise<number> {
       const code = (e as { code?: string }).code ?? 'unknown';
       console.error('mail', code); // never the address
       if (code === 'E_RECIPIENT_SUPPRESSED') { await book.unmail(d.account); continue; } // it bounced, or was called spam
-      await book.back(d);
+      const full = code.includes('LIMIT'); // the day's limit: not this one's fault, they are the first tomorrow
+      await book.back(d, !full);
       if (code === 'E_DELIVERY_FAILED' || code === 'E_VALIDATION_ERROR') continue;
-      if (code.includes('LIMIT') || ++bad === 3) break; // the day's limit, or nothing works: the rest tomorrow. One that fails must not cost the others theirs, today and every day
+      if (full || ++bad === 3) break; // or nothing works: the rest tomorrow. One that fails must not cost the others theirs, today and every day
     }
   }
   return n;

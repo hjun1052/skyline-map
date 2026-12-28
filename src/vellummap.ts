@@ -396,6 +396,9 @@ export function vellumToCity(d: VellumDoc): CityData {
       const route = list(l, 'route', where).map((x) => sid(x, where)).filter((x) => x);
       splitLegs(route, stops.map((s) => s.p), (id) => geom.get(id)).forEach((path, i) => {
         const a = stops[i], b = stops[(i + 1) % stops.length];
+        // not finished: the way from the last stop doesn't come back to the first
+        const end = i === stops.length - 1 && path.length ? geom.get(path[path.length - 1]) : undefined;
+        if (end?.length && distToPolyline(b.p, end) > 200) return;
         const own = lineSegs.get(a.id + ',' + b.id)?.shift();
         segs.push(own ? { ...own, path } : { id: synthetic--, sn: a.id, en: b.id, icls: `${type} Line`, width: 0, name: `${type} Line`, customName: '', pts: [a.p, b.p], path });
       });

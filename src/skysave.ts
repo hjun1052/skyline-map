@@ -181,8 +181,8 @@ const check: { [K in keyof Skysave['sim']]?: (x: any) => boolean } = {
     && Array.isArray(x.turnBan) && x.turnBan.every((u: any) => isObj(u) && isInt(u.from) && isInt(u.node) && isInt(u.to))
     // (absent in files made before lane moves: the router then keeps to turn bans)
     && (x.laneMoves === undefined || (Array.isArray(x.laneMoves) && x.laneMoves.every((m: any) => isObj(m) && isInt(m.from) && isInt(m.node) && isInt(m.to)
-      && Array.isArray(m.lanes) && Array.isArray(m.targets) && m.lanes.length === m.targets.length && m.lanes.every(isInt)
-      && m.targets.every((t: any) => t === null || (Array.isArray(t) && t.every(lane))))))
+      && Array.isArray(m.lanes) && Array.isArray(m.targets) && m.lanes.length === m.targets.length && m.lanes.length <= 128 && m.lanes.every(isInt)
+      && m.targets.every((t: any) => t === null || (Array.isArray(t) && t.length <= 128 && t.every(lane))))))
     && x.trackLimit instanceof Map && [...x.trackLimit].every(([k, v]) => isInt(k) && v instanceof Map && [...v].every(([t, n]) => str(t, 40) && n !== null && sane(n)))
     && summaryOk(x.summary),
   rulesSummary: (x) => summaryOk(x),

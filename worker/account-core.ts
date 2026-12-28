@@ -164,8 +164,8 @@ export class AccountStore {
     this.sql('UPDATE account SET mailed = ? WHERE id = ?', now, id);
     return true;
   }
-  /** it didn't go out: what was new stays new, but the others come first next time */
-  unclaim(id: string, claimed: number, before: number) { this.sql('UPDATE account SET mailed = ?, tried = ? WHERE id = ? AND mailed = ?', before, claimed, id, claimed); }
+  /** it didn't go out: what was new stays new. `failed`: because of the address, so the others come first next time */
+  unclaim(id: string, claimed: number, before: number, failed = true) { this.sql('UPDATE account SET mailed = ?, tried = CASE WHEN ? THEN ? ELSE tried END WHERE id = ? AND mailed = ?', before, +failed, claimed, id, claimed); }
   /** who wants mail, gets no notifications from a browser and has had none for `gap`, those who wait longest first, after the one that is given, and since when they haven't looked */
   waiting(now: number, gap: number, after: { turn: number; account: string } | null = null) {
     return this.sql('SELECT id, mail, lang, stop, mailed AS before, MAX(mailed, tried) AS turn, MAX(seen, mailed) AS since FROM account WHERE mail IS NOT NULL AND MAX(mailed, tried) <= ? AND (MAX(mailed, tried), id) > (?, ?) AND NOT EXISTS (SELECT 1 FROM push JOIN session ON session.hash = push.session WHERE session.account = account.id AND session.expires > ?) ORDER BY turn, id', now - gap, after?.turn ?? -1, after?.account ?? '', now) as { id: string; mail: string; lang: Lang; stop: string; before: number; turn: number; since: number }[];

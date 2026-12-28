@@ -304,6 +304,7 @@ const sqlOf = (db: DatabaseSync) => (q: string, ...v: (string | number | null)[]
         const two = put8(mia); s.like(ned.id, two, true, day8 + 8); ok(since(mia, 5) === J({ comments: '0', likes: 3, votes: 0, updates: 0, city: null }), 'nor one of several'); s.remove(mia.id, two, day8);
         a.mail('sn1', 'mia@x.y', 'ko', day8 - 10); const w = (at = 100) => a.waiting(day8 + at, 50).map((x) => x.id + x.since).join();
         ok(w() === `${mia.id}${day8 - 10}` && a.mailOf(ned.id) === null, 'only who asked, from then on'); ok(a.claim(mia.id, day8 + 60, 9) && w() === '', 'no two mails close together'); a.unclaim(mia.id, day8 + 59, 1); ok(w() === '', 'only what was claimed is given back'); a.unclaim(mia.id, day8 + 60, day8 + 30); ok(w() === '' && w(110) === `${mia.id}${day8 + 30}`, 'after a mail only what is newer');
+        ok(a.claim(mia.id, day8 + 110, 9), 'again'); a.unclaim(mia.id, day8 + 110, day8 + 30, false); ok(w(110) === `${mia.id}${day8 + 30}`, 'whoever hits the day\'s limit keeps their place');
         s.talk.look(mia.id, day8 + 40); ok(w(110) === `${mia.id}${day8 + 40}`, 'nor what was seen on the site'); sql('UPDATE account SET seen = 0 WHERE id = ?', mia.id); a.unmail('id', mia.id); ok(w(110) === '' && !J(sql('SELECT * FROM account')).includes('mia@x.y'), 'off');
       }
       say8(ola, 'again', 21, first); ok(fresh(ned) === 1 && s.talk.news(ned.id)[0].text === 'again', 'what comes later is new');

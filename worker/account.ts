@@ -64,7 +64,7 @@ export class Accounts extends DurableObject<AccountEnv> {
     }
     return null;
   }
-  back(d: Due) { this.store.unclaim(d.account, d.claimed, d.before); }
+  back(d: Due, failed: boolean) { this.store.unclaim(d.account, d.claimed, d.before, failed); }
   unmail(account: string) { this.store.unmail('id', account); }
   // notifications from the browser (push.ts)
   private key = keyOf(this.env.VAPID_KEY);

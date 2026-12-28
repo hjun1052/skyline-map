@@ -111,11 +111,11 @@ const MAX_SIDE = 2048;
  *  Neighbours are looked for all over the app, so thousands of things on one spot would take minutes: what is limited is the
  *  number of pairs in the same square of 64 m, over the whole map. A large city has under 1 million.
  *  Every line is followed from stop to stop along the roads it takes: a large city has 440 stops and 5,400 such roads. */
-const FAR = 12_000, LOW = -1200, HIGH = 2500, ROADS = 20_000_000, AT_NODE = 64, THINGS = 262_144, NAMED = 20_000, LANES = 128, LISTED = 1024, CORNERS = 1000, CELL = 64, PAIRS = 4_000_000, STOPS = 20_000, RIDES = 2_000_000;
+const FAR = 12_000, LOW = -1200, HIGH = 2500, ROADS = 20_000_000, AT_NODE = 64, THINGS = 262_144, NAMED = 20_000, LANES = 128, LISTED = 1024, CORNERS = 64, CELL = 64, PAIRS = 4_000_000, STOPS = 20_000, RIDES = 2_000_000;
 function plausible(c: CityData): CityData {
   const at = (p: Vec3) => { if (!(Math.abs(p.x) <= FAR && Math.abs(p.z) <= FAR && p.y >= LOW && p.y <= HIGH)) throw new Error('off the map'); };
   if (Math.max(c.nodes.size, c.segs.length, c.buildings.length, c.segTypes.size) > THINGS || Math.max(c.transports.length, c.districts.length, c.parks.length) > LISTED || [...c.segTypes.values()].some((s) => s.lanes.length > LANES)) throw new Error('too many');
-  if (c.buildings.some((b) => b.pts.length > CORNERS)) throw new Error('too many corners'); // the game's have four
+  if (c.buildings.some((b) => b.pts.length > CORNERS) || c.buildings.reduce((n, b) => n + b.pts.length, 0) > 4 * THINGS) throw new Error('too many corners'); // the game's have four
   if (c.buildings.filter((b) => b.myname).length > NAMED) throw new Error('too many names'); // every one is compared with the others
   c.nodes.forEach(at); c.districts.forEach(at); c.parks.forEach(at); for (const b of c.buildings) b.pts.forEach(at);
   const crowd = () => { const n = new Map<number, number>(); let pairs = 0; return (x: number, z: number) => { const k = Math.floor(x / CELL) * 1024 + Math.floor(z / CELL), m = (n.get(k) ?? 0) + 1; if ((pairs += m) > PAIRS) throw new Error('too crowded'); n.set(k, m); }; };

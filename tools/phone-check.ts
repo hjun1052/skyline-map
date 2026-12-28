@@ -364,7 +364,7 @@ async function unit() {
       const st = restore(stored), m = message(st, 1, t0 + 1);
       if (!m.ok) end = m.error; else { reserved += m.reserve; stored = m.reserve ? { ...m.state, allowance: st.allowance + m.reserve, reserved: (st.reserved ?? st.allowance) + m.reserve } : m.state; }
     }
-    ok(end === 'limit' && reserved <= ROOM.maxBytes + 4 * BUDGET.block && reserved * BUDGET.roomsPerClient < BUDGET.bytesPerDay, `nor does a room that wakes again and again take the day's budget (${reserved >> 20} MiB)`);
+    ok(end === 'limit' && reserved <= 12 * BUDGET.block && reserved * BUDGET.roomsPerClient < BUDGET.bytesPerDay, `nor does a room that wakes again and again take the day's budget (${reserved >> 20} MiB)`);
   }
   let cs = null as ReturnType<typeof spend>['state'] | null;
   for (let i = 0; i < BUDGET.roomsPerClient; i++) cs = spend(cs, 'room', 0, day, BUDGET, 'a').state;

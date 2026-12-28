@@ -397,7 +397,7 @@ export function buildCity(city: CityData, progress: (msg: string) => void = () =
     w = Math.round(w * 10) / 10;
 
     const name = seg.customName || '';
-    const props: Props = { id: seg.id, cls: c.cls, w, brunnel, rank: c.rank, z: Math.round(avgY * 10) / 10, name, type: city.segTypes.size === 0 ? seg.icls : seg.name, lanes: lanes.driven, oneway: lanes.oneway ? 1 : 0, len: Math.round(polylineLength(pts2)), toll: tolls?.gateOf.has(seg.id) ? 2 : tolls?.boothOf.has(seg.id) ? 1 : 0, ow: oneway?.dir.get(seg.id) ?? 0, owSure: oneway && oneway.source.get(seg.id) !== 'prior' ? 1 : 0, speed: fileSpeed(seg.id) ?? lanes.speed, bike: lanes.bike || /Bicycle|Bike/i.test(seg.name) ? 1 : 0, district: districtAt(seg.pts[seg.pts.length >> 1].x, seg.pts[seg.pts.length >> 1].z) };
+    const props: Props = { id: seg.id, cls: c.cls, w, brunnel, rank: c.rank, z: Math.round(avgY * 10) / 10, name, type: city.segTypes.size === 0 ? seg.icls : seg.name, lanes: lanes.vehicle, driven: lanes.driven, oneway: lanes.oneway ? 1 : 0, len: Math.round(polylineLength(pts2)), toll: tolls?.gateOf.has(seg.id) ? 2 : tolls?.boothOf.has(seg.id) ? 1 : 0, ow: oneway?.dir.get(seg.id) ?? 0, owSure: oneway && oneway.source.get(seg.id) !== 'prior' ? 1 : 0, speed: fileSpeed(seg.id) ?? lanes.speed, bike: lanes.bike || /Bicycle|Bike/i.test(seg.name) ? 1 : 0, district: districtAt(seg.pts[seg.pts.length >> 1].x, seg.pts[seg.pts.length >> 1].z) };
     const f: Feature = { type: 'Feature', id: seg.id, properties: props, geometry: { type: 'LineString', coordinates: coords } };
     bump('seg:' + c.cls);
 
@@ -771,7 +771,7 @@ export function buildCity(city: CityData, progress: (msg: string) => void = () =
   // schematic input: every line as its stop order over shared station ids (same groups as the map)
   const schem: SchemInput = { stations: [], lines: [] };
   const sIdx = new Map<object, number>();
-  const sid = (o: object, x: number, z: number, name: string) => { let i = sIdx.get(o); if (i === undefined) { i = schem.stations.push({ x, z, name }) - 1; sIdx.set(o, i); } return i; };
+  const sid = (o: object, x: number, z: number, name: string) => { let i = sIdx.get(o); if (i === undefined) { i = schem.stations.push({ x, z, name: name.slice(0, 100) }) - 1; sIdx.set(o, i); } return i; };
   for (const tr of city.transports) {
     const mode = modeOf(tr.type);
     if (mode === 'tour' || mode === 'air' || tr.stops.length < 2) continue;

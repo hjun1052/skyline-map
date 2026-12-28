@@ -51,7 +51,7 @@ Whoever shared a city can put up to ten screenshots from the game on it (`src/ph
 - **The key.** `OPENROUTER_KEY` is a Worker secret: `npx wrangler secret put OPENROUTER_KEY -c wrangler.relay.jsonc`. Make one only for this at [openrouter.ai/keys](https://openrouter.ai/keys), with a small credit limit. Without it `POST /city/snap` answers `off` and nobody is offered to add photos; those that are there stay. When the credit is used up, people are told to try again later, and the log says `photo check 402` or `403`.
 - **The city's picture.** One photo can stand for the city instead of its map: on its card, and in the preview of its link.
 - **Limits** (`PHOTO`): ten for a city, 40 a day per person, 80 from one internet address, 500 in all, also counting those that were refused or deleted (`snapped`, kept for a day).
-- **Reports** are as for cities. Reported from two addresses (`PHOTO.hideAt`), a photo is hidden from everybody but its mayor until `ADMIN` has looked at it; "Dismiss" shows it again, and then reports don't hide it unless its text changes.
+- **Reports** are as for cities. Reported from two addresses (`PHOTO.hideAt`), a photo is hidden from everybody but its mayor until `ADMIN` has looked at it; "Dismiss" shows it again, and then reports don't hide it unless its text or its place changes.
 
 ## Likes and comments
 
