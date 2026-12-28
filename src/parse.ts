@@ -52,6 +52,7 @@ export interface CityData {
   extras?: CityExtras;
 }
 
+export interface Unnamed { districts: number[]; parks: number[]; lines: { id: number; kind: string; n: number }[] }
 export interface CityExtras {
   source: 'vellummap' | 'cmm' | 'cs2' | 'save';
   /** what the file carries: lanes (routing, one-way streets, speeds) and sub-building chains */
@@ -74,6 +75,8 @@ export interface CityExtras {
   factsOnly?: Set<number>;
   /** 'save': roads and buildings of a type the names table doesn't have, whose class or service is an estimate */
   guessed?: { roads: number; buildings: number };
+  /** 'save': areas and lines that still have the name the game made up, which no save holds: called by their number (`inWords` in savemap.ts) */
+  unnamed?: Unnamed;
   /** .cmm: what the reader found, for the check tool and the docs */
   cmm?: import('./cmm').CmmInfo;
 }

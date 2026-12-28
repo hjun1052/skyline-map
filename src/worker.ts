@@ -24,7 +24,7 @@ import { briefOf } from './sim/brief';
 import type { Scenery } from './sim/scenery';
 import { SaveError } from './sim/reader';
 import { isCok, readCok } from './cs2save';
-import { isCrp, readSaveMap, type AssetNames } from './savemap';
+import { inWords, isCrp, readSaveMap, type AssetNames } from './savemap';
 import type { Found } from './street/folder';
 import { readVellummap, vellumToCity, vellumIdentities, isZip, FormatError } from './vellummap';
 import { isCmm, cmmIdentities, readCmm } from './cmm';
@@ -110,6 +110,7 @@ self.onmessage = async (e: MessageEvent) => {
       // runs on that separate copy, and the map takes only each road's drawn class and width from it, so the map, records
       // and road panels keep showing what the file holds. If it fails (a stale page after a deploy, odd data) the map still
       // opens as before, with directions off.
+      const shown = inWords(city);
       let est: Awaited<ReturnType<typeof import('./lane-infer')['routingCopy']>> | null = null;
       if (city.extras && !city.extras.caps.lanes) {
         try {
@@ -119,7 +120,7 @@ self.onmessage = async (e: MessageEvent) => {
         } catch (err) { console.warn('[atlas] estimated lanes failed; directions stay off', err); }
       }
       const drawAs = est ? new Map(est.city.segs.flatMap((s) => { const st = est!.city.segTypes.get(s.name); return st && !s.path ? [[s.id, st] as const] : []; })) : undefined;
-      const built = buildCity(city, p, oneway, tolls, drawAs);
+      const built = buildCity(shown, p, oneway, tolls, drawAs);
       if (msg.shot) { // only its picture is wanted (shot.ts): the whole city, from too far away for houses
         const { buildings: _b, grid: _g, ...sources } = built.sources;
         self.postMessage({ type: 'city', city: { meta: built.meta, dem: built.dem, sources } }, { transfer: [built.dem.surface.buffer] });
@@ -127,9 +128,9 @@ self.onmessage = async (e: MessageEvent) => {
       }
       progress('Finding discoveries', 92);
       // a record that throws must not stop the city from opening
-      try { built.discoveries = discover(city, built); } catch (err) { console.warn('[atlas] discoveries failed', err); built.discoveries = null; }
+      try { built.discoveries = discover(shown, built); } catch (err) { console.warn('[atlas] discoveries failed', err); built.discoveries = null; }
       progress('Preparing directions', 94);
-      const rCity = est?.city ?? city, rOneway = est?.oneway ?? oneway, rTolls = est?.tolls ?? tolls;
+      const rCity = est?.city ?? shown, rOneway = est?.oneway ?? oneway, rTolls = est?.tolls ?? tolls;
       if (est && built.meta.source) built.meta.source.approxRoutes = true;
       router = new Router(rCity, built.stopNames ?? new Map(), rOneway, rTolls);
       closures = createClosures(rCity, router, segInfoFrom(built, est?.roads), built.stopNames ?? new Map());

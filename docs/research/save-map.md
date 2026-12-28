@@ -11,7 +11,7 @@ Skyline Map opens a save of the first Cities: Skylines as a map of its own (`src
 | Terrain, water, forests, district areas, transit lines and their stops and paths | the save. The bed of a canal and the ground beside a quay are redone at every load and never saved: worked out again, close but not cell by cell |
 | What a road type is: class, width, lanes, speed | `src/asset-names.json`, else estimated |
 | What a building type is: service and class | `src/asset-names.json`, else estimated |
-| Names the game made up (districts, parks, lines), the usual colour of a line type | not in a save: "District 3", "Bus Line 7", our own colours |
+| Names the game made up (districts, parks, lines), the usual colour of a line type | not in a save. Areas and lines are called by their number in the language of the page ("District 3", "Metro Line 7", `inWords`), and `extras.unnamed` says which; the page says so when the save is opened, and in the menu. Colours come from a table of our own |
 
 ## The names table
 

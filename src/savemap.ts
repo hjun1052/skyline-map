@@ -18,7 +18,8 @@ import { readOccupancy, type BuildingOccupancy } from './sim/citizens';
 import type { OneWayResult } from './oneway';
 import { FormatError } from './vellummap';
 import type { AssetFiles } from './asset-files';
-import { waterDepth, type CArea, type CBuilding, type CityData, type CityExtras, type CLane, type CNode, type CSeg, type CSegType, type CTransport } from './parse';
+import { waterDepth, type CArea, type CBuilding, type CityData, type CityExtras, type CLane, type CNode, type CSeg, type CSegType, type CTransport, type Unnamed } from './parse';
+import { t } from './i18n';
 
 interface RoadFact { icls: string; width: number; highway: boolean; lanes: CLane[] }
 interface BuildingFact { srv: string; subsrv: string; icls: string }
@@ -36,7 +37,7 @@ export function namesOf(a: AssetNames): Names {
 }
 /** where a prefab's facts came from, best first */
 type Source = 'names' | 'files' | 'variant' | 'similar' | 'lanes only' | 'occupancy';
-interface Report { nets: Map<string, Source>; buildings: Map<string, Source>; generated: { districts: number[]; parks: number[]; lines: number[] }; defaultColours: number[]; areaMod: boolean; /** prefabs whose lanes in the table are not as many as the save's own roads have */ otherLanes: string[]; /** districts and parks with no cell in the grid that was read: another area mod keeps them elsewhere */ unplaced: string[] }
+interface Report { nets: Map<string, Source>; buildings: Map<string, Source>; generated: Unnamed; defaultColours: number[]; areaMod: boolean; /** prefabs whose lanes in the table are not as many as the save's own roads have */ otherLanes: string[]; /** districts and parks with no cell in the grid that was read: another area mod keeps them elsewhere */ unplaced: string[] }
 
 const f = Math.fround;
 const CREATED = 1, INVERT = 0x10, NODE_UNDERGROUND = 0x80000, NODE_ON_GROUND = 0x4000, UNTOUCHABLE = 0x10;
@@ -530,7 +531,7 @@ function convert({ sd, meta }: ReturnType<typeof openSave>, names: Names, files?
     return ids.sort((a, b) => a - b).map((id) => {
       const [x, z] = spots.get(id) ?? [-HALF, -HALF];
       const own = called(kind, id);
-      if (own === undefined) generated.push(id);
+      if (own === undefined && id) generated.push(id);
       if (id && !spots.has(id)) report.unplaced.push(`${word} ${id}`);
       return { id, name: own ?? (id ? `${word} ${id}` : ''), x: short(x), y: surface(x, z), z: short(z), type: type?.(id) };
     });
@@ -544,7 +545,7 @@ function convert({ sd, meta }: ReturnType<typeof openSave>, names: Names, files?
     const stops: number[] = [], kind = l.prefab ?? '';
     for (let n: number | undefined = l.firstStop; n && stops.length < 32768; n = nextStop.get(n)) { stops.push(n); if (nextStop.get(n) === l.firstStop) break; }
     const own = called(Named.Line, l.id), c = l.customColor;
-    if (own === undefined) report.generated.lines.push(l.id);
+    if (own === undefined) report.generated.lines.push({ id: l.id, kind, n: l.lineNumber });
     if (!c) report.defaultColours.push(l.id);
     return { id: l.id, name: own ?? `${kind} Line ${l.lineNumber}`, type: LINE_TYPES[kind] ?? kind, color: c ? [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)) as [number, number, number] : LINE_COLOURS[kind] ?? [128, 128, 128], stops };
   });
@@ -565,10 +566,24 @@ function convert({ sd, meta }: ReturnType<typeof openSave>, names: Names, files?
   const guessed = (m: Map<string, Source>) => new Set([...m].filter(([, s]) => s !== 'names' && s !== 'files').map(([k]) => k)), newRoads = guessed(report.nets), newBuildings = guessed(report.buildings);
   const extras: CityExtras = {
     source: 'save', caps: { lanes: true, buildingParts: true }, producer: 'Cities: Skylines', districtGrid: byCell(areas.districts), districtStats: new Map(), stopInfo: new Map(), oneway,
-    guessed: { roads: segs.reduce((n, s) => n + +(!s.path && newRoads.has(s.name)), 0), buildings: buildings.reduce((n, b) => n + +newBuildings.has(b.name), 0) },
+    guessed: { roads: segs.reduce((n, s) => n + +(!s.path && newRoads.has(s.name)), 0), buildings: buildings.reduce((n, b) => n + +newBuildings.has(b.name), 0) }, unnamed: report.generated,
   };
   const city: CityData = { name: meta.cityName || 'Untitled city', generated: wallClock(meta.timeStamp), seaLevel, nodes, segs, buildings, segTypes, districts, parks, transports, height, water, terrainSize: TER, forest: readGrids(sd).forest, forestSize: NAT_RES, extras };
   return { city, report };
+}
+
+/** the city with its numbered areas and lines in the language of the page. The map that is kept and shared stays as it was read, for others to see in theirs */
+export function inWords(city: CityData): CityData {
+  const u = city.extras?.unnamed;
+  if (!u) return city;
+  // i18n-keys: kinds of line, as the save names them
+  const kinds = ['Bus', 'Metro', 'Tram', 'Ferry', 'Train', 'Monorail', 'Trolleybus', 'Sightseeing Bus', 'Intercity Bus', 'Cable Car', 'Blimp', 'Helicopter', 'Pedestrian'];
+  // end i18n-keys
+  const named = <T extends { id: number; name: string }>(l: T[], of: Map<number, string>) => l.map((x) => (of.has(x.id) ? { ...x, name: of.get(x.id)! } : x));
+  return {
+    ...city, districts: named(city.districts, new Map(u.districts.map((id) => [id, t('District {n}', { n: String(id) })]))), parks: named(city.parks, new Map(u.parks.map((id) => [id, t('Park {n}', { n: String(id) })]))),
+    transports: named(city.transports, new Map(u.lines.map((l) => [l.id, t('{kind} Line {n}', { kind: kinds.includes(l.kind) ? t(l.kind) : l.kind, n: String(l.n) })]))),
+  };
 }
 
 export const isCrp = (b: Uint8Array) => b.length >= 4 && b[0] === 0x43 && b[1] === 0x52 && b[2] === 0x41 && b[3] === 0x50;

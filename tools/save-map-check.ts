@@ -12,7 +12,8 @@ import { assetFiles } from '../src/asset-files';
 import { isAssetFile } from '../src/street/folder';
 import { inBlocks, type Disk } from '../local/disk';
 import { findFolders, nodeDisk } from '../local/folders';
-import { isCrp, namesOf, readSaveMap, type AssetNames } from '../src/savemap';
+import { setLang } from '../src/i18n';
+import { inWords, isCrp, namesOf, readSaveMap, type AssetNames } from '../src/savemap';
 import { readSaveMeta, SaveError } from '../src/sim/reader';
 import { packMap, unpackMap } from '../src/skycity';
 import { loadSim } from '../src/sim/index';
@@ -59,9 +60,11 @@ console.log('\n1. Always');
   ok('a name that isn\'t text is no name', JSON.stringify(meta('System.Boolean', 'cityName', Buffer.from([1]))) === '{}');
 
   const sample = parseCity(gunzipSync(readFileSync('public/samples/seorang.cslmap.gz')).toString('utf8')), one = sample.segs[0].id;
-  const map: CityData = { ...sample, extras: { source: 'save', caps: { lanes: true, buildingParts: true }, producer: 'Cities: Skylines', districtStats: new Map(), stopInfo: new Map(), guessed: { roads: 3, buildings: 4 }, oneway: { dir: new Map([[one, -1]]), source: new Map([[one, 'exact']]), truth: new Map(), stats: { oneway: 1, groups: 1, conflicts: 0, bySource: { transit: 0, keepright: 0, prior: 0, exact: 1 } } } } };
-  const back = (await unpackMap(await packMap(map))).extras!;
+  const map: CityData = { ...sample, extras: { source: 'save', caps: { lanes: true, buildingParts: true }, producer: 'Cities: Skylines', districtStats: new Map(), stopInfo: new Map(), guessed: { roads: 3, buildings: 4 }, unnamed: { districts: [sample.districts[1].id], parks: [], lines: [{ id: sample.transports[0].id, kind: 'Metro', n: 7 }, { id: sample.transports[1].id, kind: 'constructor', n: 1 }] }, oneway: { dir: new Map([[one, -1]]), source: new Map([[one, 'exact']]), truth: new Map(), stats: { oneway: 1, groups: 1, conflicts: 0, bySource: { transit: 0, keepright: 0, prior: 0, exact: 1 } } } } };
+  const again = await unpackMap(await packMap(map)), back = again.extras!;
   ok('packed and read back', back.source === 'save' && back.guessed?.roads === 3 && back.guessed.buildings === 4 && back.oneway?.dir.get(one) === -1);
+  setLang('ko', false); const ko = inWords(again); setLang('en', false); const en = inWords(again);
+  ok('names no save holds, in the language of the page', ko.districts[1].name === `지구 ${ko.districts[1].id}` && ko.transports[0].name === '지하철 7호선' && en.transports[0].name === 'Metro Line 7' && ko.districts[2].name === sample.districts[2].name && again.transports[0].name === sample.transports[0].name);
 }
 
 const [save = 'tools/fixtures/local/match.crp', exported = 'tools/fixtures/local/match.cslmap'] = process.argv.slice(2);

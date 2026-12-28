@@ -203,7 +203,7 @@ worker.onmessage = (e) => {
     toast(t('Could not open map: {err}', { err: m.key ? t(m.key, m.params) : m.message }), m.params?.cs2 ? { label: t('Tell us'), href: cs2Issue(m.params.cs2) } : m.params?.save && { label: t('Tell us'), href: saveIssue(m.params.save) });
     if (more) goOn(); else if (lost || shared) stay(); else if (!state.city) startPage();
   }
-  else if (m.type === 'city') { parsing = false; if (pending && m.kept) { pending.blob = new Blob([m.kept]); pending.better = looked; } showCity(m.city as BuiltCity); goOn(); }
+  else if (m.type === 'city') { parsing = false; if (pending && m.kept) { pending.fresh = pending.blob === pending.save?.blob; pending.blob = new Blob([m.kept]); pending.better = looked; } showCity(m.city as BuiltCity); goOn(); }
   else if (m.type === 'route') { if (!schem.onRoute(m)) dir.onResult(m); }
   else if (m.type === 'schematic') schem.onMessage(m);
   else if (m.type === 'reach') reach.onResult(m);
@@ -246,7 +246,7 @@ function openBuffer(l: Load) {
 /** `update`: the link that gets this map once it is open */
 /** the types of the city that is open were looked up in the game's folder too */
 let looked = false;
-let pending: { blob: Blob; file: string; save?: Recent['save']; update?: string; /** read with the game's folder at hand */ better?: boolean } | null = null;
+let pending: { blob: Blob; file: string; save?: Recent['save']; update?: string; /** read with the game's folder at hand */ better?: boolean; /** the save itself was read, not the map kept from it */ fresh?: boolean } | null = null;
 /** the city of a link (/c/<id>) that is open, and the one on its way */
 type Shared = { city: SharedCity; save?: Uint8Array; above?: import('./skycity').FromAbove };
 let shared: Shared | null = null, arriving: Shared | null = null;
@@ -401,6 +401,7 @@ function showCity(city: BuiltCity) {
   if (!shared || !$('panel').hidden) closePanel();
   state.recentId = null;
   let kept: ReturnType<typeof rememberMap> | undefined, update: string | undefined;
+  const fresh = !!pending?.fresh;
   if (pending) {
     const p = pending; pending = null; update = p.update;
     const format: MapFormat = city.meta.source?.format ?? 'cslmap';
@@ -414,6 +415,8 @@ function showCity(city: BuiltCity) {
   }
   if (shared?.save) void sim.load(new File([shared.save as BlobPart], 'shared.skysave'));
   finding = findSave(kept);
+  // said once, when the save is opened as a file, and after the word that its city data is in
+  if (fresh && city.meta.source?.unnamed) { const u = city.meta.source.unnamed; void finding.then(() => sim.settled()).then(() => { if (state.city === city) toast(numbered(u), { label: t('How to export'), href: `/blog/cities-skylines-city-map${{ ko: '-ko', ru: '-ru' }[getLang() as string] ?? ''}` }); }); }
   if (update) shareOpen({ id: update, go: true });
   console.info(`[atlas] ${city.meta.name} ready in ${Math.round(performance.now() - loadT0)} ms`, city.meta.stats);
 }
@@ -717,12 +720,14 @@ async function readTypes() {
   if (!typeFiles() && !(await street.askFolder(t('Open your Steam folder'), 0, t('What the roads and buildings from the Workshop are is read from your own game files. Then the city opens again.')))) return;
   if (state.recentId === id) void openKept({ blob: r.save.blob, file: r.save.file, save: r.save });
 }
+/** a map from a save: areas whose name the game made up have none in it */
+const numbered = (u: { n: number; like: string }) => tn(u.n, 'The game made up the name of {n} area. It isn\'t in the save, so it shows as a number: {name}.', 'The game made up the names of {n} areas. They aren\'t in the save, so they show as numbers, like {name}.', { name: u.like });
 /** a map from a save: how much of it is of types that aren't known here */
 function guessNote(city: BuiltCity) {
-  const g = city.meta.source?.guessed;
+  const g = city.meta.source?.guessed, u = city.meta.source?.unnamed;
   if (!g) return '';
   const n = [g.roads && tn(g.roads, '{n} road segment', '{n} road segments'), g.buildings && tn(g.buildings, '{n} building', '{n} buildings')].filter(Boolean).join(', ');
-  return `${n ? `<br>${esc(t('Estimated, because their type is not in our list yet: {list}.', { list: n }))}${state.recentId && !looked && detectOS() ? ` <button type="button" class="link-btn" data-read-types>${esc(t('Read them from your Steam folder'))}</button><br>` : ''}` : ''} <a class="link-btn" href="${esc(saveIssue())}" target="_blank" rel="noopener">${esc(t('Something wrong? Tell us'))}</a>`;
+  return `${u ? `<br>${esc(numbered(u))} ${esc(t('To see them, open a map exported with the CSLMapView mod.'))}` : ''}${n ? `<br>${esc(t('Estimated, because their type is not in our list yet: {list}.', { list: n }))}${state.recentId && !looked && detectOS() ? ` <button type="button" class="link-btn" data-read-types>${esc(t('Read them from your Steam folder'))}</button><br>` : ''}` : ''} <a class="link-btn" href="${esc(saveIssue())}" target="_blank" rel="noopener">${esc(t('Something wrong? Tell us'))}</a>`;
 }
 function renderDrawer(city: BuiltCity) {
   const s = city.meta.stats;
