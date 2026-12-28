@@ -203,7 +203,7 @@ worker.onmessage = (e) => {
     toast(t('Could not open map: {err}', { err: m.key ? t(m.key, m.params) : m.message }), m.params?.cs2 ? { label: t('Tell us'), href: cs2Issue(m.params.cs2) } : m.params?.save && { label: t('Tell us'), href: saveIssue(m.params.save) });
     if (more) goOn(); else if (lost || shared) stay(); else if (!state.city) startPage();
   }
-  else if (m.type === 'city') { parsing = false; if (pending && m.kept) pending.blob = new Blob([m.kept]); showCity(m.city as BuiltCity); goOn(); }
+  else if (m.type === 'city') { parsing = false; if (pending && m.kept) { pending.blob = new Blob([m.kept]); pending.better = looked; } showCity(m.city as BuiltCity); goOn(); }
   else if (m.type === 'route') { if (!schem.onRoute(m)) dir.onResult(m); }
   else if (m.type === 'schematic') schem.onMessage(m);
   else if (m.type === 'reach') reach.onResult(m);
@@ -246,7 +246,7 @@ function openBuffer(l: Load) {
 /** `update`: the link that gets this map once it is open */
 /** the types of the city that is open were looked up in the game's folder too */
 let looked = false;
-let pending: { blob: Blob; file: string; save?: Recent['save']; update?: string } | null = null;
+let pending: { blob: Blob; file: string; save?: Recent['save']; update?: string; /** read with the game's folder at hand */ better?: boolean } | null = null;
 /** the city of a link (/c/<id>) that is open, and the one on its way */
 type Shared = { city: SharedCity; save?: Uint8Array; above?: import('./skycity').FromAbove };
 let shared: Shared | null = null, arriving: Shared | null = null;
@@ -405,7 +405,7 @@ function showCity(city: BuiltCity) {
     const p = pending; pending = null; update = p.update;
     const format: MapFormat = city.meta.source?.format ?? 'cslmap';
     state.recentId = recentId(format, city.meta.name);
-    const stored = rememberMap(format, city.meta.name, p.file, city.meta.generated, p.blob);
+    const stored = rememberMap(format, city.meta.name, p.file, city.meta.generated, p.blob, p.better);
     // drawn whole, before anything is moved: that is its picture on the start page
     const id = state.recentId;
     // (idle before the city's data is in would be an empty map)

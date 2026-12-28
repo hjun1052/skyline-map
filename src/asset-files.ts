@@ -16,12 +16,13 @@ export interface AssetFiles {
 
 /** the mod's settings name a building with or without its item's number and the ending the game gives it */
 const plain = (name: string) => name.replace(/^\d+\./, '').replace(/_Data$/, '');
-function readRico(disk: Disk, file: string): Map<string, { kind: string; level: number }> {
-  const out = new Map<string, { kind: string; level: number }>(), f = disk.open(file);
+/** null: the mod is told to leave this building alone */
+function readRico(disk: Disk, file: string): Map<string, { kind: string; level: number } | null> {
+  const out: ReturnType<typeof readRico> = new Map(), f = disk.open(file);
   if (!f || f.size > 4e6) return out;
   for (const [, tag] of text(f.read(0, f.size)).matchAll(/<Building\s([^>]*)>/g)) {
     const a = new Map([...tag.matchAll(/([\w-]+)="([^"]*)"/g)].map((m) => [m[1], unescapeXml(m[2])])), name = a.get('name');
-    if (name && a.get('enable-rico') !== 'false') out.set(plain(name), { kind: `${a.get('service') ?? ''}/${a.get('sub-service') || 'none'}`, level: +(a.get('level') ?? 1) || 1 });
+    if (name) out.set(plain(name), a.get('enable-rico') === 'false' ? null : { kind: `${a.get('service') ?? ''}/${a.get('sub-service') || 'none'}`, level: +(a.get('level') ?? 1) || 1 });
   }
   return out;
 }
@@ -54,7 +55,8 @@ export function assetFiles(disk: Disk): AssetFiles {
     rico(name) {
       const id = /^(\d+)\./.exec(name)?.[1];
       if (!id && !/_Data$/.test(name)) return null;
-      return rico('rico/LocalRICOSettings.xml').get(plain(name)) ?? (id ? rico(`workshop/${id}/${RICO_FILE}`).get(plain(name)) : undefined) ?? null;
+      const mine = rico('rico/LocalRICOSettings.xml').get(plain(name)); // the player's word goes before the author's
+      return mine !== undefined ? mine : (id ? rico(`workshop/${id}/${RICO_FILE}`).get(plain(name)) : undefined) ?? null;
     },
   };
 }

@@ -37,12 +37,12 @@ console.log('\n1. Always');
 
   // the player's own files: what the Ploppable RICO mod's settings say, the player's before the author's, and nothing from what can't be read
   const files = new Map([
-    ['workshop/123/PloppableRICODefinition.xml', '<Buildings><Building name="Big &amp; Tall" service="office" sub-service="" level="3"/><Building name="Off" enable-rico="false" service="office" level="1"/><Building name="Both" service="office" level="1"/></Buildings>'],
-    ['rico/LocalRICOSettings.xml', '<Building service="residential" sub-service="high" level="5" name="123.Both_Data" />'], ['workshop/123/broken.crp', 'CRAP, but not a package'], ['workshop/456/list.txt', ''],
+    ['workshop/123/PloppableRICODefinition.xml', '<Buildings><Building name="Big &amp; Tall" service="office" sub-service="" level="3"/><Building name="Off" enable-rico="false" service="office" level="1"/><Building name="Both" service="office" level="1"/><Building name="Not here" service="office" level="1"/></Buildings>'],
+    ['rico/LocalRICOSettings.xml', '<Building service="residential" sub-service="high" level="5" name="123.Both_Data" /><Building enable-rico="false" service="office" name="123.Not here_Data" />'], ['workshop/123/broken.crp', 'CRAP, but not a package'], ['workshop/456/list.txt', ''],
   ].map(([k, v]) => [k, new Uint8Array(Buffer.from(v))]));
   const disk: Disk = { list: (dir) => [...files.keys()].filter((k) => k.startsWith(`${dir}/`)).map((k) => k.slice(dir.length + 1)), open: (k) => { const b = files.get(k); return b ? inBlocks(k, b.length, (at, n) => b.slice(at, at + n)) : null; } };
   const own = assetFiles(disk), says = (n: string) => { const r = own.rico(n); return r && `${r.kind} ${r.level}`; };
-  ok('the mod\'s settings are read', says('123.Big & Tall_Data') === 'office/none 3' && says('123.Both_Data') === 'residential/high 5' && says('123.Off_Data') === null && says('Both') === null);
+  ok('the mod\'s settings are read', says('123.Big & Tall_Data') === 'office/none 3' && says('123.Both_Data') === 'residential/high 5' && says('123.Off_Data') === null && says('123.Not here_Data') === null && says('Both') === null);
   ok('a type without a file, or with a broken one, has nothing', [own.net('123.Road_Data'), own.building('123.Off_Data'), own.net('999.Road_Data'), own.net('Highway'), own.building('constructor.x')].every((v) => v === null));
   ok('only assets and those settings are looked at', [...files.keys(), 'game/resources.assets', 'maps/a.cslmap'].filter(isAssetFile).length === 3);
 

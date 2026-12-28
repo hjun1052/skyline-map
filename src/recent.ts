@@ -84,13 +84,14 @@ async function listNow(): Promise<Recent[]> {
 }
 
 /** remember a map that just opened; keeps the stored save only if it is the same file being reopened, and gives it back */
-export const rememberMap = (format: MapFormat, name: string, file: string, generated: string, map: Blob) => serial(() => rememberMapNow(format, name, file, generated, map));
-async function rememberMapNow(format: MapFormat, name: string, file: string, generated: string, map: Blob): Promise<Recent['save']> {
+/** `better`: takes the place of the map kept from the same moment (a save read again, now with the folder that knows its types) */
+export const rememberMap = (format: MapFormat, name: string, file: string, generated: string, map: Blob, better = false) => serial(() => rememberMapNow(format, name, file, generated, map, better));
+async function rememberMapNow(format: MapFormat, name: string, file: string, generated: string, map: Blob, better: boolean): Promise<Recent['save']> {
   try {
     const id = recentId(format, name);
     const old = (await req('readonly', (s) => s.get(id))) as Recent | undefined;
     const same = !!old && old.generated === generated;
-    const rec: Recent = { id, format, name, file, generated, opened: Date.now(), map: same ? old!.map : await gzipped(map), save: same ? old!.save : undefined, picture: old?.picture };
+    const rec: Recent = { id, format, name, file, generated, opened: Date.now(), map: same && !better ? old!.map : await gzipped(map), save: same ? old!.save : undefined, picture: old?.picture };
     await req('readwrite', (s) => s.put(rec));
     await trim();
     return rec.save;
