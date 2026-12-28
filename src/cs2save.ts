@@ -52,8 +52,9 @@ class Save {
 
   constructor(private data: Uint8Array, private unzip: (b: Uint8Array, size: number) => Uint8Array) {
     const v = view(data);
-    let p = 20;
-    for (let tags = v.getUint16(18, true); tags--;) p += 4 + v.getUint32(p, true);
+    // before 2025 there is no list of tags: the first block follows at once, known by the mark of its Zstandard frame
+    let p = 18;
+    if (v.getUint32(26, true) !== 0xfd2fb528) { p = 20; for (let tags = v.getUint16(18, true); tags--;) p += 4 + v.getUint32(p, true); }
     while (p < data.length) {
       const size = v.getUint32(p, true), packed = v.getUint32(p + 4, true);
       if (p + 8 + packed > data.length) throw damaged('it ends too early');
@@ -127,7 +128,7 @@ class Save {
     let list: { kind: string; name: string }[] = [];
     for (const id of [16, 0]) try { // newer saves have a 16-byte id after each name
       list = []; let p = 12;
-      const text = () => { const l = v.getUint32(p, true); if (l > 1000) throw new RangeError(); const s = new TextDecoder().decode(b.subarray(p + 4, p + 4 + l)); p += 4 + l; return s; };
+      const text = () => { const [s, end] = textAt(b, p); if (!s || s.length > 1000) throw new RangeError(); p = end; return s; };
       for (let i = 0; i < n; i++) { list.push({ kind: text().split(',')[0].split('.').pop()!, name: text() }); p += id; }
       if (p > b.length) throw new RangeError();
       break;
@@ -143,10 +144,9 @@ class Save {
     const v = view(b);
     for (let i = v.getUint32(4, true), p = 8; i-- && p + 8 <= b.length;) {
       const id = ref(v, p);
-      let q = p + 8, chars = v.getUint32(p + 4, true); // counted in UTF-16 units, stored as UTF-8
-      for (; chars > 0 && q < b.length; chars--) { const c = b[q]; q += c < 0x80 ? 1 : c < 0xe0 ? 2 : c < 0xf0 ? 3 : 4; if (c >= 0xf0) chars--; }
-      out.set(id, new TextDecoder().decode(b.subarray(p + 8, q)).trim());
-      p = q;
+      const [name, end] = textAt(b, p + 4);
+      out.set(id, name.trim());
+      p = end;
     }
     return out;
   }
@@ -155,31 +155,48 @@ class Save {
 // ------------------------------------------------------------------ the map
 
 const T = 1081, HALF = 8640, F = 512, A = 900, DISTRICT = 19.2;
-/** the playable map: 14,336 m a side, inside our 17,280 m square; the rest shows the game's wider, coarser terrain */
-const PLAY = 7168, WORLD = 28672, SIDE = 4096, WET = 2048;
+/** cells a side of the height maps and of the water */
+const SIDE = 4096, WET = 2048;
 
 /** heights and water depths on our 16 m grid */
 function ground(save: Save): { height: Float32Array; water: Float32Array; sea: number } {
-  const t = save.system('Simulation.TerrainSystem'), w = save.system('Simulation.WaterSystem'), half = SIDE * SIDE * 2;
-  if (!t || view(t).getUint32(20, true) !== SIDE || t.length < 28 + half + 8 + half + 8) throw damaged('unknown terrain');
-  // the world's heights, then (after its own width and height) the playable map's
-  const wide = view(unpackColumn(t.subarray(28, 28 + half), 2)), near = view(unpackColumn(t.subarray(36 + half, 36 + half * 2), 2));
-  const scale = view(t).getFloat32(36 + half * 2, true) || 4096; // metres of the highest value
+  const t = save.system('Simulation.TerrainSystem'), w = save.system('Simulation.WaterSystem'), bytes = SIDE * SIDE * 2;
+  // the world's heights, which not every map has, and the playable map's, each after its width and height. Older saves have a 16-byte id before them
+  const layout = t && [20, 4].flatMap((p) => {
+    const v = view(t), size = (at: number) => (at + 8 > t.length ? -1 : v.getUint32(at, true) === SIDE && v.getUint32(at + 4, true) === SIDE ? bytes : v.getUint32(at, true) || v.getUint32(at + 4, true) ? -1 : 0);
+    const world = size(p), near = p + 8 + world, end = near + 8 + bytes;
+    return world >= 0 && size(near) === bytes && end + 40 <= t.length ? [{ wide: world ? view(unpackColumn(t.subarray(p + 8, near), 2)) : null, near: view(unpackColumn(t.subarray(near + 8, end), 2)), end }] : [];
+  })[0];
+  if (!layout) throw damaged('unknown terrain');
+  // then metres of the highest value, and of the lowest; where the playable map begins, how far it goes, and the same of the world
+  const { wide, near, end } = layout, f = (k: number) => view(t!).getFloat32(end + k * 4, true), scale = f(0) || 4096, low = f(1), PLAY = f(4) / 2, WORLD = f(8) / 2;
+  if (!(PLAY >= 1000 && PLAY < 1e5 && WORLD >= PLAY && WORLD < 1e6 && scale > 0 && Math.abs(low) < 1e5)) throw damaged('unknown terrain');
   if (!w || view(w).getUint32(20, true) !== WET || w.length < 28 + WET * WET * 16) throw damaged('unknown water');
   const wet = view(unpackColumn(w.subarray(28, 28 + WET * WET * 16), 16));
-  const height = new Float32Array(T * T), water = new Float32Array(T * T), at = (o: number, size: number, n: number, v: number) => Math.min(n - 1, Math.floor((v + o) / size * n));
+  const height = new Float32Array(T * T), water = new Float32Array(T * T), at = (o: number, size: number, n: number, v: number) => Math.max(0, Math.min(n - 1, Math.floor((v + o) / size * n)));
   const shore: number[] = [];
   for (let j = 0; j < T; j++) for (let i = 0; i < T; i++) {
     const x = i * 16 - HALF, z = j * 16 - HALF, k = j * T + i, inside = Math.abs(x) <= PLAY && Math.abs(z) <= PLAY;
-    height[k] = (inside ? near.getUint16((at(PLAY, PLAY * 2, SIDE, z) * SIDE + at(PLAY, PLAY * 2, SIDE, x)) * 2, true) : wide.getUint16((at(WORLD, WORLD * 2, SIDE, z) * SIDE + at(WORLD, WORLD * 2, SIDE, x)) * 2, true)) / 65535 * scale;
-    if (!inside) continue;
+    height[k] = low + (inside || !wide ? near.getUint16((at(PLAY, PLAY * 2, SIDE, z) * SIDE + at(PLAY, PLAY * 2, SIDE, x)) * 2, true) : wide.getUint16((at(WORLD, WORLD * 2, SIDE, z) * SIDE + at(WORLD, WORLD * 2, SIDE, x)) * 2, true)) / 65535 * scale;
+    if (!inside && wide) continue; // (without a world map the edge of the playable one goes on)
     const d = wet.getFloat32((at(PLAY, PLAY * 2, WET, z) * WET + at(PLAY, PLAY * 2, WET, x)) * 16, true); // dry land: below zero
     if (d > 0.08) { water[k] = d; if (d > 1) shore.push(height[k] + d); }
+  }
+  // without a world map the edge goes on outwards, the further the smoother: each place is the mean of as much of the edge as it is away from it
+  if (!wide) {
+    const lo = Math.ceil((HALF - PLAY) / 16), hi = T - 1 - lo, clamp = (v: number) => Math.max(lo, Math.min(hi, v));
+    for (let j = 0; j < T; j++) for (let i = 0; i < T; i++) {
+      const ci = clamp(i), cj = clamp(j), dx = Math.abs(i - ci), dz = Math.abs(j - cj), d = Math.max(dx, dz);
+      if (!d) continue;
+      let sum = 0;
+      for (let s = -d; s <= d; s++) sum += height[dx >= dz ? clamp(cj + s) * T + ci : cj * T + clamp(ci + s)];
+      height[j * T + i] = sum / (2 * d + 1);
+    }
   }
   // the save has water for the playable map only: beyond it, land below the usual water level is under water
   shore.sort((a, b) => a - b);
   const sea = shore.length > 200 ? shore[shore.length >> 1] : 0;
-  for (let k = 0; sea && k < T * T; k++) { const x = (k % T) * 16 - HALF, z = Math.floor(k / T) * 16 - HALF; if (Math.abs(x) > PLAY || Math.abs(z) > PLAY) water[k] = Math.max(0, sea - height[k]); }
+  for (let k = 0; sea && wide && k < T * T; k++) { const x = (k % T) * 16 - HALF, z = Math.floor(k / T) * 16 - HALF; if (Math.abs(x) > PLAY || Math.abs(z) > PLAY) water[k] = Math.max(0, sea - height[k]); }
   return { height, water, sea };
 }
 
@@ -212,6 +229,13 @@ function serviceOf(has: (n: string) => boolean, name: string): [string, string, 
 
 type Lane = CLane & { car: boolean };
 const VEHICLE = /Car|Train|Metro|Tram|Bicycle/;
+/** a text at p, and where it ends: its length is counted in UTF-16 units, its letters are stored as UTF-8 */
+function textAt(b: Uint8Array, p: number): [string, number] {
+  let q = p + 4;
+  for (let left = view(b).getUint32(p, true); left > 0 && q < b.length; left--) { const c = b[q]; q += c < 0x80 ? 1 : c < 0xe0 ? 2 : c < 0xf0 ? 3 : 4; if (c >= 0xf0) left--; }
+  return [new TextDecoder().decode(b.subarray(p + 4, q)), q];
+}
+
 /** km/h on the game's signs: a save's m/s are twice the real speed (a 40 km/h street says 22.2) */
 const SIGN = 1.8;
 

@@ -7,14 +7,26 @@ Skyline Map reads a Cities: Skylines II save directly, without a mod, into the s
 There is no published specification. What is known comes from two places:
 
 - the public project [JanBzinkowski/CitiesSkylines2_Map_Exporter](https://github.com/JanBzinkowski/CitiesSkylines2_Map_Exporter), read to learn the format: the container, the tables and the packing of columns. It has no licence, so none of its code is used here; the reader is our own;
-- one real save (April 2025, 906,112 entities), against which every part below was checked.
+- seven real saves that players had made public, against which the parts below were checked (next table).
 
-**One save, from one version of the game, was tested.** Saves of newer versions may differ. A part that doesn't fit ends in the message that the save couldn't be read, not in a wrong map, wherever the reader can tell.
+| Saved | Format | City | Junctions on the ground within 3 m of it | Road ends at their junctions | Transit legs with a way |
+|---|---|---|---|---|---|
+| November 2023 | 14 | 103,085 people | 94.7% | 98.9% | 214 of 214 |
+| February 2024 | 14 | 2,271 people | 97.1% | 98.0% | no lines |
+| February 2024 | 14 | 13,395 people | 96.4% | 98.2% | 74 of 74 |
+| November 2024 | 14 | a new city, many mods | 90.8% | 97.8% | no lines |
+| April 2025 | 87 | 906,112 entities | 95.8% | 98.6% | 39 of 39 |
+| August 2025 | 282 | 103,333 people | 97.7% | 98.0% | 61 of 66 |
+| February 2026 | 875 | 312,021 people, 280 mods | 91.8% | 97.7% | 284 of 309 |
+
+In all seven no line drives against a one-way street, no house stands wholly in water, and every joint of a transit leg meets. The legs without a way are flights (26), three hops of 28 m between bus stops, and one subway leg.
+
+**No save made after February 2026 was tested.** Newer versions may differ. A part that doesn't fit ends in the message that the save couldn't be read, not in a wrong map, wherever the reader can tell.
 
 ## Container
 
 - A `.cok` is a zip whose entries are stored: `<city>.SaveGameData`, `.SaveGameMetadata` (JSON with a byte order mark: `cityName`, `population`, …), a picture, and `.cid` files. The zip's own time is when the player saved.
-- `SaveGameData`: an 18-byte header, a 16-bit count of tags with their texts, then blocks: raw size, packed size (both 32-bit), one Zstandard frame. The page unpacks them with the decoder that three.js ships.
+- `SaveGameData`: an 18-byte header that begins with the format's number, a 16-bit count of tags with their texts (format 14 has neither count nor tags), then blocks: raw size, packed size (both 32-bit), one Zstandard frame. The page unpacks them with the decoder that three.js ships.
 - Blocks in order: component types (a flag byte and a name), systems, archetypes (entity count, then indices of component types), one block per archetype, one per system.
 - Flags of a component type: 1 tag (no data), 2 component, 4 buffer (a list per entity), 8 shared, 16 can be switched off, 32 packed.
 - In an archetype's block each component with data is a 32-bit length and its bytes.
@@ -26,17 +38,17 @@ A packed column holds the first bytes of all elements, then the second bytes, an
 
 ## What is read
 
-| On the map | From | Checked against the real save |
+| On the map | From | Checked against the real saves |
 |---|---|---|
-| Junctions, roads, tracks, paths | `Net.Node`, `Net.Edge`, `Net.Curve`; the asset's name from `PrefabSystem` | 98.1% of the ends lie within 12 m of their junction |
-| Lanes, one-way streets | `Net.Lane` entities whose owner is the road, their curve's direction against the road's. One-way is what the car lanes say: a bus, bicycle or tram lane the other way doesn't change it | transit lines never drive a one-way street backwards (84 driven), except on a bus lane that runs against the cars |
+| Junctions, roads, tracks, paths | `Net.Node`, `Net.Edge`, `Net.Curve`; the asset's name from `PrefabSystem` | at least 97.7% of the ends lie within the road's width (12 m or more) of their junction |
+| Lanes, one-way streets | `Net.Lane` entities whose owner is the road, their curve's direction against the road's. One-way is what the car lanes say: a bus, bicycle or tram lane the other way doesn't change it | transit lines never drive a one-way street backwards (586 driven in the largest save), except on a bus lane that runs against the cars |
 | Speed limits | `Net.CarLane`, metres per second at twice the real speed: the sign says `v × 1.8` km/h | round numbers: 22.2 is 40 km/h, 55.6 is 100 |
 | Buildings | `Buildings.Building`, `Objects.Transform`; lot size from `BuildingData` (cells of 8 m), height from `ObjectGeometryData` | sizes agree with asset names that state them (`…_2x4`) |
-| Ground | `TerrainSystem`: two maps of 4096 × 4096, first the world (57,344 m wide), then the playable part (14,336 m), 16 bits for 0–4096 m | 95.8% of junctions at ground level are within 3 m of it |
-| Water | `WaterSystem`: 2048 × 2048 cells, depth first; negative is dry land | no house stands in water |
-| Transit lines | `Routes.*`: stops in order, and `Pathfind.PathElement`, the lanes a vehicle takes to the next stop | all 39 legs have a way, and all their joints meet |
+| Ground | `TerrainSystem`: two maps of 4096 × 4096, each after its width and height: first the world (0 × 0 where the map has none), then the playable part, 16 bits a place. After them the metres of the highest value, the lowest, and where both maps begin and how far they go. Format 14 and 87 have a 16-byte id in front | at least 90.8% of junctions at ground level are within 3 m of it |
+| Water | `WaterSystem`: 2048 × 2048 cells, depth first; negative is dry land | no house stands wholly in water |
+| Transit lines | `Routes.*`: stops in order, and `Pathfind.PathElement`, the lanes a vehicle takes to the next stop | all joints of the legs meet |
 | Districts | `Areas.District` with its corners | |
-| Names | `NameSystem`: only what the player typed | |
+| Names | `NameSystem`: only what the player typed. A text's length is counted in UTF-16 units, its letters are UTF-8; asset names too, which since 2026 at the latest have a 16-byte id after them | |
 | Forests | `Objects.Tree` | |
 
 A service building's height can be that of its mast or chimney, so it is only used where it is lower than what the map would assume.
@@ -46,7 +58,7 @@ A service building's height can be that of its mast or chimney, so it is only us
 - **Street and district names the game made up** aren't in the save (it keeps a number for a text in the game's own files). Unnamed districts are "District 1", unnamed lines "Bus 7".
 - Traffic, population, land value and the other city data are not read. Satellite view, street view and real models need the first game's files.
 - Cargo lines and invisible paths are left out.
-- Outside the playable area the world map is used, with the sea filled in up to the usual water level; the game doesn't save the water there.
+- Outside the playable area the world map is used, with the sea filled in up to the usual water level; the game doesn't save the water there. A map without a world map goes on as its edge is, smoothed: that ground is made up.
 - Everything unpacked is limited to 1 GB, one part to 256 MB. The browser keeps the map that was read, not the save.
 
 `npm run check:cs2` writes a tiny save itself and reads it back, damaged ones too. With `-- <file.cok>`, or a `.cok` in `tools/fixtures/local` (git-ignored), it runs the comparisons of the table on a real one. No real save is in this repository.
