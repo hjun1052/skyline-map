@@ -26,6 +26,13 @@ let failures = 0;
 const fail = (m: string) => { failures++; console.error('  ✗ ' + m); };
 const RAIL = ['train', 'metro', 'monorail', 'tram', 'ferry', 'cablecar'];
 const index: string[] = [];
+{
+  // one line of 400 stops there and back, its ends close together: more stops than its way on the grid has room for
+  const ring = Array.from({ length: 400 }, (_, i) => i), at = (i: number) => (i / 400) * Math.PI * 1.99;
+  const route = [...ring, ...ring.slice(0, -1).reverse()];
+  const L = layoutSchematic({ stations: ring.map((i) => ({ x: Math.cos(at(i)) * 3000, z: Math.sin(at(i)) * 3000, name: '' })), lines: [{ id: 1, name: 'Ring', color: '#ff0000', mode: 'bus', stations: route, stopIds: route }] }, ['bus']);
+  if (L.stations.length !== 400 || !L.stations.every((s) => Number.isFinite(s.x) && Number.isFinite(s.y))) fail('stations of a very long line are lost');
+}
 for (const f of files) {
   const name = path.basename(f).normalize('NFC').replace(/\.cslmap$/i, '');
   const cache = `.schem/${name}.input.json`;

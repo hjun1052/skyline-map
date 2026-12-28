@@ -420,12 +420,12 @@ export function layoutSchematic(input: SchemInput, modes: string[], params: Part
     const n = c.stations.length - 2, segs = segsOf[ci]; if (n < 1) return;
     const total = lengthOf(c.vs), rooms = c.stations.slice(1).map((s, i) => (room(s) + room(c.stations[i])) / 2), sum = rooms.reduce((a, b) => a + b, 0);
     const corners = segs.slice(1).filter((s, i) => Math.abs((s.q.x - s.p.x) * (segs[i].q.y - segs[i].p.y) - (s.q.y - s.p.y) * (segs[i].q.x - segs[i].p.x)) > 1e-6).map((s) => s.t);
-    const M = Math.max(8, Math.round(total * 8)), T = (i: number) => (total * i) / M; // eighths of a step
+    const M = Math.max(8, n + 1, Math.round(total * 8)), T = (i: number) => (total * i) / M; // eighths of a step, or finer where more stations than that share it
     const bad = Array.from({ length: M + 1 }, (_, i) => { let b = 0; for (const t of corners) b += Math.max(0, 0.5 - Math.abs(T(i) - t)) * 6; for (const t of cuts.get(c)!) if (t > 0.01 && t < total - 0.01) b += Math.max(0, 0.45 - Math.abs(T(i) - t)) * 20; return b; });
     let cost = new Float64Array(M + 1).fill(Infinity); cost[0] = 0; const back: Int32Array[] = [];
     for (let j = 0; j <= n; j++) {
-      const next = new Float64Array(M + 1).fill(Infinity), from = new Int32Array(M + 1).fill(-1), want = (total * rooms[j]) / sum;
-      for (let i = j + 1; i <= M; i++) { if (j === n && i < M) continue; for (let h = j; h < i; h++) { if (cost[h] === Infinity) continue; const e = (T(i) - T(h)) / want - 1, v = cost[h] + 4 * e * e + (e < 0 ? 8 * e * e : 0) + (j < n ? bad[i] : 0); if (v < next[i]) { next[i] = v; from[i] = h; } } }
+      const next = new Float64Array(M + 1).fill(Infinity), from = new Int32Array(M + 1).fill(-1), want = (total * rooms[j]) / sum, most = Math.ceil((4 * want * M) / total) + 2; // (slots: no gap is ever that much too wide)
+      for (let i = j + 1; i <= M; i++) { if (j === n && i < M) continue; for (let h = Math.max(j, i - most); h < i; h++) { if (cost[h] === Infinity) continue; const e = (T(i) - T(h)) / want - 1, v = cost[h] + 4 * e * e + (e < 0 ? 8 * e * e : 0) + (j < n ? bad[i] : 0); if (v < next[i]) { next[i] = v; from[i] = h; } } }
       cost = next; back.push(from);
     }
     const where: number[] = []; for (let j = n, i = M; j > 0; j--) { i = back[j][i]; where.unshift(T(i)); }
