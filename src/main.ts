@@ -134,23 +134,23 @@ const scaleBar = new maplibregl.ScaleControl({ maxWidth: 110, unit: imperial() ?
 map.addControl(scaleBar, 'bottom-right');
 // i18n-keys
 void ['Road class']; // panel row label for .vellummap roads (row() translates it)
-void ["Rendered from a Vellum Bridge export. Map data © the city's mayor. Fonts: Pretendard (OFL).", "Rendered from a CSLModernMap export. Map data © the city's mayor. Fonts: Pretendard (OFL).", "Rendered from a Cities: Skylines II save. Map data © the city's mayor. Fonts: Pretendard (OFL)."];
+void ["Rendered from a Vellum Bridge export. Map data © the city's mayor. Fonts: Pretendard (OFL).", "Rendered from a CSLModernMap export. Map data © the city's mayor. Fonts: Pretendard (OFL).", "Rendered from a Cities: Skylines II save. Map data © the city's mayor. Fonts: Pretendard (OFL).", "Rendered from a Cities: Skylines save. Map data © the city's mayor. Fonts: Pretendard (OFL)."];
 // end i18n-keys
 /** the map corner credits the mod that exported the open map (CSLMapView before one is open) */
 let attribution: maplibregl.AttributionControl | null = null;
 const REPORT = '#report';
 /** `by`: who shared the open city. Reporting it is offered here too, where maps have their "report a problem" */
-function creditExporter(exporter: 'CSLMapView' | 'Vellum Bridge' | 'CSLModernMap' | null, by?: string) {
+function creditExporter(exporter: 'CSLMapView' | 'Vellum Bridge' | 'CSLModernMap' | 'save' | null, by?: string) {
   if (attribution) map.removeControl(attribution);
-  attribution = new maplibregl.AttributionControl({ compact: true, customAttribution: `${exporter ? `Cities: Skylines · ${exporter}` : 'Cities: Skylines II'}${by ? ` · ${esc(t('Shared by {name}', { name: by }))} · <a href="${REPORT}">${esc(t('Report this city'))}</a>` : ''}` });
+  attribution = new maplibregl.AttributionControl({ compact: true, customAttribution: `${exporter === 'save' ? 'Cities: Skylines' : exporter ? `Cities: Skylines · ${exporter}` : 'Cities: Skylines II'}${by ? ` · ${esc(t('Shared by {name}', { name: by }))} · <a href="${REPORT}">${esc(t('Report this city'))}</a>` : ''}` });
   map.addControl(attribution, 'bottom-right');
   const about = document.querySelector<HTMLElement>('#about [data-i18n]')!;
-  about.dataset.i18n = about.dataset.i18nSrc = !exporter ? "Rendered from a Cities: Skylines II save. Map data © the city's mayor. Fonts: Pretendard (OFL)." : exporter === 'CSLMapView' ? "Rendered from CSLMapView exports. Map data © the city's mayor. Fonts: Pretendard (OFL)."
+  about.dataset.i18n = about.dataset.i18nSrc = !exporter ? "Rendered from a Cities: Skylines II save. Map data © the city's mayor. Fonts: Pretendard (OFL)." : exporter === 'save' ? "Rendered from a Cities: Skylines save. Map data © the city's mayor. Fonts: Pretendard (OFL)." : exporter === 'CSLMapView' ? "Rendered from CSLMapView exports. Map data © the city's mayor. Fonts: Pretendard (OFL)."
     : exporter === 'CSLModernMap' ? "Rendered from a CSLModernMap export. Map data © the city's mayor. Fonts: Pretendard (OFL)." : "Rendered from a Vellum Bridge export. Map data © the city's mayor. Fonts: Pretendard (OFL).";
   about.textContent = t(about.dataset.i18n);
 }
 creditExporter('CSLMapView');
-const credit = (city: BuiltCity) => creditExporter(city.meta.source?.format === 'cs2' || city.meta.source?.format === 'save' ? null : city.meta.source?.format === 'cmm' ? 'CSLModernMap' : city.meta.source ? 'Vellum Bridge' : 'CSLMapView', shared?.city.by);
+const credit = (city: BuiltCity) => creditExporter(city.meta.source?.format === 'cs2' ? null : city.meta.source?.format === 'save' ? 'save' : city.meta.source?.format === 'cmm' ? 'CSLModernMap' : city.meta.source ? 'Vellum Bridge' : 'CSLMapView', shared?.city.by);
 map.touchZoomRotate.enableRotation();
 document.documentElement.dataset.theme = state.mode === 'night' ? 'dark' : 'light';
 

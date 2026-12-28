@@ -19,6 +19,12 @@ export const BRIDGE_DIRS: Record<OS, string> = {
   windows: '%USERPROFILE%\\Documents\\Vellum Bridge',
   linux: '~/Vellum Bridge',
 };
+/** the first game's saves */
+export const SAVE_DIRS: Record<OS, string> = {
+  mac: '~/Library/Application Support/Colossal Order/Cities_Skylines/Saves',
+  windows: '%LOCALAPPDATA%\\Colossal Order\\Cities_Skylines\\Saves',
+  linux: '~/.local/share/Colossal Order/Cities_Skylines/Saves',
+};
 /** Cities: Skylines II runs on Windows, and on Linux through Proton, whose folders differ: its own folder is only given for Windows */
 export const CS2_DIR = '%USERPROFILE%\\AppData\\LocalLow\\Colossal Order\\Cities Skylines II\\Saves';
 export const OS_NAMES: Record<OS, string> = { mac: 'macOS', windows: 'Windows', linux: 'Linux' };

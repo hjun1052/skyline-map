@@ -1628,4 +1628,6 @@ export const KO: Record<string, string> = {
   "This save is from a version of the game that Skyline Map can't open yet (format {version}). Load the city in the game, save it again, and open the new save.": "아직 열 수 없는 게임 버전의 세이브예요 (형식 {version}). 게임에서 도시를 불러와 다시 저장한 뒤, 새 세이브를 열어 주세요.",
   "This save is damaged or incomplete. Try the original file, or save again in the game.": "세이브가 손상됐거나 덜 복사됐어요. 원본 파일을 열거나 게임에서 다시 저장해 보세요.",
   "This save couldn't be read. A mod may have changed how the game stores something.": "세이브를 읽지 못했어요. 모드가 저장 방식을 바꿨을 수 있어요.",
+  "Rendered from a Cities: Skylines save. Map data © the city's mayor. Fonts: Pretendard (OFL).": "시티즈: 스카이라인 세이브로 그린 지도예요. 지도 데이터 © 도시의 시장. 글꼴: Pretendard (OFL).",
+  "No export? The game keeps your saves (.crp) here. They open without a mod, as an experiment:": "내보낸 맵이 없나요? 게임 세이브(.crp)는 여기에 있어요. 모드 없이도 열려요(실험):",
 };

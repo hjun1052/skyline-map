@@ -1628,4 +1628,6 @@ export const RU: Record<string, string> = {
   "This save is from a version of the game that Skyline Map can't open yet (format {version}). Load the city in the game, save it again, and open the new save.": "Сохранение сделано в версии игры, которую Skyline Map пока не открывает (формат {version}). Загрузите город в игре, сохраните его заново и откройте новое сохранение.",
   "This save is damaged or incomplete. Try the original file, or save again in the game.": "Сохранение повреждено или неполное. Попробуйте исходный файл или сохраните город в игре ещё раз.",
   "This save couldn't be read. A mod may have changed how the game stores something.": "Не удалось прочитать сохранение. Возможно, мод изменил то, как игра хранит данные.",
+  "Rendered from a Cities: Skylines save. Map data © the city's mayor. Fonts: Pretendard (OFL).": "Карта построена по сохранению Cities: Skylines. Данные карты © мэр города. Шрифты: Pretendard (OFL).",
+  "No export? The game keeps your saves (.crp) here. They open without a mod, as an experiment:": "Нет экспорта? Игра хранит сохранения (.crp) здесь. Они открываются без мода, экспериментально:",
 };

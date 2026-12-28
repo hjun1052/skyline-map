@@ -7,7 +7,7 @@
 // Vellum Bridge's .vellummap exports go to a folder in Documents or the home folder.
 import { t, onLang } from './i18n';
 
-import { EXPORT_DIRS, BRIDGE_DIRS, CS2_DIR, OS_NAMES, detectOS, type OS } from './findfile-os';
+import { EXPORT_DIRS, BRIDGE_DIRS, SAVE_DIRS, CS2_DIR, OS_NAMES, detectOS, type OS } from './findfile-os';
 
 const kbd = (...keys: string[]) => keys.map((k) => `<kbd>${k}</kbd>`).join('');
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -61,7 +61,9 @@ export function mountFindFile(el: HTMLElement) {
       ${pathBox('ffBridgePath', 'bridge', BRIDGE_DIRS[os])}
       ${os === 'windows' ? `<p class="ff-alt">${esc(t('If OneDrive backs up your Documents folder, look in OneDrive, Documents, Vellum Bridge instead.'))}</p>` : ''}
       <p class="ff-lede ff-bridge">${esc(t('CSLModernMap saves .cmm exports next to it, unless you chose another folder in its options:'))}</p>
-      ${pathBox('ffCmmPath', 'cmm', cmmDir(os))}${os === 'windows' ? `
+      ${pathBox('ffCmmPath', 'cmm', cmmDir(os))}
+      <p class="ff-lede ff-bridge">${esc(t('No export? The game keeps your saves (.crp) here. They open without a mod, as an experiment:'))}</p>
+      ${pathBox('ffSavePath', 'save', SAVE_DIRS[os])}${os === 'windows' ? `
       <p class="ff-lede ff-bridge">${esc(t('Cities: Skylines II keeps its saves (.cok) here. They open without a mod, as an experiment:'))}</p>
       ${pathBox('ffCs2Path', 'cs2', CS2_DIR)}` : ''}`;
   };
@@ -72,12 +74,12 @@ export function mountFindFile(el: HTMLElement) {
     if (tab) { os = tab.dataset.os as OS; copied = ''; render(); el.querySelector<HTMLElement>(`[data-os="${os}"]`)?.focus(); return; }
     const btn = tg.closest<HTMLElement>('.ff-copy');
     if (btn) {
-      const which = btn.dataset.copy === 'bridge' || btn.dataset.copy === 'cmm' || btn.dataset.copy === 'cs2' ? btn.dataset.copy : 'cslmap';
-      const path = which === 'bridge' ? BRIDGE_DIRS[os] : which === 'cmm' ? cmmDir(os) : which === 'cs2' ? CS2_DIR : EXPORT_DIRS[os];
+      const which = btn.dataset.copy === 'bridge' || btn.dataset.copy === 'cmm' || btn.dataset.copy === 'save' || btn.dataset.copy === 'cs2' ? btn.dataset.copy : 'cslmap';
+      const path = which === 'bridge' ? BRIDGE_DIRS[os] : which === 'cmm' ? cmmDir(os) : which === 'cs2' ? CS2_DIR : which === 'save' ? SAVE_DIRS[os] : EXPORT_DIRS[os];
       try { await navigator.clipboard.writeText(path); }
       catch {
         // clipboard blocked (non-secure context, permissions): select the text so the user can copy it
-        const code = el.querySelector(which === 'bridge' ? '#ffBridgePath' : which === 'cmm' ? '#ffCmmPath' : which === 'cs2' ? '#ffCs2Path' : '#ffPath')!; const r = document.createRange(); r.selectNodeContents(code);
+        const code = el.querySelector(which === 'bridge' ? '#ffBridgePath' : which === 'cmm' ? '#ffCmmPath' : which === 'cs2' ? '#ffCs2Path' : which === 'save' ? '#ffSavePath' : '#ffPath')!; const r = document.createRange(); r.selectNodeContents(code);
         const sel = getSelection(); sel?.removeAllRanges(); sel?.addRange(r);
         try { document.execCommand('copy'); } catch { /* the selection is there to copy by hand */ }
       }

@@ -1636,4 +1636,6 @@ export const ZH: Record<string, string> = {
   "This save is from a version of the game that Skyline Map can't open yet (format {version}). Load the city in the game, save it again, and open the new save.": "此存档来自 Skyline Map 尚不能打开的游戏版本（格式 {version}）。请在游戏中载入城市并重新保存，然后打开新存档。",
   "This save is damaged or incomplete. Try the original file, or save again in the game.": "存档已损坏或不完整。请尝试原始文件，或在游戏中重新保存。",
   "This save couldn't be read. A mod may have changed how the game stores something.": "无法读取此存档。可能有模组改变了游戏的存储方式。",
+  "Rendered from a Cities: Skylines save. Map data © the city's mayor. Fonts: Pretendard (OFL).": "根据《城市：天际线》存档绘制。地图数据 © 该城市的市长。字体：Pretendard (OFL)。",
+  "No export? The game keeps your saves (.crp) here. They open without a mod, as an experiment:": "没有导出文件？游戏的存档（.crp）在这里，无需模组即可打开（实验性）：",
 };
