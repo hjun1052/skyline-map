@@ -1,15 +1,17 @@
 // .cmm (CSLModernMap) reader checks: src/cmm.ts.
 //
 // 1. Always (CI): small made-up documents test format detection, errors, the lane rule the mod uses, lanes from the
-//    file's facts for unknown prefabs, catalogue lanes the file contradicts, and leg rebuilding on a toy network.
+//    file's facts for unknown prefabs, catalogue lanes the file contradicts, and leg rebuilding on a toy network; and the
+//    zip the mod writes now (cmm1.2): outlines, trees, a 100-tile terrain.
 // 2. With a matched pair of exports of one city in tools/fixtures/local (git-ignored): match.cmm.gz (or match.cmm) and
 //    match.cslmap. Everything the reader produces is compared with the .cslmap, field by field, then the two are routed,
 //    searched and summarised side by side. Rebuilt transit legs are scored against the .cslmap's paths and, by hiding
-//    exported paths, against the legs the file does have.
+//    exported paths, against the legs the file does have. An older (cmm-v1) file is also rewritten the way the mod writes
+//    them now, and both must give the same city.
 // The numbers describe this pair of files; another city, game state or mod version can differ.
 //   npm run check:cmm [--n=60]
 import { readFileSync, existsSync } from 'node:fs';
-import { gunzipSync } from 'node:zlib';
+import { gunzipSync, deflateSync } from 'node:zlib';
 import { parseCity, type CityData, type CSeg, type Vec3 } from '../src/parse';
 import { readCmm, isCmm, laneFacts, rebuildLeg, legContext, cmmIdentities, parseDoc } from '../src/cmm';
 import { laneInfo, buildCity } from '../src/build';
@@ -19,7 +21,8 @@ import { detectTolls } from '../src/tolls';
 import { discover } from '../src/discover';
 import { fromLngLat } from '../src/geo';
 import { createClosures, segInfoFrom } from '../src/closure';
-import { FormatError } from '../src/vellummap';
+import { FormatError, isZip } from '../src/vellummap';
+import { zip } from './zip';
 import type { LaneCatalog } from '../src/lane-infer';
 import { loadSim } from '../src/sim';
 import shipped from '../src/lane-catalog.json';
@@ -106,7 +109,7 @@ async function unit() {
   if (rebuildLeg(c, inv, 'SHIP', { x: 150, y: 0, z: 3 }, { x: 350, y: 0, z: 3 }).why !== 'no network') fail('ship legs have no network in the file');
   const tour = rebuildLeg(c, inv, 'TOUR', { x: 350, y: 0, z: 1 }, { x: 150, y: 0, z: 1 });
   if (!tour.path) fail('a walking tour should be able to walk any direction');
-  if (cmmIdentities(enc(doc())).segs.length !== 5) fail('time-lapse identities');
+  if ((await cmmIdentities(enc(doc()))).segs.length !== 5) fail('time-lapse identities');
   // bus legs are never rebuilt into the map (not validated well enough), even where a path exists
   if (c.segs.find((s) => s.id === 14)!.path || c.extras!.cmm!.legs.why['not validated'] !== 1) fail('a bus leg without a path must stay without one');
   if (rebuildLeg(c, inv, 'TOUR', { x: 8600, y: 0, z: 1 }, { x: 150, y: 0, z: 1 }).why !== 'outside connection') fail('legs to the map edge (outside connections) must not be rebuilt');
@@ -129,6 +132,83 @@ async function unit() {
   await expectError(enc(doc({ districts: [{ id: 3, name: 'x', kind: 'DISTRICT', grid_points: [[1, 'a']], grid_cell: 19.2 }] })), /damaged.*district cells are not numbers/, 'cells that are not numbers');
   await expectError(enc(doc({ districts: [{ id: 3, name: 'x', kind: 'DISTRICT', grid_points: [[1, 2, 3]], grid_cell: 19.2 }] })), /damaged.*not \[x, z\] pairs/, 'cells that are not pairs');
   await expectError(new TextEncoder().encode('{"schema_version":"cmm-v1","districts":[{"grid_points":[[1,2],'), /damaged.*cut off/, 'cells cut off');
+}
+
+// ------------------------------------------------------------------ the zip the mod writes now
+/** a cell set's outline as closed rings of corners, holes too (the shape ZoneOutline.Trace gives) */
+function outline(cells: Set<number>, side = 1000) {
+  const next = new Map<number, number[]>(), W = side + 1, edge = (x0: number, y0: number, x1: number, y1: number) => { const k = y0 * W + x0; (next.get(k) ?? next.set(k, []).get(k)!).push(y1 * W + x1); };
+  for (const c of cells) {
+    const x = c % side, y = Math.floor(c / side);
+    if (!cells.has(c - side)) edge(x, y, x + 1, y);
+    if (x === side - 1 || !cells.has(c + 1)) edge(x + 1, y, x + 1, y + 1);
+    if (!cells.has(c + side)) edge(x + 1, y + 1, x, y + 1);
+    if (x === 0 || !cells.has(c - 1)) edge(x, y + 1, x, y);
+  }
+  const rings: number[][][] = [];
+  for (const [start, out] of next) while (out.length) {
+    const ring: number[] = [];
+    for (let at = start; ;) { ring.push(at); at = next.get(at)!.pop()!; if (at === start) break; }
+    const turn = ring.filter((p, i) => { const a = ring[(i + ring.length - 1) % ring.length], b = ring[(i + 1) % ring.length]; return p - a !== b - p; });
+    rings.push(turn.map((p) => [p % W, Math.floor(p / W)]));
+  }
+  return rings;
+}
+const treesBin = (pts: number[][]) => { const n = pts.length, b = new Uint8Array(n * 16), dv = new DataView(b.buffer); pts.forEach(([x, z], i) => { dv.setFloat32(i * 4, x, true); dv.setFloat32((n + i) * 4, z, true); }); return b; };
+/** an older document as the mod writes it now */
+function rewritten(old: any, trees: number[][]) {
+  const { forests: _f, traffic: _t, ...d } = old;
+  d.schema_version = 'cmm1.2';
+  d.networks = d.networks.filter((w: any) => w.id >= 0); // tram tracks are named on their road now, not a copy of it
+  d.districts = d.districts.map(({ grid_points: g, ...a }: any) => (g?.length ? { ...a, grid_outline: { origin: [-8640, -8640], rings: outline(new Set(g.map(([x, z]: number[]) => Math.floor((z + 8640) / 19.2) * 1000 + Math.floor((x + 8640) / 19.2)))) } } : a));
+  d.trees = { version: 1, count: trees.length, member: 'trees.bin', types: [] };
+  return zip([{ name: 'city.json', data: enc(d) }, { name: 'trees.bin', data: treesBin(trees) }, { name: 'satellite/land.png', data: new Uint8Array(8), store: true }]);
+}
+const float32 = (n: number, v: (i: number) => number) => deflateSync(new Uint8Array(Float32Array.from({ length: n }, (_, i) => v(i)).buffer)).toString('base64');
+
+async function archive() {
+  console.log('the zip the mod writes now');
+  const at = (g: Uint8Array, i: number, j: number) => g[(j * 900 + i) * 8];
+  // a 5 × 5 district with a hole in the middle, and one cell touching its corner
+  const cells: number[][] = [[5, 5]];
+  for (let j = 0; j < 5; j++) for (let i = 0; i < 5; i++) if (i !== 2 || j !== 2) cells.push([i, j]);
+  const old = doc({ districts: [{ id: 7, name: { text: 'Ring' }, kind: 'DISTRICT', grid_cell: 19.2, position: [0, 0], grid_points: cells.map(([i, j]) => [-8640 + (i + 0.5) * 19.2, -8640 + (j + 0.5) * 19.2]) }] });
+  const z = await rewritten(old, [[-8630, -8630], [-8639, -8610], [0, 10], [9000, 0], ...Array.from({ length: 5 }, () => [100, 100])]);
+  if (!isCmm(z) || !isZip(z) || !isCmm(z.slice(0, 500))) fail('the zip is not recognised as .cmm');
+  if (isCmm(await zip([{ name: 'manifest.json', data: enc({}) }])) || isCmm(new Uint8Array([0x50, 0x4b, 3, 4, 0]))) fail('another zip recognised as .cmm');
+  const c = await readCmm(z, cat), g = c.extras!.districtGrid!;
+  let n = 0; for (let k = 0; k < g.length; k += 8) if (g[k]) n++;
+  if (n !== cells.length || !cells.every(([i, j]) => at(g, i, j) === 7) || at(g, 2, 2)) fail(`district outline: ${n} cells (want ${cells.length}, a hole in the middle)`);
+  if (c.forest[0] !== 120 || c.forest[256 * 512 + 256] !== 60 || c.forest[258 * 512 + 258] !== 255 || c.forest.reduce((s, v) => s + +(v > 0), 0) !== 3) fail('forest density from the trees');
+  if (c.segs.length !== 5 || (await cmmIdentities(z)).segs.length !== 5) fail('networks in the zip');
+  // a city with the HundredTiles mod: 1201 samples a side, the game's own 1081 are kept
+  const big = await readCmm(await zip([{ name: 'city.json', data: enc({ ...doc(), schema_version: 'cmm1.2', terrain: { height: { rows: 1201, cols: 1201, cell: 16, encoding: 'base64+zlib+float32-row-major', data: float32(1201 * 1201, (i) => Math.floor(i / 1201) * 2 + (i % 1201) / 2) } } }) }]), cat);
+  if (big.height.length !== 1081 * 1081 || big.height[1081 * 3 + 10] !== 11 || big.height[1081 * 1081 - 1] !== 2700) fail('terrain of a 100-tile city');
+  await expectError(await zip([{ name: 'city.json', data: enc({ ...doc(), schema_version: 'cmm2.0' }) }]), /does not read yet/, 'newer zip');
+  await expectError(await zip([{ name: 'city.json', data: enc({ schema_version: 'cmm1.2', metadata: { origin: { game: 'cs2' } } }) }]), /Skylines II/, 'a CS2 city');
+  await expectError(z.slice(0, z.length - 30), /damaged/, 'zip cut off');
+  await expectError(await zip([{ name: 'city.json', data: enc(doc()), fakeSize: 100 }]), /This \.cmm is damaged.*larger than declared/, 'zip bomb');
+  await expectError(await zip([{ name: 'city.json', data: enc({ ...doc(), trees: { version: 1 } }) }, { name: 'trees.bin', data: new Uint8Array(17) }]), /damaged.*trees\.bin/, 'cut trees');
+  for (const rings of [[[[0, 0], [1, 1], [0, 1], [1, 0]]], [[[0, 0], [1e9, 0], [1e9, 1], [0, 1]]], [[[0, 0], [1, 0]]], [[[0, 0], [0.5, 0], [0.5, 1], [0, 1]]]])
+    await expectError(enc(doc({ districts: [{ id: 3, name: 'x', kind: 'DISTRICT', grid_cell: 19.2, grid_outline: { origin: [-8640, -8640], rings } }] })), /damaged.*bad outline/, `outline ${JSON.stringify(rings)}`);
+}
+
+/** a real older file rewritten the way the mod writes them now gives the same city (its trees stand where its forest was) */
+async function same(path: string) {
+  const bytes = new Uint8Array(read(path)), a = await readCmm(bytes, cat);
+  const trees: number[][] = [];
+  a.forest.forEach((v, i) => { for (let k = 0; k < Math.ceil(v / 60); k++) trees.push([-8640 + ((i % 512) + 0.5) * 33.75, -8640 + (Math.floor(i / 512) + 0.5) * 33.75]); });
+  const z = await rewritten(JSON.parse(new TextDecoder().decode(bytes)), trees), t0 = performance.now(), b = await readCmm(z, cat);
+  console.log(`\n${path} rewritten as a zip: ${(bytes.length / 1e6).toFixed(0)} MB JSON → ${(z.length / 1e6).toFixed(1)} MB, read in ${Math.round(performance.now() - t0)} ms`);
+  const text = (x: unknown) => JSON.stringify(x, (_, v) => (v instanceof Map ? [...v] : v instanceof Set ? [...v] : v));
+  const { extras: ea, height: ha, water: wa, forest: fa, ...ra } = a, { extras: eb, height: hb, water: wb, forest: fb, ...rb } = b;
+  const { districtGrid: ga, ...xa } = ea!, { districtGrid: gb, ...xb } = eb!;
+  const eq = (p: ArrayLike<number>, q: ArrayLike<number>) => p.length === q.length && Array.prototype.every.call(p, (v: number, i: number) => v === q[i]);
+  for (const k of Object.keys(ra) as (keyof typeof ra)[]) if (text(ra[k]) !== text(rb[k])) fail(`rewritten: ${k} differs`);
+  for (const k of Object.keys(xa) as (keyof typeof xa)[]) if (text(xa[k]) !== text(xb[k])) fail(`rewritten: ${k} differs`);
+  if (!eq(ha, hb) || !eq(wa, wb)) fail('rewritten: terrain differs');
+  if (!eq(fa.map((v) => Math.min(255, Math.ceil(v / 60) * 60)), fb)) fail('rewritten: forest differs');
+  if (!ga || !gb || !eq(ga, gb)) fail('rewritten: district grid differs');
 }
 
 // ------------------------------------------------------------------ 2. a matched pair of exports
@@ -394,7 +474,9 @@ async function pair(cmmPath: string, cslPath: string) {
 }
 
 await unit();
+await archive();
 const cm = fx('match.cmm'), cl = fx('match.cslmap');
+if (cm) await same(cm);
 if (cm && cl) await pair(cm, cl); else console.log('\nno matched pair in tools/fixtures/local (match.cmm[.gz] + match.cslmap[.gz]): real-file comparison skipped');
 if (failures) { console.error(`\n${failures} problems`); process.exit(1); }
 console.log('\ncmm checks passed (the numbers describe these files, not a guarantee for other cities)');

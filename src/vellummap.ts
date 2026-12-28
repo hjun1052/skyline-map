@@ -38,9 +38,9 @@ export const isZip = (b: Uint8Array) => b.length >= 4 && b[0] === 0x50 && b[1] =
 //  - manifest: each module at most once, at its fixed v1 path, with a known codec matching the zip method and the
 //    sha256 of its content; unknown modules and entries are never inflated.
 
-interface Entry { name: string; method: number; csize: number; usize: number; start: number; off: number }
+export interface Entry { name: string; method: number; csize: number; usize: number; start: number; off: number }
 const MiB = 1024 * 1024;
-const LIMIT = { manifest: MiB, json: 256 * MiB, document: 1024 * MiB, entries: 64 };
+export const LIMIT = { manifest: MiB, json: 256 * MiB, document: 1024 * MiB, entries: 64 };
 const T = 1081, V = 512, A = 900; // terrain/water, vegetation, area grids (samples per side)
 /** v1 modules: fixed path, exact byte size for grids */
 const MODULES: Record<string, { path: string; bytes?: number; required?: true }> = {
@@ -52,7 +52,7 @@ const MODULES: Record<string, { path: string; bytes?: number; required?: true }>
   'district-grid': { path: 'districts.bin', bytes: A * A * 8 }, 'park-grid': { path: 'parks.bin', bytes: A * A * 8 },
 };
 
-function zipEntries(buf: Uint8Array): Entry[] {
+export function zipEntries(buf: Uint8Array): Entry[] {
   const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength), u16 = (p: number) => dv.getUint16(p, true), u32 = (p: number) => dv.getUint32(p, true);
   // the end record is the one whose comment runs exactly to the end of the file
   let eocd = -1;
@@ -90,7 +90,7 @@ function zipEntries(buf: Uint8Array): Entry[] {
 }
 
 /** inflate one entry, never holding more than its declared size */
-async function inflate(buf: Uint8Array, e: Entry): Promise<Uint8Array> {
+export async function inflate(buf: Uint8Array, e: Entry): Promise<Uint8Array> {
   const raw = buf.subarray(e.off, e.off + e.csize);
   if (e.method === 0) { if (e.csize !== e.usize) throw damaged(`${e.name}: wrong size`); return raw.slice(); }
   if (e.method !== 8) throw damaged(`${e.name}: unsupported compression ${e.method}`);

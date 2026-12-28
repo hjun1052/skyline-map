@@ -1,5 +1,7 @@
 // Reader for `.cmm` / `.cmm.gz`, the city document written by the CSLModernMap mod (Steam Workshop 3781187198).
-// Format: one JSON object, `schema_version: "cmm-v1"`, gzip-compressed for `.cmm.gz`. There is no published spec;
+// Format: one JSON object. `schema_version: "cmm-v1"` is the plain JSON, gzip-compressed for `.cmm.gz` (until December
+// 2026); since then `cmm1.1` / `cmm1.2`, a zip with that object as `city.json`, the trees as `trees.bin` and, if the player
+// wants them, satellite pictures (which nothing here reads). There is no published spec;
 // what each field means was read from the mod's exporter (CmmMapper, RoadGeometry.Facts, CSLModernMapExporter, v6.7.3f1)
 // and checked against a .cslmap of the same city (docs/research/cmm-format.md, `npm run check:cmm`).
 //
@@ -22,19 +24,63 @@
 import { waterDepth, type CityData, type CNode, type CSeg, type CBuilding, type CArea, type CTransport, type CSegType, type CLane, type Vec3 } from './parse';
 import type { LaneCatalog } from './lane-infer';
 import type { OneWayResult } from './oneway';
-import { FormatError, areaAt } from './vellummap';
+import { FormatError, LIMIT, areaAt, inflate, isZip, zipEntries, type Entry } from './vellummap';
 
 // i18n-keys: reading errors, shown translated by the page
-void ['This .cmm is damaged: {detail}', 'This .cmm uses format {version}, which Skyline Map does not read yet. It reads cmm-v1.'];
+void ['This .cmm is damaged: {detail}', 'This .cmm uses format {version}, which Skyline Map does not read yet.', 'This is a Cities: Skylines II city, which Skyline Map can\'t open yet.'];
 // end i18n-keys
 const damaged = (detail: string) => new FormatError('This .cmm is damaged: {detail}', { detail });
 
-/** JSON whose first key is the cmm schema version (the mod writes it first); a .cslmap starts with `<` */
+/** a zip with a city.json (a .vellummap has none), or JSON whose first key is the cmm schema version (the mod writes it
+ *  first); a .cslmap starts with `<` */
 export function isCmm(b: Uint8Array): boolean {
+  if (isZip(b)) try { return zipEntries(b).some((e) => e.name === 'city.json'); } catch { return new TextDecoder().decode(b.subarray(30, 39)) === 'city.json'; } // cut off: still ours to report
   let i = b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf ? 3 : 0;
   while (i < b.length && (b[i] === 0x20 || b[i] === 0x0a || b[i] === 0x0d || b[i] === 0x09)) i++;
   if (b[i] !== 0x7b) return false;
-  return /^\{\s*"schema_version"\s*:\s*"cmm-/.test(new TextDecoder().decode(b.subarray(i, i + 64)));
+  return /^\{\s*"schema_version"\s*:\s*"cmm(-|\d)/.test(new TextDecoder().decode(b.subarray(i, i + 64)));
+}
+
+const TREE = 16; // bytes per tree in trees.bin
+/** the city's JSON and its trees, out of the zip if it is one (the defences are vellummap.ts's) */
+async function unpack(b: Uint8Array): Promise<{ json: Uint8Array; trees: Uint8Array | null }> {
+  if (!isZip(b)) return { json: b, trees: null };
+  try {
+    const all = zipEntries(b), get = async (name: string) => { const e: Entry | undefined = all.find((x) => x.name === name); if (e && e.usize > LIMIT.json) throw damaged(`${name} is too large`); return e ? inflate(b, e) : null; };
+    const [json, trees] = await Promise.all([get('city.json'), get('trees.bin')]);
+    if (!json) throw damaged('city.json is missing');
+    return { json, trees };
+  } catch (e) { throw e instanceof FormatError && e.params.detail ? damaged(e.params.detail) : e; }
+}
+
+/** The game's own forest density, which these files no longer have, from their trees: 60 for each tree in a 33.75 m cell,
+ *  255 at most. With a save's 212,200 trees that gave its .cslmap's value in 93% of the wooded cells, and one within a
+ *  tree's worth in 99% (the game counts some trees as 4). Columns: x, z, height (f32), type (u16), … */
+export function forestOf(trees: Uint8Array): Uint8Array {
+  if (trees.length % TREE) throw damaged('trees.bin: wrong size');
+  const n = trees.length / TREE, dv = new DataView(trees.buffer, trees.byteOffset, trees.byteLength), f = new Uint8Array(512 * 512);
+  for (let i = 0; i < n; i++) {
+    const x = Math.floor((dv.getFloat32(i * 4, true) + 8640) / 33.75), z = Math.floor((dv.getFloat32((n + i) * 4, true) + 8640) / 33.75);
+    if (x >= 0 && z >= 0 && x < 512 && z < 512) f[z * 512 + x] = Math.min(255, f[z * 512 + x] + 60);
+  }
+  return f;
+}
+
+/** Each cell [column, row] inside a district's outline: closed rings of [column, row] corners along the grid's lines, holes
+ *  too. A cell is inside when an odd number of upright edges lie to its left. */
+export function eachCell(rings: unknown, where: string, put: (col: number, row: number) => void) {
+  const rows: number[][] = [], corner = (p: any) => { if (!Array.isArray(p) || !p.slice(0, 2).every((v) => Number.isInteger(v) && v >= 0 && v <= 1000) || p.length < 2) throw damaged(`${where}: bad outline`); return p as [number, number]; };
+  for (const ring of Array.isArray(rings) ? rings : []) {
+    if (!Array.isArray(ring) || ring.length < 4) throw damaged(`${where}: bad outline`);
+    let [x0, y0] = corner(ring[ring.length - 1]);
+    for (const p of ring) {
+      const [x, y] = corner(p);
+      if (x !== x0 && y !== y0) throw damaged(`${where}: bad outline`);
+      if (x === x0) for (let r = Math.min(y, y0); r < Math.max(y, y0); r++) (rows[r] ??= []).push(x);
+      [x0, y0] = [x, y];
+    }
+  }
+  rows.forEach((xs, r) => { xs.sort((a, b) => a - b); for (let k = 0; k + 1 < xs.length; k += 2) for (let c = xs[k]; c < xs[k + 1]; c++) put(c, r); });
 }
 
 // shape checks: a bad value is a "damaged" message, never a crash or a NaN on the map
@@ -108,13 +154,14 @@ export function parseDoc(b: Uint8Array): { d: any; grids: Float64Array[] } {
   try { return { d: JSON.parse(new TextDecoder('utf-8').decode(out)), grids }; } catch { throw damaged('not valid JSON'); }
 }
 
-/** a terrain grid: base64 of zlib-compressed little-endian float32, row-major, rows north (+z), metres */
+/** a terrain grid: base64 of zlib-compressed little-endian float32, row-major, rows north (+z), metres. A city with the
+ *  HundredTiles mod has 1201 samples a side from the same corner; the map is the game's 81 tiles, so the rest is left out */
 async function grid(g: any, where: string): Promise<Float32Array | null> {
   if (!g || g.data == null) return null;
-  if (g.encoding !== 'base64+zlib+float32-row-major' || g.rows !== T || g.cols !== T || Math.abs(g.cell - CELL) > 1e-6) throw damaged(`${where}: unknown grid layout`);
+  if (g.encoding !== 'base64+zlib+float32-row-major' || g.rows !== g.cols || !(g.rows === T && Math.abs(g.cell - CELL) < 1e-6 || g.rows === 1201 && g.cell === 16)) throw damaged(`${where}: unknown grid layout`);
   let raw: Uint8Array;
   try { raw = Uint8Array.from(atob(str(g.data)), (c) => c.charCodeAt(0)); } catch { throw damaged(`${where}: not base64`); }
-  const want = T * T * 4, out = new Uint8Array(want);
+  const N: number = g.rows, want = N * N * 4, out = new Uint8Array(want);
   let n = 0;
   const reader = new Blob([raw as BlobPart]).stream().pipeThrough(new DecompressionStream('deflate')).getReader();
   try {
@@ -127,7 +174,7 @@ async function grid(g: any, where: string): Promise<Float32Array | null> {
   } catch (err) { if (err instanceof FormatError) throw err; throw damaged(`${where}: cannot be decompressed`); }
   if (n !== want) throw damaged(`${where}: wrong size`);
   const dv = new DataView(out.buffer), f = new Float32Array(T * T);
-  for (let i = 0; i < f.length; i++) { const v = dv.getFloat32(i * 4, true); f[i] = Number.isFinite(v) ? v : 0; }
+  for (let i = 0; i < f.length; i++) { const v = dv.getFloat32((Math.floor(i / T) * N + (i % T)) * 4, true); f[i] = Number.isFinite(v) ? v : 0; }
   return f;
 }
 
@@ -312,11 +359,12 @@ export interface CmmInfo {
 }
 
 export async function readCmm(bytes: Uint8Array, cat: LaneCatalog): Promise<CityData> {
-  const { d, grids } = parseDoc(bytes);
+  const { json, trees } = await unpack(bytes), { d, grids } = parseDoc(json);
   if (!d || typeof d !== 'object' || Array.isArray(d)) throw damaged('not a JSON object');
   const ver = str(d.schema_version);
-  if (ver !== 'cmm-v1') {
-    if (/^cmm-/.test(ver)) throw new FormatError('This .cmm uses format {version}, which Skyline Map does not read yet. It reads cmm-v1.', { version: ver });
+  if (d.metadata?.origin?.game === 'cs2') throw new FormatError('This is a Cities: Skylines II city, which Skyline Map can\'t open yet.');
+  if (!['cmm-v1', 'cmm1.1', 'cmm1.2'].includes(ver)) {
+    if (/^cmm(-|\d)/.test(ver)) throw new FormatError('This .cmm uses format {version}, which Skyline Map does not read yet.', { version: ver.slice(0, 20) });
     throw damaged('missing format version');
   }
   if (d.metadata?.origin?.game !== undefined && d.metadata.origin.game !== 'cs1') throw damaged(`a ${str(d.metadata.origin.game)} city, not Cities: Skylines`);
@@ -339,13 +387,15 @@ export async function readCmm(bytes: Uint8Array, cat: LaneCatalog): Promise<City
     (park ? parks : districts).push({ id: gid, name: str(a.name?.text), x, y: ground(x, z), z, type: str(a.source_raw) || undefined });
     // district 0 is the game's "no district"; the grid keeps the others (same layout as a .vellummap's, see areaAt)
     const g = typeof a.grid_points === 'number' ? grids[a.grid_points] : undefined;
-    if (!park && gid > 0 && gid < 256 && g?.length && Math.abs(a.grid_cell - 19.2) < 1e-6) {
-      districtGrid ??= new Uint8Array(A * A * 8);
-      for (let k = 0; k + 1 < g.length; k += 2) {
-        const i = Math.floor((g[k] + 8640) / 19.2), j = Math.floor((g[k + 1] + 8640) / 19.2);
-        if (i < 0 || j < 0 || i >= A || j >= A) continue;
-        const c = (j * A + i) * 8; districtGrid[c] = gid; districtGrid[c + 4] = 255;
-      }
+    if (!park && gid > 0 && gid < 256 && (g?.length || a.grid_outline) && Math.abs(a.grid_cell - 19.2) < 1e-6) {
+      const cells = (districtGrid ??= new Uint8Array(A * A * 8));
+      const put = (cx: number, cz: number) => {
+        const i = Math.floor((cx + 8640) / 19.2), j = Math.floor((cz + 8640) / 19.2);
+        if (i < 0 || j < 0 || i >= A || j >= A) return;
+        const c = (j * A + i) * 8; cells[c] = gid; cells[c + 4] = 255;
+      };
+      if (g) for (let k = 0; k + 1 < g.length; k += 2) put(g[k], g[k + 1]);
+      else { const [ox, oz] = xz(a.grid_outline.origin, where); eachCell(a.grid_outline.rings, where, (i, j) => put(ox + (i + 0.5) * 19.2, oz + (j + 0.5) * 19.2)); }
     }
   }
   const distAt = (p: Vec3) => (districtGrid ? areaAt(districtGrid, p.x, p.z) : 0);
@@ -470,7 +520,7 @@ export async function readCmm(bytes: Uint8Array, cat: LaneCatalog): Promise<City
   for (const i of Array.isArray(d.issues) ? d.issues : []) info.issues[str(i?.code)] = (info.issues[str(i?.code)] ?? 0) + 1;
 
   const forestRows = Array.isArray(d.forests) ? d.forests : [];
-  const forestSize = forestRows.length || 512, forest = new Uint8Array(forestSize * forestSize);
+  const forestSize = forestRows.length || 512, forest = !forestRows.length && trees && d.trees?.version === 1 ? forestOf(trees) : new Uint8Array(forestSize * forestSize);
   forestRows.forEach((r: any, y: number) => { const v = Array.isArray(r?.data) ? r.data : []; for (let x = 0; x < forestSize && x < v.length; x++) forest[y * forestSize + x] = Number(v[x]) & 255; });
 
   return {
@@ -486,8 +536,8 @@ export async function readCmm(bytes: Uint8Array, cat: LaneCatalog): Promise<City
 }
 
 /** Time-lapse: the identities in an older .cmm (same keys as history.ts scans from .cslmap). */
-export function cmmIdentities(bytes: Uint8Array) {
-  const { d } = parseDoc(bytes);
+export async function cmmIdentities(bytes: Uint8Array) {
+  const { d } = parseDoc((await unpack(bytes)).json);
   const segs = list(d, 'networks', 'file').filter((w) => w?.id >= 0).map((w): [number, number, number] => [sid(w.id, 'network'), sid(w.start_id, 'network'), sid(w.end_id, 'network')]);
   const blds = list(d, 'buildings', 'file').map((b): [number, string] => [sid(b?.id, 'building'), str(b.name)]);
   const lines = list(d, 'transit_lines', 'file').map((l): [number, string] => [sid(l?.id, 'line'), str(l.source_raw) || str(l.kind)]);

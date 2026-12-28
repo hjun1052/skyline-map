@@ -242,7 +242,8 @@ const VELLUM_NOTICE_OFF = 'atlas:vellumNoticeOff';
 /** Ask before opening a .vellummap; resolves false when cancelled. Other files open straight away. */
 async function vellumNotice(f: File): Promise<boolean> {
   try { if (localStorage.getItem(VELLUM_NOTICE_OFF) === '1') return true; } catch { /* storage blocked: ask every time */ }
-  const head = new Uint8Array(await f.slice(0, 4).arrayBuffer());
+  const head = new Uint8Array(await f.slice(0, 39).arrayBuffer());
+  if (/\.cmm$/i.test(f.name) || new TextDecoder().decode(head.subarray(30)) === 'city.json') return true; // CSLModernMap's zip
   if (!/\.vellummap(\.gz)?$/i.test(f.name) && !(head[0] === 0x50 && head[1] === 0x4b && head[2] === 3 && head[3] === 4)) return true;
   const dlg = document.createElement('dialog');
   dlg.className = 'card vellum-notice'; dlg.setAttribute('aria-labelledby', 'vnTitle');

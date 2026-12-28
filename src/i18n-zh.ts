@@ -980,15 +980,16 @@ export const ZH: Record<string, string> = {
 
   // ---------------------------------------------------------------- .cmm (CSLModernMap)
   "This .cmm is damaged: {detail}": "此 .cmm 文件已损坏：{detail}",
-  "This .cmm uses format {version}, which Skyline Map does not read yet. It reads cmm-v1.": "此 .cmm 文件使用格式 {version}，Skyline Map 暂不支持。目前支持 cmm-v1。",
+  "This .cmm uses format {version}, which Skyline Map does not read yet.": "此 .cmm 文件使用格式 {version}，Skyline Map 暂不支持。",
+  "This is a Cities: Skylines II city, which Skyline Map can't open yet.": "这是《城市：天际线 2》的城市，Skyline Map 暂时无法打开。",
   "Opened from {producer} (.cmm)": "已打开来自 {producer} 的地图（.cmm）",
-  "(.cslmap, .cslmap.gz, .vellummap or .cmm.gz)": "（.cslmap、.cslmap.gz、.vellummap 或 .cmm.gz）",
+  "(.cslmap, .cslmap.gz, .vellummap or .cmm)": "（.cslmap、.cslmap.gz、.vellummap 或 .cmm）",
   "Boundaries come from the game itself (CSLModernMap export).": "边界直接来自游戏（由 CSLModernMap 导出）。",
   "Rendered from a CSLModernMap export. Map data © the city's mayor. Fonts: Pretendard (OFL).": "根据 CSLModernMap 导出文件绘制。地图数据版权归本市市长所有。字体：Pretendard（OFL）。",
   "Part of this line's path is estimated from the network it runs on, because the export doesn't include it.": "导出文件中缺少此线路的部分路径，已根据其所经路网推算补全。",
   "The export has no path for this line, so it isn't drawn on the map.": "导出文件中没有此线路的路径，无法在地图上绘制。",
   "Tip: export the city with CSLModernMap right after you save the game (or save right after exporting), so the save and the export show the same moment.": "提示：请在游戏存档后立即用 CSLModernMap 导出城市（或在导出后立即存档），确保存档和地图对应同一时刻。",
-  "CSLModernMap saves .cmm.gz exports next to it, unless you chose another folder in its options:": "如果未在选项中指定其他文件夹，CSLModernMap 会将 .cmm.gz 文件导出到这里：",
+  "CSLModernMap saves .cmm exports next to it, unless you chose another folder in its options:": "如果未在选项中指定其他文件夹，CSLModernMap 会将 .cmm 文件导出到这里：",
 
   // Send to Phone
   "Send to phone": "发送到手机",

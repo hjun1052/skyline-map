@@ -60,7 +60,7 @@ export function mountFindFile(el: HTMLElement) {
       <p class="ff-lede ff-bridge">${esc(t('Vellum Bridge saves .vellummap exports here, in a folder for each city:'))}</p>
       ${pathBox('ffBridgePath', 'bridge', BRIDGE_DIRS[os])}
       ${os === 'windows' ? `<p class="ff-alt">${esc(t('If OneDrive backs up your Documents folder, look in OneDrive, Documents, Vellum Bridge instead.'))}</p>` : ''}
-      <p class="ff-lede ff-bridge">${esc(t('CSLModernMap saves .cmm.gz exports next to it, unless you chose another folder in its options:'))}</p>
+      <p class="ff-lede ff-bridge">${esc(t('CSLModernMap saves .cmm exports next to it, unless you chose another folder in its options:'))}</p>
       ${pathBox('ffCmmPath', 'cmm', cmmDir(os))}`;
   };
 

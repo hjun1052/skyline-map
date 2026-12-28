@@ -63,12 +63,12 @@ async function gunzip(buf: ArrayBuffer): Promise<Uint8Array> {
   return new Uint8Array(buf);
 }
 const laneCatalog = async () => { const m = await import('./lane-catalog.json'); return (m.default ?? m) as unknown as LaneCatalog; };
-/** open any format: a zip is a .vellummap, cmm JSON a .cmm (CSLModernMap), anything else is read as .cslmap XML */
+/** open any format: a zip is a .vellummap, cmm JSON or a zip with city.json a .cmm (CSLModernMap), anything else is read as .cslmap XML */
 async function readCity(buf: ArrayBuffer, p: (s: string) => void): Promise<CityData> {
   const bytes = await gunzip(buf);
   if (isPackedMap(bytes)) { p('Reading nodes'); return unpackMap(bytes); }
+  if (isCmm(bytes)) { p('Reading nodes'); return readCmm(bytes, await laneCatalog()); } // (before the zip: a newer .cmm is one too)
   if (isZip(bytes)) { p('Reading nodes'); return vellumToCity(await readVellummap(bytes)); }
-  if (isCmm(bytes)) { p('Reading nodes'); return readCmm(bytes, await laneCatalog()); }
   return parseCity(new TextDecoder('utf-8').decode(bytes), p);
 }
 
@@ -156,7 +156,7 @@ self.onmessage = async (e: MessageEvent) => {
     } else if (msg.type === 'historyFile' && history) {
       const keys = history, read = async () => {
         const bytes = await gunzip(msg.buffer);
-        return isZip(bytes) ? scanIdentities(await vellumIdentities(bytes), keys) : isCmm(bytes) ? scanIdentities(cmmIdentities(bytes), keys) : scanExport(new TextDecoder('utf-8').decode(bytes), keys);
+        return isCmm(bytes) ? scanIdentities(await cmmIdentities(bytes), keys) : isZip(bytes) ? scanIdentities(await vellumIdentities(bytes), keys) : scanExport(new TextDecoder('utf-8').decode(bytes), keys);
       };
       self.postMessage({ type: 'historyFile', id: msg.id, ...await read().catch(() => ({ bad: true })) }); // cut off or damaged: the others still count
     } else if (msg.type === 'historyDone' && history && lastCity) {

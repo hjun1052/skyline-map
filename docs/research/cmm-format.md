@@ -1,6 +1,6 @@
 # `.cmm` (CSLModernMap) support
 
-Skyline Map reads `.cmm` and `.cmm.gz`, the city document of the **CSLModernMap** mod (Steam Workshop 3781187198), into the same `CityData` as a `.cslmap` (`src/cmm.ts`). This note records what each field means, how sure we are, what the reader does with it, and how it compares with a `.cslmap` of the same city. Reproduce the numbers with `npm run check:cmm` (needs the local fixtures described below).
+Skyline Map reads `.cmm` (the zip the mod writes since December 2026, and the plain JSON before it) and `.cmm.gz`, the city document of the **CSLModernMap** mod (Steam Workshop 3781187198), into the same `CityData` as a `.cslmap` (`src/cmm.ts`). This note records what each field means, how sure we are, what the reader does with it, and how it compares with a `.cslmap` of the same city. Reproduce the numbers with `npm run check:cmm` (needs the local fixtures described below).
 
 ## Sources and how sure each statement is
 
@@ -11,15 +11,28 @@ There is no published specification. Statements are labelled by where they come 
 - **[save]**: confirmed against the game's own save (`.crp`) that matches that `.cslmap` exactly.
 - **[inferred]**: neither of the above; stated as an inference.
 
+- **[source]**: read from the mod's public source (github.com/Liuiuera/CSLModernMap, GPL-3.0, December 2026). Read to learn the format; nothing is copied.
+
 One city and one mod version were tested. Other cities, game states or mod versions can differ.
 
 ## Container and versioning
 
 - **Compression [mod]:** `.cmm.gz` is gzip around UTF-8 JSON without a BOM (`CmmWriter`); `.cmm` is the plain JSON. The mod writes to a temp file and validates the JSON before replacing the target.
 - **Detection:** the worker gunzips first, as for any file. The data is taken as `.cmm` when it is a JSON object whose first key is `schema_version` with a `cmm-` value; the mod writes that key first [mod].
-- **Version:** only `cmm-v1` is read. Any other `cmm-…` value shows "uses format …, which Skyline Map does not read yet". Missing or damaged structure shows "This .cmm is damaged: …" with the place that failed. No value turns into NaN on the map. Terrain grids must inflate to exactly 1081 × 1081 × 4 bytes and are cut off past that.
+- **Version:** `cmm-v1`, `cmm1.1` and `cmm1.2` are read. Any other `cmm…` value shows "uses format …, which Skyline Map does not read yet". Missing or damaged structure shows "This .cmm is damaged: …" with the place that failed. No value turns into NaN on the map. Terrain grids must inflate to exactly 1081 × 1081 × 4 bytes and are cut off past that.
 - **Size:** the test file is 12 MB gzipped and 60 MB of JSON.
 - **Optional `traffic` key [mod]:** the mod embeds a TM:PE traffic snapshot (`TrafficSnapshotExporter`) under a top-level `traffic` key. The test file has one (8.6 MB: 4,464 road segments, 123 traffic lights), but it holds no measurements: all 10,549 vehicle lanes are counted as `vehicleLanesNoTmpeStats`. Every lane has `relativeSpeed` and `congestion` -1 and `vehicleCount` 0, and the city averages are -1. The mod fills them from TM:PE's `TrafficMeasurementManager.GetLaneTrafficData`, and every lookup failed here. Even when filled, a lane would carry only a relative speed (`meanSpeed / 10000`), and only for the road classes the snapshot exports. With no measured snapshot to check a mapping against, the reader skips the snapshot before parsing, which also saves memory. Traffic comes from a matched save instead, as for a `.cslmap`.
+
+### `cmm1.1` / `cmm1.2`: a zip
+
+Everything here is [source]. **No file exported by the new version has been opened yet:** the check rewrites the older test file into this layout and compares the two cities (identical but for the forest, below).
+
+- **Members:** `city.json` (first, the same document without `forests` and `traffic`), `trees.bin`, and satellite pictures if the player wants them. Only the first two are unpacked. The zip reader and its defences are the `.vellummap` reader's. A zip with a `city.json` is a `.cmm`; a `.vellummap` has none.
+- **Trees:** `trees.bin` holds columns for `trees.count` trees: x, z, height (float32), type (uint16), height in half metres, flags (one byte each). The forest density a `.cslmap` has is rebuilt as 60 per tree in each 33.75 m cell, 255 at most. The matched save's 212,200 trees give the `.cslmap`'s value in 93.3% of the wooded cells and one within 60 in 99.0%; the game counts some trees as 4, and the file doesn't say which.
+- **District outlines (`grid_outline`):** instead of a list of cells, closed rings of `[column, row]` corners on the 19.2 m grid, counted from `origin`, holes included. A cell belongs to the district when an odd number of upright edges lie to its left. Some `cmm1.2` files still have `grid_points`.
+- **Tram tracks:** no derived networks with negative ids; the road says `track_kinds`. Neither is needed here.
+- **100-tile cities (HundredTiles mod):** 1201 × 1201 terrain samples, 16 m apart, from the same corner. The map keeps the game's 81 tiles.
+- **Cities: Skylines II:** the same mod writes `metadata.origin.game: "cs2"`. Not read; the message says so.
 
 ## Coordinates and geometry
 
