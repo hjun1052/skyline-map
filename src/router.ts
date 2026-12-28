@@ -128,7 +128,6 @@ const len = (p: XY[]) => { let l = 0; for (let i = 1; i < p.length; i++) l += Ma
 interface LaneStates { base: number[]; mask: number[]; id: Map<number, number>; at: Uint8Array }
 /** a made-up file can have so many that the memory is full; without them the router keeps to turn bans */
 const LANE_STATES = 200_000;
-/** likewise vehicles times stops: see `arrivals` */
 type Way = Pick<Arrival, 'to' | 'via' | 'dir'>;
 
 /**
@@ -163,6 +162,7 @@ export function headsigns(stops: { name?: string; at?: XY }[]): (string | undefi
   return of.map((i) => to[i]);
 }
 
+/** likewise vehicles times stops (see LANE_STATES): see `arrivals` */
 const ARRIVALS = 2_000_000, LOOKED = 50_000_000, AHEAD = 256;
 const NO_LANES: LaneStates = { base: [], mask: [], id: new Map(), at: new Uint8Array(0) };
 
