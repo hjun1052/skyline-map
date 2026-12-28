@@ -332,14 +332,13 @@ export function createSchematic(d: SchemDeps) {
       const first = S.get(seq[0]), last = S.get(seq[seq.length - 1]);
       if (prevEnd && first && prevEnd.id !== first.id) parts.push(`<line class="sm-walk" x1="${prevEnd.x * CELL}" y1="${prevEnd.y * CELL}" x2="${first.x * CELL}" y2="${first.y * CELL}"/>`);
       if (l) {
-        const pts: Pt[] = [];
+        const hops: SLine['hops'] = [];
         for (let i = 1; i < seq.length; i++) {
           const h = l.hops.find((x) => x.a === seq[i - 1] && x.b === seq[i]) ?? (() => { const back = l.hops.find((x) => x.a === seq[i] && x.b === seq[i - 1]); return back ? { ...back, pts: [...back.pts].reverse() } : undefined; })();
-          if (h) for (const p of h.pts) pts.push(p);
+          if (h) hops.push(h);
         }
-        if (pts.length) {
-          const fake: SLine = { ...l, hops: [{ a: 0, b: 0, pts }] };
-          const dpath = linePath(fake);
+        if (hops.length) {
+          const dpath = linePath({ ...l, hops });
           parts.push(`<path class="sm-route-case" d="${dpath}" stroke-width="${lineWidth(l.mode) + 9}"/><path class="sm-route" d="${dpath}" stroke="${l.color}" stroke-width="${lineWidth(l.mode) + 3}"/>`);
         }
         for (const sid of seq) canvas.querySelectorAll(`[data-station="${sid}"]`).forEach((e) => e.classList.add('on'));

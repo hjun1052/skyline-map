@@ -34,7 +34,8 @@ export function tone(hex: string): -1 | 0 | 1 {
 /** drawn round a line whose colour is lost otherwise */
 export const EDGE = { light: '#5f6368', dark: '#bdc1c6' };
 
-const WRAP = 118; // px: longer names break onto two lines
+const FONT = 18; // px: station names
+const WRAP = 150; // px: longer names break onto two lines
 /** a station name as one or two lines (split at the space nearest the middle) */
 export function wrapName(name: string, size: number): string[] {
   if (textWidth(name, size) <= WRAP || !name.includes(' ')) return [name];
@@ -49,14 +50,15 @@ export function wrapName(name: string, size: number): string[] {
 }
 /** spacing for this city: wide enough for its typical name, so labels fit between stations */
 export function useLayout(L: SchemLayout) {
-  const ws = L.stations.filter((s) => s.name).map((s) => Math.max(...wrapName(s.name, 12).map((t) => textWidth(t, 12)))).sort((a, b) => a - b);
+  const ws = L.stations.filter((s) => s.name).map((s) => Math.max(...wrapName(s.name, FONT).map((t) => textWidth(t, FONT)))).sort((a, b) => a - b);
   const p70 = ws.length ? ws[Math.floor(ws.length * 0.7)] : 50;
-  CELL = Math.round(Math.min(160, Math.max(64, p70 * 1.05 + 14)));
+  CELL = Math.round(Math.min(132, Math.max(64, p70 + 18)));
   return CELL;
 }
 
 /** a polyline as an SVG path with rounded corners */
-function rounded(pts: Pt[], r: number, closed = false): string {
+/** (`tight` ones are stations: the line may not cut the corner there, or it misses them) */
+function rounded(pts: Pt[], r: number, tight: Set<Pt>): string {
   const p = pts.filter((q, i) => i === 0 || Math.hypot(q[0] - pts[i - 1][0], q[1] - pts[i - 1][1]) > 0.01);
   if (p.length < 2) return '';
   // drop vertices that don't turn, so corners are rounded with the full radius
@@ -72,13 +74,13 @@ function rounded(pts: Pt[], r: number, closed = false): string {
   for (let i = 1; i < s.length - 1; i++) {
     const a = s[i - 1], b = s[i], c = s[i + 1];
     const l1 = Math.hypot(b[0] - a[0], b[1] - a[1]), l2 = Math.hypot(c[0] - b[0], c[1] - b[1]);
-    const k = Math.min(r, l1 / 2, l2 / 2);
+    const k = Math.min(tight.has(b) ? U * 0.1 : r, l1 / 2, l2 / 2);
     const p1: Pt = [b[0] + ((a[0] - b[0]) / l1) * k, b[1] + ((a[1] - b[1]) / l1) * k];
     const p2: Pt = [b[0] + ((c[0] - b[0]) / l2) * k, b[1] + ((c[1] - b[1]) / l2) * k];
     d += `L${f(p1[0])} ${f(p1[1])}Q${f(b[0])} ${f(b[1])} ${f(p2[0])} ${f(p2[1])}`;
   }
   d += `L${f(s[s.length - 1][0])} ${f(s[s.length - 1][1])}`;
-  return closed ? d + 'Z' : d;
+  return d;
 }
 
 /** points of a line, hop after hop, in px */
@@ -87,7 +89,11 @@ export function linePoints(l: SLine, from = 0, to = l.hops.length): Pt[] {
   for (const h of l.hops.slice(from, to)) for (const [x, y] of h.pts) out.push([x * CELL, y * CELL]);
   return out;
 }
-export const linePath = (l: SLine, from = 0, to = l.hops.length) => rounded(linePoints(l, from, to), U * 0.75);
+export const linePath = (l: SLine, from = 0, to = l.hops.length) => {
+  const pts = linePoints(l, from, to), ends = new Set<Pt>(); let i = 0;
+  for (const h of l.hops.slice(from, to)) { ends.add(pts[i]); i += h.pts.length; ends.add(pts[i - 1]); }
+  return rounded(pts, U * 0.75, ends);
+};
 const WIDTH: Record<string, number> = { train: 0.17, metro: 0.15, monorail: 0.14, tram: 0.11, ferry: 0.1, cablecar: 0.07, bus: 0.075 };
 export const lineWidth = (mode: string) => (WIDTH[mode] ?? 0.12) * U;
 
@@ -111,6 +117,7 @@ class Index {
     for (let x = Math.floor((b.cx - r) / this.s); x <= Math.floor((b.cx + r) / this.s); x++) for (let y = Math.floor((b.cy - r) / this.s); y <= Math.floor((b.cy + r) / this.s); y++) out.push(x + ',' + y);
     return out;
   }
+  remove(b: Box) { for (const k of this.keys(b)) { const l = this.m.get(k)!; l.splice(l.indexOf(b), 1); } }
   add(b: Box) { for (const k of this.keys(b)) { const l = this.m.get(k); if (l) l.push(b); else this.m.set(k, [b]); } }
   hits(b: Box) { const seen = new Set<Box>(); let n = 0; for (const k of this.keys(b)) for (const o of this.m.get(k) ?? []) if (!seen.has(o)) { seen.add(o); if (overlap(b, o)) n++; } return n; }
 }
@@ -129,14 +136,17 @@ export function placeLabels(L: SchemLayout): { labels: PlacedLabel[]; badges: Ba
     const pts = linePoints(l), half = lineWidth(l.mode) / 2 + 1;
     for (let i = 1; i < pts.length; i++) if (Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]) > 0.5) obstacles.add(segBox(pts[i - 1], pts[i], half));
   }
-  for (const s of L.stations) obstacles.add(markerBox(s.marker, 1));
+  for (const s of L.stations) placed.add(markerBox(s.marker, 1)); // a name over another station is as bad as one over a name
   const byIdL = new Map(L.stations.map((s) => [s.id, s]));
   for (const k of L.links) { const a = byIdL.get(k.a), b = byIdL.get(k.b); if (a && b) obstacles.add(segBox([a.x * CELL, a.y * CELL], [b.x * CELL, b.y * CELL], U * 0.12)); }
-  const labels: PlacedLabel[] = [];
+  const labels = new Map<number, PlacedLabel>();
   const order = [...L.stations].filter((s) => s.name).sort((a, b) => Number(b.transfer) - Number(a.transfer) || Number(b.key) - Number(a.key) || a.y - b.y || a.x - b.x);
-  for (const s of order) {
+  // the later ones take what room is left; so everyone looks again, once the others are there
+  for (let round = 0; round < 4; round++) for (const s of order) {
+    const was = labels.get(s.id);
+    if (was) { if (!was.hits[0] && !was.hits[1] && !was.rot) continue; placed.remove(was.box); }
     const bold = s.transfer;
-    let size = CELL * (bold ? 0.32 : 0.3);
+    const size = bold ? FONT * 1.07 : FONT;
     const m = s.marker, mb = markerBox(m, 0);
     const reach = Math.max(mb.hw, mb.hh) + U * 0.16;
     const cx = s.x * CELL, cy = s.y * CELL;
@@ -178,7 +188,7 @@ export function placeLabels(L: SchemLayout): { labels: PlacedLabel[]; badges: Ba
       }
       if (bestCost < 10) break;
     }
-    if (best) { labels.push(best); placed.add(best.box); }
+    if (best) { labels.set(s.id, best); placed.add(best.box); }
   }
 
   // terminus badges with the line's name, where there's room
@@ -208,7 +218,9 @@ export function placeLabels(L: SchemLayout): { labels: PlacedLabel[]; badges: Ba
       }
     }
   }
-  return { labels, badges };
+  // who came later may have moved away or closer since
+  for (const l of labels.values()) { placed.remove(l.box); l.hits = [obstacles.hits(l.box), placed.hits(l.box)]; placed.add(l.box); }
+  return { labels: [...labels.values()], badges };
 }
 
 /** extent of lines, markers, labels and badges, with a margin */
@@ -247,7 +259,7 @@ export function renderSchematic(L: SchemLayout, o: RenderOpts): string {
   const sts = new Map(L.stations.map((s) => [s.id, s]));
   for (const k of L.links) {
     const a = sts.get(k.a), b = sts.get(k.b);
-    if (!a || !b || Math.hypot(a.x - b.x, a.y - b.y) > 2.6) continue; // only draw links that stayed short
+    if (!a || !b || Math.hypot(a.x - b.x, a.y - b.y) > 2.3) continue; // only draw links that stayed short
     const xy = `x1="${f(a.x * CELL)}" y1="${f(a.y * CELL)}" x2="${f(b.x * CELL)}" y2="${f(b.y * CELL)}"`;
     parts.push(`<g class="sm-link" data-a="${k.a}" data-b="${k.b}"><line ${xy} stroke="${ink}" stroke-width="${f(U * 0.22)}"/><line ${xy} stroke="${bg}" stroke-width="${f(U * 0.1)}"/></g>`);
   }
@@ -283,14 +295,12 @@ export function scoreLayout(L: SchemLayout): number {
   let stretch = 0;
   for (const k of L.links) { const a = st.get(k.a), b = st.get(k.b); if (a && b) stretch += Math.max(0, Math.hypot(a.x - b.x, a.y - b.y) - 1.5); }
   return labels.filter((l) => l.hits[0]).length * 3 + labels.filter((l) => l.hits[1]).length * 10 + labels.filter((l) => l.rot).length * 3
-    + L.bends * 0.25 + L.fallbacks * 30 + stretch * 3 + L.length * 0.08;
+    + L.bends * 0.25 + L.fallbacks * 30 + stretch * 4 + L.length * 0.15;
 }
 export function bestSchematic(input: SchemInput, modes: string[]): SchemLayout & { score: number; variant: number } {
-  let best: (SchemLayout & { score: number; variant: number }) | null = null;
-  VARIANTS.forEach((v, i) => {
-    const L = layoutSchematic(input, modes, v);
-    const sc = L.lines.length ? scoreLayout(L) : 0;
-    if (!best || sc < best.score) best = { ...L, score: sc, variant: i };
-  });
-  return best!;
+  const tryIt = (variant: number, rounds?: number) => { const L = layoutSchematic(input, modes, rounds ? { ...VARIANTS[variant], rounds } : VARIANTS[variant]); return { ...L, score: L.lines.length ? scoreLayout(L) : 0, variant }; };
+  const better = <T extends { score: number }>(a: T, b: T) => a.score - b.score;
+  // a short look at each, then the promising ones in full
+  const quick = VARIANTS.map((_, i) => tryIt(i, 1)).sort(better);
+  return [...quick.slice(0, 3).map((q) => tryIt(q.variant)), quick[0]].sort(better)[0];
 }

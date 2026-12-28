@@ -1267,6 +1267,7 @@ button.arr-row:hover { background: var(--hover); }
 .sm-view:active { cursor: grabbing; }
 .sm-canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
 .sm-canvas svg { display: block; }
+:root[data-theme=dark] .sm-view { background: #1f2023; } /* as the map itself, or its edges show */
 .sm-empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 15px; padding: 24px; text-align: center; }
 .sm-busy { position: absolute; top: 0; left: 0; right: 0; height: 3px; overflow: hidden; background: var(--accent-soft); }
 .sm-busy span { display: block; width: 40%; height: 100%; background: var(--accent); animation: load 1s infinite ease-in-out; }

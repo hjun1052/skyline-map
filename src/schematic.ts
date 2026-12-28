@@ -4,13 +4,16 @@
 //    track sections between consecutive stops with the lines that run on them,
 //    and chains: runs of sections between "key" stations (termini, branches,
 //    interchanges where the set of lines changes).
-// 2. Octilinear routing: each chain is routed on a square grid whose moves are
-//    the 8 compass directions, by A* with costs for length, bends, crossings and
-//    distance from the real position. A line running through an interchange is
-//    pulled straight. Chains go from the busiest outwards; each chain must be
-//    long enough to give every intermediate station its own grid node, which is
-//    what spaces stations evenly.
-// 3. Compaction: empty grid rows/columns crossed only straight are removed.
+// 2. Octilinear routing: the key stations go on a square grid near where they
+//    really are (crowded parts stretched, empty ones shrunk), and each chain is
+//    routed between its two ends in the 8 compass directions, by A* with costs
+//    for length, bends, crossings and straying from the real course. A line
+//    running through an interchange is pulled straight. Then every key station
+//    tries the nodes around it, its chains drawn anew each time, and stays where
+//    the whole costs least, until nothing gets better.
+// 3. Compaction: grid rows/columns crossed only straight are removed where the
+//    stations keep their room, and the stations in between are spread along
+//    their chain, off the corners and the crossings.
 // 4. Parallel lines on a shared section are ordered by where they come from and
 //    go to (fewer crossings), then drawn as offset polylines.
 // Pure: runs in the worker and in node (tools/schematic-check.ts).
@@ -55,7 +58,9 @@ export const LINE_GAP = 0.13;
 const DX = [1, 1, 0, -1, -1, -1, 0, 1], DY = [0, -1, -1, -1, 0, 1, 1, 1];
 const opp = (d: number) => (d + 4) & 7;
 const turn = (a: number, b: number) => { const k = Math.abs(a - b) & 7; return k > 4 ? 8 - k : k; };
-const BEND = [0, 1.4, 3.2, 9, Infinity];
+const BEND = [0, 1.6, 4, 10, Infinity];
+/** where a station may move in one go */
+const MOVES = [[1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1], [2, 0], [0, 2], [-2, 0], [0, -2], [3, 0], [0, 3], [-3, 0], [0, -3], [0, 0]];
 const CROSS = 4, CROWD = 2.5;
 /** layout knobs; schematic-render tries a few combinations and keeps the most readable result */
 export interface LayoutParams {
@@ -63,8 +68,11 @@ export interface LayoutParams {
   /** pull of a station towards its real position, per grid unit */ geo: number;
   /** cost of passing right next to another station (its name needs that room) */ near: number;
   /** pull of a station towards a nearby station it is close to on the ground, per grid unit */ pair: number;
+  /** cost per step and grid unit that a line runs away from where it is */ stray: number;
+  /** how far crowded parts are stretched and empty ones shrunk: 0 not at all, 1 evenly spread */ even: number;
+  /** how often every station may look for a better place */ rounds: number;
 }
-export const DEFAULT_PARAMS: LayoutParams = { diag: 1.25, geo: 0.55, near: 1.1, pair: 2.5 };
+export const DEFAULT_PARAMS: LayoutParams = { diag: 1.25, geo: 0.55, near: 1.1, pair: 5, stray: 0.3, even: 0.5, rounds: 12 };
 /** distinct stations count as one place (kept side by side, linked as a walking transfer) when closer
  * than CLOSE_M, or than CLOSE_NAMED_M if their names share a base ("노리사역" / "노리사선착장") */
 export const CLOSE_M = 120, CLOSE_NAMED_M = 260;
@@ -103,7 +111,6 @@ interface Chain { stations: number[]; lines: number[]; vs: Vtx[]; order: number[
 export function layoutSchematic(input: SchemInput, modes: string[], params: Partial<LayoutParams> = {}): SchemLayout {
   const t0 = Date.now();
   const P = { ...DEFAULT_PARAMS, ...params };
-  const STEP = [1, P.diag], GEO = P.geo, NEAR = P.near;
   const want = new Set(modes);
 
   // ---------------------------------------------------------------- lines → routes
@@ -203,271 +210,240 @@ export function layoutSchematic(input: SchemInput, modes: string[], params: Part
   const used = [...adj.keys()];
   if (!used.length) return { w: 4, h: 4, links: [], bends: 0, length: 0, stations: [], lines: [], stopStation: {}, fallbacks: 0, ms: Date.now() - t0 };
   const S = input.stations;
-  const gx0 = Math.min(...used.map((s) => S[s].x)), gx1 = Math.max(...used.map((s) => S[s].x));
-  const gy0 = Math.min(...used.map((s) => -S[s].z)), gy1 = Math.max(...used.map((s) => -S[s].z));
-  const hops: number[] = [];
-  for (const c of chains) for (let i = 1; i < c.stations.length; i++) { const a = S[c.stations[i - 1]], b = S[c.stations[i]]; hops.push(Math.hypot(a.x - b.x, a.z - b.z)); }
-  hops.sort((a, b) => a - b);
-  const median = hops[hops.length >> 1] || 500;
-  const extent = Math.max(gx1 - gx0, gy1 - gy0, 1);
-  // finer grid for bigger networks, so dense bus webs still find octilinear routes
-  const cell = Math.max(median / 1.35, extent / Math.min(240, Math.max(110, used.length * 0.9)));
-  const PAD = 8;
-  const W = Math.ceil((gx1 - gx0) / cell) + 2 * PAD + 1, H = Math.ceil((gy1 - gy0) / cell) + 2 * PAD + 1;
-  const N = W * H;
-  const geo = (s: number): Pt => [(S[s].x - gx0) / cell + PAD, (-S[s].z - gy0) / cell + PAD];
-  const nodeSt = new Int32Array(N).fill(-1);
-  const near = new Uint8Array(N); // stations among the 8 neighbours
-  const setStation = (nd: number, st: number) => { nodeSt[nd] = st; const [x, y] = xy(nd); for (let d = 0; d < 8; d++) { const xx = x + DX[d], yy = y + DY[d]; if (xx >= 0 && yy >= 0 && xx < W && yy < H) near[at(xx, yy)]++; } };
-  const axes = new Uint8Array(N);
-  const usedEdge = new Uint8Array(N * 8);
-  const ports = new Map<number, Map<number, number[]>>(); // node → direction → lines leaving that way
-  const placed = new Map<number, number>(); // station → node
+  // where the stations are, with the crowded parts of the city stretched and the empty ones shrunk (each axis by itself, so
+  // what is north or east of something stays there)
+  const evenly = (v: (s: number) => number) => {
+    const o = [...used].sort((a, b) => v(a) - v(b)), lo = v(o[0]), size = v(o[o.length - 1]) - lo, out = new Map<number, number>();
+    o.forEach((s, i) => out.set(s, (1 - P.even) * (v(s) - lo) + (P.even * size * i) / Math.max(1, o.length - 1)));
+    return out;
+  };
+  const ex = evenly((s) => S[s].x), ey = evenly((s) => -S[s].z);
+  /** room a station needs along its line: one step for a name, half of one for a nameless stop */
+  const room = (s: number) => (S[s].name ? 1 : 0.5);
+  const need = (c: Chain) => (c.walk ? 1 : Math.max(1, c.stations.slice(1).reduce((n, s, i) => n + (room(s) + room(c.stations[i])) / 2, 0)));
+  const steps = chains.filter((c) => !c.walk).map((c) => c.stations.slice(1).reduce((n, s, i) => n + Math.hypot(ex.get(s)! - ex.get(c.stations[i])!, ey.get(s)! - ey.get(c.stations[i])!), 0) / need(c)).sort((a, b) => a - b);
+  const extentX = Math.max(...ex.values()), extentY = Math.max(...ey.values());
+  const cell = Math.max((steps[steps.length >> 1] || 500) / 1.5, Math.max(extentX, extentY, 1) / 150);
+  const PAD = 5;
+  const W = Math.ceil(extentX / cell) + 2 * PAD + 1, H = Math.ceil(extentY / cell) + 2 * PAD + 1, N = W * H;
   const at = (x: number, y: number) => y * W + x;
   const xy = (n: number): Pt => [n % W, (n / W) | 0];
-  const xyV = (n: number) => ({ x: n % W, y: (n / W) | 0 });
+  const geo = (s: number): Pt => [ex.get(s)! / cell + PAD, ey.get(s)! / cell + PAD];
   const cheb = (a: number, b: number) => { const [ax, ay] = xy(a), [bx, by] = xy(b); return Math.max(Math.abs(ax - bx), Math.abs(ay - by)); };
-  const free = (n: number) => nodeSt[n] < 0 && axes[n] === 0 && ![0, 1, 2, 3, 4, 5, 6, 7].some((d) => usedEdge[n * 8 + d]);
-  const crowd = (n: number) => { const [x, y] = xy(n); let k = 0; for (let d = 0; d < 8; d++) { const xx = x + DX[d], yy = y + DY[d]; if (xx >= 0 && yy >= 0 && xx < W && yy < H && nodeSt[at(xx, yy)] >= 0) k++; } return k; };
-  function nearestFree([gx, gy]: Pt): number {
-    for (let r = 0; r < Math.max(W, H); r++) {
-      let best = -1, bd = Infinity;
-      for (let y = Math.max(0, Math.round(gy) - r); y <= Math.min(H - 1, Math.round(gy) + r); y++) for (let x = Math.max(0, Math.round(gx) - r); x <= Math.min(W - 1, Math.round(gx) + r); x++) {
-        const n = at(x, y), d = Math.hypot(x - gx, y - gy);
-        if (free(n) && d < bd) { bd = d; best = n; }
-      }
-      if (best >= 0) return best;
+  const nodeSt = new Int32Array(N).fill(-1); // key station on a node
+  const placed = new Map<number, number>();
+  const near = new Uint8Array(N); // key stations among the 8 neighbours
+  const usedEdge = new Uint8Array(N * 8), axis = new Uint8Array(N * 4); // how many chains use them
+  const passes = (n: number) => axis[n * 4] + axis[n * 4 + 1] + axis[n * 4 + 2] + axis[n * 4 + 3];
+  const around = (n: number, f: (m: number) => void) => { const [x, y] = xy(n); for (let d = 0; d < 8; d++) { const a = x + DX[d], b = y + DY[d]; if (a >= 0 && b >= 0 && a < W && b < H) f(at(a, b)); } };
+  const put = (s: number, n: number) => { const was = placed.get(s); if (was !== undefined) { nodeSt[was] = -1; around(was, (m) => near[m]--); } nodeSt[n] = s; around(n, (m) => near[m]++); placed.set(s, n); };
+  const dirTo = (a: number, b: number) => { const [ax, ay] = xy(a), [bx, by] = xy(b); return DX.findIndex((v, k) => v === bx - ax && DY[k] === by - ay); };
+  const paths = new Map<Chain, number[]>();
+  const mark = (c: Chain, p: number[], by: 1 | -1) => {
+    if (by > 0) paths.set(c, p); else paths.delete(c);
+    let last = -1;
+    for (let i = 1; i < p.length; i++) {
+      const d = dirTo(p[i - 1], p[i]);
+      usedEdge[p[i - 1] * 8 + d] += by; usedEdge[p[i] * 8 + opp(d)] += by;
+      if (i > 1) for (let k = 0; k < 4; k++) if (last !== d || k === (d & 3)) axis[p[i - 1] * 4 + k] += by;
+      last = d;
     }
-    return 0;
-  }
+  };
+  const incident = new Map<number, Chain[]>();
+  for (const c of chains) for (const s of [c.stations[0], c.stations[c.stations.length - 1]]) incident.set(s, [...(incident.get(s) ?? []), c]);
 
-  // ---------------------------------------------------------------- A* routing of one chain
-  const dist = new Float64Array(N * 8).fill(Infinity);
-  const prev = new Int32Array(N * 8).fill(-1);
-  const touched: number[] = [];
-  const linePen = (node: number, lns: number[], d: number, arriving: boolean) => {
-    // a line that already leaves `node` one way should continue straight through it
-    const pm = ports.get(node);
-    if (!pm) return 0;
+  // ---------------------------------------------------------------- A* routing of one chain between its two ends
+  /** what a chain leaving station `s` in direction `d` costs there: its lines should run straight on, others spread out */
+  const atEnd = (c: Chain, s: number, d: number) => {
     let p = 0, k = 0;
-    for (const [pd, ls] of pm) for (const l of lns) if (ls.includes(l) && k++ < 2) p += THROUGH[turn(arriving ? d : opp(d), pd)];
-    // and different lines spread out rather than leaving side by side
-    if (!arriving) for (const pd of pm.keys()) if (turn(d, pd) === 1) p += 0.8;
+    for (const o of incident.get(s)!) {
+      const q = o !== c && paths.get(o); if (!q) continue;
+      const od = q[0] === placed.get(s) ? dirTo(q[0], q[1]) : dirTo(q[q.length - 1], q[q.length - 2]);
+      if (turn(d, od) === 1) p += 0.8;
+      for (const l of c.lines) if (o.lines.includes(l) && k++ < 2) p += THROUGH[turn(opp(d), od)];
+    }
     return p;
   };
-  let target = -1; // station being placed (for its partners' pull)
-  const pairPull = (nd: number) => {
-    let c = 0;
-    for (const q of partners.get(target) ?? []) { const pn = placed.get(q); if (pn !== undefined) c += Math.max(0, cheb(nd, pn) - 1) * P.pair; }
-    return c;
+  // diagonals crossing mid-cell (an X) count as a crossing
+  const crossDiag = (n: number, d: number) => {
+    if (!(d & 1)) return 0;
+    const dd = DX[d] > 0 ? (DY[d] < 0 ? 3 : 5) : (DY[d] < 0 ? 1 : 7); // the other diagonal of the same cell, from (x+dx, y)
+    return usedEdge[(n + DX[d]) * 8 + dd] ? CROSS * 1.5 : 0;
   };
-  function route(from: number, n: number, lns: number[], fixed: number, g: Pt, R: number, minLen: number): number[] | null {
-    for (const s of touched) { dist[s] = Infinity; prev[s] = -1; }
+  /** how far each node is from where the chain really runs */
+  const strays = new Map<Chain, Float32Array>();
+  const stray = (c: Chain) => {
+    let f = strays.get(c);
+    if (!f) {
+      f = new Float32Array(N); const g = c.stations.map(geo);
+      for (let n = 0; n < N; n++) {
+        const [x, y] = xy(n); let best = Infinity;
+        for (let i = 1; i < g.length; i++) { const [ax, ay] = g[i - 1], dx = g[i][0] - ax, dy = g[i][1] - ay, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1))); best = Math.min(best, Math.hypot(ax + t * dx - x, ay + t * dy - y)); }
+        f[n] = Math.min(2, Math.max(0, best - 1) * P.stray);
+      }
+      strays.set(c, f);
+    }
+    return f;
+  };
+  const dist = new Float64Array(N * 8).fill(Infinity), prev = new Int32Array(N * 8).fill(-1), touched: number[] = [];
+  let pops = 0;
+  /** the cheapest way, or null when there is none below `most` */
+  function route(c: Chain, most: number): { path: number[]; cost: number } | null {
+    const from = placed.get(c.stations[0])!, to = placed.get(c.stations[c.stations.length - 1])!, [tx, ty] = xy(to), off = stray(c);
+    for (const s of touched) dist[s] = Infinity;
     touched.length = 0;
-    const cand = new Map<number, number>();
-    if (fixed < 0) {
-      for (let y = Math.max(0, Math.floor(g[1] - R)); y <= Math.min(H - 1, Math.ceil(g[1] + R)); y++) for (let x = Math.max(0, Math.floor(g[0] - R)); x <= Math.min(W - 1, Math.ceil(g[0] + R)); x++) {
-        const nd = at(x, y), d = Math.hypot(x - g[0], y - g[1]);
-        if (d <= R + 0.01 && free(nd) && cheb(from, nd) >= minLen) cand.set(nd, d * GEO + crowd(nd) * CROWD + pairPull(nd));
-      }
-      if (!cand.size) return null;
-    }
-    const [fx, fy] = fixed >= 0 ? xy(fixed) : [0, 0];
-    const h = (nd: number) => { const [x, y] = xy(nd); return fixed >= 0 ? Math.max(Math.abs(x - fx), Math.abs(y - fy)) : Math.max(0, Math.max(Math.abs(x - g[0]), Math.abs(y - g[1])) - R); };
-    const heap = new Heap();
-    let best = Infinity, bestS = -1, pops = 0;
-    const relax = (fromS: number, nd: number, d: number, cost: number) => {
-      const s = nd * 8 + d;
-      if (fixed >= 0 && nd === fixed) {
-        // the fixed end station: finish here, never drive through it
-        const total = cost + linePen(nd, lns, d, true);
-        if (total < best) { if (dist[s] === Infinity) touched.push(s); dist[s] = cost; prev[s] = fromS; best = total; bestS = s; }
-        return;
-      }
-      if (nodeSt[nd] >= 0) return;
-      if (cost >= dist[s]) return;
+    const heap = new Heap(); let best = most, bestS = -1;
+    const step = (fromS: number, n: number, d: number, cost: number) => {
+      const [x, y] = xy(n), a = x + DX[d], b = y + DY[d];
+      if (a < 0 || b < 0 || a >= W || b >= H || usedEdge[n * 8 + d]) return;
+      const m = at(a, b), s = m * 8 + d;
+      if (m !== to && nodeSt[m] >= 0) return;
+      if (axis[m * 4 + (d & 3)] && m !== to) return;
+      cost += (d & 1 ? P.diag : 1) + crossDiag(n, d);
+      if (m === to) cost += atEnd(c, nodeSt[to], opp(d)); else cost += off[m] + (passes(m) ? CROSS : 0) + Math.max(0, near[m] - (fromS < 0 ? 1 : 0)) * P.near;
+      if (cost >= dist[s] || cost >= best) return;
       if (dist[s] === Infinity) touched.push(s);
-      dist[s] = cost; prev[s] = fromS; heap.push(cost + h(nd), s);
-      // a free end may stop on any candidate node (and routes may also pass through them)
-      if (fixed < 0 && cand.has(nd)) { const total = cost + cand.get(nd)!; if (total < best) { best = total; bestS = s; } }
+      dist[s] = cost; prev[s] = fromS;
+      if (m === to) { best = cost; bestS = s; } else heap.push(cost + Math.max(Math.abs(a - tx), Math.abs(b - ty)), s);
     };
-    const [sx, sy] = xy(from);
-    for (let d = 0; d < 8; d++) {
-      const x = sx + DX[d], y = sy + DY[d];
-      if (x < 0 || y < 0 || x >= W || y >= H || usedEdge[from * 8 + d]) continue;
-      const nd = at(x, y);
-      if (axes[nd] && (axes[nd] & (1 << (d & 3)))) continue;
-      relax(-1 - from, nd, d, STEP[d & 1] + linePen(from, lns, d, false) + (axes[nd] ? CROSS : 0) + Math.max(0, near[nd] - 1) * NEAR + crossDiag(sx, sy, d));
-    }
-    while (heap.size) {
-      if (heap.topKey() >= best || ++pops > 600000) break;
-      const s = heap.pop(), nd = (s / 8) | 0, din = s & 7, c = dist[s];
-      if (fixed < 0 && cand.has(nd) && nodeSt[nd] < 0) { /* candidates may also be passed */ }
-      const [x0, y0] = xy(nd);
-      const through = axes[nd] !== 0; // crossing another chain: go straight
-      for (let d = 0; d < 8; d++) {
-        if (through && d !== din) continue;
-        const tk = turn(din, d);
-        if (tk > 3) continue;
-        const x = x0 + DX[d], y = y0 + DY[d];
-        if (x < 0 || y < 0 || x >= W || y >= H || usedEdge[nd * 8 + d]) continue;
-        const n2 = at(x, y);
-        if (axes[n2] && (axes[n2] & (1 << (d & 3)))) continue;
-        if (axes[n2] && (fixed === n2 || cand.has(n2))) continue;
-        relax(s, n2, d, c + STEP[d & 1] + BEND[tk] + (axes[n2] ? CROSS : 0) + near[n2] * NEAR + crossDiag(x0, y0, d));
-      }
+    for (let d = 0; d < 8; d++) step(-1 - from, from, d, atEnd(c, nodeSt[from], d));
+    while (heap.size && heap.topKey() < best) {
+      const s = heap.pop(), n = (s / 8) | 0, din = s & 7, through = passes(n) > 0; pops++;
+      for (let d = 0; d < 8; d++) { const k = turn(din, d); if (k < 4 && !(through && k)) step(s, n, d, dist[s] + BEND[k]); }
     }
     if (bestS < 0) return null;
-    const out: number[] = [];
-    for (let s = bestS; ; ) { out.push((s / 8) | 0); const p = prev[s]; if (p < 0) { out.push(-1 - p); break; } s = p; }
-    return out.reverse();
+    const path: number[] = []; for (let s = bestS; ;) { path.push((s / 8) | 0); const p = prev[s]; if (p < 0) { path.push(-1 - p); break; } s = p; }
+    return { path: path.reverse(), cost: best };
   }
-  // diagonals crossing mid-cell (an X) count as a crossing
-  function crossDiag(x: number, y: number, d: number) {
-    if (!(d & 1)) return 0;
-    const ax = x + DX[d], ay = y;
-    if (ax < 0 || ax >= W) return 0;
-    const dd = DX[d] > 0 ? (DY[d] < 0 ? 3 : 5) : (DY[d] < 0 ? 1 : 7); // the other diagonal of the same cell, from (x+dx, y)
-    return usedEdge[at(ax, ay) * 8 + dd] ? CROSS * 1.5 : 0;
+  const long = (p: number[]) => { let n = 0; for (let i = 1; i < p.length; i++) n += dirTo(p[i - 1], p[i]) & 1 ? Math.SQRT2 : 1; return n; };
+  const NONE = 60; // a chain without a way
+  const weight = (c: Chain) => (c.walk ? 0 : c.lines.length * 100 + c.stations.length);
+  /** routes these chains one after the other; what they cost together, or null at `most` or above */
+  const lay = (l: Chain[], most: number): number | null => {
+    let sum = 0;
+    for (const c of l) {
+      if (c.walk) { sum += Math.max(0, cheb(placed.get(c.stations[0])!, placed.get(c.stations[1])!) - 1) * P.pair; continue; }
+      const r = route(c, Math.min(NONE, most - sum));
+      if (r) { mark(c, r.path, 1); const lack = Math.max(0, need(c) - long(r.path)); sum += r.cost + lack * 3 + lack * lack; } else sum += NONE;
+      if (sum >= most) return null;
+    }
+    return sum;
+  };
+  const lift = (l: Chain[]) => l.map((c) => { const p = paths.get(c); if (p) mark(c, p, -1); return p; });
+  const sits = (s: number, n: number) => { const [x, y] = xy(n), [gx, gy] = geo(s); return Math.hypot(x - gx, y - gy) * P.geo + near[n] * CROWD; };
+
+  // the busiest stations take the free nodes nearest to where they are, then the chains are drawn, the busiest first
+  const keys = [...key].filter((s) => incident.has(s)).sort((a, b) => stLines.get(b)!.size - stLines.get(a)!.size || incident.get(b)!.length - incident.get(a)!.length || a - b);
+  for (const s of keys) {
+    const [gx, gy] = geo(s); let to = 0, bd = Infinity;
+    for (let n = 0; n < N; n++) if (nodeSt[n] < 0) { const [x, y] = xy(n), d = Math.hypot(x - gx, y - gy) + near[n] * 0.3; if (d < bd) { bd = d; to = n; } }
+    put(s, to);
+  }
+  const first = [...chains].sort((a, b) => weight(b) - weight(a));
+  lay(first, Infinity);
+  // then every station tries the nodes around it, its chains drawn anew each time, as long as the whole gets better
+  const LIMIT = 6e5; // a net of hundreds of bus stops has to end some time
+  for (let round = 0, better = true; better && round < P.rounds && pops < LIMIT; round++) {
+    better = false;
+    for (const s of keys) {
+      if (pops > LIMIT) break;
+      const mine = [...incident.get(s)!].sort((a, b) => weight(b) - weight(a)), home = placed.get(s)!, [x, y] = xy(home);
+      let old = lift(mine), cost = sits(s, home);
+      // what they cost as they are
+      mine.forEach((c, i) => { const p = old[i]; cost += c.walk ? Math.max(0, cheb(placed.get(c.stations[0])!, placed.get(c.stations[1])!) - 1) * P.pair : p ? priced(c, p) : NONE; if (p) mark(c, p, 1); });
+      let where = home;
+      for (const [dx, dy] of MOVES) {
+        const a = x + dx, b = y + dy; if (a < 1 || b < 1 || a >= W - 1 || b >= H - 1) continue;
+        const n = at(a, b); if (n !== home && nodeSt[n] >= 0) continue;
+        lift(mine);
+        if (n !== home && passes(n)) { mine.forEach((c, i) => { const p = old[i]; if (p) mark(c, p, 1); }); continue; }
+        put(s, n);
+        const own = sits(s, n), sum = lay(mine, cost - own - 0.01);
+        if (sum !== null) { cost = own + sum; where = n; old = mine.map((c) => paths.get(c)); better = true; }
+        else { lift(mine); put(s, where); mine.forEach((c, i) => { const p = old[i]; if (p) mark(c, p, 1); }); }
+      }
+    }
+  }
+  /** the cost of a way that is already there, as `route` counts it */
+  function priced(c: Chain, p: number[]): number {
+    const off = stray(c), e = p.length - 1; let sum = atEnd(c, nodeSt[p[0]], dirTo(p[0], p[1])) + atEnd(c, nodeSt[p[e]], dirTo(p[e], p[e - 1])), last = -1;
+    for (let i = 1; i <= e; i++) {
+      const d = dirTo(p[i - 1], p[i]); sum += (d & 1 ? P.diag : 1) + crossDiag(p[i - 1], d) + (last < 0 ? 0 : BEND[turn(last, d)]);
+      if (i < e) sum += off[p[i]] + (passes(p[i]) ? CROSS : 0) + Math.max(0, near[p[i]] - (i === 1 ? 1 : 0)) * P.near;
+      last = d;
+    }
+    const lack = Math.max(0, need(c) - long(p)); return sum + lack * 3 + lack * lack;
   }
 
-  function commit(c: Chain, path: number[] | null, fromSt: number, toSt: number) {
-    const n = c.stations.length - 2;
-    if (!path) {
-      // fallback (no free route on the grid): an octilinear dogleg, a 45° leg then a straight one
-      const a = placed.get(fromSt)!, b = placed.has(toSt) ? placed.get(toSt)! : nearestFree(c.walk ? xy(a) : geo(toSt));
-      placed.set(toSt, b); setStation(b, toSt);
-      const [ax, ay] = xy(a), [bx, by] = xy(b);
-      const dx = bx - ax, dy = by - ay, dg = Math.min(Math.abs(dx), Math.abs(dy));
-      const corner: Pt = [ax + Math.sign(dx) * dg, ay + Math.sign(dy) * dg];
-      const poly: Pt[] = ([[ax, ay], corner, [bx, by]] as Pt[]).filter((p, i, arr) => i === 0 || p[0] !== arr[i - 1][0] || p[1] !== arr[i - 1][1]);
-      const segL = poly.slice(1).map((p, i) => Math.hypot(p[0] - poly[i][0], p[1] - poly[i][1])), total = segL.reduce((x, y) => x + y, 0) || 1;
-      const at = (t: number): Pt => { let d = t * total; for (let i = 0; i < segL.length; i++) { if (d <= segL[i] || i === segL.length - 1) { const f = segL[i] ? d / segL[i] : 0; return [poly[i][0] + (poly[i + 1][0] - poly[i][0]) * f, poly[i][1] + (poly[i + 1][1] - poly[i][1]) * f]; } d -= segL[i]; } return poly[poly.length - 1]; };
-      const vs: Vtx[] = c.stations.map((st, i) => { const p = at(i / (n + 1)); return { x: p[0], y: p[1], st }; });
-      // keep the corner as a vertex so the run stays octilinear
-      if (poly.length === 3) { const tc = segL[0] / total; const k = vs.findIndex((_, i) => i / (n + 1) > tc); vs.splice(k < 0 ? vs.length - 1 : k, 0, { x: corner[0], y: corner[1], st: -1 }); }
-      c.vs = vs;
-      if (!c.walk) fallbacks++;
-      return;
-    }
-    const m = path.length - 1;
-    const pts = path.map(xy);
-    const dirOf = (i: number) => { const dx = Math.sign(pts[i + 1][0] - pts[i][0]), dy = Math.sign(pts[i + 1][1] - pts[i][1]); return DX.findIndex((v, k) => v === dx && DY[k] === dy); };
-    for (let i = 0; i < m; i++) { const d = dirOf(i); usedEdge[path[i] * 8 + d] = 1; usedEdge[path[i + 1] * 8 + opp(d)] = 1; }
-    for (let i = 1; i < m; i++) { const a = dirOf(i - 1), b = dirOf(i); axes[path[i]] |= a === b ? 1 << (a & 3) : 15; }
-    const addPort = (nd: number, d: number) => { if (!ports.has(nd)) ports.set(nd, new Map()); const pm = ports.get(nd)!; pm.set(d, [...(pm.get(d) ?? []), ...c.lines]); };
-    addPort(path[0], dirOf(0)); addPort(path[m], opp(dirOf(m - 1)));
-    placed.set(toSt, path[m]); setStation(path[m], toSt);
-    // intermediate stations: evenly by length, each on its own node
-    const cum = [0];
-    for (let i = 0; i < m; i++) cum.push(cum[i] + Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]));
-    const vs: Vtx[] = pts.map(([x, y]) => ({ x, y, st: -1 }));
-    vs[0].st = fromSt; vs[m].st = toSt;
-    if (m >= n + 1) {
-      let last = 0;
-      for (let j = 1; j <= n; j++) {
-        const target = (cum[m] * j) / (n + 1);
-        let bi = -1, bd = Infinity;
-        for (let i = last + 1; i <= m - (n - j + 1); i++) { const dd = Math.abs(cum[i] - target) + (i > 0 && i < m && dirOf(i - 1) !== dirOf(i) ? 0.35 : 0); if (dd < bd) { bd = dd; bi = i; } }
-        vs[bi].st = c.stations[j]; setStation(path[bi], c.stations[j]); placed.set(c.stations[j], path[bi]); last = bi;
-      }
-    } else {
-      // not enough nodes: stations share the path at fractional positions
-      fallbacks++;
-      const extra: Vtx[] = [];
-      for (let j = 1; j <= n; j++) {
-        const target = (cum[m] * j) / (n + 1);
-        let i = 0; while (i < m - 1 && cum[i + 1] < target) i++;
-        const f = (target - cum[i]) / (cum[i + 1] - cum[i] || 1);
-        extra.push({ x: pts[i][0] + (pts[i + 1][0] - pts[i][0]) * f, y: pts[i][1] + (pts[i + 1][1] - pts[i][1]) * f, st: c.stations[j], ...{ i } } as Vtx & { i: number });
-      }
-      const merged: Vtx[] = [];
-      for (let i = 0; i <= m; i++) { merged.push(vs[i]); for (const e of extra as (Vtx & { i: number })[]) if (e.i === i) merged.push({ x: e.x, y: e.y, st: e.st }); }
-      c.vs = merged;
-      return;
-    }
-    c.vs = vs;
-  }
-
-  // ---------------------------------------------------------------- route all chains, busiest first, growing from placed stations
+  // ---------------------------------------------------------------- compaction: drop rows/columns crossed only straight, where the stations keep their room
   let fallbacks = 0;
-  const why: Record<string, number> = {};
-  const note = (k: string) => { why[k] = (why[k] ?? 0) + 1; };
-  const pending = new Set(chains);
-  const weight = (c: Chain) => (c.walk ? 1 : c.lines.length * 100 + c.stations.length); // walking links last: lines decide the shape
-  const stationWeight = (s: number) => (stLines.get(s)?.size ?? 0) * 10 + (adj.get(s)?.size ?? 0);
-  while (pending.size) {
-    let pick: Chain | null = null;
-    for (const c of pending) if ((placed.has(c.stations[0]) || placed.has(c.stations[c.stations.length - 1])) && (!pick || weight(c) > weight(pick))) pick = c;
-    if (!pick) {
-      // start (or a new disconnected part): the busiest key station at its real position
-      const ks = [...pending].flatMap((c) => [c.stations[0], c.stations[c.stations.length - 1]]);
-      const s0 = ks.reduce((a, b) => (stationWeight(b) > stationWeight(a) ? b : a));
-      const pp = (partners.get(s0) ?? []).map((q) => placed.get(q)).find((x) => x !== undefined);
-      const nd = nearestFree(pp !== undefined ? xy(pp) : geo(s0)); placed.set(s0, nd); setStation(nd, s0);
-      continue;
+  for (const c of chains) {
+    const p = paths.get(c), [a, b] = [c.stations[0], c.stations[c.stations.length - 1]];
+    if (p) { c.vs = p.map((n) => { const [x, y] = xy(n); return { x, y, st: -1 }; }); }
+    else {
+      // no way on the grid: a 45° leg, then a straight one
+      const [ax, ay] = xy(placed.get(a)!), [bx, by] = xy(placed.get(b)!), dx = bx - ax, dy = by - ay, dg = Math.min(Math.abs(dx), Math.abs(dy));
+      c.vs = [{ x: ax, y: ay, st: -1 }, { x: bx, y: by, st: -1 }];
+      if (!c.walk) { fallbacks++; if (dg && Math.abs(dx) !== Math.abs(dy)) c.vs.splice(1, 0, { x: ax + Math.sign(dx) * dg, y: ay + Math.sign(dy) * dg, st: -1 }); }
     }
-    pending.delete(pick);
-    if (!placed.has(pick.stations[0])) pick.stations.reverse();
-    const a = pick.stations[0], b = pick.stations[pick.stations.length - 1], n = pick.stations.length - 2;
-    const from = placed.get(a)!, fixed = placed.has(b) ? placed.get(b)! : -1;
-    let path: number[] | null = null;
-    target = b;
-    if (pick.walk) {
-      if (fixed >= 0) { pick.vs = [{ ...xyV(from), st: a }, { ...xyV(fixed), st: b }]; continue; } // both placed already: just link them
-      // the partner goes on a neighbouring node, on the side it really is
-      const [fx, fy] = xy(from), ga = geo(a), gb = geo(b), dx = gb[0] - ga[0], dy = gb[1] - ga[1], dl = Math.hypot(dx, dy) || 1;
-      const p2 = route(from, 0, [], -1, [fx + (dx / dl) * 1.1, fy + (dy / dl) * 1.1], 1.6, 1) ?? route(from, 0, [], -1, [fx + (dx / dl) * 2, fy + (dy / dl) * 2], 3, 1);
-      commit(pick, p2, a, b);
-      continue;
-    }
-    // a station whose close partner is already drawn looks for its spot next to it
-    const pn = (partners.get(b) ?? []).map((q) => placed.get(q)).find((x) => x !== undefined);
-    const aim: Pt = pn !== undefined && fixed < 0 ? (() => { const g0 = geo(b), [px, py] = xy(pn); return [px * 0.75 + g0[0] * 0.25, py * 0.75 + g0[1] * 0.25] as Pt; })() : geo(b);
-    for (const R of [3.5, 6, 10, 16]) { path = route(from, n, pick.lines, fixed, aim, R, n + 1); if (path || fixed >= 0) break; }
-    if (!path && fixed < 0) path = route(from, n, pick.lines, -1, aim, 24, 1);
-    if (!path) note(fixed >= 0 ? 'fixed-unreachable' : 'free-unreachable');
-    if (path && fixed >= 0 && path.length - 1 > 4 * cheb(from, fixed) + 12) { path = null; note('detour'); }
-    if (path && path.length - 1 < n + 1) note('too-short');
-    commit(pick, path, a, b);
+    c.vs[0].st = a; c.vs[c.vs.length - 1].st = b;
   }
-
-  // ---------------------------------------------------------------- compaction: drop rows/columns crossed only straight
-  const isInt = (v: number) => Math.abs(v - Math.round(v)) < 1e-6;
-  for (const axis of [1, 0] as const) {
-    const other = axis ? 0 : 1;
-    const coords = new Set<number>();
-    for (const c of chains) for (const v of c.vs) coords.add(Math.round(axis ? v.y : v.x));
-    const lo = Math.min(...coords), hi = Math.max(...coords);
-    for (let r = hi - 1; r > lo; r--) {
-      let ok = true;
-      for (const c of chains) {
-        for (let i = 0; i < c.vs.length && ok; i++) {
-          const v = c.vs[i], val = axis ? v.y : v.x;
-          if (!isInt(val) && Math.abs(val - r) < 1) { ok = false; break; }
-          if (Math.round(val) !== r || !isInt(val)) continue;
-          // a vertex on this row must be a straight pass across it, not a station
-          const p = c.vs[i - 1], q = c.vs[i + 1];
-          if (v.st >= 0 || !p || !q) { ok = false; break; }
-          const po = axis ? p.x : p.y, qo = axis ? q.x : q.y, vo = axis ? v.x : v.y;
-          if (Math.abs(po - vo) > 1e-6 || Math.abs(qo - vo) > 1e-6) ok = false;
+  const lengthOf = (vs: Vtx[]) => vs.slice(1).reduce((n, v, i) => n + Math.hypot(v.x - vs[i].x, v.y - vs[i].y), 0);
+  for (const k of ['y', 'x'] as const) {
+    const o = k === 'y' ? 'x' : 'y', all = chains.flatMap((c) => c.vs.map((v) => v[k]));
+    for (let r = Math.max(...all) - 1; r > Math.min(...all); r--) {
+      const ok = chains.every((c) => {
+        let gone = 0;
+        for (let i = 0; i < c.vs.length; i++) {
+          const v = c.vs[i], p = c.vs[i - 1], q = c.vs[i + 1];
+          if (p && Math.min(p[k], v[k]) < r && Math.max(p[k], v[k]) > r) { if (p[o] !== v[o]) return false; gone++; }
+          if (v[k] !== r) continue;
+          if (!p || !q || p[o] !== v[o] || q[o] !== v[o]) return false;
+          gone++;
         }
-        if (!ok) break;
-        // a segment spanning the row diagonally (after earlier merges) blocks it too
-        for (let i = 1; i < c.vs.length && ok; i++) {
-          const p = c.vs[i - 1], q = c.vs[i], pa = axis ? p.y : p.x, qa = axis ? q.y : q.x;
-          if (Math.min(pa, qa) < r && Math.max(pa, qa) > r && Math.abs((axis ? p.x : p.y) - (axis ? q.x : q.y)) > 1e-6) ok = false;
-        }
-      }
+        return !gone || c.walk || lengthOf(c.vs) - gone >= need(c) + 0.5;
+      });
       if (!ok) continue;
-      for (const c of chains) {
-        c.vs = c.vs.filter((v) => !(isInt(axis ? v.y : v.x) && Math.round(axis ? v.y : v.x) === r));
-        for (const v of c.vs) { if (axis) { if (v.y > r) v.y -= 1; } else if (v.x > r) v.x -= 1; }
-      }
-      void other;
+      for (const c of chains) { c.vs = c.vs.filter((v) => v[k] !== r); for (const v of c.vs) if (v[k] > r) v[k]--; }
     }
   }
-  // normalise to start at (1.5, 1.5)
+  // ---------------------------------------------------------------- the stations in between: evenly, off the corners and the crossings
+  const cuts = new Map<Chain, number[]>(chains.map((c) => [c, []]));
+  const drawn = chains.filter((c) => !c.walk);
+  const segsOf = drawn.map((c) => { let t = 0; return c.vs.slice(1).map((q, i) => { const p = c.vs[i], l = Math.hypot(q.x - p.x, q.y - p.y), s = { p, q, t, l }; t += l; return s; }); });
+  for (let i = 0; i < drawn.length; i++) for (let j = i + 1; j < drawn.length; j++) for (const a of segsOf[i]) for (const b of segsOf[j]) {
+    const ux = a.q.x - a.p.x, uy = a.q.y - a.p.y, vx = b.q.x - b.p.x, vy = b.q.y - b.p.y, den = ux * vy - uy * vx; if (!den) continue;
+    const wx = b.p.x - a.p.x, wy = b.p.y - a.p.y, t = (wx * vy - wy * vx) / den, u = (wx * uy - wy * ux) / den;
+    if (t >= 0 && t <= 1 && u >= 0 && u <= 1) { cuts.get(drawn[i])!.push(a.t + t * a.l); cuts.get(drawn[j])!.push(b.t + u * b.l); }
+  }
+  drawn.forEach((c, ci) => {
+    const n = c.stations.length - 2, segs = segsOf[ci]; if (n < 1) return;
+    const total = lengthOf(c.vs), rooms = c.stations.slice(1).map((s, i) => (room(s) + room(c.stations[i])) / 2), sum = rooms.reduce((a, b) => a + b, 0);
+    const corners = segs.slice(1).filter((s, i) => Math.abs((s.q.x - s.p.x) * (segs[i].q.y - segs[i].p.y) - (s.q.y - s.p.y) * (segs[i].q.x - segs[i].p.x)) > 1e-6).map((s) => s.t);
+    const M = Math.max(8, Math.round(total * 8)), T = (i: number) => (total * i) / M; // eighths of a step
+    const bad = Array.from({ length: M + 1 }, (_, i) => { let b = 0; for (const t of corners) b += Math.max(0, 0.5 - Math.abs(T(i) - t)) * 6; for (const t of cuts.get(c)!) if (t > 0.01 && t < total - 0.01) b += Math.max(0, 0.45 - Math.abs(T(i) - t)) * 20; return b; });
+    let cost = new Float64Array(M + 1).fill(Infinity); cost[0] = 0; const back: Int32Array[] = [];
+    for (let j = 0; j <= n; j++) {
+      const next = new Float64Array(M + 1).fill(Infinity), from = new Int32Array(M + 1).fill(-1), want = (total * rooms[j]) / sum;
+      for (let i = j + 1; i <= M; i++) { if (j === n && i < M) continue; for (let h = j; h < i; h++) { if (cost[h] === Infinity) continue; const e = (T(i) - T(h)) / want - 1, v = cost[h] + 4 * e * e + (e < 0 ? 8 * e * e : 0) + (j < n ? bad[i] : 0); if (v < next[i]) { next[i] = v; from[i] = h; } } }
+      cost = next; back.push(from);
+    }
+    const where: number[] = []; for (let j = n, i = M; j > 0; j--) { i = back[j][i]; where.unshift(T(i)); }
+    where.forEach((t, j) => {
+      let acc = 0;
+      for (let i = 1; i < c.vs.length; i++) {
+        const p = c.vs[i - 1], q = c.vs[i], l = Math.hypot(q.x - p.x, q.y - p.y);
+        if (t <= acc + l + 1e-9) {
+          const g = (t - acc) / l;
+          if (g < 1e-6 && p.st < 0) p.st = c.stations[j + 1]; else if (g > 1 - 1e-6 && q.st < 0) q.st = c.stations[j + 1];
+          else c.vs.splice(i, 0, { x: p.x + (q.x - p.x) * g, y: p.y + (q.y - p.y) * g, st: c.stations[j + 1] });
+          return;
+        }
+        acc += l;
+      }
+    });
+  });
+  // normalise to start at (2, 2)
   const all = chains.flatMap((c) => c.vs);
   const mx = Math.min(...all.map((v) => v.x)), my = Math.min(...all.map((v) => v.y));
   for (const v of all) { v.x -= mx - 2; v.y -= my - 2; }
@@ -606,6 +582,6 @@ export function layoutSchematic(input: SchemInput, modes: string[], params: Part
     if (Math.abs((b.x - a.x) * (q.y - b.y) - (b.y - a.y) * (q.x - b.x)) > 1e-6) bends++;
   }
   const have = new Set(stations.map((s) => s.id));
-  if (typeof process !== 'undefined' && process.env?.SCHEM_DEBUG) console.log('  fallback reasons', why);
+  if (typeof process !== 'undefined' && process.env?.SCHEM_DEBUG) console.log('  ', { W, H, keys: keys.length, chains: chains.length, pops, bends, length, fallbacks });
   return { w, h, length, links: pairs.filter((p) => have.has(p.a) && have.has(p.b)).map((p) => ({ ...p, pts: chains.find((c) => c.walk && c.stations.includes(p.a) && c.stations.includes(p.b))?.vs.map((v) => [v.x, v.y] as Pt) })), bends, stations, lines: lines.filter((l) => l.hops.length), stopStation, fallbacks, ms: Date.now() - t0 };
 }
