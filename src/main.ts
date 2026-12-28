@@ -208,15 +208,20 @@ worker.onmessage = (e) => {
   else if (m.type === 'schematic') schem.onMessage(m);
   else if (m.type === 'reach') reach.onResult(m);
   else if (m.type === 'closure' || m.type === 'closureReach') closure.onMessage(m);
-  else if (m.type === 'sim' || m.type === 'simProgress' || m.type === 'skysave' || m.type === 'commute' || m.type === 'riders' || m.type === 'follow' || m.type === 'flow' || m.type === 'brief') { if (m.result?.ways?.length) turnArrows(m.result.ways); sim.onMessage(m); }
+  else if (m.type === 'sim' || m.type === 'simProgress' || m.type === 'skysave' || m.type === 'commute' || m.type === 'riders' || m.type === 'follow' || m.type === 'flow' || m.type === 'brief') { sim.onMessage(m); if (m.result?.ways) turnArrows(m.result.ways); }
   else if (m.type === 'share') { packed.get(m.id)?.(m.buffer); packed.delete(m.id); }
   else if (m.type === 'scenery') street.onMessage(m);
   else if (m.type === 'contours') { (map.getSource('contours') as GeoJSONSource).setData(m.fc); state.contoursLoaded = true; }
 };
-/** the one-way arrows the save has the other way round, or for certain */
+/** puts an arrow back as the map had it */
+let turned: (() => void)[] = [];
+/** the one-way arrows the save has the other way round, or for certain; the rest are as the map had them */
 function turnArrows(ways: [number, 1 | -1][]) {
-  const roads = state.city!.sources.roads, by = new Map(ways);
-  for (const f of roads.features) { const way = by.get(f.properties.id as number); if (way) { f.properties.ow = way; f.properties.owSure = 1; } }
+  if (!state.city || !(ways.length || turned.length)) return;
+  for (const back of turned) back();
+  turned = [];
+  const roads = state.city.sources.roads, by = new Map(ways);
+  for (const { properties: p } of roads.features) { const way = by.get(p.id as number); if (way) { const { ow, owSure } = p; turned.push(() => { p.ow = ow; p.owSure = owSure; }); p.ow = way; p.owSure = 1; } }
   styleReady.then(() => (map.getSource('roads') as GeoJSONSource).setData(roads as any));
 }
 function requestContours() { state.contoursLoaded = true; worker.postMessage({ type: 'contours', interval: 10, major: 50 }); }
@@ -693,7 +698,7 @@ window.addEventListener('drop', (e) => {
   if (street.dropped(e.dataTransfer)) return;
   const f = e.dataTransfer?.files?.[0];
   // a save (or .skysave) dropped on an open map loads over it; anything else opens as a map
-  if (f && state.city && $('welcome').hidden && /\.(crp|skysave)$/i.test(f.name)) { sim.open(); void sim.load(f); }
+  if (f && state.city && (/\.skysave$/i.test(f.name) || ($('welcome').hidden && /\.crp$/i.test(f.name)))) { sim.open(); void sim.load(f); }
   else if (f) openFile(f);
 });
 
@@ -1446,7 +1451,7 @@ const sim = createSim(map, {
   worker, toast, city: () => state.city,
   onRules: () => dir.rulesChanged(),
   // a save was loaded, replaced or cleared: panels, the cycling chip and layer follow it
-  onData: () => { street.newSave(); void setReal(false); satellite.reset(); leaveSatellite(); syncUi(); if (state.city) renderDrawer(state.city); if (!$('panel').hidden) panelRefresh?.(); cityRefresh?.(); },
+  onData: () => { turnArrows([]); street.newSave(); void setReal(false); satellite.reset(); leaveSatellite(); syncUi(); if (state.city) renderDrawer(state.city); if (!$('panel').hidden) panelRefresh?.(); cityRefresh?.(); },
   onLoaded: (f) => { if (state.recentId) void rememberSave(state.recentId, f.name, f); if (waits?.city === state.city) shareOpen({ id: waits!.id, go: false }); }, // the entry of the map it was loaded on
   context: async () => (state.city ? loadContext(state.city.meta.name) : null),
   onTrafficStyle: (s) => setTrafficStyle(s),

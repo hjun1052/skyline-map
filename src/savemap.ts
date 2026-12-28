@@ -97,11 +97,13 @@ function readAreas(sd: SaveData) {
   const own = readDistrictData(sd), blob = sd.modData.get('fakeDM');
   let districts: AreaGrid = { n: 512, cells: own.grid }, parks: AreaGrid = { n: 512, cells: own.parkGrid };
   if (blob) {
-    const s = new Stream(blob), version = s.u32(), type = s.obj(), size = 900 * 900 * 8;
-    if (version !== 4 || !type?.startsWith('EightyOne2.')) throw new SaveError('unsupported-version', `81 Tiles district data ${version} (${type})`);
-    const both = s.eaU8(2 * size); // one column: its runs go on from one grid into the other
-    districts = { n: 900, cells: both.subarray(0, size) }; parks = { n: 900, cells: both.subarray(size) };
-    if (s.p !== blob.length) throw new SaveError('corrupt', `81 Tiles district data: ${blob.length - s.p} bytes left`);
+    try {
+      const s = new Stream(blob), version = s.u32(), type = s.obj(), size = 900 * 900 * 8;
+      if (version !== 4 || !type?.startsWith('EightyOne2.')) throw new Error(`version ${version} (${type})`);
+      const both = s.eaU8(2 * size); // one column: its runs go on from one grid into the other
+      if (s.p !== blob.length) throw new Error(`${blob.length - s.p} bytes left`);
+      districts = { n: 900, cells: both.subarray(0, size) }; parks = { n: 900, cells: both.subarray(size) };
+    } catch (err) { console.warn('[atlas] 81 Tiles districts not read, only the game\'s own', err); }
   }
   return { ids: [...own.pop.keys()], parkTypes: new Map(own.parks.map((p) => [p.id, p.type])), districts, parks, mod: !!blob };
 }
@@ -163,7 +165,7 @@ const enumText = (v: number, table: [number, string][]) => { if (!v) return 'Non
 /** what the save shows of a prefab's lanes, by lane index */
 interface Evidence { lanes: number; forward: number[]; backward: number[]; onFoot: number[]; driven: number[]; arrows: number[]; /** vehicle types whose own routes (trams, trains, metros...) use it */ kinds: number[] }
 
-function laneEvidence(net: SaveNet, paths: SavePaths): Map<string, Evidence> {
+function laneEvidence(net: SaveNet, paths: SavePaths, leftHand: boolean): Map<string, Evidence> {
   const out = new Map<string, Evidence>(), counts = new Map<string, Map<number, number>>();
   const of = (seg: number) => { const k = net.prefabNames[net.segPrefab[seg]] ?? ''; let e = out.get(k); if (!e) out.set(k, e = { lanes: 0, forward: [], backward: [], onFoot: [], driven: [], arrows: [], kinds: [] }); return e; };
   for (let i = 1; i < net.segCount; i++) {
@@ -183,11 +185,14 @@ function laneEvidence(net: SaveNet, paths: SavePaths): Map<string, Evidence> {
       if (v && !(v & (v - 1))) e.kinds[j] = (e.kinds[j] ?? 0) | v;
     }
     if (at !== 0 && at !== 255) continue;
-    const way = (at === 255) === !(net.segFlags[seg] & INVERT) ? e.forward : e.backward;
+    const way = (at === 255) === (!!(net.segFlags[seg] & INVERT) === leftHand) ? e.forward : e.backward;
     way[j] = (way[j] ?? 0) + 1;
   }
+  // a stray route left from before a road was changed doesn't make a lane
+  for (const e of out.values()) { const busiest = e.driven.reduce((a, n) => Math.max(a, n ?? 0), 0); e.driven.forEach((n, j) => { if (n * 50 < busiest) { delete e.driven[j]; delete e.kinds[j]; } }); }
   return out;
 }
+const RAILS: [number, string][] = [[4, 'Train'], [2, 'Metro'], [2048, 'Monorail']];
 const onFoot = (e: Evidence, j: number) => (e.onFoot[j] ?? 0) > (e.driven[j] ?? 0) && !e.arrows[j];
 /** the way a lane is travelled, where enough routes in the save say so */
 const travelled = (e: Evidence, j: number): 'Forward' | 'Backward' | null => { const a = e.forward[j] ?? 0, b = e.backward[j] ?? 0; return a + b < 3 ? null : a > 9 * b ? 'Forward' : b > 9 * a ? 'Backward' : null; };
@@ -214,7 +219,7 @@ class RoadTable {
   derive(name: string, e: Evidence): { fact: RoadFact; source: Source } {
     const get = (k: string | undefined) => (k === undefined || k === name ? undefined : this.roads[k]);
     // as many lanes as the save's own, and none of another kind than the traffic seen on it
-    const fits = (r: RoadFact | undefined): r is RoadFact => !!r && r.lanes.length === e.lanes && r.lanes.every((l, j) => { const walk = onFoot(e, j), drive = !walk && ((e.driven[j] ?? 0) >= 3 || !!e.arrows[j]); return !(walk && l.type.includes('Vehicle')) && !(drive && !/Vehicle|PublicTransport|Parking/.test(l.type)); });
+    const fits = (r: RoadFact | undefined): r is RoadFact => !!r && r.lanes.length === e.lanes && r.lanes.every((l, j) => { const walk = onFoot(e, j), drive = !walk && ((e.driven[j] ?? 0) >= 3 || !!e.arrows[j]); return !(walk && l.type.includes('Vehicle')) && !(drive && !/Vehicle|PublicTransport|Parking/.test(l.type)) && RAILS.every(([bit, kind]) => !((e.kinds[j] ?? 0) & bit) || l.vType.includes(kind)); });
     /** lanes the save's routes travel the other way */
     const against = (r: RoadFact) => r.lanes.filter((l, j) => { const d = travelled(e, j); return d && /^(Forward|Backward)$/.test(l.dir) && l.dir !== d; }).length;
     const variant = VARIANT.exec(name)?.[1] ?? '', stem = this.stem(name), family = this.stems.get(stem);
@@ -251,16 +256,17 @@ class RoadTable {
     if (near) return { source: 'similar', fact: this.checked(near, e) };
     // nothing like it: only what the save shows
     const highway = /highway|motorway|freeway/i.test(name), size = highway ? 4 : 3, lanes: CLane[] = [], driven: number[] = [];
+    const seen = e.kinds.reduce((a, k) => a | (k ?? 0), 0), rail = seen & 1 ? undefined : RAILS.find(([bit]) => seen & bit), usual = rail?.[0] ?? (seen & 65 || 1); // what runs on lanes nothing was seen on
     for (let j = 0; j < e.lanes; j++) if (!onFoot(e, j) && ((e.driven[j] ?? 0) > 0 || e.arrows[j])) driven.push(j);
     const oneWay = driven.length < 2 || driven.every((j) => travelled(e, j) === 'Forward') || /one ?-?way/i.test(name);
     for (let j = 0; j < e.lanes; j++) {
       const walk = onFoot(e, j), drive = driven.includes(j); // unseen lanes: the left half comes, the right half goes
-      lanes.push({ type: walk ? 'Pedestrian' : drive ? 'Vehicle' : 'None', vType: drive ? enumText(e.kinds[j] || 1, VEHICLES) : 'None', dir: walk ? 'Both' : travelled(e, j) ?? (!drive ? 'None' : oneWay || driven.indexOf(j) >= driven.length / 2 ? 'Forward' : 'Backward'), pos: short((j - (e.lanes - 1) / 2) * size), width: size, speed: walk ? 0.25 : highway ? 2 : 0.8 });
+      lanes.push({ type: walk ? 'Pedestrian' : drive ? 'Vehicle' : 'None', vType: drive ? enumText(e.kinds[j] || usual, VEHICLES) : 'None', dir: walk ? 'Both' : travelled(e, j) ?? (!drive ? 'None' : oneWay || driven.indexOf(j) >= driven.length / 2 ? 'Forward' : 'Backward'), pos: short((j - (e.lanes - 1) / 2) * size), width: size, speed: walk ? 0.25 : highway ? 2 : 0.8 });
     }
-    const cars = lanes.filter((l) => /\bCar\b/.test(l.vType)).length, carsOf = (r: RoadFact) => r.lanes.filter((l) => l.type.includes('Vehicle') && /\bCar\b/.test(l.vType)).length;
+    const runs = rail ? new RegExp(rail[1]) : /\b(Car|Tram)\b/, cars = lanes.filter((l) => runs.test(l.vType)).length, carsOf = (r: RoadFact) => r.lanes.filter((l) => l.type.includes('Vehicle') && runs.test(l.vType)).length;
     const widths = Object.entries(this.roads).filter(([k, r]) => k !== name && r.highway === highway && carsOf(r) === cars && (cars > 0 || r.lanes.length === e.lanes)).map(([, r]) => r.width).sort((a, b) => a - b);
     const width = widths[widths.length >> 1] ?? Math.max(1, e.lanes * size);
-    return { source: 'lanes only', fact: { icls: highway ? 'Highway' : !e.lanes ? 'Beautification Item' : !cars ? 'Pedestrian Way' : width > 24 ? 'Large Road' : width > 16 ? 'Medium Road' : 'Small Road', width, highway, lanes } };
+    return { source: 'lanes only', fact: { icls: rail ? `${rail[1]} Track${/tunnel/i.test(name) && rail[1] !== 'Monorail' ? ' Tunnel' : ''}` : highway ? 'Highway' : !e.lanes ? 'Beautification Item' : !cars ? 'Pedestrian Way' : width > 24 ? 'Large Road' : width > 16 ? 'Medium Road' : 'Small Road', width, highway, lanes } };
   }
   /** directions the save's own routes contradict are theirs, and a car lane trams run on is a tram lane too */
   private checked(r: RoadFact, e: Evidence): RoadFact {
@@ -315,17 +321,18 @@ class BuildingTable {
   private kind(r: BuildingFact) { const k = r.srv + '/' + r.subsrv; let t = this.kinds.get(k); if (!t) this.kinds.set(k, t = { n: 0, words: new Map(), use: [], seen: 0 }); return t; }
   observe(r: BuildingFact, how: string) { const t = this.kind(r); t.seen++; how.split(' ').forEach((u, i) => bump(t.use[i] ??= new Map(), u)); }
 
+  /** `how` it is used; empty: unknown */
   guess(name: string, how: string, level: number, head?: BuildingFact): BuildingFact {
-    const homes = !how.startsWith('h-'), idle = how.includes('h- d- w- s0 v-');
+    const homes = !how.startsWith('h-'), idle = !how || how.includes('h- d- w- s0 v-');
     if (idle && head) return head; // a part of a larger asset
     const total = Object.keys(this.names).length, words = tokens(name).filter((w) => this.vocabulary.has(w));
     let best = 'Beautification/None', score = -Infinity;
     for (const [k, t] of this.kinds) {
-      if (t.n <= 0 || homes !== k.startsWith('Residential') || (level > 0 && !ZONED.test(k))) continue;
+      if (t.n <= 0 || (how && homes !== k.startsWith('Residential')) || (level > 0 && !ZONED.test(k))) continue;
       let sc = Math.log(t.n / total), sum = 0;
       for (const v of t.words.values()) sum += v;
       for (const w of words) sc += Math.log(((t.words.get(w) ?? 0) + 0.1) / (sum + 0.1 * this.vocabulary.size));
-      how.split(' ').forEach((u, i) => { sc += Math.log(((t.use[i]?.get(u) ?? 0) + 0.3) / (t.seen + 3)); });
+      if (how) how.split(' ').forEach((u, i) => { sc += Math.log(((t.use[i]?.get(u) ?? 0) + 0.3) / (t.seen + 3)); });
       if (sc > score) { score = sc; best = k; }
     }
     return this.pick(best, level, name);
@@ -388,11 +395,11 @@ function openSave(crp: Uint8Array) {
 }
 
 function convert({ sd, meta }: ReturnType<typeof openSave>, names: Names): { city: CityData; report: Report } {
-  const net = readNet(sd), bld = readBuildings(sd), paths = readPaths(sd), called = readNames(sd), areas = readAreas(sd), occupancy = readOccupancy(sd, bld);
+  const net = readNet(sd), bld = readBuildings(sd), paths = readPaths(sd), called = readNames(sd), areas = readAreas(sd), { occupancy, unread } = readOccupancy(sd, bld);
   const report: Report = { nets: new Map(), buildings: new Map(), generated: { districts: [], parks: [], lines: [] }, defaultColours: [], areaMod: areas.mod, unplaced: [], otherLanes: [] };
 
   // ---- networks
-  const evidence = laneEvidence(net, paths), table = new RoadTable(names.roads);
+  const evidence = laneEvidence(net, paths, sd.leftHandTraffic), table = new RoadTable(names.roads);
   const roads = new Map<number, RoadFact | null>(); // by prefab index; null: the exporter leaves it out
   const road = (p: number): RoadFact | null => {
     let r = roads.get(p);
@@ -416,6 +423,7 @@ function convert({ sd, meta }: ReturnType<typeof openSave>, names: Names): { cit
     nodes.set(id, { id, x: short(x), y: short(net.nodeY[id]), z: short(z), ug: !!(fl & NODE_UNDERGROUND), og: !!(fl & NODE_ON_GROUND), elev: net.nodeElevation[id], srv, subsrv, dist: srv === 'PublicTransport' ? districtAt(areas.districts, x, z) : 0 });
   }
 
+  let steps = 0; // along every line: no city comes near the limit, a made-up file could go on for ever
   const segs: CSeg[] = [], segTypes = new Map<string, CSegType>(), nextStop = new Map<number, number>();
   for (let id = 1; id < net.segCount; id++) {
     if (!(net.segFlags[id] & CREATED)) continue;
@@ -427,8 +435,9 @@ function convert({ sd, meta }: ReturnType<typeof openSave>, names: Names): { cit
     let path: number[] | null = null;
     if (net.segPath[id]) {
       path = [];
-      for (let u = net.segPath[id], guard = 0; u && guard < 100000; u = paths.next[u], guard++) {
-        if (!(paths.start[u] >= 0)) throw new SaveError('corrupt', 'a transit line follows a path the save does not have'); // or a mod keeps it elsewhere
+      for (let u = net.segPath[id]; u; u = paths.next[u]) {
+        if (!(paths.start[u] >= 0)) { path = []; break; } // a mod keeps it elsewhere: this piece of the line has no known way
+        if (++steps > 1e6) throw new SaveError('corrupt', 'the transit lines\' paths don\'t end');
         for (let k = 0; k < paths.count[u]; k++) path.push(paths.posSeg[paths.start[u] + k]);
       }
     }
@@ -447,24 +456,25 @@ function convert({ sd, meta }: ReturnType<typeof openSave>, names: Names): { cit
     const name = prefab(i);
     if (!(bld.flags[i] & CREATED)) continue;
     level.set(name, Math.max(level.get(name) ?? 0, bld.level[i]));
-    if (first.has(name)) continue;
-    first.set(name, i);
+    if (first.has(name) && !unread.has(first.get(name)!)) continue;
+    if (first.has(name) && unread.has(i)) continue;
+    first.set(name, i); // the first one whose people could be read, if any
     const known = names.buildings[name];
-    if (known) guesses.observe(known, use(occupancy, bld, i, !!parent[i]));
+    if (known && !unread.has(i)) guesses.observe(known, use(occupancy, bld, i, !!parent[i]));
   }
   const kinds = new Map<string, BuildingFact | null>();
   const kindOf = (id: number): BuildingFact | null => {
     const name = prefab(id);
     let r = kinds.get(name);
     if (r !== undefined) return r;
-    const i = first.get(name)!, homes = occupancy.homes[i] >= 0, agrees = (b: BuildingFact | undefined): b is BuildingFact => !!b && (b.srv === 'Residential') === homes && (!level.get(name) || ZONED.test(b.srv)); // only homes and businesses have levels
+    const i = first.get(name)!, homes = occupancy.homes[i] >= 0, lost = unread.has(i), agrees = (b: BuildingFact | undefined): b is BuildingFact => !!b && (lost || (b.srv === 'Residential') === homes) && (!level.get(name) || ZONED.test(b.srv)); // only homes and businesses have levels
     const known = names.buildings[name];
     const settle = (b: BuildingFact | null, s?: Source) => { kinds.set(name, b); if (s) report.buildings.set(name, s); return b; };
     if (agrees(known)) return settle(known, 'names');
     if (!known && (SKIP_BUILDING_NAME.test(name) || (onNode[i] && bld.flags[i] & UNTOUCHABLE))) return settle(null);
     kinds.set(name, { srv: 'Beautification', subsrv: 'None', icls: 'Beautification Item' }); // while its head is looked at
     let h = i; for (let g = 0; parent[h] && g < 64; g++) h = parent[h];
-    return settle(guesses.guess(name, use(occupancy, bld, i, !!parent[i]), level.get(name)!, h !== i ? kindOf(h) ?? undefined : undefined), 'occupancy');
+    return settle(guesses.guess(name, lost ? '' : use(occupancy, bld, i, !!parent[i]), level.get(name)!, h !== i ? kindOf(h) ?? undefined : undefined), 'occupancy');
   };
   const buildings: CBuilding[] = [];
   for (let id = 1; id < N; id++) {

@@ -9,6 +9,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { parseCity, type CityData, type CSeg } from '../src/parse';
 import { isCrp, namesOf, readSaveMap, type AssetNames } from '../src/savemap';
+import { readSaveMeta, SaveError } from '../src/sim/reader';
 import { packMap, unpackMap } from '../src/skycity';
 import { loadSim } from '../src/sim/index';
 import { buildCity } from '../src/build';
@@ -37,6 +38,11 @@ console.log('\n1. Always');
   ok('a package without a save', refused(pack).startsWith('This .crp file isn\'t a saved game'));
   ok('one that is cut off', refused(pack.subarray(0, 14)).startsWith('This save is damaged or incomplete'));
 
+  // made-up metadata: a list longer than its file, and a city whose name isn't text
+  const int = (n: number) => { const b = Buffer.alloc(4); b.writeInt32LE(n); return b; }, meta = (type: string, field: string, value: Buffer) => { const b = Buffer.concat([Buffer.alloc(1), str('SaveGameMetaData, x'), str('City'), int(1), Buffer.alloc(1), str(type), str(field), value]); try { return readSaveMeta(b, { name: '', type: 0, offset: 0, size: b.length, checksum: '' }); } catch (e) { return e instanceof SaveError ? e.code : String(e); } };
+  ok('a list that can\'t be there is not waited for', meta('System.Boolean[]', 'mods', int(2e9)) === 'corrupt');
+  ok('a name that isn\'t text is no name', JSON.stringify(meta('System.Boolean', 'cityName', Buffer.from([1]))) === '{}');
+
   const sample = parseCity(gunzipSync(readFileSync('public/samples/seorang.cslmap.gz')).toString('utf8')), one = sample.segs[0].id;
   const map: CityData = { ...sample, extras: { source: 'save', caps: { lanes: true, buildingParts: true }, producer: 'Cities: Skylines', districtStats: new Map(), stopInfo: new Map(), guessed: { roads: 3, buildings: 4 }, oneway: { dir: new Map([[one, -1]]), source: new Map([[one, 'exact']]), truth: new Map(), stats: { oneway: 1, groups: 1, conflicts: 0, bySource: { transit: 0, keepright: 0, prior: 0, exact: 1 } } } } };
   const back = (await unpackMap(await packMap(map))).extras!;
@@ -44,6 +50,7 @@ console.log('\n1. Always');
 }
 
 const [save = 'tools/fixtures/local/match.crp', exported = 'tools/fixtures/local/match.cslmap'] = process.argv.slice(2);
+for (const f of process.argv.slice(2)) ok(`${f} is there`, existsSync(f));
 if (existsSync(save) && existsSync(exported)) {
   console.log('\n2. A real save beside its export');
   const crp = new Uint8Array(readFileSync(save)), truth = parseCity(readFileSync(exported, 'utf8'));
@@ -65,7 +72,7 @@ if (existsSync(save) && existsSync(exported)) {
   ok('the same ground and water', off < truth.height.length * 0.002 && wet < truth.height.length * 0.002, `${off} and ${wet} of ${truth.height.length} cells differ`);
   const kept = await unpackMap(await packMap(map)), r = await loadSim(crp.slice().buffer as ArrayBuffer, kept, () => {});
   ok('its own save loads over it', r.ok && r.v.verdict === 'match', r.ok ? `${r.v.segments.verified} roads, ${r.v.buildings.verified} buildings` : r.code);
-  ok('its one-way roads are the save\'s', r.ok && !!r.rules && [...r.rules.oneway].every(([id, way]) => map.extras!.oneway!.dir.get(id) === way), r.ok ? r.rules?.oneway.size : '');
+  ok('its one-way roads are the save\'s', r.ok && !!r.rules?.oneway.size && [...r.rules.oneway].every(([id, way]) => map.extras!.oneway!.dir.get(id) === way), r.ok ? r.rules?.oneway.size : '');
   const built = buildCity(kept, () => {}, kept.extras!.oneway, detectTolls(kept));
   ok('and it is drawn', built.meta.source?.format === 'save' && built.sources.roads.features.length > 1000 && built.sources.districts.features.length > 0, `${built.sources.roads.features.length} roads, ${built.meta.stats.buildings} buildings`);
 } else console.log('\n2. Skipped: no real save here');

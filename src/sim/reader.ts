@@ -84,9 +84,10 @@ export function readSaveMeta(b: Uint8Array, e: CrpEntry): SaveMeta {
       if (tt === 'ModInfo') return [S(), U64()];
       throw new SaveError('corrupt', 'unexpected metadata field type ' + tt);
     };
-    if (t.endsWith('[]')) { const k = I(); const arr: unknown[] = []; for (let j = 0; j < k; j++) arr.push(one(t.slice(0, -2))); out[field] = arr; }
+    if (t.endsWith('[]')) { const k = I(); if (k > end - p) throw new SaveError('corrupt', 'metadata list past its end'); const arr: unknown[] = []; for (let j = 0; j < k; j++) arr.push(one(t.slice(0, -2))); out[field] = arr; }
     else out[field] = one(t);
   }
+  if (typeof out.cityName !== 'string') delete out.cityName;
   return out as SaveMeta;
 }
 

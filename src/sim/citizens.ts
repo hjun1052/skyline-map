@@ -74,9 +74,10 @@ export interface SavePeople {
     flags: Uint32Array; x: Float32Array; z: Float32Array };
 }
 
-export function readOccupancy(sd: SaveData, b: SaveBuildings): BuildingOccupancy { return readCitizens(sd, b).occupancy; }
+/** `unread`: buildings whose people a mod keeps outside the game's own units */
+export function readOccupancy(sd: SaveData, b: SaveBuildings): { occupancy: BuildingOccupancy; unread: Set<number> } { return readCitizens(sd, b); }
 
-export function readCitizens(sd: SaveData, b: SaveBuildings): { occupancy: BuildingOccupancy; people: SavePeople } {
+export function readCitizens(sd: SaveData, b: SaveBuildings): { occupancy: BuildingOccupancy; people: SavePeople; unread: Set<number> } {
   const sec = section(sd, 'CitizenManager');
   if (!sec) throw new SaveError('corrupt', 'CitizenManager section missing');
   const { s, end } = sec;
@@ -141,7 +142,7 @@ export function readCitizens(sd: SaveData, b: SaveBuildings): { occupancy: Build
   s.skip(8); // oldest original resident (temp, final), fully educated original residents
   endSection(s, end, 'CitizenManager');
 
-  const N = BUILDING_COUNT;
+  const N = BUILDING_COUNT, unread = new Set<number>();
   const mk = () => new Int32Array(N).fill(-1);
   const o: BuildingOccupancy = { residents: mk(), households: mk(), homes: mk(), workers: mk(), students: mk(), visitors: mk(), visitPlaces: mk() };
   const home = new Uint16Array(NC), work = new Uint16Array(NC), school = new Uint16Array(NC), visit = new Uint16Array(NC), hotel = new Uint16Array(NC);
@@ -167,7 +168,7 @@ export function readCitizens(sd: SaveData, b: SaveBuildings): { occupancy: Build
       if (fl & U_STUDENT) { hasS = true; students += present[u]; }
       if (fl & U_VISIT) { hasV = true; visitors += presentVisit[u]; visitPlaces += 5; }
     }
-    if (u) continue; // goes on in units a mod keeps elsewhere: unknown, not too few
+    if (u) { unread.add(id); continue; } // goes on in units a mod keeps elsewhere: unknown, not too few
     if (homes) { o.homes[id] = homes; o.households[id] = households; o.residents[id] = residents; }
     if (hasW) o.workers[id] = workers;
     if (hasS) o.students[id] = students;
@@ -175,5 +176,5 @@ export function readCitizens(sd: SaveData, b: SaveBuildings): { occupancy: Build
   }
   const trips = { citizen: Uint32Array.from(tc), source: Uint16Array.from(ts), target: Uint16Array.from(tt2), path: Uint32Array.from(tp), pathIndex: Uint8Array.from(tpi),
     flags: Uint32Array.from(tf), x: Float32Array.from(tx), z: Float32Array.from(tz) };
-  return { occupancy: o, people: { flags: cflags, age, touristType, home, work, school, visit, hotel, trips, units: { members, next } } };
+  return { occupancy: o, unread, people: { flags: cflags, age, touristType, home, work, school, visit, hotel, trips, units: { members, next } } };
 }
