@@ -317,7 +317,14 @@ body.sat-on #tiltPop [data-view='boxes'] { display: none; }
 .shared-cities li a { display: block; color: var(--s-ink); text-decoration: none; border-radius: 10px; }
 .shared-cities li a:focus-visible { outline: 2px solid var(--s-accent); outline-offset: 4px; }
 .shared-shot { display: block; aspect-ratio: 1200 / 630; border-radius: 10px; overflow: hidden; background: var(--s-shot-bg); box-shadow: var(--s-shot-shadow); }
+.shared-shot { position: relative; }
 .shared-shot img { display: block; width: 100%; height: 100%; object-fit: cover; }
+/* says that the picture is a map to open: always there, as a phone has no hover; white at night too, or it is lost on a dark map */
+.g-open { position: absolute; right: 8px; bottom: 8px; padding: 6px 12px; border-radius: 16px; background: #fff; color: #202124; font-size: 13px; font-weight: 600; line-height: 1.3; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
+.shared-cities a:hover .g-open { background: #2b63d9; color: #fff; }
+.shared-cities a .shared-shot img { transition: transform .2s ease-out; }
+.shared-cities a:hover .shared-shot img { transform: scale(1.03); }
+@media (prefers-reduced-motion: reduce) { .shared-cities a .shared-shot img { transition: none; } .shared-cities a:hover .shared-shot img { transform: none; } }
 .shared-cities b { display: block; margin-top: 10px; font-size: 16px; font-weight: 650; overflow-wrap: anywhere; }
 .shared-cities a:hover b { text-decoration: underline; }
 .shared-cities p { display: flex; flex-wrap: wrap; align-items: center; min-width: 0; gap: 0 14px; margin: 2px 0 0; font-size: 13px; color: var(--s-muted); overflow-wrap: anywhere; }
@@ -341,7 +348,7 @@ body.sat-on #tiltPop [data-view='boxes'] { display: none; }
 .g-by { color: inherit; text-decoration: none; }
 .g-by:hover { text-decoration: underline; }
 /* a mayor's page */
-.only-gallery #gallery.g-one > :is(h2, .g-only) { display: none; }
+.only-gallery #gallery.g-one > :is(h2, .g-only, .g-how) { display: none; }
 .g-mayor { display: flex; align-items: center; gap: 14px; margin: 14px 22px 10px; }
 .g-mayor .p-title { overflow-wrap: anywhere; }
 .g-mayor .g-facts { margin: 4px 0 0; }
@@ -361,7 +368,9 @@ body.sat-on #tiltPop [data-view='boxes'] { display: none; }
 .g-mayor .pill { margin-top: 10px; }
 .g-with { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 5px; }
 .face { flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; color: #fff; font-size: 11.5px; font-weight: 600; font-style: normal; line-height: 1; }
-.only-gallery .shared-cities h2 { margin-bottom: 8px; }
+:is(.only-gallery .shared-cities, #gallery) h2 { margin-bottom: 6px; }
+.shared-cities .g-how { display: block; margin: 0 0 18px; font-size: 15px; line-height: 1.5; }
+.only-gallery .shared-cities .g-how { margin-bottom: 4px; }
 /* and beside the map */
 #cityPanel { position: absolute; right: 12px; top: 72px; width: 372px; max-width: calc(100vw - 24px); max-height: calc(100vh - 84px); overflow: auto; z-index: 5; animation: slide .18s ease-out; }
 #cityPanel .close { position: absolute; right: 8px; top: 8px; z-index: 1; }
@@ -1277,7 +1286,7 @@ button.arr-row:hover { background: var(--hover); }
 .lang-credit a:hover { text-decoration: underline; }
 .lang-credit a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
 :lang(ko) .start-lede, :lang(ko) .start-title, :lang(ko) .guide, :lang(ko) .tile-add, :lang(ko) .ctx-intro, :lang(ko) .dd-note, :lang(ko) .dir-hint, :lang(ko) .dir-empty, :lang(ko) .sim-lede, :lang(ko) .sim-tip, :lang(ko) .sim-note, :lang(ko) .tl-lede, :lang(ko) .tl-note, :lang(ko) .r-hint, :lang(ko) .r-note, :lang(ko) .rp-note, :lang(ko) .cl-lede, :lang(ko) .cl-note, :lang(ko) .cl-verdict p, :lang(ko) .dc-spot-n, :lang(ko) .p-sim p { word-break: keep-all; }
-:lang(ko) .p-title, :lang(ko) .st-text { word-break: keep-all; overflow-wrap: anywhere; }
+:lang(ko) .p-title, :lang(ko) .st-text, :lang(ko) .g-how { word-break: keep-all; overflow-wrap: anywhere; }
 
 /* ---------- schematic transit map ---------- */
 #schem { position: fixed; inset: 0; z-index: 9; background: var(--bg); display: block; animation: fade .18s; }

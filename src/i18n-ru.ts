@@ -1689,4 +1689,5 @@ export const RU: Record<string, string> = {
   "The game measures this only where you can build.": "Игра измеряет это только там, где можно строить.",
   "Subway": "Метро",
   "Airplane": "Авиа",
+  "Pick a city to open its map. You can zoom in, get directions and follow its transit lines.": "Нажмите на город, чтобы открыть его карту: её можно приближать, строить маршруты и смотреть линии транспорта.",
 };

@@ -25,7 +25,7 @@ const BACK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11H7.8l5.
 const FLAG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 21V4h11l-2 4 2 4H6"/></svg>', PEN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4L16 5l3 3L8 19z"/></svg>';
 const DOTS = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>';
 /** a city's picture: the photo its mayor chose, or its map, or its letter */
-export const shot = (c: SharedCity) => `<span class="shared-shot">${c.cover ? `<img src="${photoUrl(c.cover)}" alt="" loading="lazy" decoding="async">` : c.picture ? `<img src="/city/picture/${esc(c.rev)}" width="1200" height="630" alt="" loading="lazy" decoding="async">` : letter(c.name)}</span>`;
+export const shot = (c: SharedCity, over = '') => `<span class="shared-shot">${c.cover ? `<img src="${photoUrl(c.cover)}" alt="" loading="lazy" decoding="async">` : c.picture ? `<img src="/city/picture/${esc(c.rev)}" width="1200" height="630" alt="" loading="lazy" decoding="async">` : letter(c.name)}${over}</span>`;
 /** how many the start page shows before "Show more" */
 const FEW = 12;
 /** a list of its own, with a way back to the gallery */
@@ -95,7 +95,7 @@ export function gallery(d: GalleryDeps) {
     const does = mine(c) ? `${t('Manage')}: ${c.name}` : t('Report {city}', { city: c.name });
     // always who, and under it how large: cards side by side line up
     const [first, ...rest] = [...(find.by ? [] : [sharer(c)]), facts || '&nbsp;'].map((x) => `<p>${x}</p>`);
-    return `<li><a href="/c/${esc(c.id)}"${c.id === d.current()?.id ? ' aria-current="true"' : ''}>${shot(c)}<b>${esc(c.name)}</b></a>
+    return `<li><a href="/c/${esc(c.id)}"${c.id === d.current()?.id ? ' aria-current="true"' : ''}>${shot(c, report ? `<span class="g-open" aria-hidden="true">${esc(t('Open map'))}</span>` : '')}<b>${esc(c.name)}</b></a>
       ${report ? `<div>${first}<button type="button" class="g-do${mine(c) ? ' mine' : ''}" data-report="${esc(c.id)}" title="${esc(mine(c) ? t('Manage') : t('Report'))}" aria-label="${esc(does)}">${mine(c) ? PEN : FLAG}</button></div>` : first}${rest.join('')}${poll}</li>`;
   };
   const draw = () => {

@@ -1689,4 +1689,5 @@ export const KO: Record<string, string> = {
   "The game measures this only where you can build.": "게임이 건설할 수 있는 영역만 기록해요.",
   "Subway": "지하철",
   "Airplane": "항공",
+  "Pick a city to open its map. You can zoom in, get directions and follow its transit lines.": "도시를 누르면 지도가 열려요. 확대하고, 길을 찾고, 노선도 볼 수 있어요.",
 };

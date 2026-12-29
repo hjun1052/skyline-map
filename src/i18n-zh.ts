@@ -1697,4 +1697,5 @@ export const ZH: Record<string, string> = {
   "The game measures this only where you can build.": "游戏只记录可建造区域。",
   "Subway": "地铁",
   "Airplane": "航空",
+  "Pick a city to open its map. You can zoom in, get directions and follow its transit lines.": "点击城市即可打开它的地图，可以放大、查路线、看公交和地铁线路。",
 };
