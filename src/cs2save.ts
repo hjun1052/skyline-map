@@ -212,9 +212,9 @@ function ground(save: Save): { height: Float32Array; water: Float32Array; sea: n
 export const tidy = (n: string) => n.replace(/^(EU|NA|USNE|USSW|UK|FR|DE|JP|CN|KR|SC|[A-Z]{2,4}\d?)_/, '').replace(/_?L\d_\d+x\d+$/, '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/([A-Za-z])\d+(?=\s|_|$)/g, '$1').replace(/_/g, ' ').trim() || n;
 
 /** service, sub-service and class as the drawing code (build.ts) knows them from the first game */
-function serviceOf(has: (n: string) => boolean, name: string, grown?: number): [string, string, string] {
+export function serviceOf(has: (n: string) => boolean, name: string, grown?: number): [string, string, string] {
   const b = (n: string) => has('Buildings.' + n), level = ` - Level${grown ?? /_L(\d)/.exec(name)?.[1] ?? 1}`;
-  if (b('ResidentialProperty') && !b('School')) { const high = /High|Mixed|LowRent/.test(name); return ['Residential', high ? 'ResidentialHigh' : 'ResidentialLow', (high ? 'High' : 'Low') + ' Residential' + level]; }
+  if (b('ResidentialProperty') && !b('School')) { const high = /High|Mixed|LowRent/.test(name); return ['Residential', high ? 'ResidentialHigh' : 'ResidentialLow', (/Medium|Mixed/.test(name) ? 'Medium' : high ? 'High' : 'Low') + ' Residential' + level]; }
   if (b('CommercialProperty')) return ['Commercial', /High/.test(name) ? 'CommercialHigh' : 'CommercialLow', 'Commercial' + level];
   if (b('OfficeProperty')) return ['Office', 'OfficeGeneric', 'Office' + level];
   if (b('School') || b('ResearchFacility')) return ['Education', 'None', /University|College/.test(name) ? 'University' : 'School'];

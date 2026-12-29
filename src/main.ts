@@ -1224,7 +1224,9 @@ function selectLine(id: number, fit: boolean) {
   panel(head(line.name, t('{mode} line', { mode: modeName(line.type) }), iconDataUrl(line.type, line.color)) + `<div class="p-rows">${row('Mode', modeName(line.type))}${row('Stops', line.stops)}${row('Stations on map', stations || null)}${fareRow(line)}<div class="p-row"><span>${t('Colour')}</span><span><i class="swatch" style="background:${line.color}"></i>${line.color}</span></div></div>${pathNote(line)}${groups.lineHtml(line)}${sim.lineHtml(id)}${stopList(line)}`, line.color);
 }
 
-const labelOf = (p: any, layer: string) => nameOf(p) || L(p.cls) || L(p.cat) || (layer === 'busstop' ? t('Bus stop') : t('Dropped pin'));
+/** what a building is; medium density is known only from the second game, and drawn like the others */
+const kindOf = (p: any) => (/^Medium Residential/.test(p.icls ?? '') ? t('Medium-density housing') : L(p.cat));
+const labelOf = (p: any, layer: string) => nameOf(p) || L(p.cls) || kindOf(p) || (layer === 'busstop' ? t('Bus stop') : t('Dropped pin'));
 function describe(f: MapGeoJSONFeature, lng: number, lat: number) {
   panelRefresh = () => describe(f, lng, lat); // units or language changed: redraw in place (line/toll panels set their own)
   const p = f.properties as any;
@@ -1286,7 +1288,7 @@ function describeRest(f: MapGeoJSONFeature, p: any, layer: string, geom: any, ln
     const bld = c.sources.buildings.features.find((x) => x.properties.id === p.id) as any;
     selectAsset(p.id);
     const level = /Level ?(\d)/.exec(p.icls ?? '')?.[1];
-    panel(head(nameOf(p) || L(p.cat) || t('Building'), L(p.cat) ?? p.cat) + `<div class="p-rows">${row('District', p.district)}${row('This part', p.part ? p.asset : null)}${row('Buildings in asset', Number(p.nparts) > 1 ? p.nparts : null)}${row('Zone / service', String(p.srv ?? '').replace(/([a-z])([A-Z])/g, '$1 $2'))}${row('Class', p.icls)}${p.named && !p.part ? row('Asset', p.asset) : ''}${row('Level', level)}${row('Lot area', p.area ? fmtAreaSmall(p.area) : null)}${row('Est. height', bld?.properties.h ? fmtHeight(bld.properties.h) : null)}${row('Asset ID', p.id)}</div>${sim.buildingHtml(Number(p.id))}`);
+    panel(head(nameOf(p) || kindOf(p) || t('Building'), kindOf(p) ?? p.cat) + `<div class="p-rows">${row('District', p.district)}${row('This part', p.part ? p.asset : null)}${row('Buildings in asset', Number(p.nparts) > 1 ? p.nparts : null)}${row('Zone / service', String(p.srv ?? '').replace(/([a-z])([A-Z])/g, '$1 $2'))}${row('Class', p.icls)}${p.named && !p.part ? row('Asset', p.asset) : ''}${row('Level', level)}${row('Lot area', p.area ? fmtAreaSmall(p.area) : null)}${row('Est. height', bld?.properties.h ? fmtHeight(bld.properties.h) : null)}${row('Asset ID', p.id)}</div>${sim.buildingHtml(Number(p.id))}`);
     return;
   }
   if (layer === 'water') { panel(head(t('Water'), t('Lake, river or sea')) + `<div class="p-rows">${row('Position', coordText(lng, lat))}</div>`, '#a2cdf3'); return; }
@@ -1526,7 +1528,7 @@ const sim = createSim(map, {
   onPanelResize: () => panelSheet.refresh(),
   openPanel: (title, sub, body, refresh, low) => { panelPlace = null; setSelection([]); panelRefresh = refresh; panel(head(title, sub) + body); if (low) panelSheet.to('peek'); },
   closePanel: () => closePanel(),
-  placeName: ({ properties: p }: { properties: any }) => nameOf(p) || L(p.cat) || t('Building'),
+  placeName: ({ properties: p }: { properties: any }) => nameOf(p) || kindOf(p) || t('Building'),
   modeName,
   openPlace: (f, layer) => {
     const c = layer === 'lots' ? middle(f) : (f.geometry as any).coordinates as [number, number];

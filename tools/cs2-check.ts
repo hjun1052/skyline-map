@@ -6,7 +6,7 @@
 //    two places must agree: roads and the ground under them, curves and junctions, lots and asset names, bus routes and roads.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { zstdCompressSync } from 'node:zlib';
-import { isCok, readCok, tidy, unpackColumn } from '../src/cs2save';
+import { isCok, readCok, serviceOf, tidy, unpackColumn } from '../src/cs2save';
 import { isCmm } from '../src/cmm';
 import { buildCity, laneInfo, makeTerrainSampler } from '../src/build';
 import { Router } from '../src/router';
@@ -125,6 +125,7 @@ async function made() {
   ok('a building’s level is the save’s, not the one in the asset’s name', /Level4$/.test(h.icls), h.icls);
   const r = new Router(c, new Map(), c.extras!.oneway, detectTolls(c));
   ok('the bus is on the board of its next stop', !!r.arrivals({ line: [now.vehicles[0].line], stop: [now.vehicles[0].stop], x: [now.vehicles[0].x], z: [now.vehicles[0].z], riders: [3] }).get(t.stops[1])?.length);
+  ok('homes of medium density are called so', /^High/.test(serviceOf((n) => n === 'Buildings.ResidentialProperty', 'EU_ResidentialHigh01_L1_4x4')[2]) && /^Medium/.test(serviceOf((n) => n === 'Buildings.ResidentialProperty', 'EU_ResidentialMedium01_L1_4x4')[2]));
   const other = await readCok(await save({ lone: true, old: true })), O = makeTerrainSampler(other);
   ok('an older save, and a map without a world around it', other.segs.length === c.segs.length && Math.abs(O.ground(0, 0) - 100) < 0.1 && Math.abs(O.ground(8000, 0) - 100) < 0.1 && Math.abs(O.surf(5000, 5000) - O.ground(5000, 5000) - 5) < 0.01);
   const back = await unpackMap(await packMap(c));
