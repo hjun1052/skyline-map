@@ -55,7 +55,6 @@ export interface DirectionsDeps {
   editPricing: (tab: 'tolls' | 'fares', focus?: { line?: number; booth?: number }) => void;
   /** draw a transit route on the schematic transit map */
   showOnSchematic: (r: Route) => void;
-  /** a matched save's traffic rules are loaded in the worker's router (see sim/rules.ts) */
   /** a matched save's traffic densities are loaded in the worker's router (see sim/traffic.ts) */
   simTraffic: () => boolean;
   /** the save also gave traffic by direction (sim/directional.ts) */
@@ -452,8 +451,8 @@ export function createDirections(d: DirectionsDeps) {
 
   const avoid = $<HTMLInputElement>('#dirAvoidTolls');
   avoid.addEventListener('change', () => { st.avoidTolls = avoid.checked; compute(); });
-  const local = $<HTMLInputElement>('#dirAvoidHighways');
-  local.addEventListener('change', () => { st.avoidHighways = local.checked; compute(); });
+  const avoidHighways = $<HTMLInputElement>('#dirAvoidHighways');
+  avoidHighways.addEventListener('change', () => { st.avoidHighways = avoidHighways.checked; compute(); });
   const trafficBox = $<HTMLInputElement>('#dirTraffic');
   /** the worker's router holds one traffic switch: Directions, reach and closures all follow it */
   // st.traffic is the user's choice and outlives a removed or reloaded save; it applies while traffic data is loaded

@@ -140,6 +140,9 @@ function unit() {
     // 20 m of highway against 4 km round
     const C = toy([[1, 0, 0], [2, 300, 0], [3, 320, 0], [4, 620, 0], [5, 300, 2000], [6, 320, 2000]], [[1, 1, 2, 'Basic Road'], [2, 2, 3, 'Highway'], [3, 3, 4, 'Basic Road'], ...round]);
     ok(!C.route([50, 0], [570, 0], 'drive', { avoidHighways: true }).some(on), 'however short the highway and long the way round');
+    // both to be avoided: 1 km of highway without a gate, or an ordinary road through one
+    const D = toy(pts, [...way, ...round], undefined, { booths: [{ id: 77, name: 'Booth', roads: [] }], gateOf: new Map([[5, 77]]), boothOf: new Map(), orphans: [] } as never), both = D.route([50, 0], [1550, 0], 'drive', { avoidTolls: true, avoidHighways: true });
+    ok(!!both.length && both.every((r) => on(r) && !r.tolls?.length && !!r.highwayLeft), 'with both to be avoided, a gate weighs more than a highway');
   }
 
   console.log('limits');

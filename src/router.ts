@@ -18,6 +18,9 @@ export type Mode = 'drive' | 'transit' | 'walk' | 'bike';
 
 /** Road classes with no access part-way along (the game's highway-flagged networks). */
 const HIGHWAY = new Set(['motorway', 'motorway_link', 'trunk']);
+/** seconds added while searching, never to a time shown: per toll gate and per metre of highway. Any way round beats
+ *  even a few metres of highway; with both to be avoided a gate counts for more than any length of highway */
+const GATE_SHUN = 1e7, HIGHWAY_SHUN = 100;
 const highwayMetres = (es: { cls: string; len: number }[]) => es.reduce((m, e) => m + (HIGHWAY.has(e.cls) ? e.len : 0), 0);
 
 /**
@@ -694,15 +697,15 @@ export class Router {
   /** Inferred one-ways are rules; the last-resort search may break a likely (keep-right) one, never a confirmed one. */
   private driveOk(e: Edge, fwd: boolean) { return this.allowed(e, 'drive') && !(this.restrictBan && e.noCar?.[fwd ? 0 : 1]) && !(e.ow !== 0 && e.sure && (fwd ? 1 : -1) !== e.ow && (!this.relaxed || e.confirmed)); }
   /** Time on the edge; against a likely-but-unproven one-way it is heavily penalised, never banned. */
-  /** The fixed parts of driveCost (wrong-way penalty, 'Avoid tolls' gate hour): paid in full on any stretch of the edge. */
-  private wrongWayFixed(e: Edge, fwd: boolean) { return (e.ow !== 0 && (fwd ? 1 : -1) !== e.ow ? (e.sure ? 600 : 90) : 0) + (this.avoidTolls && e.gate ? 3600 : 0); }
+  /** The fixed parts of driveCost (wrong-way penalty, 'Avoid tolls'): paid in full on any stretch of the edge. */
+  private wrongWayFixed(e: Edge, fwd: boolean) { return (e.ow !== 0 && (fwd ? 1 : -1) !== e.ow ? (e.sure ? 600 : 90) : 0) + (this.avoidTolls && e.gate ? GATE_SHUN : 0); }
   private driveCost(e: Edge, fwd: boolean) {
-    let base = this.cost(e, 'drive', fwd) + (this.avoidTolls && e.gate ? 3600 : 0); // 'Avoid tolls': an hour per gate, so only unavoidable tolls remain
+    let base = this.cost(e, 'drive', fwd) + (this.avoidTolls && e.gate ? GATE_SHUN : 0); // 'Avoid tolls': only the gates that can't be avoided remain
     // TM:PE vehicle restrictions below Strict: the restricted direction costs TM:PE's own factor while searching,
     // never in the reported time (see driveTime)
     if (!this.restrictBan && !this.timing && e.noCar?.[fwd ? 0 : 1]) base *= this.restrictFactor;
-    // 'Avoid highways': 100 seconds a metre while searching, so that even a few metres lose to any way round and only the highways that can't be done without remain
-    const shun = this.avoidHighways && !this.timing && HIGHWAY.has(e.cls) ? e.len * 100 : 0;
+    // 'Avoid highways': only the highways that can't be done without remain
+    const shun = this.avoidHighways && !this.timing && HIGHWAY.has(e.cls) ? e.len * HIGHWAY_SHUN : 0;
     if (this.timing !== 'trip' && e.ow !== 0 && (fwd ? 1 : -1) !== e.ow) {
       // the wrong-way penalty scales with the time without traffic, so traffic doesn't multiply it
       const tf = this.tfOf(e, fwd);
@@ -811,7 +814,7 @@ export class Router {
     const SR = ends(from, true), TR = ends(to, true);
     const onRoads = SR.length && TR.length ? this.driveSearchOn(SR, TR, penalty) : null;
     /** how much of what is to be avoided a way has: any gate first, then metres of highway */
-    const unwanted = (x: { path: { e: number }[] }) => { const on = x.path.map((q) => this.edges[q.e]); return (this.avoidTolls && on.some((e) => e.gate) ? 1e9 : 0) + (this.avoidHighways ? highwayMetres(on) : 0); };
+    const unwanted = (x: { path: { e: number }[] }) => { const on = x.path.map((q) => this.edges[q.e]); return (this.avoidTolls && on.some((e) => e.gate) ? GATE_SHUN : 0) + (this.avoidHighways ? highwayMetres(on) : 0); };
     const SH = ends(from, false), TH = ends(to, false);
     if (onRoads) {
       // avoiding tolls or highways: if the road joins only lead through one, a nearby junction may not

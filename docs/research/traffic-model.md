@@ -62,6 +62,25 @@ That gives a travel-time multiplier relative to free flow, linear between band m
 The router's own time without traffic already assumes free flow (85 % of the limit in town), so the multiplier is
 applied on top of it.
 
+**Busy roads, measured again (2026-12-29, issue 169).** The table above averages the *speeds* of cars. A trip's time
+adds up *delays*, and the mean of delays is higher than the delay at the mean speed: a road where nobody moves costs
+minutes, not a little speed. That is the negative bias in section 3. So the bands from 50 % were measured again in 14
+saves of 5 cities (34,228 cars, read as save-only maps):
+
+- one-way roads only, where the density can't belong to the other direction, with at least 3 cars;
+- each road's mean speed against its limit, turned into a delay, averaged by road length;
+- a delay counts for at most 12 ×, because one instant can't tell a car that stands for a moment from one that is stuck.
+
+| Density | 5 | 15 | 25 | 35 | 45 | 55 | 65 | 75 | 85 | 95+ |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Measured × | 1.00 | 1.04 | 1.17 | 1.16 | 1.25 | 2.12 | 2.86 | 4.06 | 3.83 | 4.82 |
+| 90 % range (resampled roads) | | 1.0–1.1 | 1.1–1.3 | 1.0–1.3 | 1.1–1.4 | 1.6–2.7 | 2.0–3.8 | 3.3–4.9 | 3.0–4.7 | 4.3–5.5 |
+| Used × | 1.00 | 1.06 | 1.10 | 1.11 | 1.16 | 2.1 | 2.9 | 3.9 | 3.9 | 4.8 |
+
+Up to 45 % both ways agree closely enough to keep the old values. The limit on one road's delay matters: with 8 × or
+20 × instead of 12 ×, a full road comes out at about 4 or 6. Most of the busy roads are in one city (`!s_…`, 81 of
+the 102 full ones). Section 3's error table and routes were made with the old values.
+
 ## 3. Validation
 
 **Leave one city out.** Fit the curve on three cities and predict the fourth. The unit is a segment direction with

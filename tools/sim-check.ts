@@ -407,7 +407,7 @@ async function main() {
   console.log('\n3c. Traffic-aware routing (estimate from the save\'s densities)');
   {
     const f = Array.from({ length: 101 }, (_, d) => trafficFactor(d));
-    check(f[0] === 1 && f.every((v, i) => v >= 1 && v <= 3.57 && (i === 0 || v >= f[i - 1])) && trafficFactor(NaN) === 1, `density → time factor is ≥ 1, capped, non-decreasing (1 at 0–5 %, ${f[50].toFixed(2)} at 50 %, ${f[80].toFixed(2)} at 80 %, ${f[100].toFixed(2)} at 100 %)`);
+    check(f[0] === 1 && f.every((v, i) => v >= 1 && v <= 4.8 && (i === 0 || v >= f[i - 1])) && trafficFactor(NaN) === 1, `density → time factor is ≥ 1, capped, non-decreasing (1 at 0–5 %, ${f[50].toFixed(2)} at 50 %, ${f[80].toFixed(2)} at 80 %, ${f[100].toFixed(2)} at 100 %)`);
     const rules = buildRules(c, net, validate(c, net, bld, null).m.seg, readTmpe(sd.modData), sd.leftHandTraffic);
     const ow = inferOneWay(c), tolls = detectTolls(c), built = buildCity(c, undefined, ow, tolls);
     const mk = () => { const x = new Router(c, built.stopNames ?? new Map(), ow, tolls); x.applyRules(rules); return x; };
