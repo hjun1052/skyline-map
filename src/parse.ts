@@ -45,6 +45,12 @@ export interface CityData {
   /** water depth in metres */
   water: Float32Array;
   terrainSize: number;
+  /** terrain grid width & height when non-square (defaults to terrainSize × terrainSize) */
+  terrainW?: number;
+  terrainH?: number;
+  /** half-extent of the map in metres (x = east, z = north; defaults to HALF = 8640) */
+  halfX?: number;
+  halfZ?: number;
   /** forest density 0-255, row-major, row = +z */
   forest: Uint8Array;
   forestSize: number;
@@ -87,7 +93,7 @@ export const ZONES = ['Low-density housing', 'Medium-density housing', 'High-den
 
 export interface Unnamed { districts: number[]; parks: number[]; lines: { id: number; kind: string; n: number }[] }
 export interface CityExtras {
-  source: 'vellummap' | 'cmm' | 'cs2' | 'save';
+  source: 'vellummap' | 'cmm' | 'cs2' | 'save' | 'tpf2';
   /** what the file carries: lanes (routing, one-way streets, speeds) and sub-building chains */
   caps: { lanes: boolean; buildingParts: boolean; /** routing copy only: lanes estimated from road class and width (lane-infer.ts) */ lanesEstimated?: boolean };
   /** routing copy only: segments whose lanes are their real prefab's, named by a matched save (the rest are estimated) */

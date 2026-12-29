@@ -19,18 +19,18 @@ export interface BuiltCity {
   meta: {
     name: string; generated: string; bounds: [XY, XY];
     /** set for formats other than .cslmap: where the map came from and what it can do (see CityExtras.caps) */
-    source?: { format: 'vellummap' | 'cmm' | 'cs2' | 'save'; producer: string; lanes: boolean; exactDistricts: boolean; /** routing runs on estimated lanes: every route is approximate */ approxRoutes?: boolean; guessed?: { roads: number; buildings: number }; /** areas called by their number, as the game's name for them isn't in a save */ unnamed?: { n: number; like: string } };
+    source?: { format: 'vellummap' | 'cmm' | 'cs2' | 'save' | 'tpf2'; producer: string; lanes: boolean; exactDistricts: boolean; /** routing runs on estimated lanes: every route is approximate */ approxRoutes?: boolean; guessed?: { roads: number; buildings: number }; /** areas called by their number, as the game's name for them isn't in a save */ unnamed?: { n: number; like: string } };
     stats: Record<string, number>;
     elevation: { min: number; max: number };
     lines: { id: number; name: string; type: string; color: string; stops: number; bbox: [number, number, number, number] | null; stopNames?: string[]; shape?: 'both' | 'loop'; /** part of the path is rebuilt from the network, not exported (.cmm) */ estimated?: true }[];
   };
   sources: Record<string, FC>;
-  dem: { surface: Float32Array; size: number };
+  dem: { surface: Float32Array; size: number; w?: number; h?: number; halfX?: number; halfZ?: number };
   search: SearchEntry[];
   /** station name per stop node (kept in the worker for routing) */
   stopNames?: Map<number, string>;
   /** the soft district field (see districtField), for drawing estimated districts as fading regions */
-  districtField?: { n: number; cell: number; l1: Int32Array; d1: Float32Array; l2: Int32Array; d2: Float32Array; land: Uint8Array };
+  districtField?: { n: number; cell: number; half?: number; l1: Int32Array; d1: Float32Array; l2: Int32Array; d2: Float32Array; land: Uint8Array };
   /** network for the schematic map (worker only, not sent to the page) */
   schem?: SchemInput;
   /** a Cities: Skylines II save: the city at that moment, and the vehicles on their way to each stop */
@@ -49,17 +49,19 @@ const hex = (c: number[]) => '#' + c.map((v) => Math.max(0, Math.min(255, v | 0)
 const rnd = (n: number) => { let x = (n * 2654435761) >>> 0; x ^= x >>> 13; x = Math.imul(x, 1274126177) >>> 0; return ((x ^ (x >>> 16)) >>> 0) / 4294967296; };
 
 export function makeTerrainSampler(city: CityData) {
-  const n = city.terrainSize, cell = MAP_SIZE / (n - 1);
-  const surface = new Float32Array(n * n);
+  const tw = city.terrainW ?? city.terrainSize, th = city.terrainH ?? city.terrainSize;
+  const hx = city.halfX ?? HALF, hz = city.halfZ ?? HALF;
+  const cellX = (2 * hx) / Math.max(1, tw - 1), cellZ = (2 * hz) / Math.max(1, th - 1);
+  const surface = new Float32Array(tw * th);
   for (let i = 0; i < surface.length; i++) surface[i] = city.height[i] + city.water[i];
   const sample = (grid: Float32Array, x: number, z: number) => {
-    const gx = Math.max(0, Math.min(n - 1.001, (x + HALF) / cell));
-    const gz = Math.max(0, Math.min(n - 1.001, (z + HALF) / cell));
+    const gx = Math.max(0, Math.min(tw - 1.001, (x + hx) / cellX));
+    const gz = Math.max(0, Math.min(th - 1.001, (z + hz) / cellZ));
     const i = gx | 0, j = gz | 0, fx = gx - i, fz = gz - j;
-    const a = grid[j * n + i], b = grid[j * n + i + 1], c = grid[(j + 1) * n + i], d = grid[(j + 1) * n + i + 1];
+    const a = grid[j * tw + i], b = grid[j * tw + i + 1], c = grid[(j + 1) * tw + i], d = grid[(j + 1) * tw + i + 1];
     return (a * (1 - fx) + b * fx) * (1 - fz) + (c * (1 - fx) + d * fx) * fz;
   };
-  return { surface, cell, n, ground: (x: number, z: number) => sample(city.height, x, z), surf: (x: number, z: number) => sample(surface, x, z) };
+  return { surface, cell: cellX, cellX, cellZ, n: tw, w: tw, h: th, hx, hz, ground: (x: number, z: number) => sample(city.height, x, z), surf: (x: number, z: number) => sample(surface, x, z) };
 }
 
 // ---------------------------------------------------------------- roads ----
@@ -242,9 +244,10 @@ export function buildingGroups(buildings: CBuilding[]): Map<number, number> {
  */
 export interface DistrictSample { x: number; z: number; dist: number }
 export function districtSamples(city: CityData) {
+  const hx = city.halfX ?? HALF, hz = city.halfZ ?? HALF;
   const out: DistrictSample[] = [];
   for (const n of city.nodes.values()) if (n.srv === 'PublicTransport') out.push(n);
-  for (const d of city.districts) if (d.id && !(Math.abs(d.x) >= HALF - 1 && Math.abs(d.z) >= HALF - 1)) out.push({ x: d.x, z: d.z, dist: d.id });
+  for (const d of city.districts) if (d.id && !(Math.abs(d.x) >= hx - 1 && Math.abs(d.z) >= hz - 1)) out.push({ x: d.x, z: d.z, dist: d.id });
   return out;
 }
 /**
@@ -255,8 +258,8 @@ export function districtSamples(city: CityData) {
  * handicap. Distances are kept in full precision: compared against the heap's own values, a Float32 copy rounds
  * below them about half the time and the cell is then skipped, never growing (patchy, broken-up districts).
  */
-export function districtField(nodes: DistrictSample[], reach = 600, noneBias = 20) {
-  const cell = MAP_SIZE / 512, n = 512, N = n * n;
+export function districtField(nodes: DistrictSample[], reach = 600, noneBias = 20, half = HALF) {
+  const cell = (2 * half) / 512, n = 512, N = n * n;
   const l1 = new Int32Array(N), l2 = new Int32Array(N).fill(-1), d1 = new Float64Array(N).fill(Infinity), d2 = new Float64Array(N).fill(Infinity);
   const h: [number, number, number][] = []; // binary heap of [distance, cell, district]
   const push = (d: number, k: number, id: number) => { h.push([d, k, id]); let i = h.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (h[p][0] <= h[i][0]) break; [h[p], h[i]] = [h[i], h[p]]; i = p; } };
@@ -270,7 +273,7 @@ export function districtField(nodes: DistrictSample[], reach = 600, noneBias = 2
     return false;
   };
   for (const nd of nodes) {
-    const gx = (nd.x + HALF) / cell - 0.5, gz = (nd.z + HALF) / cell - 0.5;
+    const gx = (nd.x + half) / cell - 0.5, gz = (nd.z + half) / cell - 0.5;
     const i = Math.round(gx), j = Math.round(gz);
     if (i < 0 || j < 0 || i >= n || j >= n) continue;
     const k = j * n + i, d = Math.hypot(gx - i, gz - j) * cell + (nd.dist ? 0 : noneBias);
@@ -296,20 +299,20 @@ export function districtField(nodes: DistrictSample[], reach = 600, noneBias = 2
  * The same field read from the game's own district grid (a .vellummap carries it): every cell is exactly its
  * district, at distance 0, with no runner-up. Drawn the same way, the regions are the real districts.
  */
-export function districtFieldFromGrid(grid: Uint8Array) {
-  const cell = MAP_SIZE / 512, n = 512, N = n * n;
+export function districtFieldFromGrid(grid: Uint8Array, half = HALF) {
+  const cell = (2 * half) / 512, n = 512, N = n * n;
   const l1 = new Int32Array(N), l2 = new Int32Array(N).fill(-1), d1 = new Float64Array(N).fill(Infinity), d2 = new Float64Array(N).fill(Infinity);
   for (let k = 0; k < N; k++) {
-    const id = areaAt(grid, ((k % n) + 0.5) * cell - HALF, (Math.floor(k / n) + 0.5) * cell - HALF);
+    const id = areaAt(grid, ((k % n) + 0.5) * cell - half, (Math.floor(k / n) + 0.5) * cell - half);
     if (id) { l1[k] = id; d1[k] = 0; }
   }
   return { n, cell, l1, d1, l2, d2 };
 }
 
 /** The district drawn in every cell (the nearest; see districtField). */
-export function districtGrid(nodes: DistrictSample[], reach = 600, noneBias = 20) {
-  const { n, cell, l1 } = districtField(nodes, reach, noneBias);
-  const at = (x: number, z: number) => { const i = Math.floor((x + HALF) / cell), j = Math.floor((z + HALF) / cell); return i >= 0 && j >= 0 && i < n && j < n ? l1[j * n + i] : 0; };
+export function districtGrid(nodes: DistrictSample[], reach = 600, noneBias = 20, half = HALF) {
+  const { n, cell, l1 } = districtField(nodes, reach, noneBias, half);
+  const at = (x: number, z: number) => { const i = Math.floor((x + half) / cell), j = Math.floor((z + half) / cell); return i >= 0 && j >= 0 && i < n && j < n ? l1[j * n + i] : 0; };
   return { grid: l1, n, cell, at };
 }
 
@@ -317,7 +320,8 @@ export function districtGrid(nodes: DistrictSample[], reach = 600, noneBias = 20
 
 /** a save's areas that go by their number, and one of them */
 function unnamed(city: CityData) {
-  const u = city.extras?.unnamed, onMap = (a: { x: number; z: number }) => Math.abs(a.x) < HALF - 1 || Math.abs(a.z) < HALF - 1;
+  const hx = city.halfX ?? HALF, hz = city.halfZ ?? HALF;
+  const u = city.extras?.unnamed, onMap = (a: { x: number; z: number }) => Math.abs(a.x) < hx - 1 || Math.abs(a.z) < hz - 1;
   // (a line's own name and its number are the same thing, near enough)
   const l = u ? [...city.districts.filter((d) => u.districts.includes(d.id) && onMap(d)), ...city.parks.filter((p) => u.parks.includes(p.id) && p.type !== 'None' && onMap(p))] : [];
   return l.length ? { n: l.length, like: l[0].name } : undefined;
@@ -331,6 +335,7 @@ function unnamed(city: CityData) {
  */
 export function buildCity(city: CityData, progress: (msg: string) => void = () => {}, oneway?: OneWayResult, tolls?: TollData, drawAs?: Map<number, CSegType>): BuiltCity {
   const T = makeTerrainSampler(city);
+  const hx = T.hx, hz = T.hz, half = Math.max(hx, hz);
   const stats: Record<string, number> = {};
   const bump = (k: string) => (stats[k] = (stats[k] ?? 0) + 1);
   /** the posted limit the file states for a road (.cmm: effective per direction, TM:PE-aware), km/h, faster direction */
@@ -338,11 +343,11 @@ export function buildCity(city: CityData, progress: (msg: string) => void = () =
 
   // --------------------------------------------------------- districts
   progress('Mapping districts');
-  const field = city.extras?.districtGrid ? districtFieldFromGrid(city.extras.districtGrid) : districtField(districtSamples(city));
+  const field = city.extras?.districtGrid ? districtFieldFromGrid(city.extras.districtGrid, half) : districtField(districtSamples(city), 600, 20, half);
   const { l1: dgrid, n: dn, cell: DC } = field;
   const distName = new Map(city.districts.map((d) => [d.id, d.name]));
   const districtAt = (x: number, z: number) => {
-    const i = Math.floor((x + HALF) / DC), j = Math.floor((z + HALF) / DC);
+    const i = Math.floor((x + half) / DC), j = Math.floor((z + half) / DC);
     return i >= 0 && j >= 0 && i < dn && j < dn ? distName.get(dgrid[j * dn + i]) ?? '' : '';
   };
 
@@ -525,10 +530,11 @@ export function buildCity(city: CityData, progress: (msg: string) => void = () =
     const gid = headId ?? b.id;
     const base = { id: b.id, cat: cat.cat, name: nm, asset, named: b.myname || head?.myname ? 1 : 0, srv: b.srv, icls: b.icls, area: Math.round(area), district: districtAt(cx, cz), part: head ? 1 : 0, grp: gid, nparts: groupSize.get(gid) ?? 1 };
     lots.push({ type: 'Feature', id: b.id, properties: base, geometry: { type: 'Polygon', coordinates: [ordered.map(llxy)] } });
-    if (cat.inset < 1 && cat.height > 0) {
+    if (cat.inset < 1 && cat.height > 0 && b.height !== 0) {
       const r = rnd(gid); // one height factor per asset, so its parts read as one building
-      const f = Math.min(0.95, cat.inset * (0.92 + rnd(b.id) * 0.14));
-      const inner = ordered.map(([x, z]) => llxy([cx + (x - cx) * f, cz + (z - cz) * f]));
+      const exactFootprint = city.extras?.source === 'tpf2';
+      const f = exactFootprint ? 1 : Math.min(0.95, cat.inset * (0.92 + rnd(b.id) * 0.14));
+      const inner = exactFootprint ? ordered.map(llxy) : ordered.map(([x, z]) => llxy([cx + (x - cx) * f, cz + (z - cz) * f]));
       // a model's own height; a service building's may be its chimney or mast, so it is only taken when lower than the estimate
       const guess = Math.round(cat.height * (0.75 + r * 0.5) * (cat.cat === 'residential_high' || cat.cat === 'office' || cat.cat === 'commercial' ? Math.min(1.6, Math.max(0.8, Math.sqrt(area) / 26)) : 1)), tall = Math.max(1, Math.round(b.height ?? guess)), h = /^(residential|commercial|office)/.test(cat.cat) ? tall : Math.min(tall, guess);
       blds.push({ type: 'Feature', id: b.id, properties: { ...base, h }, geometry: { type: 'Polygon', coordinates: [inner] } });
@@ -596,7 +602,7 @@ export function buildCity(city: CityData, progress: (msg: string) => void = () =
 
   // ---------------------------------------------------- districts/parks
   for (const d of city.districts) {
-    if (!d.name || d.id === 0 || (Math.abs(d.x) >= HALF - 1 && Math.abs(d.z) >= HALF - 1)) continue;
+    if (!d.name || d.id === 0 || (Math.abs(d.x) >= hx - 1 && Math.abs(d.z) >= hz - 1)) continue;
     const ds = city.extras?.districtStats.get(d.id);
     const dstat: Props = ds ? { pop: ds.population ?? null, homes: ds.homes ?? null, jobs: ds.jobs ? ds.jobs.commercial + ds.jobs.industrial + ds.jobs.office : null, spec: ds.specializations?.join(', ') ?? null } : {};
     places.push({ type: 'Feature', properties: { kind: 'district', did: d.id, name: d.name, rank: 1, ...dstat }, geometry: { type: 'Point', coordinates: ll(d) } });
@@ -689,7 +695,7 @@ export function buildCity(city: CityData, progress: (msg: string) => void = () =
     if (!st) { st = { x: at.x, z: at.z, lines: new Set(), modes: new Set(), name }; byName.set(key, [...all, st]); stations.push(st); }
     return st;
   };
-  const busStops: { x: number; z: number; lines: Set<number>; sids: number[] }[] = [];
+  const busStops: { x: number; z: number; lines: Set<number>; sids: number[]; name?: string }[] = [];
   /** a station stop's station from the file itself: its building id, and its name when the file gives one */
   const fileStation = (sid: number) => {
     const s = city.extras?.stopInfo.get(sid);
@@ -704,8 +710,10 @@ export function buildCity(city: CityData, progress: (msg: string) => void = () =
       if (!n) continue;
       if (mode === 'bus' || mode === 'tour' || mode === 'air') {
         if (mode !== 'bus') continue;
+        const bname = city.extras?.stopInfo.get(sid)?.name;
+        if (bname) stopName.set(sid, bname);
         const c = busStops.find((c) => Math.hypot(c.x - n.x, c.z - n.z) < 40);
-        if (c) { c.lines.add(tr.id); c.sids.push(sid); } else busStops.push({ x: n.x, z: n.z, lines: new Set([tr.id]), sids: [sid] });
+        if (c) { c.lines.add(tr.id); c.sids.push(sid); if (!c.name && bname) c.name = bname; } else busStops.push({ x: n.x, z: n.z, lines: new Set([tr.id]), sids: [sid], name: bname });
         continue;
       }
       // nearest station footprint; a building of another mode (a train hall over a metro stop) or a plain
@@ -768,7 +776,7 @@ export function buildCity(city: CityData, progress: (msg: string) => void = () =
   }
   for (const b of busStops) {
     const lines = [...b.lines].map((id) => trById.get(id)!.name).join(' · ');
-    places.push({ type: 'Feature', properties: { kind: 'busstop', poi: 'bus', name: lines, lines, sids: b.sids.join(), rank: 8 }, geometry: { type: 'Point', coordinates: toLngLat(b.x, b.z) } });
+    places.push({ type: 'Feature', properties: { kind: 'busstop', poi: 'bus', name: b.name || lines, lines, sids: b.sids.join(), rank: 8 }, geometry: { type: 'Point', coordinates: toLngLat(b.x, b.z) } });
   }
   stats.stations = stations.length; stats.busStops = busStops.length;
 
@@ -787,7 +795,7 @@ export function buildCity(city: CityData, progress: (msg: string) => void = () =
         // a bus stop beside a station is that station (a transfer); otherwise its own stop cluster
         const near = stations.find((st) => st.lines.size && Math.hypot(st.x - n.x, st.z - n.z) < 90);
         const c = near ?? busStops.find((c) => Math.hypot(c.x - n.x, c.z - n.z) < 40);
-        seq.push(c ? sid(c, c.x, c.z, near?.name ?? '') : sid({}, n.x, n.z, ''));
+        seq.push(c ? sid(c, c.x, c.z, near?.name ?? (c as { name?: string }).name ?? '') : sid({}, n.x, n.z, ''));
       } else {
         const st = stopStation.get(stop);
         seq.push(st ? sid(st, st.x, st.z, st.name) : sid({}, n.x, n.z, ''));
@@ -798,48 +806,51 @@ export function buildCity(city: CityData, progress: (msg: string) => void = () =
 
   // ------------------------------------------------------------ water
   progress('Tracing coastlines');
-  const n = city.terrainSize, cell = MAP_SIZE / (n - 1);
-  const gridToWorld = (p: XY): XY => [p[0] * cell - HALF, p[1] * cell - HALF];
+  const tw = T.w, th = T.h;
+  const gridToWorld = (p: XY): XY => [p[0] * T.cellX - hx, p[1] * T.cellZ - hz];
   const polysFromGrid = (grid: ArrayLike<number>, gw: number, gh: number, t: number, toWorld: (p: XY) => XY, minArea: number, smooth = 1, tol = 0.12) => {
     const rings = isolines(grid, gw, gh, t, true).filter((c) => c.closed).map((c) => simplify(chaikin(c.pts, true, smooth), tol));
     return assemblePolygons(rings, minArea).map((poly) => poly.map((r) => r.map((p) => llxy(toWorld(p)))));
   };
-  const waterPolys = polysFromGrid(city.water, n, n, 0.35, gridToWorld, 2.5);
+  const waterPolys = polysFromGrid(city.water, tw, th, 0.35, gridToWorld, 2.5);
   const water: Feature[] = waterPolys.map((coordinates) => ({ type: 'Feature', properties: { kind: 'water' }, geometry: { type: 'Polygon', coordinates } }));
   water.push(...waterLines);
   stats.waterBodies = waterPolys.length;
 
   // ----------------------------------------------------------- landcover
   progress('Growing forests');
-  const fs = city.forestSize, fcell = MAP_SIZE / fs;
-  const forestGrid = blur(city.forest, fs, fs, 1);
-  const forestPolys = polysFromGrid(forestGrid, fs, fs, 70, (p) => [(p[0] + 0.5) * fcell - HALF, (p[1] + 0.5) * fcell - HALF], 1.5, 2, 0.08);
-  const forestDense = polysFromGrid(forestGrid, fs, fs, 170, (p) => [(p[0] + 0.5) * fcell - HALF, (p[1] + 0.5) * fcell - HALF], 2, 2, 0.08);
+  const fs = city.forestSize;
+  const hasForest = fs >= 2 && city.forest.length >= fs * fs;
+  const fcellX = hasForest ? (2 * hx) / fs : 1, fcellZ = hasForest ? (2 * hz) / fs : 1;
+  const forestGrid = hasForest ? blur(city.forest, fs, fs, 1) : null;
+  const forestPolys = forestGrid ? polysFromGrid(forestGrid, fs, fs, 70, (p) => [(p[0] + 0.5) * fcellX - hx, (p[1] + 0.5) * fcellZ - hz], 1.5, 2, 0.08) : [];
+  const forestDense = forestGrid ? polysFromGrid(forestGrid, fs, fs, 170, (p) => [(p[0] + 0.5) * fcellX - hx, (p[1] + 0.5) * fcellZ - hz], 2, 2, 0.08) : [];
 
   progress('Mapping built-up areas');
-  const UC = 24, un = Math.ceil(MAP_SIZE / UC);
-  const urban = new Float32Array(un * un);
+  const UC = half > HALF ? Math.max(24, Math.ceil((2 * half) / 720)) : 24;
+  const unX = Math.ceil((2 * hx) / UC), unZ = Math.ceil((2 * hz) / UC);
+  const urban = new Float32Array(unX * unZ);
   for (const [x, z] of urbanMarks) {
-    const i = Math.floor((x + HALF) / UC), j = Math.floor((z + HALF) / UC);
-    if (i >= 0 && j >= 0 && i < un && j < un) urban[j * un + i] = 1;
+    const i = Math.floor((x + hx) / UC), j = Math.floor((z + hz) / UC);
+    if (i >= 0 && j >= 0 && i < unX && j < unZ) urban[j * unX + i] = 1;
   }
-  const urbanBlur = blur(blur(urban, un, un, 2), un, un, 1);
-  const urbanPolys = polysFromGrid(urbanBlur, un, un, 0.22, (p) => [(p[0] + 0.5) * UC - HALF, (p[1] + 0.5) * UC - HALF], 6, 2, 0.15);
+  const urbanBlur = blur(blur(urban, unX, unZ, 2), unX, unZ, 1);
+  const urbanPolys = polysFromGrid(urbanBlur, unX, unZ, 0.22, (p) => [(p[0] + 0.5) * UC - hx, (p[1] + 0.5) * UC - hz], 6, 2, 0.15);
 
-  const W = HALF * 8;
-  const aero = new Float32Array(un * un);
+  const W = half * 8;
+  const aero = new Float32Array(unX * unZ);
   for (const [x, z] of aeroMarks) {
-    const i = Math.floor((x + HALF) / UC), j = Math.floor((z + HALF) / UC);
-    if (i >= 0 && j >= 0 && i < un && j < un) aero[j * un + i] = 1;
+    const i = Math.floor((x + hx) / UC), j = Math.floor((z + hz) / UC);
+    if (i >= 0 && j >= 0 && i < unX && j < unZ) aero[j * unX + i] = 1;
   }
-  const aeroPolys = aeroMarks.length ? polysFromGrid(blur(blur(aero, un, un, 3), un, un, 2), un, un, 0.12, (p) => [(p[0] + 0.5) * UC - HALF, (p[1] + 0.5) * UC - HALF], 20, 2, 0.15) : [];
+  const aeroPolys = aeroMarks.length ? polysFromGrid(blur(blur(aero, unX, unZ, 3), unX, unZ, 2), unX, unZ, 0.12, (p) => [(p[0] + 0.5) * UC - hx, (p[1] + 0.5) * UC - hz], 20, 2, 0.15) : [];
 
   const land: Feature[] = [
     { type: 'Feature', properties: { kind: 'outside' }, geometry: { type: 'Polygon', coordinates: [
       [[-W, -W], [W, -W], [W, W], [-W, W], [-W, -W]].map((p) => llxy(p as XY)),
-      [[-HALF, -HALF], [-HALF, HALF], [HALF, HALF], [HALF, -HALF], [-HALF, -HALF]].map((p) => llxy(p as XY)),
+      [[-hx, -hz], [-hx, hz], [hx, hz], [hx, -hz], [-hx, -hz]].map((p) => llxy(p as XY)),
     ] } },
-    { type: 'Feature', properties: { kind: 'land' }, geometry: { type: 'Polygon', coordinates: [[[-HALF, -HALF], [HALF, -HALF], [HALF, HALF], [-HALF, HALF], [-HALF, -HALF]].map((p) => llxy(p as XY))] } },
+    { type: 'Feature', properties: { kind: 'land' }, geometry: { type: 'Polygon', coordinates: [[[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz], [-hx, -hz]].map((p) => llxy(p as XY))] } },
     ...urbanPolys.map((coordinates) => ({ type: 'Feature' as const, properties: { kind: 'urban' }, geometry: { type: 'Polygon', coordinates } })),
     ...forestPolys.map((coordinates) => ({ type: 'Feature' as const, properties: { kind: 'forest' }, geometry: { type: 'Polygon', coordinates } })),
     ...forestDense.map((coordinates) => ({ type: 'Feature' as const, properties: { kind: 'forest_dense' }, geometry: { type: 'Polygon', coordinates } })),
@@ -852,7 +863,7 @@ export function buildCity(city: CityData, progress: (msg: string) => void = () =
   const landGrid = Int32Array.from(dgrid);
   for (let k = 0; k < landGrid.length; k++) {
     if (!landGrid[k]) continue;
-    const x = ((k % dn) + 0.5) * DC - HALF, z = (Math.floor(k / dn) + 0.5) * DC - HALF;
+    const x = ((k % dn) + 0.5) * DC - half, z = (Math.floor(k / dn) + 0.5) * DC - half;
     if (T.surf(x, z) - T.ground(x, z) > 1) landGrid[k] = 0;
   }
   const ids = new Set(landGrid);
@@ -862,16 +873,22 @@ export function buildCity(city: CityData, progress: (msg: string) => void = () =
     if (!name) continue;
     const mask = new Float32Array(dn * dn);
     for (let k = 0; k < mask.length; k++) mask[k] = landGrid[k] === id ? 1 : 0;
-    for (const coordinates of polysFromGrid(blur(mask, dn, dn, 1), dn, dn, 0.5, (p) => [(p[0] + 0.5) * DC - HALF, (p[1] + 0.5) * DC - HALF], 4, 2, 0.12))
+    for (const coordinates of polysFromGrid(blur(mask, dn, dn, 1), dn, dn, 0.5, (p) => [(p[0] + 0.5) * DC - half, (p[1] + 0.5) * DC - half], 4, 2, 0.12))
       districtFeats.push({ type: 'Feature', properties: { id, name }, geometry: { type: 'Polygon', coordinates } });
   }
 
-  // tile grid (9x9 game tiles)
+  // tile grid (9x9 game tiles for CS1/CS2; 2 km grid for other map sizes)
   const grid: Feature[] = [];
-  for (let k = 0; k <= 9; k++) {
-    const v = -HALF + k * 1920;
-    grid.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [llxy([v, -HALF]), llxy([v, HALF])] } });
-    grid.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [llxy([-HALF, v]), llxy([HALF, v])] } });
+  if (hx === HALF && hz === HALF) {
+    for (let k = 0; k <= 9; k++) {
+      const v = -HALF + k * 1920;
+      grid.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [llxy([v, -HALF]), llxy([v, HALF])] } });
+      grid.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [llxy([-HALF, v]), llxy([HALF, v])] } });
+    }
+  } else {
+    const step = 2048;
+    for (let x = -hx; x <= hx + 1; x += step) grid.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [llxy([Math.min(x, hx), -hz]), llxy([Math.min(x, hx), hz])] } });
+    for (let z = -hz; z <= hz + 1; z += step) grid.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [llxy([-hx, Math.min(z, hz)]), llxy([hx, Math.min(z, hz)])] } });
   }
 
   let emin = Infinity, emax = -Infinity;
@@ -880,16 +897,17 @@ export function buildCity(city: CityData, progress: (msg: string) => void = () =
   stats.buildings = blds.length; stats.lots = lots.length; stats.roads = roads.length; stats.rails = rails.length; stats.lines = lines.length;
   stats.districts = city.districts.length; stats.nodes = city.nodes.size;
 
+  const customDem = tw !== th || hx !== HALF || hz !== HALF;
   return {
-    meta: { name: city.name, generated: city.generated, bounds: [toLngLat(-HALF, -HALF), toLngLat(HALF, HALF)], stats, elevation: { min: emin, max: emax }, lines,
+    meta: { name: city.name, generated: city.generated, bounds: [toLngLat(-hx, -hz), toLngLat(hx, hz)], stats, elevation: { min: emin, max: emax }, lines,
       ...(city.extras ? { source: { format: city.extras.source, producer: city.extras.producer, lanes: city.extras.caps.lanes, exactDistricts: !!city.extras.districtGrid, guessed: city.extras.guessed, unnamed: unnamed(city) } } : {}) },
     sources: { land: fc(land), water: fc(water), lots: fc(lots), buildings: fc(blds), roads: fc(roads), rails: fc(rails), transit: fc(transit), places: fc(places), roadLabels: fc(roadLabels), grid: fc(grid), districts: fc(districtFeats) },
-    dem: { surface: T.surface, size: n },
+    dem: { surface: T.surface, size: tw, ...(customDem ? { w: tw, h: th, halfX: hx, halfZ: hz } : {}) },
     districtField: (() => {
       // land mask on the same grid: the regions fade out at the shore (no samples on open water)
       const land = new Uint8Array(dn * dn);
-      for (let k = 0; k < land.length; k++) { const x = ((k % dn) + 0.5) * DC - HALF, z = (Math.floor(k / dn) + 0.5) * DC - HALF; land[k] = T.surf(x, z) - T.ground(x, z) > 1 ? 0 : 1; }
-      return { n: dn, cell: DC, l1: field.l1, d1: Float32Array.from(field.d1, (v) => (Number.isFinite(v) ? v : 1e9)), l2: field.l2, d2: Float32Array.from(field.d2, (v) => (Number.isFinite(v) ? v : 1e9)), land };
+      for (let k = 0; k < land.length; k++) { const x = ((k % dn) + 0.5) * DC - half, z = (Math.floor(k / dn) + 0.5) * DC - half; land[k] = T.surf(x, z) - T.ground(x, z) > 1 ? 0 : 1; }
+      return { n: dn, cell: DC, ...(half !== HALF ? { half } : {}), l1: field.l1, d1: Float32Array.from(field.d1, (v) => (Number.isFinite(v) ? v : 1e9)), l2: field.l2, d2: Float32Array.from(field.d2, (v) => (Number.isFinite(v) ? v : 1e9)), land };
     })(),
     search,
     stopNames: stopName,
@@ -898,18 +916,18 @@ export function buildCity(city: CityData, progress: (msg: string) => void = () =
 }
 
 /** Contour lines, computed lazily (only needed for terrain mode). */
-export function buildContours(height: Float32Array, size: number, interval = 10, major = 50): FC {
-  const cell = MAP_SIZE / (size - 1);
-  const sm = blur(height, size, size, 1);
+export function buildContours(height: Float32Array, size: number, interval = 10, major = 50, hRows = size, halfX = HALF, halfZ = HALF): FC {
+  const cellX = (2 * halfX) / Math.max(1, size - 1), cellZ = (2 * halfZ) / Math.max(1, hRows - 1);
+  const sm = blur(height, size, hRows, 1);
   let mn = Infinity, mx = -Infinity;
   for (const h of sm) { if (h < mn) mn = h; if (h > mx) mx = h; }
   const out: Feature[] = [];
   for (let e = Math.ceil(mn / interval) * interval; e <= mx; e += interval) {
-    for (const c of isolines(sm, size, size, e, false)) {
+    for (const c of isolines(sm, size, hRows, e, false)) {
       if (c.pts.length < 4) continue;
       const pts = simplify(chaikin(c.pts, c.closed, 1), 0.15);
       if (pts.length < 3) continue;
-      out.push({ type: 'Feature', properties: { ele: Math.round(e), major: e % major === 0 ? 1 : 0 }, geometry: { type: 'LineString', coordinates: pts.map((p) => toLngLat(p[0] * cell - HALF, p[1] * cell - HALF)) } });
+      out.push({ type: 'Feature', properties: { ele: Math.round(e), major: e % major === 0 ? 1 : 0 }, geometry: { type: 'LineString', coordinates: pts.map((p) => toLngLat(p[0] * cellX - halfX, p[1] * cellZ - halfZ)) } });
     }
   }
   return fc(out);

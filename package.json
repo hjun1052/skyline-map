@@ -34,6 +34,7 @@
     "lane-catalog": "tsx tools/lane-catalog.ts",
     "check:cmm": "tsx tools/cmm-check.ts",
     "check:cs2": "tsx tools/cs2-check.ts",
+    "check:tpf2": "tsx tools/tpf2-check.ts",
     "check:save-map": "tsx tools/save-map-check.ts",
     "asset-names": "tsx tools/asset-names.ts",
     "check:phone": "tsx tools/phone-check.ts",

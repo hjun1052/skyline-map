@@ -5,7 +5,7 @@
 import type { Map as MLMap } from 'maplibre-gl';
 import { HALF, toLngLat, type XY } from './geo';
 
-export interface DistrictField { n: number; cell: number; l1: Int32Array; d1: Float32Array; l2: Int32Array; d2: Float32Array; land: Uint8Array }
+export interface DistrictField { n: number; cell: number; half?: number; l1: Int32Array; d1: Float32Array; l2: Int32Array; d2: Float32Array; land: Uint8Array }
 
 const SRC = 'district-glow', LAYER = 'district-glow';
 const REACH = 600;
@@ -49,7 +49,8 @@ export function membership(f: DistrictField, id: number) {
 }
 
 const corners = (f: DistrictField, x0: number, y0: number, w: number, h: number): [XY, XY, XY, XY] => {
-  const X = (i: number) => i * f.cell - HALF, Z = (j: number) => j * f.cell - HALF;
+  const half = f.half ?? HALF;
+  const X = (i: number) => i * f.cell - half, Z = (j: number) => j * f.cell - half;
   // image rows run top to bottom = north to south = high z to low z
   return [toLngLat(X(x0), Z(y0 + h)), toLngLat(X(x0 + w), Z(y0 + h)), toLngLat(X(x0 + w), Z(y0)), toLngLat(X(x0), Z(y0))];
 };

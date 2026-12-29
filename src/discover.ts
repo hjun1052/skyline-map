@@ -531,7 +531,9 @@ export function discover(city: CityData, built: BuiltCity): DiscoveryResult {
 
   // ================================================================= land & water
   {
-    const n = city.terrainSize, cell = MAP_SIZE / (n - 1);
+    const tw = city.terrainW ?? city.terrainSize, th = city.terrainH ?? city.terrainSize;
+    const hx = city.halfX ?? HALF, hz = city.halfZ ?? HALF;
+    const cellX = (2 * hx) / Math.max(1, tw - 1), cellZ = (2 * hz) / Math.max(1, th - 1);
     let hi = -Infinity, hk = 0, lo = Infinity, deep = 0, dk = 0, wet = 0;
     for (let k = 0; k < city.height.length; k++) { const h = city.height[k]; if (h > hi) { hi = h; hk = k; } if (h < lo) lo = h; }
     for (let k = 0; k < city.height.length; k++) {
@@ -539,7 +541,7 @@ export function discover(city: CityData, built: BuiltCity): DiscoveryResult {
       const h = city.height[k], w = city.water[k];
       if (w > 0.5 && h + w <= hi + 2) { wet++; if (w > deep) { deep = w; dk = k; } }
     }
-    const at = (k: number): XY => [(k % n) * cell - HALF, Math.floor(k / n) * cell - HALF];
+    const at = (k: number): XY => [(k % tw) * cellX - hx, Math.floor(k / tw) * cellZ - hz];
     const p = at(hk);
     if (hi - sea > 30) {
       const pl = near(p[0], p[1], 3000, true);
@@ -563,7 +565,7 @@ export function discover(city: CityData, built: BuiltCity): DiscoveryResult {
       void ['Water world', 'Water coverage', '{p} of the map is under water.', 'The whole map'];
       // end i18n-keys
       push({ id: 'water-share', cat: 'land', icon: 'wave', title: share >= 0.5 ? 'Water world' : 'Water coverage', place: '', value: String(Math.round(share * 100)), unit: '%', subject: 'The whole map', subjectKey: true,
-        note: '{p} of the map is under water.', params: { p: Math.round(share * 100) + '%' }, geom: [], bbox: [...toLngLat(-HALF, -HALF), ...toLngLat(HALF, HALF)] as [number, number, number, number] });
+        note: '{p} of the map is under water.', params: { p: Math.round(share * 100) + '%' }, geom: [], bbox: [...toLngLat(-hx, -hz), ...toLngLat(hx, hz)] as [number, number, number, number] });
     }
   }
 

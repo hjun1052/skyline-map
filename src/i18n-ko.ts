@@ -966,6 +966,8 @@ export const KO: Record<string, string> = {
   "Traffic, directions where estimated": "교통량 (방향별 추정 포함)",
   // ---------------------------------------------------------------- .cmm (CSLModernMap)
   "This .cmm is damaged: {detail}": "이 .cmm 파일이 손상됐어요: {detail}",
+  "This .tpf2map is damaged: {detail}": "이 .tpf2map 파일이 손상됐어요: {detail}",
+  "This .tpf2map uses format {version}, which Skyline Map does not read yet.": "이 .tpf2map 파일은 형식 {version}을 사용하며 Skyline Map이 아직 읽지 못해요.",
   "This .cmm uses format {version}, which Skyline Map does not read yet.": "이 .cmm은 형식 {version}이라 Skyline Map이 아직 읽지 못해요.",
   "Opened from {producer} (.cmm)": "{producer}에서 내보낸 지도 (.cmm)",
   "Boundaries come from the game itself (CSLModernMap export).": "게임에서 가져온 경계예요 (CSLModernMap).",
@@ -1588,6 +1590,8 @@ export const KO: Record<string, string> = {
   "This is a Cities: Skylines II city. Open its save (.cok) from the game's Saves folder instead.": "시티즈: 스카이라인 2 도시예요. 게임의 Saves 폴더에 있는 세이브(.cok)를 대신 열어 주세요.",
   "This Cities: Skylines II save couldn't be read ({detail}). It may be damaged, or from a newer version of the game.": "시티즈: 스카이라인 2 세이브를 읽지 못했어요 ({detail}). 손상됐거나 더 새로운 게임 버전에서 만든 세이브일 수 있어요.",
   "Opened from a Cities: Skylines II save": "시티즈: 스카이라인 2 세이브에서 열었어요",
+  "Opened from Transport Fever 2 (.tpf2map)": "트랜스포트 피버 2(.tpf2map)에서 열었어요",
+  "Rendered from a Transport Fever 2 export. Map data © the city's mayor. Fonts: Pretendard (OFL).": "트랜스포트 피버 2 내보내기로 그린 지도예요. 지도 데이터 © 플레이어. 글꼴: Pretendard (OFL).",
   "Boundaries come from the save itself.": "경계는 세이브에 있는 그대로예요.",
   "Satellite view, street view and real models work with cities from the first game only.": "위성 지도, 스트리트 뷰, 실제 모델은 1편 도시에서만 돼요.",
   "Rendered from a Cities: Skylines II save. Map data © the city's mayor. Fonts: Pretendard (OFL).": "시티즈: 스카이라인 2 세이브로 그린 지도예요. 지도 데이터 © 도시의 시장. 글꼴: Pretendard (OFL).",

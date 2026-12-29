@@ -30,7 +30,8 @@ export function createReach(map: MLMap, deps: { worker: Worker; land: () => Dist
 
   function landAt(f: DistrictField | null, x: number, z: number) {
     if (!f) return true;
-    const i = Math.floor((x + HALF) / f.cell), j = Math.floor((z + HALF) / f.cell);
+    const half = f.half ?? HALF;
+    const i = Math.floor((x + half) / f.cell), j = Math.floor((z + half) / f.cell);
     return i < 0 || j < 0 || i >= f.n || j >= f.n ? false : !!f.land[j * f.n + i];
   }
 
@@ -44,11 +45,11 @@ export function createReach(map: MLMap, deps: { worker: Worker; land: () => Dist
     const rgb = BANDS.map((c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)));
     const small = document.createElement('canvas'); small.width = g.w; small.height = g.h;
     const sc = small.getContext('2d')!, img = sc.createImageData(g.w, g.h);
-    const alpha = deps.night() ? 0.42 : 0.5;
+    const alpha = deps.night() ? 0.42 : 0.5, half = g.half ?? HALF;
     for (let j = 0; j < g.h; j++) for (let i = 0; i < g.w; i++) {
       const v = g.t[j * g.w + i];
       if (!(v <= max)) continue;
-      const x = (g.x0 + i + 0.5) * g.cell - HALF, z = (g.z0 + j + 0.5) * g.cell - HALF;
+      const x = (g.x0 + i + 0.5) * g.cell - half, z = (g.z0 + j + 0.5) * g.cell - half;
       if (!landAt(f, x, z)) continue;
       const b = Math.min(3, Math.floor((v / max) * 4)), o = ((g.h - 1 - j) * g.w + i) * 4; // image row 0 = north
       img.data[o] = rgb[b][0]; img.data[o + 1] = rgb[b][1]; img.data[o + 2] = rgb[b][2]; img.data[o + 3] = Math.round(255 * alpha);
@@ -58,7 +59,7 @@ export function createReach(map: MLMap, deps: { worker: Worker; land: () => Dist
     const S = 4, cv = document.createElement('canvas'); cv.width = g.w * S; cv.height = g.h * S;
     const c = cv.getContext('2d')!; c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high';
     c.drawImage(small, 0, 0, cv.width, cv.height);
-    const X = (i: number) => i * g.cell - HALF, Z = (j: number) => j * g.cell - HALF;
+    const X = (i: number) => i * g.cell - half, Z = (j: number) => j * g.cell - half;
     const corners: [XY, XY, XY, XY] = [toLngLat(X(g.x0), Z(g.z0 + g.h)), toLngLat(X(g.x0 + g.w), Z(g.z0 + g.h)), toLngLat(X(g.x0 + g.w), Z(g.z0)), toLngLat(X(g.x0), Z(g.z0))];
     map.addSource(SRC, { type: 'image', url: cv.toDataURL('image/png'), coordinates: corners });
     map.addLayer({ id: LAYER, type: 'raster', source: SRC, paint: { 'raster-opacity': 1, 'raster-resampling': 'linear', 'raster-fade-duration': 0 } }, map.getLayer('water') ? 'water' : undefined);
@@ -68,10 +69,10 @@ export function createReach(map: MLMap, deps: { worker: Worker; land: () => Dist
   function areas() {
     const g = st.grid, out = [0, 0, 0, 0];
     if (!g) return out;
-    const max = st.limit * 60, f = deps.land(), a = g.cell * g.cell;
+    const max = st.limit * 60, f = deps.land(), a = g.cell * g.cell, half = g.half ?? HALF;
     for (let j = 0; j < g.h; j++) for (let i = 0; i < g.w; i++) {
       const v = g.t[j * g.w + i];
-      if (!(v <= max) || !landAt(f, (g.x0 + i + 0.5) * g.cell - HALF, (g.z0 + j + 0.5) * g.cell - HALF)) continue;
+      if (!(v <= max) || !landAt(f, (g.x0 + i + 0.5) * g.cell - half, (g.z0 + j + 0.5) * g.cell - half)) continue;
       out[Math.min(3, Math.floor((v / max) * 4))] += a;
     }
     return out;

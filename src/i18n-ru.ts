@@ -966,6 +966,8 @@ export const RU: Record<string, string> = {
   "Traffic, directions where estimated": "Трафик, по направлениям где есть оценка",
   // ---------------------------------------------------------------- .cmm (CSLModernMap)
   "This .cmm is damaged: {detail}": "Файл .cmm повреждён: {detail}",
+  "This .tpf2map is damaged: {detail}": "Файл .tpf2map повреждён: {detail}",
+  "This .tpf2map uses format {version}, which Skyline Map does not read yet.": "Этот файл .tpf2map использует формат {version}, который Skyline Map пока не читает.",
   "This .cmm uses format {version}, which Skyline Map does not read yet.": "Этот файл .cmm в формате {version}, который Skyline Map пока не читает.",
   "Opened from {producer} (.cmm)": "Открыто из {producer} (.cmm)",
   "Boundaries come from the game itself (CSLModernMap export).": "Границы взяты из самой игры (экспорт CSLModernMap).",
@@ -1588,6 +1590,8 @@ export const RU: Record<string, string> = {
   "This is a Cities: Skylines II city. Open its save (.cok) from the game's Saves folder instead.": "Это город из Cities: Skylines II. Откройте вместо него сохранение (.cok) из папки Saves игры.",
   "This Cities: Skylines II save couldn't be read ({detail}). It may be damaged, or from a newer version of the game.": "Не удалось прочитать сохранение Cities: Skylines II ({detail}). Возможно, оно повреждено или сделано в более новой версии игры.",
   "Opened from a Cities: Skylines II save": "Открыто из сохранения Cities: Skylines II",
+  "Opened from Transport Fever 2 (.tpf2map)": "Открыто из экспорта Transport Fever 2 (.tpf2map)",
+  "Rendered from a Transport Fever 2 export. Map data © the city's mayor. Fonts: Pretendard (OFL).": "Карта построена по экспорту Transport Fever 2. Данные карты © автор сохранения. Шрифты: Pretendard (OFL).",
   "Boundaries come from the save itself.": "Границы взяты из самого сохранения.",
   "Satellite view, street view and real models work with cities from the first game only.": "Вид со спутника, просмотр улиц и настоящие модели работают только с городами из первой игры.",
   "Rendered from a Cities: Skylines II save. Map data © the city's mayor. Fonts: Pretendard (OFL).": "Карта построена по сохранению Cities: Skylines II. Данные карты © мэр города. Шрифты: Pretendard (OFL).",

@@ -185,7 +185,8 @@ export function createClosure(map: MLMap, deps: { worker: Worker; land: () => Di
 
   const landAt = (f: DistrictField | null, x: number, z: number) => {
     if (!f) return true;
-    const i = Math.floor((x + HALF) / f.cell), j = Math.floor((z + HALF) / f.cell);
+    const half = f.half ?? HALF;
+    const i = Math.floor((x + half) / f.cell), j = Math.floor((z + half) / f.cell);
     return i < 0 || j < 0 || i >= f.n || j >= f.n ? false : !!f.land[j * f.n + i];
   };
   /** both grids on one box: the union of their extents */
@@ -194,13 +195,13 @@ export function createClosure(map: MLMap, deps: { worker: Worker; land: () => Di
     const gs = [g.before, g.after].filter(Boolean) as ReachGrid[];
     const x0 = Math.min(...gs.map((q) => q.x0)), z0 = Math.min(...gs.map((q) => q.z0)), x1 = Math.max(...gs.map((q) => q.x0 + q.w)), z1 = Math.max(...gs.map((q) => q.z0 + q.h));
     const at = (q: ReachGrid | null, i: number, j: number) => { if (!q) return Infinity; const a = i - q.x0, b = j - q.z0; return a < 0 || b < 0 || a >= q.w || b >= q.h ? Infinity : q.t[b * q.w + a]; };
-    return { x0, z0, w: x1 - x0, h: z1 - z0, cell: gs[0].cell, b: (i: number, j: number) => at(g.before, i, j), a: (i: number, j: number) => at(g.after, i, j) };
+    return { x0, z0, w: x1 - x0, h: z1 - z0, cell: gs[0].cell, half: gs[0].half ?? HALF, b: (i: number, j: number) => at(g.before, i, j), a: (i: number, j: number) => at(g.after, i, j) };
   }
   function areas() {
     const u = union(); if (!u) return null;
     const f = deps.land(); let b = 0, a = 0; const c2 = u.cell * u.cell;
     for (let j = u.z0; j < u.z0 + u.h; j++) for (let i = u.x0; i < u.x0 + u.w; i++) {
-      if (!landAt(f, (i + 0.5) * u.cell - HALF, (j + 0.5) * u.cell - HALF)) continue;
+      if (!landAt(f, (i + 0.5) * u.cell - u.half, (j + 0.5) * u.cell - u.half)) continue;
       if (u.b(i, j) <= MAX) b += c2; if (u.a(i, j) <= MAX) a += c2;
     }
     return { before: b, after: a };
@@ -230,7 +231,7 @@ export function createClosure(map: MLMap, deps: { worker: Worker; land: () => Di
         if (!(v <= MAX)) continue;
         col = B[Math.min(3, Math.floor((v / MAX) * 4))];
       }
-      const x = (i + 0.5) * u.cell - HALF, z = (j + 0.5) * u.cell - HALF;
+      const x = (i + 0.5) * u.cell - u.half, z = (j + 0.5) * u.cell - u.half;
       if (!landAt(f, x, z)) continue;
       const o = ((u.h - 1 - jj) * u.w + ii) * 4;
       img.data[o] = col[0]; img.data[o + 1] = col[1]; img.data[o + 2] = col[2]; img.data[o + 3] = op;
@@ -238,7 +239,7 @@ export function createClosure(map: MLMap, deps: { worker: Worker; land: () => Di
     sc.putImageData(img, 0, 0);
     const S = 4, cv = document.createElement('canvas'); cv.width = u.w * S; cv.height = u.h * S;
     const c = cv.getContext('2d')!; c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high'; c.drawImage(small, 0, 0, cv.width, cv.height);
-    const X = (i: number) => i * u.cell - HALF, Z = (j: number) => j * u.cell - HALF;
+    const X = (i: number) => i * u.cell - u.half, Z = (j: number) => j * u.cell - u.half;
     const corners: [XY, XY, XY, XY] = [toLngLat(X(u.x0), Z(u.z0 + u.h)), toLngLat(X(u.x0 + u.w), Z(u.z0 + u.h)), toLngLat(X(u.x0 + u.w), Z(u.z0)), toLngLat(X(u.x0), Z(u.z0))];
     map.addSource(RSRC, { type: 'image', url: cv.toDataURL('image/png'), coordinates: corners });
     map.addLayer({ id: RSRC, type: 'raster', source: RSRC, paint: { 'raster-opacity': 1, 'raster-resampling': 'linear', 'raster-fade-duration': 0 } }, map.getLayer('water') ? 'water' : undefined);
@@ -271,7 +272,7 @@ export function createClosure(map: MLMap, deps: { worker: Worker; land: () => Di
       x0 = Math.min(x0, i); z0 = Math.min(z0, j); x1 = Math.max(x1, i); z1 = Math.max(z1, j);
     }
     if (x0 === Infinity) return;
-    const sw = toLngLat(x0 * u.cell - HALF, z0 * u.cell - HALF), ne = toLngLat((x1 + 1) * u.cell - HALF, (z1 + 1) * u.cell - HALF);
+    const sw = toLngLat(x0 * u.cell - u.half, z0 * u.cell - u.half), ne = toLngLat((x1 + 1) * u.cell - u.half, (z1 + 1) * u.cell - u.half);
     const bb: [number, number, number, number] = [Math.min(sw[0], r.bbox[0]), Math.min(sw[1], r.bbox[1]), Math.max(ne[0], r.bbox[2]), Math.max(ne[1], r.bbox[3])];
     frame({ ...r, bbox: bb });
   }

@@ -967,6 +967,8 @@ export const ZH: Record<string, string> = {
 
   // ---------------------------------------------------------------- .cmm (CSLModernMap)
   "This .cmm is damaged: {detail}": "此 .cmm 文件已损坏：{detail}",
+  "This .tpf2map is damaged: {detail}": "此 .tpf2map 文件已损坏：{detail}",
+  "This .tpf2map uses format {version}, which Skyline Map does not read yet.": "此 .tpf2map 使用的是格式 {version}，Skyline Map 暂不支持读取。",
   "This .cmm uses format {version}, which Skyline Map does not read yet.": "此 .cmm 文件使用格式 {version}，Skyline Map 暂不支持。",
   "Opened from {producer} (.cmm)": "已打开来自 {producer} 的地图（.cmm）",
   "Boundaries come from the game itself (CSLModernMap export).": "边界直接来自游戏（由 CSLModernMap 导出）。",
@@ -1596,6 +1598,8 @@ export const ZH: Record<string, string> = {
   "This is a Cities: Skylines II city. Open its save (.cok) from the game's Saves folder instead.": "这是《城市：天际线 2》的城市。请改为打开游戏 Saves 文件夹中的存档（.cok）。",
   "This Cities: Skylines II save couldn't be read ({detail}). It may be damaged, or from a newer version of the game.": "无法读取该《城市：天际线 2》存档（{detail}）。它可能已损坏，或来自更新版本的游戏。",
   "Opened from a Cities: Skylines II save": "已从《城市：天际线 2》存档打开",
+  "Opened from Transport Fever 2 (.tpf2map)": "已从《狂热运输 2》导出文件（.tpf2map）打开",
+  "Rendered from a Transport Fever 2 export. Map data © the city's mayor. Fonts: Pretendard (OFL).": "根据《狂热运输 2》导出文件绘制。地图数据 © 存档作者。字体：Pretendard (OFL)。",
   "Boundaries come from the save itself.": "边界直接来自存档。",
   "Satellite view, street view and real models work with cities from the first game only.": "卫星视图、街景和真实模型仅支持一代的城市。",
   "Rendered from a Cities: Skylines II save. Map data © the city's mayor. Fonts: Pretendard (OFL).": "根据《城市：天际线 2》存档绘制。地图数据 © 该城市的市长。字体：Pretendard (OFL)。",

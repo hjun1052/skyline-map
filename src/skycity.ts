@@ -40,22 +40,22 @@ function whole(b: unknown, n?: number): Int32Array {
 const deltas = (v: number[]) => planes(v.map((x, i) => x - (i ? v[i - 1] : 0)));
 function summed(b: unknown, n?: number): Int32Array { const d = whole(b, n); for (let i = 1; i < d.length; i++) d[i] += d[i - 1]; return d; }
 
-/** a square grid: each cell as its difference from what its left, upper and upper-left neighbours suggest (as PNG and JPEG-LS do) */
-const guess = (v: Int32Array, n: number, x: number, y: number) => {
-  const i = y * n + x;
+/** a grid (w × h): each cell as its difference from what its left, upper and upper-left neighbours suggest (as PNG and JPEG-LS do) */
+const guess = (v: Int32Array, w: number, x: number, y: number) => {
+  const i = y * w + x;
   if (!y) return x ? v[i - 1] : 0;
-  if (!x) return v[i - n];
-  const l = v[i - 1], u = v[i - n], d = v[i - n - 1];
+  if (!x) return v[i - w];
+  const l = v[i - 1], u = v[i - w], d = v[i - w - 1];
   return d >= Math.max(l, u) ? Math.min(l, u) : d <= Math.min(l, u) ? Math.max(l, u) : l + u - d;
 };
-function grid(a: ArrayLike<number>, scale: number, n: number): Uint8Array {
-  const v = Int32Array.from({ length: n * n }, (_, i) => Math.round(a[i] * scale)), out = new Int32Array(n * n);
-  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) out[y * n + x] = v[y * n + x] - guess(v, n, x, y);
+function grid(a: ArrayLike<number>, scale: number, w: number, h = w): Uint8Array {
+  const v = Int32Array.from({ length: w * h }, (_, i) => Math.round(a[i] * scale)), out = new Int32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) out[y * w + x] = v[y * w + x] - guess(v, w, x, y);
   return planes(out);
 }
-function ungrid(b: unknown, n: number): Int32Array {
-  const v = whole(b, n * n);
-  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) v[y * n + x] += guess(v, n, x, y);
+function ungrid(b: unknown, w: number, h = w): Int32Array {
+  const v = whole(b, w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) v[y * w + x] += guess(v, w, x, y);
   return v;
 }
 
@@ -96,8 +96,10 @@ export async function packMap(c: CityData): Promise<Uint8Array> {
     lanes: { type: ref(lanes, (l) => l.type), vType: ref(lanes, (l) => l.vType), dir: ref(lanes, (l) => l.dir), pos: planes(lanes.map((l) => Math.round(l.pos * FINE))), width: planes(lanes.map((l) => Math.round(l.width * FINE))), speed: planes(lanes.map((l) => Math.round(l.speed * FINE))) },
     districts: areas(c.districts), parks: areas(c.parks),
     lines: { id: col(c.transports, (l) => l.id), name: ref(c.transports, (l) => l.name), type: ref(c.transports, (l) => l.type), color: planes(c.transports.flatMap((l) => l.color)), stopsN: planes(c.transports.map((l) => l.stops.length)), stops: deltas(c.transports.flatMap((l) => l.stops)) },
-    height: grid(c.height, 64, c.terrainSize), water: grid(c.water, 64, c.terrainSize), terrain: planes([c.terrainSize]),
-    forest: grid(c.forest, 1, c.forestSize), forestSize: planes([c.forestSize]),
+    height: grid(c.height, 64, c.terrainW ?? c.terrainSize, c.terrainH ?? c.terrainSize), water: grid(c.water, 64, c.terrainW ?? c.terrainSize, c.terrainH ?? c.terrainSize), terrain: planes([c.terrainSize]),
+    ...(c.terrainW !== undefined && c.terrainH !== undefined && { terrainWH: planes([c.terrainW, c.terrainH]) }),
+    ...(c.halfX !== undefined && c.halfZ !== undefined && { bounds: planes([Math.round(c.halfX * CM), Math.round(c.halfZ * CM)]) }),
+    forest: c.forestSize > 0 && c.forest.length >= c.forestSize * c.forestSize ? grid(c.forest, 1, c.forestSize) : planes([]), forestSize: planes([c.forestSize]),
     ...(c.extras && { extras: packExtras(c.extras) }),
   };
   return wrap(MAP, { ...body, words: w.list });
@@ -113,9 +115,10 @@ const MAX_SIDE = 2048;
  *  Neighbours are looked for all over the app, so thousands of things on one spot would take minutes: what is limited is the
  *  number of pairs in the same square of 64 m, over the whole map. A large city has under 1 million.
  *  Every line is followed from stop to stop along the roads it takes: a large city has 440 stops and 5,400 such roads. */
-const FAR = 12_000, LOW = -1200, HIGH = 5000, ROADS = 20_000_000, AT_NODE = 64, THINGS = 262_144, NAMED = 20_000, LANES = 128, LISTED = 1024, CORNERS = 16, CELL = 64, PAIRS = 4_000_000, STOPS = 20_000, RIDES = 2_000_000;
+const FAR = 12_000, MAX_FAR = 36_000, LOW = -1200, HIGH = 5000, ROADS = 20_000_000, AT_NODE = 64, THINGS = 262_144, NAMED = 20_000, LANES = 128, LISTED = 1024, CORNERS = 16, CELL = 64, PAIRS = 4_000_000, STOPS = 20_000, RIDES = 2_000_000;
 function plausible(c: CityData): CityData {
-  const at = (p: Vec3) => { if (!(Math.abs(p.x) <= FAR && Math.abs(p.z) <= FAR && p.y >= LOW && p.y <= HIGH)) throw new Error('off the map'); };
+  const lim = Math.min(MAX_FAR, Math.max(FAR, Math.max(c.halfX ?? 8640, c.halfZ ?? 8640) + 4000));
+  const at = (p: Vec3) => { if (!(Math.abs(p.x) <= lim && Math.abs(p.z) <= lim && p.y >= LOW && p.y <= HIGH)) throw new Error('off the map'); };
   if (Math.max(c.nodes.size, c.segs.length, c.buildings.length, c.segTypes.size) > THINGS || Math.max(c.transports.length, c.districts.length, c.parks.length) > LISTED || [...c.segTypes.values()].some((s) => s.lanes.length > LANES)) throw new Error('too many');
   if (c.buildings.some((b) => b.pts.length > CORNERS) || c.buildings.reduce((n, b) => n + b.pts.length, 0) > 4 * THINGS) throw new Error('too many corners'); // the game's have four
   if (c.buildings.filter((b) => b.myname).length > NAMED) throw new Error('too many names'); // every one is compared with the others
@@ -191,10 +194,20 @@ export async function unpackMap(file: Uint8Array): Promise<CityData> {
   const R = f.lines, ri = summed(R.id), r = ri.length, rn = whole(R.name, r), rt = whole(R.type, r), co = whole(R.color, r * 3), st = pieces(whole(R.stopsN, r), summed(R.stops));
   const transports: CTransport[] = list(ri, (i) => ({ id: ri[i], name: text(rn[i]), type: text(rt[i]), color: [co[3 * i], co[3 * i + 1], co[3 * i + 2]], stops: st[i] ?? [] }));
 
-  const terrainSize = side(f.terrain), forestSize = side(f.forestSize);
+  const terrainSize = side(f.terrain);
+  const twh = f.terrainWH ? whole(f.terrainWH, 2) : null;
+  const terrainW = twh ? twh[0] : terrainSize, terrainH = twh ? twh[1] : terrainSize;
+  if (terrainW < 1 || terrainH < 1 || terrainW > MAX_SIDE || terrainH > MAX_SIDE || terrainW * terrainH > MAX_SIDE * MAX_SIDE) throw new Error('bad size');
+  const bnd = f.bounds ? whole(f.bounds, 2) : null;
+  const halfX = bnd ? bnd[0] / CM : undefined, halfZ = bnd ? bnd[1] / CM : undefined;
+  if (bnd && (!(halfX! >= 500 && halfX! <= MAX_FAR) || !(halfZ! >= 500 && halfZ! <= MAX_FAR))) throw new Error('bad bounds');
+  const forestSize = whole(f.forestSize, 1)[0];
+  if (forestSize < 0 || forestSize > MAX_SIDE) throw new Error('bad size');
   return plausible({
     name: f.name.slice(0, 200), generated: f.generated.slice(0, 60), seaLevel: whole(f.seaLevel, 1)[0] / FINE, nodes, segs, buildings, segTypes, districts: areas(f.districts), parks: areas(f.parks), transports,
-    height: Float32Array.from(ungrid(f.height, terrainSize), (v) => v / 64), water: Float32Array.from(ungrid(f.water, terrainSize), (v) => v / 64), terrainSize, forest: Uint8Array.from(ungrid(f.forest, forestSize)), forestSize,
+    height: Float32Array.from(ungrid(f.height, terrainW, terrainH), (v) => v / 64), water: Float32Array.from(ungrid(f.water, terrainW, terrainH), (v) => v / 64), terrainSize,
+    ...(twh && { terrainW, terrainH }), ...(bnd && { halfX, halfZ }),
+    forest: forestSize > 0 ? Uint8Array.from(ungrid(f.forest, forestSize)) : new Uint8Array(0), forestSize,
     ...(f.extras && { extras: readExtras(f.extras) }),
   });
 }
@@ -231,7 +244,7 @@ function readNow(x: any): CityNow {
     return Array.from({ length: n }, (_, i) => Object.fromEntries(cols.map(([c, by, v]) => [c, v[i] / by]))) as any[];
   };
   const now: CityNow = { year: Number.isInteger(x.year) ? x.year : 0, left: x.left === true, roads: table('roads'), lines: table('lines'), waiting: table('waiting'), vehicles: table('vehicles'), zones: table('zones'), people: table('people'), trips: table('trips'), past: table('past') };
-  const near = (p: { x: number; z: number }) => Math.abs(p.x) <= FAR && Math.abs(p.z) <= FAR, share = (v: number) => v >= 0 && v <= 100;
+  const near = (p: { x: number; z: number }) => Math.abs(p.x) <= MAX_FAR && Math.abs(p.z) <= MAX_FAR, share = (v: number) => v >= 0 && v <= 100;
   if (!now.roads.every(({ id: _, slow, busy, head, ...at }) => share(slow) && share(busy) && head >= -1 && head < 8 && Object.values(at).every((v) => v === -1 || share(v))) || !now.vehicles.every((v) => near(v) && v.riders >= 0) || !now.waiting.every((w) => w.n >= 0) || !now.lines.every((l) => Math.min(l.riders, l.room, l.vehicles, l.waiting, l.every) >= 0)
     || !now.zones.every((z) => near(z) && z.w > 0 && z.w <= 64 && z.d > 0 && z.d <= 64 && z.kind in ZONES)) throw new Error('bad city data');
   if (!now.people.every(({ id: _, happy, ...counts }) => happy >= -1 && happy <= 100 && Object.values(counts).every((v) => v >= 0) && Math.max(counts.young + counts.senior, counts.away) <= counts.residents)
@@ -246,7 +259,7 @@ function readExtras(x: any): CityExtras {
   const maybe = <T>(v: unknown, f: (v: any) => T) => (v === undefined || v === null ? undefined : f(v));
   const rows = (a: unknown): any[] => { if (!Array.isArray(a) || !a.every((r) => r && typeof r === 'object')) throw new Error('bad list'); return a; };
   const dir = (v: number) => (v < 0 ? -1 : 1), list = <T>(a: unknown, f: (v: unknown) => T) => { if (!Array.isArray(a)) throw new Error('bad list'); return a.map(f); };
-  if ((x.source !== 'vellummap' && x.source !== 'cmm' && x.source !== 'cs2' && x.source !== 'save') || (x.grid !== undefined && !(x.grid instanceof Uint8Array && x.grid.length === GRID))) throw new Error('bad extras');
+  if ((x.source !== 'vellummap' && x.source !== 'cmm' && x.source !== 'cs2' && x.source !== 'save' && x.source !== 'tpf2') || (x.grid !== undefined && !(x.grid instanceof Uint8Array && x.grid.length === GRID))) throw new Error('bad extras');
   const g = x.grid as Uint8Array | undefined, n = GRID / 8;
   return {
     source: x.source, caps: { lanes: x.lanes === true, buildingParts: x.parts === true }, producer: text(x.producer),

@@ -30,6 +30,8 @@ import { inWords, isCrp, readSaveMap, type AssetNames } from './savemap';
 import type { Found } from './street/folder';
 import { readVellummap, vellumToCity, vellumIdentities, isZip, FormatError } from './vellummap';
 import { isCmm, cmmIdentities, readCmm } from './cmm';
+import { isTpf2, readTpf2 } from './tpf2';
+import { HALF } from './geo';
 
 let router: Router | null = null;
 let closures: ReturnType<typeof createClosures> | null = null;
@@ -44,7 +46,7 @@ function routeOn(rc: { city: CityData; oneway: ReturnType<typeof inferOneWay>; t
 let schemInput: SchemInput | null = null;
 const schemCache = new Map<string, unknown>();
 
-let lastHeight: { h: Float32Array; size: number } | null = null;
+let lastHeight: { h: Float32Array; size: number; w?: number; hRows?: number; halfX?: number; halfZ?: number } | null = null;
 /** the one-way roads the open map was drawn with, where it is sure of the direction */
 let drawnWays = new Map<number, 1 | -1>();
 let lastCity: CityData | null = null;
@@ -72,6 +74,7 @@ async function filesOf(found: Found) {
 async function readCity(buf: ArrayBuffer, p: (s: string) => void, found?: Found): Promise<CityData> {
   const bytes = await gunzip(buf);
   if (isPackedMap(bytes)) { p('Reading nodes'); return unpackMap(bytes); }
+  if (isTpf2(bytes)) { p('Reading nodes'); return readTpf2(bytes); }
   if (isCmm(bytes)) { p('Reading nodes'); return readCmm(bytes, await laneCatalog()); } // (before the zip: a newer .cmm is one too)
   if (isCrp(bytes)) { p('Reading nodes'); const m = await import('./asset-names.json'); return readSaveMap(bytes, (m.default ?? m) as unknown as AssetNames, found && await filesOf(found)); }
   if (isCok(bytes)) { p('Reading nodes'); return readCok(bytes); }
@@ -141,7 +144,7 @@ self.onmessage = async (e: MessageEvent) => {
       schemInput = built.schem ?? null; schemCache.clear();
       delete built.schem;
       // from here on this is the open city: had it failed above, the page would still show the one before
-      lastHeight = { h: city.height, size: city.terrainSize };
+      lastHeight = { h: city.height, size: city.terrainSize, w: city.terrainW, hRows: city.terrainH, halfX: city.halfX, halfZ: city.halfZ };
       lastCity = city; history = null; lastSim = null; lastPeople = null; lastScenery = null;
       progress('Rendering', 96);
       const df = built.districtField;
@@ -159,13 +162,15 @@ self.onmessage = async (e: MessageEvent) => {
       }
       self.postMessage({ type: 'route', id: msg.id, mode: msg.mode, routes });
     } else if (msg.type === 'reach') {
-      const grid = router ? reachGrid(router.nodePositions(), router.reachTimes(msg.from, msg.mode, msg.max), msg.max) : null;
+      const half = Math.max(lastCity?.halfX ?? HALF, lastCity?.halfZ ?? HALF);
+      const grid = router ? reachGrid(router.nodePositions(), router.reachTimes(msg.from, msg.mode, msg.max), msg.max, half) : null;
       self.postMessage({ type: 'reach', id: msg.id, grid }, grid ? { transfer: [grid.t.buffer] } : {});
     } else if (msg.type === 'closure') {
       self.postMessage({ type: 'closure', id: msg.id, result: closures?.analyze(msg.pick) ?? null });
     } else if (msg.type === 'closureReach') {
+      const half = Math.max(lastCity?.halfX ?? HALF, lastCity?.halfZ ?? HALF);
       const r = router && closures?.reach(msg.pick, msg.from, msg.mode, msg.max);
-      const before = r ? reachGrid(router!.nodePositions(), r.before, msg.max) : null, after = r ? reachGrid(router!.nodePositions(), r.after, msg.max) : null;
+      const before = r ? reachGrid(router!.nodePositions(), r.before, msg.max, half) : null, after = r ? reachGrid(router!.nodePositions(), r.after, msg.max, half) : null;
       self.postMessage({ type: 'closureReach', id: msg.id, before, after }, { transfer: [before?.t.buffer, after?.t.buffer].filter(Boolean) as ArrayBuffer[] });
     } else if (msg.type === 'historyStart' && lastCity) {
       history = cityKeys(lastCity, exportTime(lastCity.generated));
@@ -287,7 +292,7 @@ self.onmessage = async (e: MessageEvent) => {
     } else if (msg.type === 'lang') {
       setLang(msg.lang, false); // directions text is written in the UI language
     } else if (msg.type === 'contours' && lastHeight) {
-      const fc = buildContours(lastHeight.h, lastHeight.size, msg.interval ?? 10, msg.major ?? 50);
+      const fc = buildContours(lastHeight.h, lastHeight.w ?? lastHeight.size, msg.interval ?? 10, msg.major ?? 50, lastHeight.hRows ?? lastHeight.size, lastHeight.halfX ?? HALF, lastHeight.halfZ ?? HALF);
       self.postMessage({ type: 'contours', fc });
     }
   } catch (err) {

@@ -485,7 +485,7 @@ export function createSim(map: MLMap, deps: {
       : format ? t('Tip: export the city with Vellum Bridge right after you save the game (or save right after exporting), so the save and the export show the same moment.')
       : t('Turn on “Auto export on saving game” in the CSLMapView mod options to get a matching map file with every save.');
   }
-  const secondGame = () => deps.city()?.meta.source?.format === 'cs2';
+  const secondGame = () => { const f = deps.city()?.meta.source?.format; return f === 'cs2' || f === 'tpf2'; };
   function intro() {
     const os = detectOS();
     if (secondGame()) return `<p class="sim-lede">${t('This map has no city data. Open the save (.cok) again to add traffic, zones, residents and passengers.')}</p>`;
