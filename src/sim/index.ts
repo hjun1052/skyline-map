@@ -196,7 +196,7 @@ export async function loadSim(buf: ArrayBuffer, city: CityData, step: (s: string
     // .vellummap: only roads whose real lanes the save named (a guessed lane layout can't say which way a lane runs)
     let trafficDir: DirTraffic | null = null;
     // left-hand traffic is skipped like the per-direction rules (no left-hand save tested: lane directions may be mirrored)
-    const veh = sd.version === 121034 ? tryRead('vehicles', () => readVehicles(sd)) : null;
+    const veh = sd.version >= 121033 ? tryRead('vehicles', () => readVehicles(sd)) : null;
     const paths = veh ? tryRead('vehicles', () => readPaths(sd)) : null;
     if (veh && paths && !sd.leftHandTraffic) trafficDir = tryRead('vehicles', () => directionalTraffic(simCity, net, (id) => m.seg[id] === M.Verified, veh, paths, vellum ? routing?.city.extras?.exactLanes : undefined)) ?? null;
     const cit = tryRead('buildings', () => readCitizens(sd, bld));

@@ -176,9 +176,35 @@ const SPOT = `#include <worldpos_vertex>
 
 export interface Textures { main?: T.Texture; mask?: T.Texture; normal?: T.Texture }
 
+/**
+ * The game's wires are bands 2 or 4 m high whose second texture coordinate says how many metres a spot lies from the wire
+ * in the middle: only that is drawn. The band is turned to face the eye, or a wire right overhead would be seen edge on.
+ */
+function wire(): T.Material {
+  const w = new T.MeshStandardMaterial({ color: 0x101010, roughness: 0.6, side: T.DoubleSide, alphaToCoverage: true });
+  w.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader.replace('#include <common>', 'varying float vOff;\n#include <common>').replace('#include <begin_vertex>', `#include <begin_vertex>
+      vOff = uv.y;
+      if (abs(normal.y) < .7) {
+        mat4 place = modelMatrix;
+        #ifdef USE_INSTANCING
+        place = place * instanceMatrix;
+        #endif
+        vec3 mid = position - vec3(0., uv.y, 0.), side = cross(cross(vec3(0., 1., 0.), normal), (inverse(place) * vec4(cameraPosition, 1.)).xyz - mid);
+        if (dot(side, side) > 1e-6) transformed = mid + normalize(side) * uv.y;
+      }`);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', 'varying float vOff;\n#include <common>').replace('#include <map_fragment>', `
+      // 4 cm thick; one thinner than a pixel is drawn a pixel wide and fainter instead
+      float px = max(fwidth(vOff), 1e-5), thick = max(.02, px * .5); diffuseColor.a = clamp((thick - abs(vOff)) / px + .5, 0., 1.) * .02 / thick; if (diffuseColor.a < .02) discard;`);
+    lit(s);
+  };
+  w.customProgramCacheKey = () => 'wire';
+  return w;
+}
+
 /** `floor`: how high a storey is, 0 for things without lit windows; `surface`: what the road's open parts show: the pavement, gravel or grass around it */
 export function material(f: Family, tex: Textures, ground: Ground3, tint: number[], surface: 'pavement' | 'gravel' | 'grass', floor: number, above = false): T.Material {
-  if (f === 'wire') { const w = new T.MeshStandardMaterial({ color: 0x101010, roughness: 0.6, side: T.DoubleSide }); w.onBeforeCompile = lit; return w; }
+  if (f === 'wire') return wire();
   const m = new T.MeshStandardMaterial({ map: tex.main ?? null, normalMap: tex.normal ?? null, roughness: 1, metalness: 0 });
   const own: Record<string, { value: unknown }> = { maskMap: { value: tex.mask ?? null }, night: shared.night, wornMap: { value: worn.texture } };
   const road = f === 'road' || f === 'bridge';

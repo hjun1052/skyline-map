@@ -11,7 +11,7 @@ The research behind this is in [research/crp-vs-cslmap.md](research/crp-vs-cslma
 2. **Read.** The worker reads the save (`src/sim/index.ts`):
    - the CRP package header;
    - the MD5 checksum the game stored for the data block (`src/sim/md5.ts`);
-   - the save format, which must be 117013, 118011 or 121034;
+   - the save format, which must be 117013, 118011, 121033 or 121034;
    - the sections it needs (network, buildings, citizens, transport, districts/economy, resource grids, TM:PE blob).
 3. **Check.** The worker compares the save with the open map object by object (`src/sim/validate.ts`) and returns a verdict.
 4. **Hand over.** Only values for individually matched objects go to the page, plus save-wide statistics labelled "whole city".
@@ -196,8 +196,9 @@ save is removed and loaded again. It is one setting in the worker's router, so r
 
 - **Supported save formats:** 121034 (current game) and 118011 (the previous build). Both are tested on real
   same-moment pairs; 114 + 19 of the author's 143 saves use them. 117013 (2024) is read too: all ten saves of it here
-  read to the end of every section, and one agrees with an export four days younger. Vehicles are read from 121034
-  only. Anything else is refused with a message.
+  read to the end of every section, and one agrees with an export four days younger. 121033 (an earlier Race Day build) is read as 121034: in the
+  game's code only the stored route of a race differs, which is not read. No real save of it was at hand. Vehicles are
+  read from 121033 and 121034 only. Anything else is refused with a message.
 - **Mods:**
   - **81 Tiles:** the resource grids still cover only the central 25 tiles, because the mod doesn't extend them.
   - **TM:PE:** data is read when present (tested with TM:PE 11.9.4); otherwise the TM:PE rows are skipped.

@@ -523,6 +523,12 @@ async function main() {
   const odd = bytes.slice(); odd[Buffer.from(odd.buffer).indexOf(de.checksum)] = 0x7a; new DataView(odd.buffer).setUint32(de.offset, 117000);
   const ot = await sim(odd, c);
   check(!ot.ok && ot.code === 'unsupported-version', `an unknown format → ${ot.ok ? 'ok?' : ot.code}`);
+  // an earlier build of Race Day: the same but for the routes of races. A save says its format three times: at its start,
+  // after the metadata and before the managers
+  new DataView(odd.buffer).setUint32(de.offset, 121034);
+  for (let i = 0, at = de.offset; i < 3; i++, at += 4) { at = Buffer.from(odd.buffer).indexOf(Uint8Array.of(0, 1, 0xd8, 0xca), at); new DataView(odd.buffer).setUint32(at, 121033); }
+  const race = await sim(odd, c);
+  check(race.ok && race.v.verdict === 'match' && race.unavailable.length === 0, `the same save as format 121033 → ${race.ok ? race.v.verdict + (race.unavailable.length ? ', missing ' + race.unavailable.join(', ') : '') : race.code}`);
   const asset = existsSync(path.join(WORKSHOP, '1174471092/Damaged Road.crp')) ? path.join(WORKSHOP, '1174471092/Damaged Road.crp') : null;
   if (!asset) skip('workshop asset .crp'); else { const rr = await sim(asset, c); check(!rr.ok && rr.code === 'not-save', `asset package → ${rr.ok ? 'ok?' : rr.code}`); }
 

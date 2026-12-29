@@ -243,10 +243,11 @@ export class Stream {
 // ------------------------------------------------------------------ sections
 /**
  * Save formats (BuildConfig.SAVE_DATA_FORMAT_VERSION) verified against real saves and exports. 121034 is the
- * current game; 118011 the build before it; 117013 the one of 2024. Readers branch on `SaveData.version` where the game's own
+ * current game; 121033 an earlier build of Race Day, which differs only in how a race's route is stored (RouteSpline:360, not read
+ * here) and was not checked on a save of its own; 118011 the build before it; 117013 the one of 2024. Readers branch on `SaveData.version` where the game's own
  * Deserialize does. Anything else is refused rather than guessed.
  */
-export const SUPPORTED_FORMATS: readonly number[] = [117013, 118011, 121034];
+export const SUPPORTED_FORMATS: readonly number[] = [117013, 118011, 121033, 121034];
 
 /** The manager order of SimulationManager.Data (vanilla 1.17+). Each is wrapped in Begin/EndSerialize tags. */
 export const MANAGERS = ['SimulationManager', 'GameAreaManager', 'TerrainManager', 'WaterSimulation', 'InstanceManager', 'NetManager', 'BuildingManager', 'CitizenManager', 'TransferManager', 'NaturalResourceManager', 'ImmaterialResourceManager', 'ElectricityManager', 'WaterManager', 'ZoneManager', 'PropManager', 'TreeManager', 'WeatherManager', 'VehicleManager', 'TransportManager', 'EconomyManager', 'DistrictManager', 'EventManager', 'DisasterManager', 'InfoManager', 'AudioManager', 'StatisticsManager', 'UnlockManager', 'MessageManager', 'GuideManager', 'PathManager'] as const;

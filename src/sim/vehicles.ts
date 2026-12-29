@@ -80,7 +80,7 @@ export function readVehicles(sd: SaveData): SaveVehicles {
 }
 
 function vehiclesOf(sd: SaveData, NV: number, NPARKED: number): SaveVehicles {
-  if (sd.version !== 121034) throw new SaveError('unsupported-version', 'vehicle records of this save format are not read');
+  if (sd.version < 121033) throw new SaveError('unsupported-version', 'vehicle records of this save format are not read');
   const sm = section(sd, 'SimulationManager');
   if (!sm) throw new SaveError('corrupt', 'no SimulationManager section');
   sm.s.u32(); const frame = sm.s.u32() >>> 0;
