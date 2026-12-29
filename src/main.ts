@@ -1421,7 +1421,7 @@ const pricingEd = createContextEditor(pricing, {
   toast,
   onOpen: () => { closeDrawer(); if (measure.isActive()) measure.close(); },
 });
-const groups = createLineGroups({ store: pricing, lines: () => state.city?.meta.lines ?? [], redraw: () => panelRefresh?.(), show: (i) => selectGroup(i, true), line: (id) => { panelRefresh = () => selectLine(id, false); } });
+const groups = createLineGroups({ store: pricing, lines: () => state.city?.meta.lines ?? [], redraw: () => panelRefresh?.(), raise: () => panelSheet.to('full'), show: (i) => selectGroup(i, true), line: (id) => { panelRefresh = () => selectLine(id, false); } });
 groups.wire($('panelBody'));
 let grouped = '';
 pricing.on(() => { const now = JSON.stringify(pricing.groups); if (now !== grouped && state.city) renderDrawer(state.city); grouped = now; });
