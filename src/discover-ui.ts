@@ -93,7 +93,7 @@ export function createDiscoveries(map: MLMap, deps: { onOpen: () => void }) {
   const valueHTML = (d: Discovery) => {
     const [value, unit] = inUnits(d.value, d.unit);
     const tpl = t(UNITS[unit] ?? '{v} ' + unit), [a, b] = tpl.split('{v}');
-    return `${a ? `<small>${esc(a.trim())}</small>` : ''}<b>${esc(fmtNum(value))}</b>${b ? `<small>${esc(b.trim())}</small>` : ''}`;
+    return `${a ? `<small>${esc(a.trim())}</small>` : ''}<b>${esc(fmtNum(value))}</b>${b ? `<small${/^개/.test(b) ? ' class="tight"' : ''}>${esc(b.trim())}</small>` : ''}`;
   };
   const subjectOf = (d: Discovery) => (d.subjectKey ? t(d.subject) : d.subject);
   // the worker writes numbers in en-US form ("1,234 m", "2.50 km"); localise the numeric params. Keys that

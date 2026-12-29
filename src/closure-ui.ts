@@ -97,7 +97,7 @@ export function createClosure(map: MLMap, deps: { worker: Worker; land: () => Di
 
   function render() {
     void ['Drive', 'Transit', 'Walk', 'Cycle'];
-    const head = `<div class="cl-head"><span class="cl-mark">${svg(BARRIER)}</span><b>${t('Close a road or station')}</b>
+    const head = `<div class="cl-head"><b>${t('Close a road or station')}</b>
       <button class="icon-btn" data-a="close" aria-label="${t('Close')}"><svg viewBox="0 0 24 24"><path d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6z"/></svg></button></div>`;
     const r = st.res;
     if (!r) {

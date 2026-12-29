@@ -888,6 +888,7 @@ body.dir-open #simLegend { left: 508px; }
 .dc-v { flex: none; display: inline-flex; align-items: baseline; gap: 3px; max-width: 46%; }
 .dc-v b, .dc-spot-v b, .dc-badge b { font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
 .dc-v b { font-size: 15px; font-weight: 500; }
+.dc-v small.tight, .dc-spot-v small.tight { margin-inline-start: -3px; }
 .dc-v small, .dc-spot-v small { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
 .dc-spot { margin: 0 12px 10px; padding: 2px 6px 6px; flex: none; }
 .dc-spot-top { display: flex; align-items: center; gap: 10px; }
@@ -923,8 +924,6 @@ body.dir-open #simLegend { left: 508px; }
 #closure { position: absolute; left: 12px; top: 72px; width: 400px; max-width: calc(100vw - 24px); max-height: calc(100vh - 96px); z-index: 6; display: flex; flex-direction: column; overflow: hidden; animation: slide .15s; }
 .cl-head { display: flex; align-items: center; gap: 10px; padding: 12px 6px 8px 16px; flex: none; }
 .cl-head b { flex: 1; font-size: 17px; font-weight: 700; }
-.cl-mark { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; background: color-mix(in srgb, var(--cl-red) var(--cl-tint), transparent); color: var(--cl-red); flex: none; }
-.cl-mark svg { width: 18px; height: 18px; }
 .cl-scroll { overflow: auto; flex: 1; min-height: 0; padding: 0 16px 14px; overscroll-behavior: contain; }
 .cl-lede { margin: 2px 0 10px; font-size: 14px; line-height: 1.5; }
 .cl-kinds { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -1406,7 +1405,7 @@ button.arr-row:hover { background: var(--hover); }
 .sim-layers button:hover { background: var(--hover); }
 .sim-layers button:is([aria-checked='true'], [aria-pressed='true']) { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
 .sim-legend { margin-top: 10px; }
-.sim-zones .p-row { padding-inline: 0; }
+.sim-zones .p-row, #sim h4 ~ .p-row { padding-inline: 0; }
 .sim-ramp { display: block; height: 10px; border-radius: 5px; }
 .sim-ramp.mini { width: 56px; height: 8px; flex: none; }
 .sim-legend-ends { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted); margin-top: 3px; }

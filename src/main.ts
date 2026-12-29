@@ -567,7 +567,6 @@ function drawMine(list: Recent[], models: number) {
   $('noMaps').hidden = !mapless || !!(inFolder.length + kept.length + others.length);
   $('modelsNote').hidden = !models;
   $('modelsNote').innerHTML = models ? `${esc(t('Models from your game, for street view and satellite: {size}.', { size: models < 1e9 ? `${Math.ceil(models / 1e6)} MB` : `${fmtFixed(models / 1e9, 1)} GB` }))} <button type="button" class="recent-models" data-models>${esc(t('Remove'))}</button>` : '';
-  syncMine();
   findMine();
   if (arrived) $('mine').scrollIntoView();
   if (arrived || at >= 0) tiles()[arrived ? 0 : at]?.focus({ preventScroll: true });
@@ -626,7 +625,7 @@ function findMine() {
   let n = 0, i = 0;
   for (const li of list.children as HTMLCollectionOf<HTMLElement>) { li.hidden = q ? !li.dataset.name?.includes(q) : !allMine && i++ >= few && li !== list.lastElementChild; if (!li.hidden) n++; }
   more.hidden = !!q || cities <= few; more.setAttribute('aria-expanded', String(allMine)); more.textContent = allMine ? t('Show fewer') : t('Show all {n} cities', { n: cities });
-  $('mine').hidden = !n && ACCOUNTS; // the gallery says that there is nothing
+  if (q) $('mine').hidden = !n && ACCOUNTS; else syncMine(); // the gallery says that there is nothing
   void takePictures();
 }
 $('mineAll').onclick = () => {
@@ -648,7 +647,7 @@ if (!detectOS()) { document.querySelectorAll<HTMLElement>('[data-open=steam]').f
 try { banner.hidden = localStorage.getItem(INTRO) === 'closed'; } catch { /* storage blocked: it stays */ }
 /** without a city of one's own, the banner already says how to open one */
 const syncMine = () => { $('mine').hidden = !banner.hidden && $('noMaps').hidden && $('modelsNote').hidden && !$('mineList').querySelector(':scope > :not(.tile-add)'); };
-function hideIntro() { banner.hidden = true; syncMine(); try { localStorage.setItem(INTRO, 'closed'); } catch { /* closed for now */ } }
+function hideIntro() { banner.hidden = true; findMine(); try { localStorage.setItem(INTRO, 'closed'); } catch { /* closed for now */ } }
 $('introClose').onclick = () => { hideIntro(); findField.focus({ preventScroll: true }); };
 $('guideClose').onclick = () => guide.close();
 const openSampleCity = () => { dropSample(); const u = new URL(location.href); u.searchParams.set('sample', ''); history.replaceState(null, '', u); void openSample(); };
