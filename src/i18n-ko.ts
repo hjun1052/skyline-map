@@ -1652,4 +1652,11 @@ export const KO: Record<string, string> = {
   "This file is damaged or incomplete. Copy or export it again.": "파일이 손상됐거나 덜 복사됐어요. 다시 복사하거나 내보내 주세요.",
   "This file isn't a map of a city. Open a map export or a save from the game.": "이 파일은 도시 지도가 아니에요. 게임에서 내보낸 지도나 세이브를 열어 주세요.",
   "via {place}": "{place} 경유",
+  "Lines in this group": "이 묶음에 있는 노선",
+  "Ungroup": "묶음 풀기",
+  "Part of {name}": "{name}의 노선",
+  "Shares most of its stations with {names}.": "대부분의 역을 같이 쓰는 노선이 있어요: {names}",
+  "Group as one line": "한 노선으로 묶기",
+  "{n} service": "운행 {n}개",
+  "{n} services": "운행 {n}개",
 };

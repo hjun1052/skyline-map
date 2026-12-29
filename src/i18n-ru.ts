@@ -1652,4 +1652,11 @@ export const RU: Record<string, string> = {
   "This file is damaged or incomplete. Copy or export it again.": "Файл повреждён или скопирован не полностью. Скопируйте или экспортируйте его ещё раз.",
   "This file isn't a map of a city. Open a map export or a save from the game.": "Это не карта города. Откройте экспорт карты или сохранение игры.",
   "via {place}": "через {place}",
+  "Lines in this group": "Маршруты в этой группе",
+  "Ungroup": "Разгруппировать",
+  "Part of {name}": "Часть «{name}»",
+  "Shares most of its stations with {names}.": "Большинство станций общие с: {names}.",
+  "Group as one line": "Объединить в один маршрут",
+  "{n} service": "{n} маршрут",
+  "{n} services": "{n} маршрутов",
 };

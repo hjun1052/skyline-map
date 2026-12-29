@@ -35,6 +35,8 @@ export interface CityContext {
   fareDefaults: Record<string, FareRule>;
   fares: { ref: LineRef; rule: FareRule }[];
   transfer: TransferRule;
+  /** game lines that stand for one line (line-groups.ts) */
+  groups?: { name: string; lines: LineRef[] }[];
 }
 
 export const CURRENCIES: Currency[] = [
@@ -169,6 +171,10 @@ export function sanitizeContext(v: any, city: string): CityContext {
   if (Array.isArray(v.fares)) for (const f of v.fares.slice(0, 10000)) {
     const ok = rule(f?.rule), r = f?.ref;
     if (ok && r && typeof r.id === 'number') out.fares.push({ ref: { id: r.id, name: str(r.name), mode: str(r.mode, 16) }, rule: ok });
+  }
+  if (Array.isArray(v.groups)) for (const g of v.groups.slice(0, 1000)) {
+    const lines = (Array.isArray(g?.lines) ? g.lines.slice(0, 100) : []).flatMap((r: any) => (r && typeof r.id === 'number' ? [{ id: r.id, name: str(r.name), mode: str(r.mode, 16) }] : []));
+    if (str(g?.name, 100).trim() && lines.length > 1) (out.groups ??= []).push({ name: str(g.name, 100).trim(), lines });
   }
   const t = v.transfer;
   if (t && typeof t === 'object') out.transfer = { mode: ['separate', 'max', 'integrated'].includes(t.mode) ? t.mode : 'separate', windowMin: t.windowMin === null ? null : num(t.windowMin, 1440) ?? 30, maxTransfers: t.maxTransfers === null ? null : num(t.maxTransfers, 20) ?? 4 };

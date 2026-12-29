@@ -13,7 +13,7 @@ interface Feature { type: 'Feature'; id?: number; properties: Props; geometry: {
 export interface FC { type: 'FeatureCollection'; features: Feature[] }
 const fc = (features: Feature[]): FC => ({ type: 'FeatureCollection', features });
 
-export interface SearchEntry { name: string; kind: string; sub: string; center: XY; zoom: number; bbox?: [number, number, number, number] }
+export interface SearchEntry { name: string; kind: string; sub: string; center: XY; zoom: number; bbox?: [number, number, number, number]; /** a group of lines, by its place in the store's list */ group?: number }
 
 export interface BuiltCity {
   meta: {

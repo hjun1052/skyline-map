@@ -1660,4 +1660,11 @@ export const ZH: Record<string, string> = {
   "This file is damaged or incomplete. Copy or export it again.": "文件已损坏或不完整。请重新复制或导出。",
   "This file isn't a map of a city. Open a map export or a save from the game.": "这不是城市地图文件。请打开导出的地图或游戏存档。",
   "via {place}": "经由 {place}",
+  "Lines in this group": "此组中的线路",
+  "Ungroup": "取消组合",
+  "Part of {name}": "属于 {name}",
+  "Shares most of its stations with {names}.": "大部分车站与 {names} 相同。",
+  "Group as one line": "合并为一条线路",
+  "{n} service": "{n} 个运行方案",
+  "{n} services": "{n} 个运行方案",
 };

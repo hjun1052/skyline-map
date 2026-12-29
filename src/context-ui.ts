@@ -42,6 +42,8 @@ export function createContextStore() {
   let ctx: CityContext | null = null;
   let booths: Booth[] = [], lines: CityLine[] = [];
   let tollIdx = new Map<number, number>(), lineIdx = new Map<number, number>();
+  /** groups with two lines or more on this map: `i` is the place in ctx.groups, `at` in this list */
+  let groups: { i: number; at: number; name: string; lines: number[] }[] = [];
   let unmatched = { tolls: [] as number[], fares: [] as number[] };
   const listeners = new Set<(origin?: string) => void>();
   let attachId = 0;
@@ -55,6 +57,17 @@ export function createContextStore() {
     // refresh refs so the next export keeps finding them under their current ids
     for (const [id, i] of tollIdx) { const b = booths.find((x) => x.id === id)!; ctx.tolls[i].ref = { id: b.id, name: b.name, x: b.x, z: b.z }; }
     for (const [id, i] of lineIdx) { const l = lines.find((x) => x.id === id)!; ctx.fares[i].ref = { id: l.id, name: l.name, mode: l.mode }; }
+    regroup();
+  }
+  function regroup() {
+    const flat = (ctx!.groups ?? []).flatMap((g, i) => g.lines.map((ref, j) => ({ ref, i, j }))), found = matchLines(flat, lines).byEntry, by = new Map<number, number[]>();
+    flat.forEach(({ i, j }, k) => {
+      const l = lines.find((x) => x.id === found.get(k));
+      if (!l) return;
+      ctx!.groups![i].lines[j] = { id: l.id, name: l.name, mode: l.mode };
+      by.set(i, [...(by.get(i) ?? []), l.id]);
+    });
+    groups = [...by].filter(([, ids]) => ids.length > 1).map(([i, ids], at) => ({ i, at, name: ctx!.groups![i].name, lines: ids }));
   }
   const emit = (origin?: string) => listeners.forEach((f) => f(origin));
   async function commit(origin?: string) { if (!ctx) return; reindex(); emit(origin); await saveContext(ctx); }
@@ -64,6 +77,19 @@ export function createContextStore() {
     get ctx() { return ctx; },
     get booths() { return booths; },
     get lines() { return lines; },
+    get groups() { return groups; },
+    groupOf: (line: number) => groups.find((g) => g.lines.includes(line)),
+    /** makes a group (`i` null) or changes one; without lines it is taken apart. A line is in one group at most */
+    setGroup(i: number | null, name: string, ids: number[]) {
+      if (!ctx) return;
+      const here = new Set(lines.map((l) => l.id)), refs = lines.filter((l) => ids.includes(l.id)).map((l) => ({ id: l.id, name: l.name, mode: l.mode }));
+      const all = (ctx.groups ?? []).map((g, k) => ({ ...g, lines: g.lines.filter((r) => (k === i ? !here.has(r.id) : !refs.some((x) => x.id === r.id && x.name === r.name))) }));
+      if (i === null) all.push({ name, lines: refs });
+      else if (refs.length) all[i] = { name, lines: [...refs, ...all[i].lines] };
+      else all[i].lines = [];
+      ctx.groups = all.filter((g) => g.lines.length > 1);
+      return commit();
+    },
     get unmatched() { return unmatched; },
     currency: (): Currency => ctx?.currency ?? emptyContext('').currency,
     money(v: number) { return fmtMoney(v, this.currency()); },
@@ -128,13 +154,15 @@ export function createContextStore() {
       ctx.tolls = ctx.tolls.filter((_, i) => !dt.has(i)); ctx.fares = ctx.fares.filter((_, i) => !df.has(i));
       return commit();
     },
-    reset() { if (ctx) { ctx = { ...emptyContext(ctx.city), currency: ctx.currency }; return commit(); } },
+    reset() { if (ctx) { ctx = { ...emptyContext(ctx.city), currency: ctx.currency, groups: ctx.groups }; return commit(); } },
     exportJson: () => JSON.stringify(ctx, null, 2),
     /** replaces this city's context with the file's (validated) content; returns the file's city name */
     importJson(text: string) {
       if (!ctx) throw new Error(t('Open a city first'));
       const raw = JSON.parse(text);
+      const had = ctx.groups;
       ctx = sanitizeContext(raw, ctx.city);
+      ctx.groups ??= had; // a file from before there were groups says nothing about them
       void commit();
       return typeof raw.city === 'string' ? raw.city : '';
     },
@@ -294,7 +322,7 @@ export function createContextEditor(store: ContextStore, hooks: { flyTo: (x: num
     return `<p class="ctx-intro">${t('Pricing is kept in this browser, separate from the map file, and follows the city to newer exports of the same save. Export it to back it up or share it.')}</p>
       <div class="ctx-card"><div class="ctx-stats">${big(c.tolls.length, '{n} toll fee', '{n} toll fees')}${big(c.fares.length, '{n} line fare', '{n} line fares')}${big(nd, '{n} mode default', '{n} mode defaults')}</div>
       <div class="muted small">${t('Last changed {date}', { date: new Date(c.updated).toLocaleString(locale()) })}</div></div>
-      <div class="ctx-actions"><button class="pill primary" data-export ${n ? '' : 'disabled'}>${t('Export JSON')}</button><label class="pill">${t('Import JSON')}<input type="file" accept=".json,application/json" data-import hidden></label><button class="pill danger" data-reset ${n ? '' : 'disabled'}>${t('Clear all')}</button></div>
+      <div class="ctx-actions"><button class="pill primary" data-export ${n || c.groups?.length ? '' : 'disabled'}>${t('Export JSON')}</button><label class="pill">${t('Import JSON')}<input type="file" accept=".json,application/json" data-import hidden></label><button class="pill danger" data-reset ${n ? '' : 'disabled'}>${t('Clear all')}</button></div>
       ${orphanNote()}`;
   }
   function orphanNote() {

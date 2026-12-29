@@ -33,6 +33,7 @@ import { forgetKept, typeFiles } from './street/models';
 import { cityOf as saveCity, saveOf } from './street/folder';
 import { exportTime } from './history';
 import { listRecent, rememberMap, rememberPicture, rememberSave, forget, listFolder, keepFolder, forgetFolder, pictureFolder, recentId, type Recent, type FromFolder, type MapFormat } from './recent';
+import { createLineGroups } from './line-groups';
 import { loadContext, saveContext, sanitizeContext, type CityContext } from './context';
 import { showDistrictGlow, clearDistrictGlow } from './district-glow';
 import { t, tn, initLang, setLang, onLang, applyStatic, getLang, LANGS, locale, fmtFixed, type Lang } from './i18n';
@@ -756,14 +757,16 @@ function renderDrawer(city: BuiltCity) {
       <div class="stat"><b>${fmtHeight(city.meta.elevation.max)}</b><span>${t('Highest point')}</span></div>
     </div>`;
   const order = ['train', 'metro', 'monorail', 'tram', 'ferry', 'cablecar', 'bus', 'tour', 'air', 'other'];
-  const lines = [...city.meta.lines].filter((l) => l.bbox).sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type) || a.name.localeCompare(b.name, undefined, { numeric: true }));
-  $('lineList').innerHTML = lines.length ? `<details><summary>${t('Transit lines')} <span>${n(lines.length)}</span></summary>${lines.map((l) => `<button class="line-item" data-line="${l.id}"><span class="bullet" style="background:${l.color}"></span><span class="lname">${esc(l.name)}</span><span class="lmode">${esc(modeName(l.type))}</span></button>`).join('')}</details>` : '';
+  const drawn = city.meta.lines.filter((l) => l.bbox), whole = groupRows();
+  const lines = [...drawn.filter((l) => !pricing.groupOf(l.id)).map((l) => ({ at: `data-line="${l.id}"`, name: l.name, type: l.type, color: l.color })), ...whole.map((g) => ({ ...g, at: `data-group="${g.at}"` }))]
+    .sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type) || a.name.localeCompare(b.name, undefined, { numeric: true }));
+  $('lineList').innerHTML = lines.length ? `<details><summary>${t('Transit lines')} <span>${n(lines.length)}</span></summary>${lines.map((l) => `<button class="line-item" ${l.at}><span class="bullet" style="background:${l.color}"></span><span class="lname">${esc(l.name)}</span><span class="lmode">${esc(modeName(l.type))}</span></button>`).join('')}</details>` : '';
 }
 $('lineList').addEventListener('click', (e) => {
-  const id = +((e.target as HTMLElement).closest('[data-line]') as HTMLElement | null)?.dataset.line!;
-  if (!id || !state.city) return;
+  const b = (e.target as HTMLElement).closest<HTMLElement>('.line-item');
+  if (!b || !state.city) return;
   closeDrawer();
-  selectLine(id, true);
+  if (b.dataset.group) selectGroup(+b.dataset.group, true); else selectLine(+b.dataset.line!, true);
 });
 const openDrawer = () => { $('drawer').hidden = false; $('scrim').hidden = false; };
 const closeDrawer = () => { $('drawer').hidden = true; $('scrim').hidden = true; };
@@ -1185,7 +1188,24 @@ function pathNote(line: BuiltCity['meta']['lines'][number]) {
     : !line.bbox && line.type !== 'tour' ? t("The export has no path for this line, so it isn't drawn on the map.") : '';
   return note ? `<p class="p-note">${esc(note)}</p>` : '';
 }
+/** the groups of lines there are on this map, as one line each */
+const groupRows = () => pricing.groups.map((g) => { const ls = groups.linesOf(g.lines); return { at: g.at, name: g.name, type: ls[0].type, color: ls[0].color, lines: ls }; });
+/** several of the game's lines as one: all of them on the map, and the list of them */
+function selectGroup(at: number, fit: boolean) {
+  const g = groupRows()[at], c = state.city!;
+  if (!g) return closePanel();
+  if (fit) groups.close();
+  panelPlace = null;
+  if (!state.opts.transit || (g.type === 'bus' && !state.opts.bus)) { state.opts.transit = true; if (g.type === 'bus') state.opts.bus = true; applyStyle(); }
+  const ids = new Set(g.lines.map((l) => l.id)), b = g.lines.flatMap((l) => (l.bbox ? [l.bbox] : []));
+  setSelection((c.sources.transit.features as any[]).filter((f) => ids.has(f.properties.line)).map((f) => ({ type: 'Feature', geometry: f.geometry, properties: {} })));
+  if (fit && b.length) map.fitBounds([[Math.min(...b.map((x) => x[0])), Math.min(...b.map((x) => x[1]))], [Math.max(...b.map((x) => x[2])), Math.max(...b.map((x) => x[3]))]], { padding: { top: 90, bottom: 60, left: innerWidth > 700 ? 420 : 40, right: 60 }, maxZoom: 15.5 });
+  const first = g.lines[0].id;
+  panelRefresh = () => { const now = pricing.groupOf(first); if (now) selectGroup(now.at, false); else selectLine(first, false); };
+  panel(head(g.name, `${t('{mode} line', { mode: modeName(g.type) })} · ${tn(g.lines.length, '{n} service', '{n} services')}`, iconDataUrl(g.type, g.color)) + groups.groupHtml(at), g.color);
+}
 function selectLine(id: number, fit: boolean) {
+  if (fit) groups.close();
   panelPlace = null;
   const c = state.city!;
   const line = c.meta.lines.find((l) => l.id === id);
@@ -1197,7 +1217,7 @@ function selectLine(id: number, fit: boolean) {
   if (fit && line.bbox) map.fitBounds([[line.bbox[0], line.bbox[1]], [line.bbox[2], line.bbox[3]]], { padding: { top: 90, bottom: 60, left: innerWidth > 700 ? 420 : 40, right: 60 }, maxZoom: 15.5 });
   const stations = c.sources.places.features.filter((f) => (f.properties.kind === 'station' || f.properties.kind === 'busstop') && String(f.properties.lines).split(' · ').includes(line.name)).length;
   panelRefresh = () => selectLine(id, false);
-  panel(head(line.name, t('{mode} line', { mode: modeName(line.type) }), iconDataUrl(line.type, line.color)) + `<div class="p-rows">${row('Mode', modeName(line.type))}${row('Stops', line.stops)}${row('Stations on map', stations || null)}${fareRow(line)}<div class="p-row"><span>${t('Colour')}</span><span><i class="swatch" style="background:${line.color}"></i>${line.color}</span></div></div>${pathNote(line)}${sim.lineHtml(id)}${stopList(line)}`, line.color);
+  panel(head(line.name, t('{mode} line', { mode: modeName(line.type) }), iconDataUrl(line.type, line.color)) + `<div class="p-rows">${row('Mode', modeName(line.type))}${row('Stops', line.stops)}${row('Stations on map', stations || null)}${fareRow(line)}<div class="p-row"><span>${t('Colour')}</span><span><i class="swatch" style="background:${line.color}"></i>${line.color}</span></div></div>${pathNote(line)}${groups.lineHtml(line)}${sim.lineHtml(id)}${stopList(line)}`, line.color);
 }
 
 const labelOf = (p: any, layer: string) => nameOf(p) || L(p.cls) || L(p.cat) || (layer === 'busstop' ? t('Bus stop') : t('Dropped pin'));
@@ -1326,6 +1346,8 @@ $('panelBody').addEventListener('click', (e) => {
   if (dd && panelPlace) { const pl = panelPlace; return needRouting(() => { closePanel(); dd === 'to' ? dir.setTo(pl) : dir.setFrom(pl); })(); }
   const id = (t.closest('[data-line]') as HTMLElement | null)?.dataset.line;
   if (id) return selectLine(+id, true);
+  const group = t.closest<HTMLElement>('[data-group]')?.dataset.group;
+  if (group) return selectGroup(+group, true);
   const fare = (t.closest('[data-edit-fare]') as HTMLElement | null)?.dataset.editFare;
   if (fare) return pricingEd.open('fares', { line: +fare });
   const tab = (t.closest('[data-open-pricing]') as HTMLElement | null)?.dataset.openPricing;
@@ -1399,6 +1421,10 @@ const pricingEd = createContextEditor(pricing, {
   toast,
   onOpen: () => { closeDrawer(); if (measure.isActive()) measure.close(); },
 });
+const groups = createLineGroups({ store: pricing, lines: () => state.city?.meta.lines ?? [], redraw: () => panelRefresh?.(), show: (i) => selectGroup(i, true), line: (id) => { panelRefresh = () => selectLine(id, false); } });
+groups.wire($('panelBody'));
+let grouped = '';
+pricing.on(() => { const now = JSON.stringify(pricing.groups); if (now !== grouped && state.city) renderDrawer(state.city); grouped = now; });
 pricing.on((origin) => { if (origin !== 'panel' && !$('panel').hidden) panelRefresh?.(); });
 $('pricingBtn').onclick = () => { closeDrawer(); pricingEd.open(); };
 
@@ -1629,7 +1655,7 @@ function runSearch() {
   if (!q || !state.city) { $('searchbox').classList.remove('open'); return; }
   const scored: [number, SearchEntry][] = [];
   const seen = new Set<string>();
-  for (const s of state.city.search) {
+  for (const s of [...groupRows().map((g, i): SearchEntry => ({ name: g.name, kind: 'line', sub: g.type, center: [0, 0], zoom: 15, group: i })), ...state.city.search]) {
     const n = s.name.toLowerCase();
     const i = n.indexOf(q);
     if (i < 0 && !kindOf(s).toLowerCase().includes(q)) continue; // "park" finds the parks, whatever they are called
@@ -1645,7 +1671,7 @@ function runSearch() {
   const pin = '<svg viewBox="0 0 24 24"><path d="M12 2a7 7 0 0 0-7 7c0 5.3 7 13 7 13s7-7.7 7-13a7 7 0 0 0-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>';
   const road = '<svg viewBox="0 0 24 24"><path d="M11 4h2v3h-2zm0 6h2v4h-2zm0 7h2v3h-2zM4 20 8 4h2L6.5 20zm16 0h-2.5L14 4h2z"/></svg>';
   box.innerHTML = results.length ? results.map((s, i) => {
-    const line = s.kind === 'line' ? state.city!.meta.lines.find((l) => l.name === s.name) : null;
+    const line = s.group !== undefined ? groupRows()[s.group] : s.kind === 'line' ? state.city!.meta.lines.find((l) => l.name === s.name) : null;
     const icon = s.kind === 'station' ? `<img src="${iconDataUrl(s.sub)}" alt="">` : s.kind === 'poi' ? `<img src="${iconDataUrl(s.sub)}" alt="">` : s.kind === 'park' ? `<img src="${iconDataUrl(/Nature/.test(s.sub) ? 'nature' : /Airport/.test(s.sub) ? 'airport' : 'park')}" alt="">` : line ? `<img src="${iconDataUrl(line.type, line.color)}" alt="">` : `<span class="ricon">${s.kind === 'road' ? road : pin}</span>`;
     return `<div class="result${i === active ? ' active' : ''}" data-i="${i}" role="option">${icon}<div style="min-width:0"><div class="rname">${hl(s.name)}</div><div class="rsub">${esc(kindOf(s))}</div></div></div>`;
   }).join('') : `<div class="result-empty">${esc(t('No results for “{q}”', { q: searchInput.value }))}</div>`;
@@ -1671,6 +1697,7 @@ function choose(s: SearchEntry) {
   // the panel opens where these cards are; a tool in use keeps its place, and the map just goes there
   sim.close(); discoveries.close();
   const tool = measure.isActive() || reach.isActive() || closure.isActive();
+  if (s.group !== undefined) { if (!tool) selectGroup(s.group, true); return; }
   if (s.kind === 'line' && !tool) { const l = state.city!.meta.lines.find((x) => x.name === s.name); if (l) return selectLine(l.id, true); }
   const go = () => { if (s.bbox) map.fitBounds([[s.bbox[0], s.bbox[1]], [s.bbox[2], s.bbox[3]]], { padding: { top: 100, bottom: 60, left: innerWidth > 700 ? 420 : 40, right: 60 }, maxZoom: 16.5 }); else map.flyTo({ center: s.center, zoom: s.zoom, speed: 1.6 }); };
   if (tool || s.kind === 'road') { go(); if (!tool) showSearchedRoad(s.name); }

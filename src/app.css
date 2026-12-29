@@ -1034,6 +1034,18 @@ body.closure-open .maplibregl-canvas { cursor: crosshair; }
 .ride-key .ring { background: #fff; box-shadow: inset 0 0 0 2px #202124; }
 button.arr-row:hover { background: var(--hover); }
 .arr-row .swatch { flex: none; margin: 0; }
+/* several of the game's lines as one (line-groups.ts) */
+.lg { border-top: 1px solid var(--line); padding-top: 8px; }
+.lg .p-note { margin-top: 8px; margin-bottom: 8px; }
+.lg .arr-row[aria-current] { background: var(--accent-soft); }
+.lg-name { display: grid; gap: 4px; padding: 8px 22px; font-size: 12.5px; color: var(--muted); }
+.lg-name input { min-height: 38px; min-width: 0; box-sizing: border-box; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); font: inherit; font-size: 14px; }
+.lg-pick { max-height: 260px; overflow-y: auto; margin-bottom: 8px; }
+.lg-pick label { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 22px; font-size: 13.5px; cursor: pointer; }
+.lg-pick label:hover { background: var(--hover); }
+.lg-pick .swatch { flex: none; margin: 0; }
+.lg-pick span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.lg-pick small { display: block; font-size: 12px; color: var(--muted); }
 .arr-row .nm { flex: 1; min-width: 0; font-size: 13.5px; }
 .arr-row .nm b, .arr-row .nm small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .arr-row .nm b { font-size: 13.5px; font-weight: 600; }
