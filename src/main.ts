@@ -1302,7 +1302,7 @@ function selectAsset(id: number) {
 function describeRest(f: MapGeoJSONFeature, p: any, layer: string, geom: any, lng: number, lat: number) {
   if (layer.startsWith('building') || layer === 'lots') {
     const c = state.city!;
-    const bld = c.sources.buildings.features.find((x) => x.properties.id === p.id) as any;
+    const bld = c.sources.buildings.features.filter((x) => x.properties.id === p.id).at(-1) as any; // a tower comes after its base
     selectAsset(p.id);
     const level = /Level ?(\d)/.exec(p.icls ?? '')?.[1];
     panel(head(nameOf(p) || buildingKind(p) || t('Building'), buildingKind(p) ?? p.cat) + `<div class="p-rows">${row('District', p.district)}${row('This part', p.part ? p.asset : null)}${row('Buildings in asset', Number(p.nparts) > 1 ? p.nparts : null)}${p.named && !p.part ? row('Asset', p.asset) : ''}${row('Level', level)}${row('Lot area', p.area ? fmtAreaSmall(p.area) : null)}${row('Est. height', bld?.properties.h ? fmtHeight(bld.properties.h) : null)}</div>${sim.buildingHtml(Number(p.id))}`);
