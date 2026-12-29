@@ -29,4 +29,8 @@ const next = createContextStore(); await next.attach(city([line(9, 'c', 'ABC'), 
 assert.deepEqual(next.groups.map((g) => g.lines), [[9, 8]], 'found again in a newer export with other ids');
 await next.setGroup(0, '', []);
 assert.equal(next.groups.length, 0); assert.equal(next.ctx!.groups!.length, 0);
+s.leave(); assert.equal(s.groups.length, 0, 'another city starts without this one\'s groups');
+await s.attach(city(ls)); await s.setGroup(null, 'One', [1, 2]);
+s.importJson(JSON.stringify({ format: 'skyline-atlas-context', city: 'X', groups: [] }));
+assert.equal(s.groups.length, 0, 'a file that says there are no groups clears them');
 console.log('line group checks passed');

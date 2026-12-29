@@ -94,6 +94,8 @@ export function createContextStore() {
     currency: (): Currency => ctx?.currency ?? emptyContext('').currency,
     money(v: number) { return fmtMoney(v, this.currency()); },
 
+    /** another city is on the map: the groups were the last one's (`attach` reads its own) */
+    leave() { groups = []; },
     async attach(city: BuiltCity) {
       const id = ++attachId;
       booths = city.sources.places.features.filter((f) => f.properties.kind === 'toll').map((f) => {

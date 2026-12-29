@@ -370,7 +370,7 @@ function showCity(city: BuiltCity) {
   closure.reset();
   sim.reset();
   $('discoverBtn').hidden = !discoveries.count();
-  state.city = city;
+  state.city = city; pricing.leave(); groups.close();
   state.contoursLoaded = false;
   setDem(city.dem);
   const apply = () => {
@@ -740,7 +740,10 @@ function guessNote(city: BuiltCity) {
   const n = [g.roads && tn(g.roads, '{n} road segment', '{n} road segments'), g.buildings && tn(g.buildings, '{n} building', '{n} buildings')].filter(Boolean).join(', ');
   return `${u ? `<br>${esc(numbered(u))} ${esc(t('To see them, open a map exported with the CSLMapView mod.'))}` : ''}${n ? `<br>${esc(t('Estimated, because their type is not in our list yet: {list}.', { list: n }))}${state.recentId && !looked && detectOS() ? ` <button type="button" class="link-btn" data-read-types>${esc(t('Read them from your Steam folder'))}</button><br>` : ''}` : ''} <a class="link-btn" href="${esc(saveIssue())}" target="_blank" rel="noopener">${esc(t('Something wrong? Tell us'))}</a>`;
 }
+/** the groups the list was drawn with */
+let grouped = '';
 function renderDrawer(city: BuiltCity) {
+  grouped = JSON.stringify(pricing.groups);
   const s = city.meta.stats;
   const n = (v: number | undefined) => (v ?? 0).toLocaleString(locale());
   $('cityInfo').innerHTML = `
@@ -1423,8 +1426,7 @@ const pricingEd = createContextEditor(pricing, {
 });
 const groups = createLineGroups({ store: pricing, lines: () => state.city?.meta.lines ?? [], redraw: () => panelRefresh?.(), raise: () => panelSheet.to('full'), show: (i) => selectGroup(i, true), line: (id) => { panelRefresh = () => selectLine(id, false); } });
 groups.wire($('panelBody'));
-let grouped = '';
-pricing.on(() => { const now = JSON.stringify(pricing.groups); if (now !== grouped && state.city) renderDrawer(state.city); grouped = now; });
+pricing.on(() => { if (state.city && JSON.stringify(pricing.groups) !== grouped) renderDrawer(state.city); });
 pricing.on((origin) => { if (origin !== 'panel' && !$('panel').hidden) panelRefresh?.(); });
 $('pricingBtn').onclick = () => { closeDrawer(); pricingEd.open(); };
 
