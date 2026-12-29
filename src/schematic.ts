@@ -21,6 +21,8 @@
 export interface SchemInput {
   stations: { x: number; z: number; name: string }[];
   lines: { id: number; name: string; color: string; mode: string; stations: number[]; stopIds: number[] }[];
+  /** lines the player shows as one (line-groups.ts): drawn as a single stroke that branches */
+  groups?: { name: string; lines: number[] }[];
 }
 export type Pt = [number, number];
 export type Marker =
@@ -33,13 +35,32 @@ export interface SStation {
   x: number; y: number;
   /** real position in game metres (x, z) */
   gx: number; gz: number;
+  /** by strand */
   lines: number[]; transfer: boolean; key: boolean;
   marker: Marker;
   /** directions of the track at the station, in compass steps (0 = east, 2 = north), for label placement */
   dirs: number[];
 }
 export interface SHop { a: number; b: number; pts: Pt[] }
-export interface SLine { id: number; name: string; color: string; mode: string; loop: boolean; route: number[]; hops: SHop[] }
+export interface SLine {
+  id: number; name: string; color: string; mode: string; loop: boolean; route: number[]; hops: SHop[];
+  /** the line it is drawn as: the first of its group, or itself */
+  strand: number; /** the group's name */ as?: string;
+  /** stations on its route that it runs through without stopping, as others of its group do */
+  skips?: number[];
+}
+/** the hops of a line from one of its stations to another, the shorter way */
+export function hopsBetween(l: SLine, a: number, b: number): SHop[] {
+  let best: SHop[] = [];
+  for (const back of [false, true]) {
+    const run = back ? [...l.hops].reverse().map((h) => ({ a: h.b, b: h.a, pts: [...h.pts].reverse() })) : l.hops, n = run.length;
+    for (let i = 0; i < n; i++) {
+      if (run[i].a !== a) continue;
+      for (let k = 1; k <= n && (l.loop || i + k <= n); k++) if (run[(i + k - 1) % n].b === b) { if (!best.length || k < best.length) best = Array.from({ length: k }, (_, j) => run[(i + j) % n]); break; }
+    }
+  }
+  return best;
+}
 export interface SchemLayout {
   w: number; h: number;
   /** walking transfers between distinct stations that are close on the ground */
@@ -131,9 +152,34 @@ export function layoutSchematic(input: SchemInput, modes: string[], params: Part
         if (ok) { const st = (t + n / 2) % n; route = Array.from({ length: n / 2 + 1 }, (_, i) => seq[(st + i) % n]); loop = false; break; }
       }
     }
-    lines.push({ id: l.id, name: l.name, color: l.color, mode: l.mode, loop, route, hops: [] });
+    lines.push({ id: l.id, name: l.name, color: l.color, mode: l.mode, loop, route, hops: [], strand: l.id });
   }
-  lines.sort((a, b) => (MODE_RANK[a.mode] ?? 9) - (MODE_RANK[b.mode] ?? 9) || a.name.localeCompare(b.name, undefined, { numeric: true }));
+  for (const g of input.groups ?? []) {
+    const ls = lines.filter((l) => g.lines.includes(l.id)), of = ls.filter((l) => l.mode === ls[0].mode).sort((a, b) => g.lines.indexOf(a.id) - g.lines.indexOf(b.id));
+    if (of.length < 2) continue;
+    // an express goes by the stations where the others stop: take it along their way, or it would be a line of its own beside them
+    const routes = of.map((l) => l.route), long = (r: number[]) => r.slice(1).reduce((s, x, i) => s + Math.hypot(input.stations[x].x - input.stations[r[i]].x, input.stations[x].z - input.stations[r[i]].z), 0);
+    const along = (own: number[], a: number, b: number, stops: Set<number>): number[] => {
+      let best = [a, b], most = 1.5 * long(best);
+      for (const r of routes) for (let i = 0; i < r.length; i++) if (r !== own && r[i] === a) for (const step of [1, -1]) {
+        const way = [a];
+        for (let j = i + step; j >= 0 && j < r.length; j += step) {
+          way.push(r[j]);
+          if (r[j] === b) { const m = long(way); if (way.length > best.length && m <= most || way.length === best.length && m < long(best)) best = way; break; }
+          if (stops.has(r[j]) || way.length > 60) break;
+        }
+      }
+      return best;
+    };
+    of.forEach((l, k) => {
+      const stops = new Set(routes[k]), route = [routes[k][0]];
+      for (let i = 1; i < routes[k].length; i++) route.push(...along(routes[k], routes[k][i - 1], routes[k][i], stops).slice(1));
+      l.route = route; l.strand = of[0].id; l.color = of[0].color; l.as = g.name;
+      const skips = [...new Set(route)].filter((s) => !stops.has(s));
+      if (skips.length) l.skips = skips;
+    });
+  }
+  lines.sort((a, b) => (MODE_RANK[a.mode] ?? 9) - (MODE_RANK[b.mode] ?? 9) || (a.as ?? a.name).localeCompare(b.as ?? b.name, undefined, { numeric: true }));
   const rank = new Map(lines.map((l, i) => [l.id, i]));
 
   // ---------------------------------------------------------------- sections and chains
@@ -144,13 +190,13 @@ export function layoutSchematic(input: SchemInput, modes: string[], params: Part
   for (const l of lines) for (let i = 0; i < l.route.length; i++) {
     const a = l.route[i];
     if (!stLines.has(a)) stLines.set(a, new Set());
-    stLines.get(a)!.add(l.id);
+    stLines.get(a)!.add(l.strand);
     if (i === 0) continue;
     const p = l.route[i - 1];
     if (p === a) continue;
     const k = ek(p, a);
     if (!sect.has(k)) sect.set(k, new Set());
-    sect.get(k)!.add(l.id);
+    sect.get(k)!.add(l.strand);
     for (const [x, y] of [[p, a], [a, p]]) { if (!adj.has(x)) adj.set(x, new Set()); adj.get(x)!.add(y); }
   }
   const termini = new Set(lines.filter((l) => !l.loop).flatMap((l) => [l.route[0], l.route[l.route.length - 1]]));
@@ -524,12 +570,12 @@ export function layoutSchematic(input: SchemInput, modes: string[], params: Part
       const a = l.route[k - 1], b = l.route[k];
       const hop = chainOf.get(a + '>' + b);
       if (!hop) continue;
-      const off = offsetFor(hop.c, l.id);
+      const off = offsetFor(hop.c, l.strand);
       const pts = hop.i <= hop.j ? off.slice(hop.i, hop.j + 1) : off.slice(hop.j, hop.i + 1).reverse();
       l.hops.push({ a, b, pts: pts.map(([x, y]) => [Math.round(x * 1000) / 1000, Math.round(y * 1000) / 1000] as Pt) });
       for (const [s, p] of [[a, pts[0]], [b, pts[pts.length - 1]]] as const) {
         if (!stationPts.has(s)) stationPts.set(s, []);
-        if (!stationPts.get(s)!.some((q) => q.l === l.id)) stationPts.get(s)!.push({ l: l.id, p });
+        if (!stationPts.get(s)!.some((q) => q.l === l.strand)) stationPts.get(s)!.push({ l: l.strand, p });
       }
       const vs = hop.c.vs, ii = hop.i, jj = hop.j;
       const step = ii < jj ? 1 : -1;

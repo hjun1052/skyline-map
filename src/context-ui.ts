@@ -82,7 +82,7 @@ export function createContextStore() {
     /** makes a group (`i` null) or changes one; without lines it is taken apart. A line is in one group at most */
     setGroup(i: number | null, name: string, ids: number[]) {
       if (!ctx) return;
-      const here = new Set(lines.map((l) => l.id)), refs = lines.filter((l) => ids.includes(l.id)).map((l) => ({ id: l.id, name: l.name, mode: l.mode }));
+      const here = new Set(lines.map((l) => l.id)), refs = ids.flatMap((id) => lines.find((l) => l.id === id) ?? []).map((l) => ({ id: l.id, name: l.name, mode: l.mode }));
       const all = (ctx.groups ?? []).map((g, k) => ({ ...g, lines: g.lines.filter((r) => (k === i ? !here.has(r.id) : !refs.some((x) => x.id === r.id && x.name === r.name))) }));
       if (i === null) all.push({ name, lines: refs });
       else if (refs.length) all[i] = { name, lines: [...refs, ...all[i].lines] };

@@ -80,7 +80,7 @@ export function createLineGroups(d: { store: ContextStore; lines: () => Line[]; 
       const f = form, name = f?.name.trim();
       if (!f || !name || f.ids.size < 2) return;
       form = null;
-      const ids = d.lines().filter((l) => f.ids.has(l.id)).map((l) => l.id);
+      const ids = [f.at, ...f.ids].filter((id, i, a) => f.ids.has(id) && a.indexOf(id) === i); // the one it was made from gives the colour
       void d.store.setGroup(f.group, name, ids);
       const i = d.store.groups.findIndex((g) => g.lines.includes(ids[0]));
       if (i >= 0) d.show(i);

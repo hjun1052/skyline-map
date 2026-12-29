@@ -20,6 +20,8 @@ const ls = ['a', 'b', 'c', 'd'].map((n, i) => line(i + 1, n, 'ABC')), s = create
 await s.attach(city(ls));
 await s.setGroup(null, 'One', [1, 2]); await s.setGroup(null, 'Two', [2, 3, 4]);
 assert.deepEqual(s.groups.map((g) => [g.name, g.lines]), [['Two', [2, 3, 4]]], 'a group of one line is none');
+await s.setGroup(0, 'Vier', [4, 3]);
+assert.deepEqual(s.groups[0].lines, [4, 3], 'the order is kept: the first gives the colour');
 await s.setGroup(0, 'Zwei', [3, 4]);
 await s.reset();
 assert.deepEqual(s.groups.map((g) => [g.name, g.lines]), [['Zwei', [3, 4]]], 'clearing the prices leaves the groups');

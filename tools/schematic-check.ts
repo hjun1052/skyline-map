@@ -10,7 +10,7 @@ import { parseCity } from '../src/parse';
 import { buildCity } from '../src/build';
 import { inferOneWay } from '../src/oneway';
 import { detectTolls } from '../src/tolls';
-import { layoutSchematic, type SchemInput } from '../src/schematic';
+import { hopsBetween, layoutSchematic, type SchemInput } from '../src/schematic';
 import { renderSchematic, placeLabels, bestSchematic } from '../src/schematic-render';
 
 const dir = process.env.CSLMAP_DIR ?? path.join(os.homedir(), 'Library/Application Support/Steam/steamapps/common/Cities_Skylines/CSLMapView');
@@ -32,6 +32,23 @@ const index: string[] = [];
   const route = [...ring, ...ring.slice(0, -1).reverse()];
   const L = layoutSchematic({ stations: ring.map((i) => ({ x: Math.cos(at(i)) * 3000, z: Math.sin(at(i)) * 3000, name: '' })), lines: [{ id: 1, name: 'Ring', color: '#ff0000', mode: 'bus', stations: route, stopIds: route }] }, ['bus']);
   if (L.stations.length !== 400 || !L.stations.every((s) => Number.isFinite(s.x) && Number.isFinite(s.y))) fail('stations of a very long line are lost');
+}
+{
+  // a trunk with a branch and an express, as one line: one stroke where they run together, the express along the others' stations
+  const at = [[0, 0], [1, 0], [2, 0], [3, 0], [4, 0], [3, 1], [4, 2]].map(([x, z], i) => ({ x: x * 800, z: z * 800, name: 'ABCDEFG'[i] }));
+  const line = (id: number, name: string, way: number[]) => ({ id, name, color: id === 3 ? '#00ff00' : '#ff0000', mode: 'metro', stations: [...way, ...way.slice(1, -1).reverse()], stopIds: [] });
+  const input: SchemInput = { stations: at, lines: [line(1, 'Express', [0, 2, 4]), line(2, 'Local', [0, 1, 2, 3, 4]), line(3, 'Branch', [0, 1, 2, 5, 6])], groups: [{ name: 'Line 5', lines: [2, 1, 3] }] };
+  const L = layoutSchematic(input, ['metro']), of = (id: number) => L.lines.find((l) => l.id === id)!, x = of(1);
+  if (x.route.join() !== '0,1,2,3,4' && x.route.join() !== '4,3,2,1,0') fail(`the express of a group goes its own way: ${x.route}`);
+  if ([...x.skips ?? []].sort().join() !== '1,3' || of(2).skips) fail('stations an express runs through');
+  if (!L.lines.every((l) => l.strand === 2 && l.as === 'Line 5' && l.color === '#ff0000')) fail('a group is not one line');
+  if (L.stations.some((s) => s.transfer || s.marker.kind === 'pill')) fail('a group changes to itself');
+  const hop = (id: number) => JSON.stringify(hopsBetween(of(id), 0, 2).flatMap((h) => h.pts));
+  if (hop(1) !== hop(2) || hop(1) !== hop(3) || hopsBetween(x, 0, 2).length !== 2) fail('lines of a group are not drawn over each other');
+  if (hopsBetween(x, 4, 0).map((h) => h.b).join() !== '3,2,1,0') fail('a ride back along an express');
+  const { badges } = placeLabels(L);
+  if (badges.some((b) => b.text !== 'Line 5' || b.line !== 2) || badges.length > 3) fail('names at the ends of a group');
+  if (layoutSchematic({ ...input, groups: undefined }, ['metro']).lines.some((l) => l.as || l.skips || l.strand !== l.id)) fail('lines without a group changed');
 }
 for (const f of files) {
   const name = path.basename(f).normalize('NFC').replace(/\.cslmap$/i, '');

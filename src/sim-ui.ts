@@ -117,7 +117,7 @@ const num = (v: number) => v.toLocaleString(locale());
 const pct = (v: number) => `${v.toLocaleString(locale(), { maximumFractionDigits: 1 })}%`;
 
 export function createSim(map: MLMap, deps: {
-  worker: Worker; city: () => BuiltCity | null; onOpen: () => void; selectLine: (id: number) => void; toast: (m: string) => void; onRules: () => void; onLoaded?: (f: File) => void; /** opens a save as a map of its own */ openMap: (f: File) => void; onData?: () => void;
+  worker: Worker; city: () => BuiltCity | null; /** the name of the group a line is in */ groupName: (line: number) => string | undefined; onOpen: () => void; selectLine: (id: number) => void; toast: (m: string) => void; onRules: () => void; onLoaded?: (f: File) => void; /** opens a save as a map of its own */ openMap: (f: File) => void; onData?: () => void;
   /** the open city's fares and toll prices, put into an exported .skysave */
   context?: () => Promise<unknown>;
   /** the viewer switched the traffic layer between the gradient and the simple view (the page keeps the choice) */
@@ -922,12 +922,14 @@ export function createSim(map: MLMap, deps: {
     if (b) openBoard(b.dataset.board!.split(',').map(Number), document.querySelector('#panel .p-title')?.textContent ?? '');
   });
   const wayOf = (a: Arrival) => (a.to ? t('to {place}', { place: a.to }) : a.via ? t('via {place}', { place: a.via }) : a.dir === undefined ? '' : t(COMPASS[a.dir]));
+  /** a line of a group: the group's name first, its own under it */
+  const lineName = (l: { id: number; name: string }) => { const g = deps.groupName(l.id); return g && g !== l.name ? `${esc(g)}<small>${esc(l.name)}</small>` : esc(l.name); };
   function openBoard(stops: number[], name: string) {
     const lines = deps.city()?.meta.lines, seen = new Set<string>(), date = st.data?.save.gameDate;
     const rows = stops.flatMap((s) => st.data?.arrivals?.get(s) ?? []).sort((a, b) => a.eta - b.eta)
       // the same vehicle at the station's next platform; once more on its way back, as in arrivalsHtml
       .filter((a) => { const k = `${a.line}:${wayOf(a)}:${a.v}`; return !seen.has(k) && !!seen.add(k); })
-      .flatMap((a) => { const l = lines?.find((x) => x.id === a.line); return l ? [`<tr><td><i style="background:${l.color}"></i>${esc(l.name)}</td><td>${esc(wayOf(a))}</td><td>${a.eta < 30 ? t('Arriving') : fmtTime(a.eta)}</td><td>${num(a.riders)}</td></tr>`] : []; });
+      .flatMap((a) => { const l = lines?.find((x) => x.id === a.line); return l ? [`<tr><td><i style="background:${l.color}"></i>${lineName(l)}</td><td>${esc(wayOf(a))}</td><td>${a.eta < 30 ? t('Arriving') : fmtTime(a.eta)}</td><td>${num(a.riders)}</td></tr>`] : []; });
     board.setAttribute('aria-label', t('Departure board'));
     board.innerHTML = `<div class="board-in"><div class="board-h"><h2>${esc(name)}</h2><button class="board-x" aria-label="${t('Close')}">×</button></div>
       <div class="board-rows" tabindex="0"><table><thead><tr><th>${t('Line')}</th><th>${t('Direction')}</th><th>${t('Time')}</th><th>${t('Aboard')}</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>
@@ -945,8 +947,8 @@ export function createSim(map: MLMap, deps: {
     const next = [...by.values()];
     const rows = next.map((list) => {
       const l = lines?.find((x) => x.id === list[0].line);
-      const way = wayOf(list[0]);
-      return l ? `<button class="arr-row" data-line="${l.id}"><i class="swatch" style="background:${l.color}"></i><span class="nm"><b>${esc(l.name)}</b>${way ? `<small>${esc(way)}</small>` : ''}</span><span class="when">${list.slice(0, 2).map((a) => `<span><b>${a.eta < 30 ? t('Arriving') : fmtTime(a.eta)}</b> <small>${esc(t('{n} aboard', { n: num(a.riders) }))}</small></span>`).join('')}</span></button>` : '';
+      const g = l && deps.groupName(l.id), way = [g && g !== l.name ? l.name : '', wayOf(list[0])].filter(Boolean).join(' · ');
+      return l ? `<button class="arr-row" data-line="${l.id}"><i class="swatch" style="background:${l.color}"></i><span class="nm"><b>${esc(g || l.name)}</b>${way ? `<small>${esc(way)}</small>` : ''}</span><span class="when">${list.slice(0, 2).map((a) => `<span><b>${a.eta < 30 ? t('Arriving') : fmtTime(a.eta)}</b> <small>${esc(t('{n} aboard', { n: num(a.riders) }))}</small></span>`).join('')}</span></button>` : '';
     }).join('');
     return rows ? section(`<h4 class="arr-h">${t('Next vehicles')} <span class="est">${t('estimate')}</span></h4>${rows}<p>${t('Worked out from where each vehicle was when the game was saved. Passengers are the number aboard at that moment.')}</p><div class="p-actions"><button class="pill" data-board="${stops.join()}">${t('Departure board')}</button></div>`) : '';
   }

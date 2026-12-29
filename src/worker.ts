@@ -181,8 +181,8 @@ self.onmessage = async (e: MessageEvent) => {
       // which modes exist, and the diagram for the requested ones (cached per mode set)
       const available = [...new Set((schemInput?.lines ?? []).map((l) => l.mode))];
       const modes = (msg.modes as string[]).filter((m) => available.includes(m)).sort();
-      const k = modes.join(',');
-      if (!schemCache.has(k)) schemCache.set(k, schemInput && modes.length ? bestSchematic(schemInput, modes) : null);
+      const groups = (msg.groups ?? []) as { name: string; lines: number[] }[], k = JSON.stringify([modes, groups]);
+      if (!schemCache.has(k)) schemCache.set(k, schemInput && modes.length ? bestSchematic({ ...schemInput, groups }, modes) : null);
       self.postMessage({ type: 'schematic', id: msg.id, available, modes, layout: schemCache.get(k) });
     } else if (msg.type === 'sim') {
       // optional simulation data from a save; never touches the map built above

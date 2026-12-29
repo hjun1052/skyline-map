@@ -1,6 +1,6 @@
 // The schematic transit map screen: pan/zoom, mode filters, line legend,
 // station and line selection, and journeys planned on (or sent to) the diagram.
-import type { SchemLayout, SLine, SStation, Pt } from './schematic';
+import { hopsBetween, type SchemLayout, type SLine, type SStation, type Pt } from './schematic';
 import { renderSchematic, CELL, linePath, lineWidth, textOn } from './schematic-render';
 import type { Route } from './router';
 import type { ContextStore } from './context-ui';
@@ -16,7 +16,8 @@ export interface SchemDeps {
   worker: Worker; pricing: ContextStore;
   cityName: () => string;
   showStation: (p: Place) => void;
-  showLine: (id: number) => void;
+  /** (`whole`: with the rest of its group) */
+  showLine: (id: number, whole: boolean) => void;
   directions: (from: Place, to: Place) => void;
   onOpen: () => void; onClose: () => void;
 }
@@ -63,17 +64,24 @@ export function createSchematic(d: SchemDeps) {
   const st = {
     layout: null as SchemLayout | null, available: [] as string[], modes: savedModes ?? DEFAULT_MODES,
     req: 0, routeReq: 2_000_000, view: { x: 0, y: 0, k: 1 }, svgW: 1, svgH: 1, vb: [0, 0, 1, 1] as number[],
-    sel: null as null | { kind: 'station'; id: number } | { kind: 'line'; id: number } | { kind: 'route' },
+    sel: null as null | { kind: 'station'; id: number } | { kind: 'line'; id: number; /** one line of a group, not all of it */ alone?: boolean } | { kind: 'route' },
     from: null as number | null, to: null as number | null, route: null as Route | null, pendingRoute: null as Route | null, legendOpen: !isPhone(),
   };
   const stations = () => new Map((st.layout?.stations ?? []).map((s) => [s.id, s]));
   const lineById = () => new Map((st.layout?.lines ?? []).map((l) => [l.id, l]));
+  /** the lines that are drawn as one with this one */
+  const together = (l: SLine) => st.layout!.lines.filter((x) => x.strand === l.strand).sort((a, b) => Number(b.id === b.strand) - Number(a.id === a.strand));
+  const stopsOf = (l: SLine) => l.route.filter((s) => !l.skips?.includes(s));
   const placeOf = (s: SStation): Place => ({ label: s.name || t('Unnamed stop'), ll: toLngLat(s.gx, s.gz) as LL });
 
   // ---------------------------------------------------------------- data
+  const groups = () => d.pricing.groups.map((g) => ({ name: g.name, lines: g.lines }));
+  let drawnWith = '';
+  d.pricing.on(() => { if (JSON.stringify(groups()) === drawnWith) return; if (el.hidden) st.layout = null; else request(); });
   function request() {
+    drawnWith = JSON.stringify(groups());
     $<HTMLElement>('.sm-busy').hidden = false;
-    d.worker.postMessage({ type: 'schematic', id: ++st.req, modes: st.modes });
+    d.worker.postMessage({ type: 'schematic', id: ++st.req, modes: st.modes, groups: groups() });
   }
   function onMessage(m: { id: number; available: string[]; modes: string[]; layout: SchemLayout | null }) {
     if (m.id !== st.req) return;
@@ -118,7 +126,7 @@ export function createSchematic(d: SchemDeps) {
   function renderLegend() {
     const L = st.layout!;
     const groups = MODE_ORDER.filter((m) => L.lines.some((l) => l.mode === m));
-    legend.innerHTML = `<div class="sml-head"><b>${t('Lines')}</b><button class="icon-btn" data-legend aria-label="${t('Close')}">${svgI(ICON.close)}</button></div>` + groups.map((m) => `<div class="sml-group"><div class="sml-mode">${esc(t(MODE_NAMES[m]))}</div>${L.lines.filter((l) => l.mode === m).map((l) => `<button class="sml-line" data-line="${l.id}"><span class="sml-sw${l.mode === 'ferry' ? ' dash' : ''}" style="--c:${l.color}"></span><span>${esc(l.name)}</span></button>`).join('')}</div>`).join('');
+    legend.innerHTML = `<div class="sml-head"><b>${t('Lines')}</b><button class="icon-btn" data-legend aria-label="${t('Close')}">${svgI(ICON.close)}</button></div>` + groups.map((m) => `<div class="sml-group"><div class="sml-mode">${esc(t(MODE_NAMES[m]))}</div>${L.lines.filter((l) => l.mode === m && l.id === l.strand).map((l) => `<button class="sml-line" data-line="${l.id}"><span class="sml-sw${l.mode === 'ferry' ? ' dash' : ''}" style="--c:${l.color}"></span><span>${esc(l.as ?? l.name)}</span></button>`).join('')}</div>`).join('');
     legend.hidden = !st.legendOpen;
   }
 
@@ -204,8 +212,9 @@ export function createSchematic(d: SchemDeps) {
     if (st.sel?.kind === 'line') {
       const l = lineById().get(st.sel.id);
       if (l) {
-        svg.querySelectorAll(`[data-line="${l.id}"]`).forEach((e) => e.classList.add('on'));
-        for (const sid of new Set(l.route)) svg.querySelectorAll(`[data-station="${sid}"]`).forEach((e) => e.classList.add('on'));
+        const alone = st.sel.alone;
+        svg.querySelectorAll(alone ? `[data-service="${l.id}"]` : `[data-line="${l.strand}"]`).forEach((e) => e.classList.add('on'));
+        for (const sid of new Set(alone ? stopsOf(l) : together(l).flatMap((x) => x.route))) svg.querySelectorAll(`[data-station="${sid}"]`).forEach((e) => e.classList.add('on'));
       }
     }
     if (st.sel?.kind === 'route' && st.route) drawRoute(overlay);
@@ -235,21 +244,33 @@ export function createSchematic(d: SchemDeps) {
       ${planHint()}`);
     applySelection();
   }
-  function selectLine(id: number) {
+  const ends = (l: SLine) => { const S = stations(), n = l.route; return l.loop ? t('Circular line') : `${esc(S.get(n[0])?.name || '?')} ↔ ${esc(S.get(n[n.length - 1])?.name || '?')}`; };
+  const count = (l: SLine) => { const n = stopsOf(l).length - (l.loop ? 1 : 0); return tn(n, '{n} stop', '{n} stops'); };
+  function selectLine(id: number, alone = false) {
     const l = lineById().get(id);
     if (!l) return;
-    st.sel = { kind: 'line', id };
+    if (l.as && !alone) return selectGroup(l);
+    st.sel = { kind: 'line', id, alone: !!l.as };
     const S = stations();
-    const names = l.route.map((sid) => S.get(sid)).filter((x): x is SStation => !!x);
-    const ends = l.loop ? t('Circular line') : `${esc(names[0]?.name || '?')} ↔ ${esc(names[names.length - 1]?.name || '?')}`;
+    const names = stopsOf(l).map((sid) => S.get(sid)).filter((x): x is SStation => !!x);
     const stops = l.loop ? names.slice(0, -1) : names;
-    showCard(`<div class="smc-head">${linePill(l, true)}<div class="smc-sub">${esc(t(MODE_NAMES[l.mode] ?? l.mode))} · ${tn(stops.length, '{n} stop', '{n} stops')} · ${ends}</div></div>
-      <div class="smc-actions"><button class="pill" data-map-line="${l.id}">${svgI(ICON.pin)}${t('Show on map')}</button></div>
+    showCard(`<div class="smc-head">${linePill(l, true, l.name)}<div class="smc-sub">${esc(t(MODE_NAMES[l.mode] ?? l.mode))} · ${count(l)} · ${ends(l)}</div></div>
+      <div class="smc-actions"><button class="pill" data-map-line="${l.id}">${svgI(ICON.pin)}${t('Show on map')}</button>${l.as ? `<button class="pill" data-line="${l.strand}">${esc(t('Show {name}', { name: l.as }))}</button>` : ''}</div>
       <ol class="smc-stops" style="--c:${l.color}">${stops.map((s) => `<li><button data-station="${s.id}">${esc(s.name || t('Unnamed stop'))}</button></li>`).join('')}</ol>`);
     applySelection();
     // bring the line into view
     const pts = l.hops.flatMap((h) => h.pts);
     if (pts.length) fitBox(pts);
+  }
+  /** a group of lines: which there are, each to be looked at by itself */
+  function selectGroup(l: SLine) {
+    const ls = together(l);
+    st.sel = { kind: 'line', id: l.strand };
+    showCard(`<div class="smc-head">${linePill(l, true)}<div class="smc-sub">${esc(t(MODE_NAMES[l.mode] ?? l.mode))} · ${tn(ls.length, '{n} service', '{n} services')}</div></div>
+      <div class="smc-services">${ls.map((x) => `<button data-service="${x.id}"><b>${esc(x.name)}</b><small>${ends(x)} · ${count(x)}</small></button>`).join('')}</div>
+      <div class="smc-actions"><button class="pill" data-map-line="${l.strand}" data-whole>${svgI(ICON.pin)}${t('Show on map')}</button></div>`);
+    applySelection();
+    fitBox(ls.flatMap((x) => x.hops.flatMap((h) => h.pts)));
   }
   function fitBox(pts: Pt[]) {
     const xs = pts.map((p) => p[0] * CELL), ys = pts.map((p) => p[1] * CELL);
@@ -260,7 +281,7 @@ export function createSchematic(d: SchemDeps) {
     st.sel = null; card.hidden = true; sheet.hide();
     applySelection();
   }
-  const linePill = (l: SLine, big = false) => `<button class="line-pill${big ? ' big' : ''}" data-line="${l.id}" style="background:${l.color};color:${textOn(l.color)}"><img src="${iconDataUrl(l.mode, l.color)}" alt="">${esc(l.name)}</button>`;
+  const linePill = (l: SLine, big = false, name = l.as ?? l.name) => `<button class="line-pill${big ? ' big' : ''}" data-line="${l.id}" style="background:${l.color};color:${textOn(l.color)}"><img src="${iconDataUrl(l.mode, l.color)}" alt="">${esc(name)}</button>`;
   function showCard(html: string) {
     cardBody.innerHTML = html;
     const wasHidden = card.hidden;
@@ -303,7 +324,7 @@ export function createSchematic(d: SchemDeps) {
     const legRows = rides.map((l) => {
       const sl = l.line ? lines.get(l.line.id) : undefined;
       const a = l.stopIds?.length ? S.get(ss[l.stopIds[0]]) : undefined, b = l.stopIds?.length ? S.get(ss[l.stopIds[l.stopIds.length - 1]]) : undefined;
-      return `<li>${sl ? linePill(sl) : `<span class="line-pill" style="background:${l.line!.color};color:${textOn(l.line!.color)}">${esc(l.line!.name)}</span>`}<span>${esc(a?.name || l.from || '')} → ${esc(b?.name || l.to || '')}</span><small>${tn(l.stops ?? 0, '{n} stop', '{n} stops')}</small></li>`;
+      return `<li>${sl ? linePill(sl, false, sl.name) : `<span class="line-pill" style="background:${l.line!.color};color:${textOn(l.line!.color)}">${esc(l.line!.name)}</span>`}<span>${esc(a?.name || l.from || '')} → ${esc(b?.name || l.to || '')}</span><small>${tn(l.stops ?? 0, '{n} stop', '{n} stops')}</small></li>`;
     }).join('');
     const transfers = rides.length - 1, walk = r.legs.filter((l) => l.kind === 'walk').reduce((s, l) => s + l.dist, 0);
     const first = rides[0]?.stopIds?.[0], last = rides[rides.length - 1]?.stopIds?.at(-1);
@@ -333,10 +354,7 @@ export function createSchematic(d: SchemDeps) {
       if (prevEnd && first && prevEnd.id !== first.id) parts.push(`<line class="sm-walk" x1="${prevEnd.x * CELL}" y1="${prevEnd.y * CELL}" x2="${first.x * CELL}" y2="${first.y * CELL}"/>`);
       if (l) {
         const hops: SLine['hops'] = [];
-        for (let i = 1; i < seq.length; i++) {
-          const h = l.hops.find((x) => x.a === seq[i - 1] && x.b === seq[i]) ?? (() => { const back = l.hops.find((x) => x.a === seq[i] && x.b === seq[i - 1]); return back ? { ...back, pts: [...back.pts].reverse() } : undefined; })();
-          if (h) hops.push(h);
-        }
+        for (let i = 1; i < seq.length; i++) hops.push(...hopsBetween(l, seq[i - 1], seq[i]));
         if (hops.length) {
           const dpath = linePath({ ...l, hops });
           parts.push(`<path class="sm-route-case" d="${dpath}" stroke-width="${lineWidth(l.mode) + 9}"/><path class="sm-route" d="${dpath}" stroke="${l.color}" stroke-width="${lineWidth(l.mode) + 3}"/>`);
@@ -365,6 +383,8 @@ export function createSchematic(d: SchemDeps) {
     }
     if (tg.closest('[data-card-close]')) return clearSelection();
     if (!el.contains(tg) || tg.closest('.sm-view')) return;
+    const service = tg.closest<HTMLElement>('[data-service]')?.dataset.service;
+    if (service) return selectLine(+service, true);
     const lid = (tg.closest('[data-line]') as HTMLElement | null)?.dataset.line;
     if (lid) { if (isPhone() && tg.closest('.sm-legend')) { st.legendOpen = false; legend.hidden = true; } return selectLine(+lid); }
     const sid = (tg.closest('[data-station]') as HTMLElement | null)?.dataset.station;
@@ -379,8 +399,8 @@ export function createSchematic(d: SchemDeps) {
     if (tg.closest('[data-plan-clear]')) { st.from = st.to = null; st.route = null; return clearSelection(); }
     const ms = (tg.closest('[data-map-station]') as HTMLElement | null)?.dataset.mapStation;
     if (ms) { const s = stations().get(+ms); if (s) { close(); d.showStation(placeOf(s)); } return; }
-    const ml = (tg.closest('[data-map-line]') as HTMLElement | null)?.dataset.mapLine;
-    if (ml) { close(); d.showLine(+ml); return; }
+    const ml = tg.closest<HTMLElement>('[data-map-line]');
+    if (ml) { close(); d.showLine(+ml.dataset.mapLine!, 'whole' in ml.dataset); return; }
     if (tg.closest('[data-open-dir]') && st.route) {
       const S = stations(), ss = st.layout?.stopStation ?? {}, rides = st.route.legs.filter((l) => l.kind === 'ride');
       const A = st.from !== null ? S.get(st.from) : S.get(ss[rides[0]?.stopIds?.[0] ?? -1]);
@@ -415,6 +435,6 @@ export function createSchematic(d: SchemDeps) {
     },
     /** a new city: forget the old diagram */
     reset() { try { st.modes = JSON.parse(localStorage.getItem('atlas:schem-modes') ?? 'null') ?? DEFAULT_MODES; } catch { st.modes = DEFAULT_MODES; } st.layout = null; st.sel = null; st.from = st.to = null; st.route = null; st.available = []; if (!el.hidden) request(); },
-    relang() { applyStatic(el); if (!el.hidden && st.layout) { renderModes(); renderLegend(); if (st.sel?.kind === 'station') selectStation(st.sel.id); else if (st.sel?.kind === 'line') selectLine(st.sel.id); else if (st.sel?.kind === 'route' && st.route) showRoute(st.route); } },
+    relang() { applyStatic(el); if (!el.hidden && st.layout) { renderModes(); renderLegend(); if (st.sel?.kind === 'station') selectStation(st.sel.id); else if (st.sel?.kind === 'line') selectLine(st.sel.id, st.sel.alone); else if (st.sel?.kind === 'route' && st.route) showRoute(st.route); } },
   };
 }

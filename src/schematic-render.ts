@@ -194,16 +194,21 @@ export function placeLabels(L: SchemLayout): { labels: PlacedLabel[]; badges: Ba
   // terminus badges with the line's name, where there's room
   const badges: Badge[] = [];
   const st = new Map(L.stations.map((s) => [s.id, s]));
+  // where a group's branches join isn't an end of it, though one of its lines may end there
+  const next = new Map<string, Set<number>>(), ended = new Set<string>();
+  for (const l of L.lines) for (const h of l.hops) for (const [a, b] of [[h.a, h.b], [h.b, h.a]]) { const k = `${l.strand}:${a}`; next.set(k, (next.get(k) ?? new Set()).add(b)); }
   for (const l of L.lines) {
     if (l.loop || !l.hops.length) continue;
+    const name = l.as ?? l.name;
     const ends: [number, Pt, Pt][] = [];
     const h0 = l.hops[0], hl = l.hops[l.hops.length - 1];
     ends.push([h0.a, h0.pts[0], h0.pts[1]]);
     ends.push([hl.b, hl.pts[hl.pts.length - 1], hl.pts[hl.pts.length - 2]]);
     for (const [sid, p, q] of ends) {
       const s = st.get(sid);
-      if (!s || !q) continue;
-      const size = U * 0.27, w = textWidth(l.name, size) + U * 0.36, h = U * 0.44;
+      const k = `${l.strand}:${sid}`;
+      if (!s || !q || ended.has(k) || l.as && next.get(k)!.size > 1) continue;
+      const size = U * 0.27, w = textWidth(name, size) + U * 0.36, h = U * 0.44;
       const dx = p[0] - q[0], dy = p[1] - q[1], dl = Math.hypot(dx, dy) || 1;
       const ux = dx / dl, uy = dy / dl;
       const mb = markerBox(s.marker, 0), reach = Math.max(mb.hw, mb.hh) / CELL + 0.25;
@@ -213,7 +218,7 @@ export function placeLabels(L: SchemLayout): { labels: PlacedLabel[]; badges: Ba
         const bx = s.x * CELL + vx * (reach * CELL + ext), by = s.y * CELL + vy * (reach * CELL + ext);
         const box: Box = { cx: bx, cy: by, hw: w / 2 + 2, hh: h / 2 + 2, a: 0 };
         if (obstacles.hits(box) || placed.hits(box)) continue;
-        placed.add(box); badges.push({ line: l.id, x: bx, y: by, w, h, text: l.name, color: l.color });
+        placed.add(box); ended.add(k); badges.push({ line: l.strand, x: bx, y: by, w, h, text: name, color: l.color });
         break;
       }
     }
@@ -251,8 +256,8 @@ export function renderSchematic(L: SchemLayout, o: RenderOpts): string {
   parts.push('</g><g class="sm-lines" fill="none" stroke-linecap="round" stroke-linejoin="round">');
   for (const l of order) {
     const dash = l.mode === 'ferry' ? ` stroke-dasharray="${f(U * 0.32)} ${f(U * 0.2)}"` : l.mode === 'cablecar' ? ` stroke-dasharray="${f(U * 0.12)} ${f(U * 0.12)}"` : '';
-    if (lost(l.color)) parts.push(`<path class="sm-line" data-line="${l.id}" d="${linePath(l)}" stroke="${edge}" stroke-width="${f(lineWidth(l.mode) + 2.4)}"${dash}/>`);
-    parts.push(`<path class="sm-line" data-line="${l.id}" d="${linePath(l)}" stroke="${l.color}" stroke-width="${f(lineWidth(l.mode))}"${dash}/>`);
+    if (lost(l.color)) parts.push(`<path class="sm-line" data-line="${l.strand}" data-service="${l.id}" d="${linePath(l)}" stroke="${edge}" stroke-width="${f(lineWidth(l.mode) + 2.4)}"${dash}/>`);
+    parts.push(`<path class="sm-line" data-line="${l.strand}" data-service="${l.id}" d="${linePath(l)}" stroke="${l.color}" stroke-width="${f(lineWidth(l.mode))}"${dash}/>`);
   }
   // walking transfers between nearby stations: a slim capsule under the markers
   parts.push('</g><g class="sm-links" stroke-linecap="round">');

@@ -1233,9 +1233,14 @@ function describe(f: MapGeoJSONFeature, lng: number, lat: number) {
   if (layer === 'transit-line') return selectLine(p.line, false);
   if (layer === 'station' || layer === 'busstop') {
     const names = String(p.lines ?? p.name).split(' · ').filter(Boolean);
-    panel(head(layer === 'busstop' ? t('Bus stop') : p.name || t('{mode} station', { mode: modeName(p.poi) }), `${modeName(p.poi)} · ${names.length ? tn(names.length, '{n} line', '{n} lines') : t('No line stops here')}`, iconDataUrl(p.poi, p.color)) +
-      `<div class="p-rows">${names.map((n) => { const l = state.city!.meta.lines.find((x) => x.name === n); return `<div class="p-row"><span><i class="swatch" style="background:${l?.color ?? '#999'}"></i>${esc(n)}</span><span>${esc(l ? modeName(l.type) : '')}</span></div>`; }).join('')}</div>${sim.arrivalsHtml(String(p.sids ?? '').split(',').filter(Boolean).map(Number))}` +
-      `<div class="p-actions">${names.map((n) => { const l = state.city!.meta.lines.find((x) => x.name === n); return l ? `<button class="pill" data-line="${l.id}">${esc(t('Show {name}', { name: n }))}</button>` : ''; }).join('')}${!names.length ? '' : closeBtn({ kind: 'station', name: layer === 'station' ? p.name || undefined : undefined, at: fromLngLat(geom.coordinates[0], geom.coordinates[1]), scope: layer === 'busstop' ? 'road' : 'stretch', stops: ownStops(p, layer) })}</div>`, p.color);
+    // lines of one group are one line here
+    const here = [...new Map(names.map((n) => {
+      const l = state.city!.meta.lines.find((x) => x.name === n), g = l && pricing.groupOf(l.id);
+      return [g ? `group ${g.at}` : n, { name: g?.name ?? n, l: g ? groups.linesOf(g.lines)[0] : l, at: !l ? '' : g ? `data-group="${g.at}"` : `data-line="${l.id}"` }] as const;
+    })).values()];
+    panel(head(layer === 'busstop' ? t('Bus stop') : p.name || t('{mode} station', { mode: modeName(p.poi) }), `${modeName(p.poi)} · ${names.length ? tn(here.length, '{n} line', '{n} lines') : t('No line stops here')}`, iconDataUrl(p.poi, p.color)) +
+      `<div class="p-rows">${here.map(({ name, l }) => (`<div class="p-row"><span><i class="swatch" style="background:${l?.color ?? '#999'}"></i>${esc(name)}</span><span>${esc(l ? modeName(l.type) : '')}</span></div>`)).join('')}</div>${sim.arrivalsHtml(String(p.sids ?? '').split(',').filter(Boolean).map(Number))}` +
+      `<div class="p-actions">${here.map(({ name, at }) => (at ? `<button class="pill" ${at}>${esc(t('Show {name}', { name }))}</button>` : '')).join('')}${!names.length ? '' : closeBtn({ kind: 'station', name: layer === 'station' ? p.name || undefined : undefined, at: fromLngLat(geom.coordinates[0], geom.coordinates[1]), scope: layer === 'busstop' ? 'road' : 'stretch', stops: ownStops(p, layer) })}</div>`, p.color);
     setSelection([{ type: 'Feature', geometry: geom, properties: {} }]);
     return;
   }
@@ -1439,7 +1444,7 @@ const schem = createSchematic({
     const se = state.city?.search.filter((x) => x.kind === 'station' && x.name === p.label).sort((a, b) => far(a) - far(b))[0];
     if (se) choose(se); else map.flyTo({ center: p.ll, zoom: 16.5, speed: 1.6 });
   },
-  showLine: (id) => selectLine(id, true),
+  showLine: (id, whole) => { const g = whole && pricing.groupOf(id); if (g) selectGroup(g.at, true); else selectLine(id, true); },
   directions: (from, to) => { if (!canRoute()) schem.close(); needRouting(() => dir.open({ from, to, mode: 'transit' }))(); },
   onOpen: () => { closeDrawer(); closePanel(); if (measure.isActive()) measure.close(); },
   onClose: () => {},
@@ -1508,7 +1513,7 @@ $('closureMenu').onclick = needRouting(() => closure.open());
 
 const sim = createSim(map, {
   openMap: (f) => void openFile(f),
-  worker, toast, city: () => state.city,
+  worker, toast, city: () => state.city, groupName: (line) => pricing.groupOf(line)?.name,
   onRules: () => dir.rulesChanged(),
   // a save was loaded, replaced or cleared: panels, the cycling chip and layer follow it
   onData: () => { turnArrows([]); street.newSave(); void setReal(false); satellite.reset(); leaveSatellite(); syncUi(); if (state.city) renderDrawer(state.city); if (!$('panel').hidden) panelRefresh?.(); cityRefresh?.(); },
