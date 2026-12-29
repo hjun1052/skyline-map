@@ -72,6 +72,16 @@ const xml = gunzipSync(readFileSync('public/samples/seorang.cslmap.gz')).toStrin
   for (const [what, above] of Object.entries(bad)) { const f = await packCity({ map, above: above as never }); ok(await throws(() => unpackCity(f)), `refused: ${what}`); }
 }
 {
+  // grouped lines travel along, names in any script and as many as there are; what isn't one is left out
+  const groups = Array.from({ length: 300 }, (_, i) => ({ name: `${i}호선`, lines: [1, 2].map((id) => ({ id, name: `서랑선 ${id}`, mode: 'train' })) }));
+  const s = await unpackCity(await packCity({ map, groups }));
+  ok(JSON.stringify(s.groups) === JSON.stringify(groups), 'grouped lines travel along');
+  ok((await unpackCity(await packCity({ map }))).groups === undefined, 'a city without groups has none');
+  const odd = await unpackCity(await packCity({ map, groups: [{ name: 7, lines: 'x' }, null, groups[0]] as never }));
+  ok(odd.groups?.length === 1, 'groups that are none are left out');
+  ok(await throws(async () => unpackCity(await packCity({ map, groups: [{ name: 'x'.repeat(2e6), lines: [] }] }))), 'refused: groups that swell');
+}
+{
   // files from strangers: anything that doesn't add up is refused, nothing hangs
   const raw = gunzipSync(map.subarray(8)), n = raw.readUInt32LE(0), head = JSON.parse(raw.subarray(4, 4 + n).toString()), bin = raw.subarray(4 + n);
   const forge = (change: (h: any) => void, tail: Uint8Array = bin) => { const h = structuredClone(head); change(h); const j = Buffer.from(JSON.stringify(h)), l = Buffer.alloc(4); l.writeUInt32LE(j.length); return new Uint8Array(Buffer.concat([map.subarray(0, 8), gzipSync(Buffer.concat([l, j, tail]), { level: 1 })])); };

@@ -4,7 +4,7 @@
 import { ago, locale, t, tn } from './i18n';
 import { frame, newsLines, openAccount, whoAmI, type Me } from './account';
 import { face, HEART, photoUrl, shot } from './gallery';
-import { unpackCity, type FromAbove } from './skycity';
+import { unpackCity, type FromAbove, type Groups, type Shared } from './skycity';
 import type { Photo } from './photos';
 import type { Comment } from './talk';
 
@@ -29,8 +29,8 @@ export interface ShareDeps {
   canPhotograph: () => Promise<boolean>; time: string;
   /** takes the pictures. `go` hears how many are to go, and says whether to go on */
   photograph: (go: (left: number) => boolean) => Promise<FromAbove | null>;
-  /** the open city as one file */
-  pack: (save: boolean, name: string, above: FromAbove | null) => Promise<ArrayBuffer>;
+  /** the open city as one file. `groups`: the grouped lines its link has now */
+  pack: (save: boolean, name: string, above: FromAbove | null, groups?: Groups) => Promise<ArrayBuffer>;
   /** the map as it is on screen */
   picture: () => Promise<Blob | null>;
   changed: (me: Me) => void;
@@ -141,16 +141,16 @@ export async function openShare(deps: ShareDeps, now?: { id: string; go: boolean
     dlg.querySelector<HTMLInputElement>('#shName')!.focus();
   };
   /** the link whose content was looked at last */
-  let known = '';
+  let known = '', grouped: Groups | undefined;
   /** a newer file carries what the link has now. What of it can't be made here is said before anything is sent; false then */
   const compare = async (as: string) => {
     const lost = dlg.querySelector<HTMLElement>('#shLost')!, go = dlg.querySelector('#shGo')!, save = dlg.querySelector<HTMLInputElement>('#shSave'), above = dlg.querySelector<HTMLInputElement>('#shAbove')!;
-    known = ''; lost.hidden = true; go.textContent = as ? t('Update') : t('Share');
+    known = ''; grouped = undefined; lost.hidden = true; go.textContent = as ? t('Update') : t('Share');
     if (!as) return true;
     say(t('Looking at what the link has now…'));
     // nothing can be lost of a file that nobody can open any more
-    const had = await fetchShared(as, stop.signal).catch((e) => { if (e instanceof Told && e.damaged && !stop.signal.aborted) return { save: undefined, above: undefined }; throw e; }), file = !await deps.ownSave();
-    say(''); known = as;
+    const had = await fetchShared(as, stop.signal).catch((e) => { if (e instanceof Told && e.damaged && !stop.signal.aborted) return { save: undefined, above: undefined, groups: undefined }; throw e; }), file = !await deps.ownSave();
+    say(''); known = as; grouped = had.groups;
     if (save) save.checked = !!had.save;
     above.checked = !!had.above && able;
     const gone = [had.above && !able && t('satellite pictures'), had.save && !save && t('traffic and city figures')].filter(Boolean);
@@ -170,7 +170,7 @@ export async function openShare(deps: ShareDeps, now?: { id: string; go: boolean
       if (!dlg.open) return; // closed meanwhile: nothing is sent
       if (above && !seen) throw new Refused(0, 'pictures');
       say(t('Packing the city…'));
-      const file = new Blob([await deps.pack(save, name, seen).catch(() => { throw new Refused(0, 'pack'); })]), form = new FormData();
+      const file = new Blob([await deps.pack(save, name, seen, grouped).catch(() => { throw new Refused(0, 'pack'); })]), form = new FormData();
       if (!dlg.open) return;
       form.set('name', name); form.set('file', file); if (picture) form.set('picture', picture); if (as) form.set('id', as);
       if (!as) form.set('gallery', '1');
@@ -295,8 +295,8 @@ export function openReport(c: SharedCity | Comment | Photo) {
   });
 }
 
-/** the city behind a link: what is known about it, its map, and the save's part and the pictures from above if there are any */
-export async function fetchShared(id: string, signal: AbortSignal): Promise<{ city: SharedCity; map: Uint8Array; save?: Uint8Array; above?: FromAbove }> {
+/** the city behind a link: what is known about it, its map, and what else its file has (skycity.ts) */
+export async function fetchShared(id: string, signal: AbortSignal): Promise<{ city: SharedCity } & Shared> {
   try {
     const city = await ask<SharedCity>(`of/${id}`), r = await fetch(`/city/file/${city.rev}`, { signal });
     if (!r.ok) throw new Refused(r.status, '');

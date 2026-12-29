@@ -35,4 +35,19 @@ s.leave(); assert.equal(s.groups.length, 0, 'another city starts without this on
 await s.attach(city(ls)); await s.setGroup(null, 'One', [1, 2]);
 s.importJson(JSON.stringify({ format: 'skyline-atlas-context', city: 'X', groups: [] }));
 assert.equal(s.groups.length, 0, 'a file that says there are no groups clears them');
+// a shared city brings its own, until the reader changes them; nothing is written before that
+await new Promise((r) => setTimeout(r, 20)); mem.clear(); // (the import above is still being kept)
+const from = [{ name: 'Theirs', lines: [{ id: 1, name: 'a', mode: 'metro' }, { id: 2, name: 'b', mode: 'metro' }] }], guest = createContextStore();
+await guest.attach(city(ls), from);
+assert.deepEqual(guest.groups.map((g) => [g.name, g.lines]), [['Theirs', [1, 2]]]);
+await guest.setTollDefault(5);
+await guest.attach(city(ls), [{ ...from[0], name: 'Renamed' }]);
+assert.equal(guest.groups[0].name, 'Renamed', 'a price set here doesn\'t hold back the owner\'s next change');
+assert.deepEqual(guest.toShare(), [{ ...from[0], name: 'Renamed' }]);
+await guest.setGroup(0, '', []);
+await guest.attach(city(ls), from);
+assert.equal(guest.groups.length, 0, 'taken apart by the reader');
+assert.deepEqual(guest.toShare(from), [], 'and by an owner who updates the link');
+mem.clear(); await guest.attach(city(ls));
+assert.deepEqual(guest.toShare(from), from, 'a browser that never grouped anything keeps what the link has');
 console.log('line group checks passed');

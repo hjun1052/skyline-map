@@ -46,7 +46,7 @@ async function adoptContext(raw: unknown): Promise<void> {
   if (!r || typeof r.city !== 'string' || !r.city || r.city.length > 200 || typeof r.updated !== 'string') return;
   const ctx = sanitizeContext(r, r.city), mine = await loadContext(ctx.city);
   if (!(Date.parse(r.updated) <= Date.now() + 86_400_000)) return; // no date, or one that would win for ever
-  if (!mine || mine.updated < r.updated) { await saveContext(ctx); if (state.city?.meta.name === ctx.city) await pricing.attach(state.city); }
+  if (!mine || mine.updated < r.updated) { await saveContext(ctx); if (state.city?.meta.name === ctx.city) await pricing.attach(state.city, shared?.groups); }
 }
 // Send to Phone is built in only when VITE_SEND_TO_PHONE=1 (it needs the relay of wrangler.relay.jsonc); otherwise the
 // menu item stays hidden and pairing links are ignored
@@ -250,7 +250,7 @@ function openBuffer(l: Load) {
 let looked = false;
 let pending: { blob: Blob; file: string; save?: Recent['save']; update?: string; /** read with the game's folder at hand */ better?: boolean; /** the save itself was read, not the map kept from it */ fresh?: boolean } | null = null;
 /** the city of a link (/c/<id>) that is open, and the one on its way */
-type Shared = { city: SharedCity; save?: Uint8Array; above?: import('./skycity').FromAbove };
+type Shared = { city: SharedCity } & Omit<import('./skycity').Shared, 'map'>;
 let shared: Shared | null = null, arriving: Shared | null = null;
 /** opening another map: a reload must not bring the sample or a link's city back */
 const dropSample = () => { after = null; const u = new URL(location.href); u.searchParams.delete('sample'); if (LINK.test(u.pathname) || atGallery()) u.pathname = '/'; if (u.href !== location.href) history.replaceState(null, '', u); };
@@ -337,9 +337,9 @@ async function openShared(c: SharedCity | string, waited = false) {
   const { signal } = fetching = new AbortController();
   $('loadingStep').textContent = t('Downloading…'); $('loadingBar').style.width = '1%';
   try {
-    const { city, map: file, save, above } = await shareUi().then((m) => m.fetchShared(id, signal));
+    const { map: file, ...link } = await shareUi().then((m) => m.fetchShared(id, signal));
     if (n !== choice || signal.aborted || LINK.exec(location.pathname)?.[1] !== id) return; // another map was opened meanwhile
-    openBuffer({ buf: file.buffer as ArrayBuffer, label: city.name, link: { city, save, above } });
+    openBuffer({ buf: file.buffer as ArrayBuffer, label: link.city.name, link });
   } catch (err) { if (n !== choice || signal.aborted || LINK.exec(location.pathname)?.[1] !== id) return; $('loading').hidden = true; stay(); toast(t('Could not open map: {err}', { err: (err as Error).message })); }
 }
 async function openLocal(file: string) {
@@ -403,7 +403,7 @@ function showCity(city: BuiltCity) {
   for (const id of ['dirFab', 'dirBtn', 'reachBtn', 'closureMenu']) { $(id).classList.toggle('off', !canRoute()); $(id).setAttribute('aria-disabled', String(!canRoute())); }
   if (!hasLanes()) toast(canRoute() ? t('Directions on this map are approximate') : t('Directions are off for this map'));
   renderDrawer(city);
-  void pricing.attach(city);
+  void pricing.attach(city, shared?.groups);
   schem.reset();
   shareLabel();
   setPins([]); setPhotoPins([]);
@@ -1067,9 +1067,9 @@ function shareOpen(now?: { id: string; go: boolean }) {
     supply: (id, save) => { if (save) { waits = { city, id }; sim.pick(); } else void street.able(t('Satellite')).then((ok) => { if (ok && state.city === city) shareOpen({ id, go: false }); }); },
     canPhotograph: street.atHand, time: new Date(2000, 0, 1, satellite.hour).toLocaleTimeString(locale(), { hour: 'numeric' }),
     photograph: async (go) => { const p = await satellite.whole(go); return p && { hour: p.hour, tiles: await Promise.all(p.tiles.map(async (b) => new Uint8Array(await b.arrayBuffer()))) }; },
-    pack: async (save, name, above) => {
+    pack: async (save, name, above, groups) => {
       if (state.city !== city) throw new Error('another map was opened');
-      const id = ++packId, b = await new Promise<ArrayBuffer | null>((done) => { packed.set(id, done); worker.postMessage({ type: 'share', id, save, name, above }); });
+      const id = ++packId, b = await new Promise<ArrayBuffer | null>((done) => { packed.set(id, done); worker.postMessage({ type: 'share', id, save, name, above, groups: pricing.toShare(groups) }); });
       if (!b) throw new Error('could not pack');
       return b;
     },

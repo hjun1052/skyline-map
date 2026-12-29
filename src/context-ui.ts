@@ -44,6 +44,9 @@ export function createContextStore() {
   let tollIdx = new Map<number, number>(), lineIdx = new Map<number, number>();
   /** groups with two lines or more on this map: `i` is the place in ctx.groups, `at` in this list */
   let groups: { i: number; at: number; name: string; lines: number[] }[] = [];
+  /** those that came with a shared city. They stand until the reader makes or changes one: from then on this browser has its own */
+  let given: CityContext['groups'];
+  const kept = () => ctx?.groups ?? given ?? [];
   let unmatched = { tolls: [] as number[], fares: [] as number[] };
   const listeners = new Set<(origin?: string) => void>();
   let attachId = 0;
@@ -60,14 +63,14 @@ export function createContextStore() {
     regroup();
   }
   function regroup() {
-    const flat = (ctx!.groups ?? []).flatMap((g, i) => g.lines.map((ref, j) => ({ ref, i, j }))), found = matchLines(flat, lines).byEntry, by = new Map<number, number[]>();
+    const all = kept(), flat = all.flatMap((g, i) => g.lines.map((ref, j) => ({ ref, i, j }))), found = matchLines(flat, lines).byEntry, by = new Map<number, number[]>();
     flat.forEach(({ i, j }, k) => {
       const l = lines.find((x) => x.id === found.get(k));
       if (!l) return;
-      ctx!.groups![i].lines[j] = { id: l.id, name: l.name, mode: l.mode };
+      all[i].lines[j] = { id: l.id, name: l.name, mode: l.mode };
       by.set(i, [...(by.get(i) ?? []), l.id]);
     });
-    groups = [...by].filter(([, ids]) => ids.length > 1).map(([i, ids], at) => ({ i, at, name: ctx!.groups![i].name, lines: ids }));
+    groups = [...by].filter(([, ids]) => ids.length > 1).map(([i, ids], at) => ({ i, at, name: all[i].name, lines: ids }));
   }
   const emit = (origin?: string) => listeners.forEach((f) => f(origin));
   async function commit(origin?: string) { if (!ctx) return; reindex(); emit(origin); await saveContext(ctx); }
@@ -78,12 +81,16 @@ export function createContextStore() {
     get booths() { return booths; },
     get lines() { return lines; },
     get groups() { return groups; },
+    /** as a shared city carries them; `before`: what its link has, which stays when nothing was grouped in this browser */
+    toShare(before?: CityContext['groups']): CityContext['groups'] {
+      return ctx?.groups || !before ? groups.map((g) => ({ name: g.name, lines: g.lines.map((id) => { const l = lines.find((x) => x.id === id)!; return { id, name: l.name, mode: l.mode }; }) })) : before;
+    },
     groupOf: (line: number) => groups.find((g) => g.lines.includes(line)),
     /** makes a group (`i` null) or changes one; without lines it is taken apart. A line is in one group at most */
     setGroup(i: number | null, name: string, ids: number[]) {
       if (!ctx) return;
       const here = new Set(lines.map((l) => l.id)), refs = ids.flatMap((id) => lines.find((l) => l.id === id) ?? []).map((l) => ({ id: l.id, name: l.name, mode: l.mode }));
-      const all = (ctx.groups ?? []).map((g, k) => ({ ...g, lines: g.lines.filter((r) => (k === i ? !here.has(r.id) : !refs.some((x) => x.id === r.id && x.name === r.name))) }));
+      const all = kept().map((g, k) => ({ ...g, lines: g.lines.filter((r) => (k === i ? !here.has(r.id) : !refs.some((x) => x.id === r.id && x.name === r.name))) }));
       if (i === null) all.push({ name, lines: refs });
       else if (refs.length) all[i] = { name, lines: [...refs, ...all[i].lines] };
       else all[i].lines = [];
@@ -95,9 +102,10 @@ export function createContextStore() {
     money(v: number) { return fmtMoney(v, this.currency()); },
 
     /** another city is on the map: the groups were the last one's (`attach` reads its own) */
-    leave() { groups = []; },
-    async attach(city: BuiltCity) {
+    leave() { groups = []; given = undefined; },
+    async attach(city: BuiltCity, from?: CityContext['groups']) {
       const id = ++attachId;
+      given = from;
       booths = city.sources.places.features.filter((f) => f.properties.kind === 'toll').map((f) => {
         const p = f.properties as any, [x, z] = fromLngLat(...((f.geometry as any).coordinates as [number, number]));
         return { id: +p.id, name: p.named ? String(p.name) : '', x, z, road: String(p.roads || '').split(' · ')[0] || String(p.roadTypes || '').split(' · ')[0] || '', unconfirmed: !!p.unconfirmed };
