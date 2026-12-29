@@ -1,9 +1,14 @@
-// What a building's model looks like from above: its outline and height, for tools/building-shapes.ts.
-import { assemblePolygons, isolines, ringArea, simplify, type XY } from '../src/geo';
-import { STEP, type Packed, type Shape } from '../src/shapes';
+// What a building's model looks like from above: its outline and height, for the list (tools/building-shapes.ts) and, for types
+// the list doesn't have, from the player's own game files (street/models.worker.ts).
+import { assemblePolygons, isolines, ringArea, simplify, type XY } from './geo';
+import { STEP, type Packed, type Shape } from './shapes';
+import type { Building, MeshData } from './street/assets';
+import { passes } from './street/roads';
 
 /** what lies lower than this is ground: paving, kerbs, fences, hedges */
 const LOW = 2;
+/** a finished building in use: Created, Active, Completed */
+const FLAGS = 0x30001;
 
 /** the polygons round a grid's marked cells, simplified */
 function outline(on: Uint8Array, w: number, h: number, cell: number, x0: number, z0: number): XY[][][] {
@@ -77,4 +82,33 @@ export function shapeOfModel(tri: number[][], cells: number): Shape | 0 {
     if (tower.length) return [cells, height(0.8, low), pack(all), height(0.5, tall), pack(tower)];
   }
   return [cells, height(0.9), pack(all)];
+}
+
+/** reads a mesh of the game or a Workshop item; null where it can't */
+export type Meshes = (key: string) => MeshData | null | Promise<MeshData | null>;
+/** the triangles of a building's model, nine numbers each; null where a mesh can't be read */
+async function triangles(b: Building, mesh: Meshes, all: boolean): Promise<number[][] | null> {
+  const out: number[][] = [];
+  const add = async (key: string, [px, py, pz]: number[], angle: number) => {
+    const m = await mesh(key);
+    if (!m) return false;
+    const c = Math.cos(angle), s = Math.sin(angle), p = m.pos;
+    const v = (i: number) => [px + c * p[i * 3] - s * p[i * 3 + 2], py + p[i * 3 + 1], pz + s * p[i * 3] + c * p[i * 3 + 2]];
+    for (let i = 0; i < m.index.length; i += 3) out.push([...v(m.index[i]), ...v(m.index[i + 1]), ...v(m.index[i + 2])]);
+    return true;
+  };
+  if (!b.main || !await add(b.main.mesh, [0, 0, 0], 0)) return null;
+  for (const p of b.parts) if ((all || passes(p.flags, FLAGS, 0)) && !await add(p.model.mesh, p.pos, p.angle * Math.PI / 180)) return null;
+  return out;
+}
+/** undefined: not known, as the building has no model or it can't be read. Where nothing stands without the parts shown only at
+ *  times (a building that is one such part), those count too */
+export async function outlineOf(b: Building, mesh: Meshes): Promise<Shape | 0 | undefined> {
+  let s: Shape | 0 | undefined;
+  for (const all of b.parts.length ? [false, true] : [false]) {
+    const tri = await triangles(b, mesh, all).catch(() => null);
+    s = tri ? shapeOfModel(tri, b.expandFront ? -b.length : b.length) : undefined;
+    if (s) break;
+  }
+  return s;
 }

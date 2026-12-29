@@ -5,6 +5,7 @@ import { ago, locale, t, tn } from './i18n';
 import { frame, newsLines, openAccount, whoAmI, type Me } from './account';
 import { face, HEART, photoUrl, shot } from './gallery';
 import { hasCityData, unpackCity, type FromAbove, type Groups, type Shared } from './skycity';
+import type { Outlines } from './shapes';
 import type { Photo } from './photos';
 import type { Comment } from './talk';
 
@@ -29,8 +30,8 @@ export interface ShareDeps {
   canPhotograph: () => Promise<boolean>; time: string;
   /** takes the pictures. `go` hears how many are to go, and says whether to go on */
   photograph: (go: (left: number) => boolean) => Promise<FromAbove | null>;
-  /** the open city as one file. `groups`: the grouped lines its link has now */
-  pack: (save: boolean, name: string, above: FromAbove | null, groups?: Groups) => Promise<ArrayBuffer>;
+  /** the open city as one file. `groups`, `outlines`: the grouped lines and building outlines its link has now */
+  pack: (save: boolean, name: string, above: FromAbove | null, groups?: Groups, outlines?: Outlines) => Promise<ArrayBuffer>;
   /** the map as it is on screen */
   picture: () => Promise<Blob | null>;
   changed: (me: Me) => void;
@@ -137,22 +138,22 @@ export async function openShare(deps: ShareDeps, now?: { id: string; go: boolean
         <label class="share-check"><input type="checkbox" id="shAbove"${able ? '' : ' disabled'}> ${esc(able ? t('Include satellite pictures of the whole city at {time}', { time: deps.time }) : t('Include satellite pictures (open the satellite map once, then share)'))}</label>
         <div id="shLost" role="status" hidden></div>
         <p id="shWho">${esc(who(as))}</p>
-        <p class="rp-note">${esc(t('Uploads the map: roads, buildings, lines, terrain, and the names you gave them. You can delete it at any time.'))} <a href="/privacy" target="_blank" rel="noopener">${esc(t('Privacy'))}</a></p></form>`, `<button class="pill primary" form="shForm" id="shGo">${esc(to ? t('Update') : t('Share'))}</button>`);
+        <p class="rp-note">${esc(t('Uploads the map: roads, buildings, lines, terrain, and the names you gave them. You can delete it at any time.'))} ${esc(t('If you added your game folder, the outlines and heights of its buildings go along, and other cities\' maps can use them too.'))} <a href="/privacy" target="_blank" rel="noopener">${esc(t('Privacy'))}</a></p></form>`, `<button class="pill primary" form="shForm" id="shGo">${esc(to ? t('Update') : t('Share'))}</button>`);
     dlg.querySelector<HTMLInputElement>('#shName')!.focus();
   };
   /** the link whose content was looked at last */
-  let known = '', grouped: Groups | undefined;
+  let known = '', grouped: Groups | undefined, outlines: Outlines | undefined;
   /** a newer file carries what the link has now. What of it can't be made here is said before anything is sent; false then */
   const compare = async (as: string) => {
     const lost = dlg.querySelector<HTMLElement>('#shLost')!, go = dlg.querySelector('#shGo')!, save = dlg.querySelector<HTMLInputElement>('#shSave'), above = dlg.querySelector<HTMLInputElement>('#shAbove')!;
-    known = ''; grouped = undefined; lost.hidden = true; go.textContent = as ? t('Update') : t('Share');
+    known = ''; grouped = outlines = undefined; lost.hidden = true; go.textContent = as ? t('Update') : t('Share');
     if (!as) return true;
     say(t('Looking at what the link has now…'));
     // nothing can be lost of a file that nobody can open any more
-    const had = await fetchShared(as, stop.signal).catch((e) => { if (e instanceof Told && e.damaged && !stop.signal.aborted) return { map: undefined, save: !!save, above: undefined, groups: undefined }; throw e; }), file = !await deps.ownSave();
+    const had = await fetchShared(as, stop.signal).catch((e) => { if (e instanceof Told && e.damaged && !stop.signal.aborted) return { map: undefined, save: !!save, above: undefined, groups: undefined, outlines: undefined }; throw e; }), file = !await deps.ownSave();
     // the second game's city data is in the map itself
     const figures = !!had.save || (!!had.map && await hasCityData(had.map).catch(() => !!save));
-    say(''); known = as; grouped = had.groups;
+    say(''); known = as; grouped = had.groups; outlines = had.outlines;
     if (save) save.checked = figures;
     above.checked = !!had.above && able;
     const gone = [had.above && !able && t('satellite pictures'), figures && !save && t('traffic and city figures')].filter(Boolean);
@@ -172,7 +173,7 @@ export async function openShare(deps: ShareDeps, now?: { id: string; go: boolean
       if (!dlg.open) return; // closed meanwhile: nothing is sent
       if (above && !seen) throw new Refused(0, 'pictures');
       say(t('Packing the city…'));
-      const file = new Blob([await deps.pack(save, name, seen, grouped).catch(() => { throw new Refused(0, 'pack'); })]), form = new FormData();
+      const file = new Blob([await deps.pack(save, name, seen, grouped, outlines).catch(() => { throw new Refused(0, 'pack'); })]), form = new FormData();
       if (!dlg.open) return;
       form.set('name', name); form.set('file', file); if (picture) form.set('picture', picture); if (as) form.set('id', as);
       if (!as) form.set('gallery', '1');

@@ -29,7 +29,8 @@ import { mouseScrollRows } from './hscroll';
 import { mountFindFile } from './findfile';
 import { detectOS } from './findfile-os';
 import { keptSize } from './street/keep';
-import { forgetKept, typeFiles } from './street/models';
+import { forgetKept, onFolder, outlinesOf, typeFiles } from './street/models';
+import type { Blocks } from './shapes';
 import { cityOf as saveCity, saveOf } from './street/folder';
 import { exportTime } from './history';
 import { listRecent, rememberMap, rememberPicture, rememberSave, forget, listFolder, keepFolder, forgetFolder, pictureFolder, recentId, type Recent, type FromFolder, type MapFormat } from './recent';
@@ -206,13 +207,14 @@ worker.onmessage = (e) => {
     toast(t('Could not open map: {err}', { err: m.key ? t(m.key, m.params) : m.message }), m.params?.cs2 ? { label: t('Tell us'), href: cs2Issue(m.params.cs2) } : m.params?.save && { label: t('Tell us'), href: saveIssue(m.params.save) });
     if (more) goOn(); else if (lost || shared) stay(); else if (state.city) beside(); else startPage();
   }
-  else if (m.type === 'city') { parsing = false; if (pending && m.kept) { pending.fresh = pending.blob === pending.save?.blob; pending.blob = new Blob([m.kept]); pending.better = looked; } showCity(m.city as BuiltCity); goOn(); }
+  else if (m.type === 'city') { parsing = false; if (pending && m.kept) { pending.fresh = pending.blob === pending.save?.blob; pending.blob = new Blob([m.kept]); pending.better = looked; } showCity(m.city as BuiltCity); addOutlines(); goOn(); }
   else if (m.type === 'route') { if (!schem.onRoute(m)) dir.onResult(m); }
   else if (m.type === 'schematic') schem.onMessage(m);
   else if (m.type === 'reach') reach.onResult(m);
   else if (m.type === 'closure' || m.type === 'closureReach') closure.onMessage(m);
   else if (m.type === 'sim' || m.type === 'simProgress' || m.type === 'skysave' || m.type === 'commute' || m.type === 'riders' || m.type === 'follow' || m.type === 'flow' || m.type === 'brief') { sim.onMessage(m); if (m.result?.ways) turnArrows(m.result.ways); }
   else if (m.type === 'share') { packed.get(m.id)?.(m.buffer); packed.delete(m.id); }
+  else if (m.type === 'outlines') { outlined.get(m.id)?.(m.drawn); outlined.delete(m.id); }
   else if (m.type === 'scenery') street.onMessage(m);
   else if (m.type === 'contours') { (map.getSource('contours') as GeoJSONSource).setData(m.fc); state.contoursLoaded = true; }
 };
@@ -235,6 +237,23 @@ interface Load { buf: ArrayBuffer; label: string; kept?: NonNullable<typeof pend
 let waiting: Load | null = null;
 /** counts what was chosen: only the last one is opened, however long the others take to arrive */
 let choice = 0;
+/** buildings that the map drew as plain blocks, as the player's own game files have them */
+let outlining: Promise<void> = Promise.resolve();
+const outlined = new Map<number, (drawn: [number, Blocks][]) => void>();
+function addOutlines() {
+  const city = state.city, id = performance.now();
+  if (!city?.unshaped?.length) return;
+  outlining = outlinesOf(city.unshaped, () => state.city !== city).then(async (outlines) => {
+    if (!outlines.length || state.city !== city) return;
+    const got = new Set(outlines.map(([n]) => n)); city.unshaped = city.unshaped!.filter((n) => !got.has(n));
+    const by = new Map(await new Promise<[number, Blocks][]>((done) => { outlined.set(id, done); worker.postMessage({ type: 'outlines', id, outlines }); }));
+    if (state.city !== city) return;
+    const { buildings } = city.sources;
+    buildings.features = buildings.features.flatMap((f) => by.get(f.id!)?.map(({ h, coordinates }, up) => ({ ...f, properties: { ...f.properties, h, ...(up ? { up } : {}) }, geometry: { type: 'MultiPolygon', coordinates } })) ?? [f]);
+    styleReady.then(() => { if (state.city === city) (map.getSource('buildings') as GeoJSONSource).setData(buildings as any); });
+  }).catch((e) => console.warn('[atlas] building outlines failed; plain blocks stay', e));
+}
+onFolder(addOutlines);
 function openBuffer(l: Load) {
   stopPictures(); // the city that is opened comes first
   $('loading').hidden = false; $('loadingTitle').textContent = l.label; $('loadingBar').style.width = '2%'; $('loadingStep').textContent = t('Reading file…');
@@ -243,7 +262,7 @@ function openBuffer(l: Load) {
   pending = l.kept ?? null; arriving = l.link ?? null; state.currentFile = l.local ?? '';
   // a save doesn't say what its types are: the game's folder does, if it was opened
   const found = SAVE.test(l.label) ? typeFiles() : undefined; looked = !!found;
-  worker.postMessage({ type: 'load', buffer: l.buf, found }, [l.buf]);
+  worker.postMessage({ type: 'load', buffer: l.buf, found, outlines: l.link?.outlines }, [l.buf]);
 }
 /** a map opened from a file (or a remembered one): kept in the browser once it opens */
 /** `update`: the link that gets this map once it is open */
@@ -1066,9 +1085,10 @@ function shareOpen(now?: { id: string; go: boolean }) {
     supply: (id, save) => { if (save) { waits = { city, id }; sim.pick(); } else void street.able(t('Satellite')).then((ok) => { if (ok && state.city === city) shareOpen({ id, go: false }); }); },
     canPhotograph: street.atHand, time: new Date(2000, 0, 1, satellite.hour).toLocaleTimeString(locale(), { hour: 'numeric' }),
     photograph: async (go) => { const p = await satellite.whole(go); return p && { hour: p.hour, tiles: await Promise.all(p.tiles.map(async (b) => new Uint8Array(await b.arrayBuffer()))) }; },
-    pack: async (save, name, above, groups) => {
+    pack: async (save, name, above, groups, outlines) => {
+      await outlining;
       if (state.city !== city) throw new Error('another map was opened');
-      const id = ++packId, b = await new Promise<ArrayBuffer | null>((done) => { packed.set(id, done); worker.postMessage({ type: 'share', id, save, name, above, groups: pricing.toShare(groups) }); });
+      const id = ++packId, b = await new Promise<ArrayBuffer | null>((done) => { packed.set(id, done); worker.postMessage({ type: 'share', id, save, name, above, groups: pricing.toShare(groups), outlines }); });
       if (!b) throw new Error('could not pack');
       return b;
     },

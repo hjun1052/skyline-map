@@ -4,7 +4,7 @@ import { tone } from './schematic-render';
 import type { SchemInput } from './schematic';
 import type { CityData, CSeg, CSegType, CBuilding, Vec3 } from './parse';
 import type { OneWayResult } from './oneway';
-import { shapeOf, standing, type Shapes } from './shapes';
+import { blocksOf, type ShapeOf } from './shapes';
 import { boothLabel, type TollData } from './tolls';
 import { areaAt } from './vellummap';
 import { HALF, MAP_SIZE, XY, pointInRing, distToRing, toLngLat, isolines, assemblePolygons, chaikin, simplify, blur, mergeChains, polylineLength } from './geo';
@@ -28,6 +28,8 @@ export interface BuiltCity {
   sources: Record<string, FC>;
   dem: { surface: Float32Array; size: number; sea: number };
   search: SearchEntry[];
+  /** the building types whose outline isn't known */
+  unshaped?: string[];
   /** station name per stop node (kept in the worker for routing) */
   stopNames?: Map<number, string>;
   /** the soft district field (see districtField), for drawing estimated districts as fading regions */
@@ -331,7 +333,7 @@ function unnamed(city: CityData) {
  * class and width alone); lanes, speeds, one-ways, tram tracks and bridges still come from the file, so nothing estimated
  * is shown as a fact.
  */
-export function buildCity(city: CityData, progress: (msg: string) => void = () => {}, oneway?: OneWayResult, tolls?: TollData, drawAs?: Map<number, CSegType>, shapes?: Shapes | null): BuiltCity {
+export function buildCity(city: CityData, progress: (msg: string) => void = () => {}, oneway?: OneWayResult, tolls?: TollData, drawAs?: Map<number, CSegType>, shapeOf?: ShapeOf): BuiltCity {
   const T = makeTerrainSampler(city);
   const stats: Record<string, number> = {};
   const bump = (k: string) => (stats[k] = (stats[k] ?? 0) + 1);
@@ -527,9 +529,9 @@ export function buildCity(city: CityData, progress: (msg: string) => void = () =
     const gid = headId ?? b.id;
     const base = { id: b.id, cat: cat.cat, name: nm, asset, named: b.myname || head?.myname ? 1 : 0, srv: b.srv, icls: b.icls, area: Math.round(area), district: districtAt(cx, cz), part: head ? 1 : 0, grp: gid, nparts: groupSize.get(gid) ?? 1 };
     lots.push({ type: 'Feature', id: b.id, properties: base, geometry: { type: 'Polygon', coordinates: [ordered.map(llxy)] } });
-    const real = shapes && cat.inset < 1 && cat.height > 0 ? standing(b, shapeOf(shapes, b.name)) : null;
+    const real = shapeOf && cat.inset < 1 && cat.height > 0 ? blocksOf(b, shapeOf(b.name)) : null;
     // its own outline and height, a tower on a wide base as two blocks; the flat map shows the first
-    real?.forEach(({ height, polygons }, up) => blds.push({ type: 'Feature', id: b.id, properties: { ...base, h: height, ...(up ? { up } : {}) }, geometry: { type: 'MultiPolygon', coordinates: polygons.map((p) => p.map((r) => r.map(llxy))) } }));
+    real?.forEach(({ h, coordinates }, up) => blds.push({ type: 'Feature', id: b.id, properties: { ...base, h, ...(up ? { up } : {}) }, geometry: { type: 'MultiPolygon', coordinates } }));
     if (!real && cat.inset < 1 && cat.height > 0) {
       const r = rnd(gid); // one height factor per asset, so its parts read as one building
       const f = Math.min(0.95, cat.inset * (0.92 + rnd(b.id) * 0.14));

@@ -26,7 +26,7 @@ import type { Scenery } from './sim/scenery';
 import { SaveError } from './sim/reader';
 import { loadBytes } from './gunzip';
 import { isCok, readCok } from './cs2save';
-import type { Shapes } from './shapes';
+import { blocksOf, cornersOf, shapeOf, type Blocks, type Outlines, type Shapes } from './shapes';
 import { inWords, isCrp, readSaveMap, type AssetNames } from './savemap';
 import type { Found } from './street/folder';
 import { readVellummap, vellumToCity, vellumIdentities, isZip, FormatError } from './vellummap';
@@ -50,6 +50,8 @@ let lastHeight: { h: Float32Array; size: number } | null = null;
 /** the one-way roads the open map was drawn with, where it is sure of the direction */
 let drawnWays = new Map<number, 1 | -1>();
 let lastCity: CityData | null = null;
+/** the list of building outlines, once a city needed it, and those the open city has besides: from the player's game files, or sent along with it */
+let list: Shapes | null = null, outlines = new Map<string, Outlines[number][1]>();
 /** station name per stop node of that map */
 let stopNames = new Map<number, string>();
 /** the loaded save's full result (with its routing rules and prefabs), for exporting a .skysave of it, and the map it is for */
@@ -118,8 +120,13 @@ self.onmessage = async (e: MessageEvent) => {
       }
       const drawAs = est ? new Map(est.city.segs.flatMap((s) => { const st = est!.city.segTypes.get(s.name); return st && !s.path ? [[s.id, st] as const] : []; })) : undefined;
       // what its buildings look like from above; without the list (a stale page after a deploy) they are drawn as blocks
-      const shapes = msg.shot || city.extras?.source === 'cs2' ? null : await import('./building-shapes.json').then((m) => (m.default ?? m) as unknown as Shapes, () => null);
-      const built = buildCity(shown, p, oneway, tolls, drawAs, shapes);
+      const listed = msg.shot || city.extras?.source === 'cs2' ? null : list ??= await import('./building-shapes.json').then((m) => (m.default ?? m) as unknown as Shapes, () => null);
+      let along = new Map<string, Outlines[number][1]>(msg.outlines ?? []);
+      // a small file from a stranger could ask for a billion corners
+      if (along.size && city.buildings.reduce((n, b) => n + cornersOf(along.get(b.name) ?? 0), 0) > 4e6) along = new Map();
+      const shape = (name: string) => shapeOf(listed!, name) ?? along.get(name);
+      const built = buildCity(shown, p, oneway, tolls, drawAs, listed ? shape : undefined);
+      if (listed) built.unshaped = [...new Set(city.buildings.filter((b) => shape(b.name) === undefined).map((b) => b.name))];
       if (msg.shot) { // only its picture is wanted (shot.ts): the whole city, from too far away for houses
         const { buildings: _b, grid: _g, ...sources } = built.sources;
         self.postMessage({ type: 'city', city: { meta: built.meta, dem: built.dem, sources } }, { transfer: [built.dem.surface.buffer] });
@@ -146,7 +153,7 @@ self.onmessage = async (e: MessageEvent) => {
       delete built.schem;
       // from here on this is the open city: had it failed above, the page would still show the one before
       lastHeight = { h: city.seaLevel ? city.height.map((v) => v - city.seaLevel) : city.height, size: city.terrainSize };
-      lastCity = city; history = null; lastSim = null; lastPeople = null; lastScenery = null;
+      lastCity = city; outlines = along; history = null; lastSim = null; lastPeople = null; lastScenery = null;
       progress('Rendering', 96);
       const df = built.districtField;
       drawnWays = new Map([...oneway.dir].filter(([id]) => oneway.source.get(id) !== 'prior'));
@@ -250,8 +257,16 @@ self.onmessage = async (e: MessageEvent) => {
       if (!msg.save && city.extras?.now) city.extras = { ...city.extras, now: undefined };
       // reading it back also makes sure that it opens: better no link than a dead one
       const sim = msg.save && lastSim?.city === lastCity ? lastSim!.sim : null, map = await packMap(city), back = await unpackMap(map);
-      const bytes = await packCity({ map, save: sim ? await makeSkysave({ ...sim, save: { ...sim.save, city: city.name } }, back) : undefined, above: msg.above ?? undefined, groups: msg.groups });
+      // the outlines this city needs and the list lacks; those its link has already, where they can't be read here
+      const own = new Map([...(msg.outlines ?? []) as Outlines, ...outlines]), sent = [...new Set(city.buildings.map((b) => b.name))].flatMap((n): Outlines => { const s = own.get(n); return s === undefined || (list && shapeOf(list, n) !== undefined) ? [] : [[n, s]]; });
+      const bytes = await packCity({ map, save: sim ? await makeSkysave({ ...sim, save: { ...sim.save, city: city.name } }, back) : undefined, above: msg.above ?? undefined, groups: msg.groups, outlines: sent });
       self.postMessage({ type: 'share', id: msg.id, buffer: bytes.buffer }, { transfer: [bytes.buffer as ArrayBuffer] });
+    } else if (msg.type === 'outlines') {
+      // building types the list doesn't have, read from the player's game files since the map was opened
+      const more = new Map<string, Outlines[number][1]>(msg.outlines), drawn: [number, Blocks][] = [];
+      for (const [k, v] of more) outlines.set(k, v);
+      for (const b of lastCity?.buildings ?? []) { const l = more.has(b.name) && blocksOf(b, more.get(b.name)); if (l) drawn.push([b.id, l]); }
+      self.postMessage({ type: 'outlines', id: msg.id, drawn });
     } else if (msg.type === 'commute') {
       // one matched building's commute view (sim/people.ts commuteOf); null: no save loaded for this map, or a bad id
       const lp = lastPeople && lastPeople.city === lastCity ? lastPeople : null, trips = lastCity?.extras?.now?.trips;

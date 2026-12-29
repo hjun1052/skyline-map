@@ -1435,6 +1435,7 @@ export const RU: Record<string, string> = {
   "Update it with this map": "Обновить этой картой",
   "Make another link": "Создать ещё одну ссылку",
   "Uploads the map: roads, buildings, lines, terrain, and the names you gave them. You can delete it at any time.": "Загружается карта: дороги, здания, линии, рельеф и данные вами названия. Удалить её можно в любой момент.",
+  "If you added your game folder, the outlines and heights of its buildings go along, and other cities' maps can use them too.": "Если вы добавили папку с игрой, вместе с картой загружаются контуры и высота зданий из неё; их могут использовать и карты других городов.",
   "Everyone can see it: shared cities are on the start page, with your nickname.": "Город увидят все: опубликованные города показаны на стартовой странице вместе с вашим ником.",
   "Add a place": "Добавить место",
   "There are several places called “{name}”. Which one is it?": "Мест с названием «{name}» несколько. Какое из них?",
