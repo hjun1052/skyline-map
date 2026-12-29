@@ -1683,4 +1683,5 @@ export const KO: Record<string, string> = {
   "Transit passengers a month": "월간 대중교통 승객",
   "Money": "자금",
   "Month not over yet": "아직 안 끝난 달",
+  "Air pollution": "대기 오염",
 };

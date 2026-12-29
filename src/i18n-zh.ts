@@ -1691,4 +1691,5 @@ export const ZH: Record<string, string> = {
   "Transit passengers a month": "每月公共交通乘客",
   "Money": "资金",
   "Month not over yet": "本月尚未结束",
+  "Air pollution": "空气污染",
 };

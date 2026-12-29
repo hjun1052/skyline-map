@@ -38,7 +38,7 @@ type Group = { count: number; parts: Record<string, Buffer | null> };
 const PREFABS = ['Small Road', 'Highway Oneway - 2 lanes', 'Car Drive Lane 3', 'Highway Drive Lane 4', 'Pedestrian Lane 3', 'EU_ResidentialLow01_L5_2x4', 'Wieża 水塔 🗼', 'District Area', 'Bus Line', 'EU_BusStop02', 'Bicycle Lane 2', 'EU Residential High', 'Industrial Manufacturing', 'Bus01', 'PopulationCount', 'Money', 'Wellbeing', 'Health', 'EducationCount', 'PassengerCountBus', 'PassengerCountTaxi'];
 const P = (n: string) => PREFABS.indexOf(n); // the prefab entities come first, so this is also their id
 
-async function save(change: { size?: number; cut?: number; /** no world map */ lone?: boolean; /** the game counts people on their way in, too */ all?: boolean; /** no list of tags and no ids after the asset names, as before 2025 */ old?: boolean; /** format number of the save */ format?: number } = {}): Promise<Uint8Array> {
+async function save(change: { size?: number; cut?: number; /** no world map */ lone?: boolean; /** the game counts people on their way in, too */ all?: boolean; /** no list of tags and no ids after the asset names, as before 2025 */ old?: boolean; /** format number of the save */ format?: number; /** noise cells of an unknown size */ odd?: boolean } = {}): Promise<Uint8Array> {
   const line = (a: number[], b: number[]) => f32(...[0, 1 / 3, 2 / 3, 1].flatMap((s) => a.map((v, k) => v + (b[k] - v) * s))), Y = 100, HALF = Math.SQRT1_2;
   const np = PREFABS.length, N = np, E = N + 3, L = E + 2, H = L + 6, D = H + 1, S = D + 1, B = S + 2, W = B + 1, V = W + 2 + 2 + 3, X = V + 2 + 3 + 2 + 1;
   const person = (age: number, well: number, health: number) => Buffer.concat([Buffer.from([age, 0, well, health]), Buffer.alloc(10)]);
@@ -102,7 +102,10 @@ async function save(change: { size?: number; cut?: number; /** no world map */ l
   const packed = pack(flat, 2), tail = f32(4096, 0, -7168, -7168, 14336, 14336, -28672, -28672, 57344, 57344, 0, 0);
   // a map without the world around it: no id, and nothing between the two sizes
   const terrain = change.lone ? Buffer.concat([u32(0, 0, 0, 4096, 4096), packed, tail.subarray(0, 24), tail.subarray(8, 24), u32(0, 0)]) : Buffer.concat([map(4096, 0), packed, u32(4096, 4096), packed, tail]);
+  // 256 rows of 256 cells; the ground's took four bytes in older saves
+  const dirt = (size: number, at: [x: number, z: number, v: number][]) => { const b = Buffer.alloc(65536 * size); for (const [x, z, v] of at) b.writeInt16LE(v, (z * 256 + x) * size); return Buffer.concat([u32(0x208, -65536, b.length), pack(b, size)]); };
   const systems: Record<string, Buffer> = {
+    'Simulation.GroundPollutionSystem': dirt(change.old ? 4 : 2, [[3, 200, 32767], [4, 200, 20]]), 'Simulation.AirPollutionSystem': dirt(2, [[255, 0, 16384]]), 'Simulation.NoisePollutionSystem': dirt(change.odd ? 8 : 4, [[0, 1, 4096], [1, 1, 32000], [2, 1, -9]]),
     'Simulation.SimulationSystem': u32(0, 1000 + 262144), // one day of the game, a month of its calendar, after it began
     'Prefabs.PrefabSystem': Buffer.concat([u32(0, PREFABS.length, 0), ...PREFABS.map((n) => Buffer.concat([text(/Road|Highway Oneway/.test(n) ? 'Game.Prefabs.RoadPrefab' : 'Game.Prefabs.OtherPrefab'), text(n), Buffer.alloc(change.old ? 0 : 16)]))]),
     'Simulation.TerrainSystem': terrain, 'Simulation.WaterSystem': Buffer.concat([map(2048, 0), pack(lake, 16)]),
@@ -160,6 +163,9 @@ async function made() {
   const told = (c: { extras?: { now?: { past: { happy: number }[] } } }) => JSON.stringify(c.extras!.now!.past.map((m) => ({ ...m, happy: +m.happy.toFixed(4) })));
   ok('the city month by month, as it was at the end of each; no passengers of a month not over yet; no happiness before the game recorded it; taxis left out', told(c) === past, told(c));
   ok('the same from a newer save, which writes fractions', told(await readCok(await save({ format: 87 }))) === past);
+  const spots = (c: { extras?: { now?: typeof now } }) => { const p = c.extras!.now!.pollution; return p ? (['ground', 'air', 'noise'] as const).map((k) => [...p[k]].flatMap((v, i) => (v ? [`${i % 256},${Math.floor(i / 256)}: ${v}`] : [])).join(' ')).join(' | ') : 'none'; };
+  ok('pollution of the ground and the air, noise; traces and what is less than none count as none', spots(c) === '3,200: 255 | 255,0: 128 | 0,1: 128 1,1: 255', spots(c));
+  ok('pollution of another layout stays away, the rest is there', spots(await readCok(await save({ odd: true }))) === 'none' && (await readCok(await save({ odd: true }))).extras!.now!.past.length === 3);
   ok('the year, after a new year', now.year === 2031, String(now.year));
   ok('a building’s level is the save’s, not the one in the asset’s name', /Level4$/.test(h.icls), h.icls);
   const r = new Router(c, new Map(), c.extras!.oneway, detectTolls(c));
@@ -167,6 +173,7 @@ async function made() {
   ok('homes of medium density are called so', /^High/.test(serviceOf((n) => n === 'Buildings.ResidentialProperty', 'EU_ResidentialHigh01_L1_4x4')[2]) && /^Medium/.test(serviceOf((n) => n === 'Buildings.ResidentialProperty', 'EU_ResidentialMedium01_L1_4x4')[2]));
   const other = await readCok(await save({ lone: true, old: true })), O = makeTerrainSampler(other);
   ok('an older save, and a map without a world around it', other.segs.length === c.segs.length && Math.abs(O.ground(0, 0) - 100) < 0.1 && Math.abs(O.ground(8000, 0) - 100) < 0.1 && Math.abs(O.surf(5000, 5000) - O.ground(5000, 5000) - 5) < 0.01);
+  ok('the older save’s wider cells', spots(other) === spots(c), spots(other));
   const back = await unpackMap(await packMap(c));
   const near = (a: any, b: any): boolean => (typeof a === 'number' ? Math.abs(a - b) < 0.06 : Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((k) => near(a[k], b[k])));
   ok('and its city data', near(now, back.extras!.now));
@@ -193,6 +200,13 @@ function real(c: CityData) {
   ok('people live and work in buildings of the map, few places have more workers than jobs', all('residents') > 0 && now.people.every((b) => lots0.has(b.id)) && now.trips.every((r) => lots0.has(r.home) && lots0.has(r.to)) && now.people.filter((b) => b.workers > b.jobs).length < now.people.length * 0.02, `${all('residents')} residents, ${all('workers')} of ${all('jobs')} jobs, ${all('students')} students, happiness ${(now.people.reduce((n, b) => n + b.residents * Math.max(0, b.happy), 0) / all('residents')).toFixed(1)}`);
   const last = now.past[now.past.length - 1], mean = now.people.reduce((n, b) => n + b.residents * Math.max(0, b.happy), 0) / all('residents');
   ok('the city month by month, to the year of the save, ending near what is there now', now.past.length > 1 && Math.floor(last.month / 12) === now.year && Math.abs(last.population / all('residents') - 1) < 0.08 && now.past.every((m, i) => !i || m.month === now.past[i - 1].month + 1), `${now.past.length} months, ${last.population} of ${all('residents')} people, happiness ${last.happy.toFixed(1)} (now ${mean.toFixed(1)}), ${last.educated.toFixed(1)} % highly educated, ${now.past[now.past.length - 2].passengers} passengers the month before, money ${last.money}`);
+  {
+    // on average: at industry and at busy roads, and at the same places with the map turned round or its axes swapped
+    const p = now.pollution!, at = (k: 'ground' | 'air' | 'noise', l: { x: number; z: number }[], f: (x: number, z: number) => [number, number]) => l.reduce((n, q) => { const [x, z] = f(q.x, q.z).map((v) => Math.floor((v + 7168) / 56)); return n + (x >= 0 && z >= 0 && x < 256 && z < 256 ? p[k][z * 256 + x] : 0); }, 0) / Math.max(1, l.length);
+    const works = now.zones.filter((z) => z.kind === 5), busy = new Set(now.roads.filter((r) => r.busy >= 80).map((r) => r.id)), streets = c.segs.filter((s) => busy.has(s.id)).map((s) => s.pts[Math.floor(s.pts.length / 2)]);
+    const three = (k: 'ground' | 'air' | 'noise', l: { x: number; z: number }[]) => [at(k, l, (x, z) => [x, z]), at(k, l, (x, z) => [-x, -z]), at(k, l, (x, z) => [z, x])].map((v) => +v.toFixed(1)), g = three('ground', works), n = three('noise', streets), a = three('air', works);
+    ok('polluted ground is where industry is, noise where the traffic is', g[0] > 2 * g[1] && g[0] > g[2] && n[0] > 2 * Math.max(n[1], n[2]), `ground ${g.join(' / ')}, noise ${n.join(' / ')}, air ${a.join(' / ')} (there / turned / swapped)`);
+  }
   ok('no more trips than people who go out', now.trips.reduce((n, r) => n + r.n, 0) <= all('away') * 1.01);
   const T = makeTerrainSampler(c), pct = (n: number, all: number) => `${(100 * n / Math.max(1, all)).toFixed(1)}%`;
   const flat = [...c.nodes.values()].filter((n) => n.og && n.srv === 'Road' && Math.abs(n.x) < 7100 && Math.abs(n.z) < 7100), near = flat.filter((n) => Math.abs(n.y - T.ground(n.x, n.z)) < 3).length;

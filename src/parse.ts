@@ -81,7 +81,12 @@ export interface CityNow {
    *  happiness and highly educated residents in %, -1 where unknown; passengers of public transport that
    *  month, -1 while it isn't over */
   past: { month: number; population: number; money: number; happy: number; educated: number; passengers: number }[];
+  /** 0-255 per square of DIRT over the playable map, row by row from the south-west; missing when it can't be read */
+  pollution?: Record<Dirt, Uint8Array>;
 }
+export type Dirt = 'ground' | 'air' | 'noise';
+/** the squares a side of the second game's pollution grids, and how wide they are (m) */
+export const DIRT = { side: 256, cell: 56 };
 /** zoned land by use, low to high density */
 export const ZONES = ['Low-density housing', 'Medium-density housing', 'High-density housing', 'Low-density shops', 'High-density shops', 'Industry', 'Offices'] as const;
 

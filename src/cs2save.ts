@@ -10,7 +10,7 @@
 // heights; terrain, water and trees; districts; bus, tram, train and subway lines with the way they drive; and the city at that
 // moment (`now`): traffic, zoned land, passengers. Not in a save, so
 // not on the map: the game's own (translated) names of streets, districts and buildings the player didn't name.
-import type { CArea, CBuilding, CityData, CityNow, CLane, CNode, CSeg, CSegType, CTransport, RoadNow, Vec3 } from './parse';
+import { DIRT, type CArea, type CBuilding, type CityData, type CityNow, type CLane, type CNode, type CSeg, type CSegType, type CTransport, type RoadNow, type Vec3 } from './parse';
 import type { OneWayResult } from './oneway';
 import { FormatError, inflate, isZip, zipEntries, areaAt, type Entry, type StopInfo } from './vellummap';
 
@@ -650,6 +650,17 @@ function nowOf(save: Save, prefabs: Map<number, { kind: string; name: string }>,
     }
     now.people = [...on.values()].filter((b) => b.residents || b.workers || b.jobs || b.students).map((b) => ({ ...b, happy: b.residents ? Math.round(b.happy / b.residents) : -1 }));
     now.trips = [...trips].sort((a, b) => a[0] - b[0]).map(([k, n]) => { const p = Math.floor(k / 2); return { home: Math.floor(p / size), to: p % size, school: k % 2, n }; });
+  });
+  part('pollution', () => {
+    save.afresh();
+    // each a square of cells over the playable map, the amount first in a cell; more than `full` looks the same
+    const cells = DIRT.side ** 2, read = (system: string, full: number) => {
+      const b = save.system(`Simulation.${system}PollutionSystem`), size = b ? (b.length - 12) / cells : 0;
+      if (!b || (size !== 2 && size !== 4) || view(b).getInt32(4, true) !== -cells) throw new Error('unknown layout');
+      const v = view(unpackColumn(b.subarray(12), size));
+      return Uint8Array.from({ length: cells }, (_, i) => Math.max(0, Math.min(255, Math.round(v.getInt16(i * size, true) / full * 255))));
+    };
+    now.pollution = { ground: read('Ground', 32767), air: read('Air', 32767), noise: read('Noise', 8192) };
   });
   // the game's own record: 32 values a month for every statistic, each with a running total. A statistic that came with a
   // later version of the game is shorter: all end at the same moment. The last value is still being filled

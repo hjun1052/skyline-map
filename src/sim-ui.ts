@@ -6,7 +6,7 @@ import { trafficColor, drawnFrom, legendBackground, type TrafficStyle } from './
 import { fmtSpeed, fmtDist, fmtAreaLarge } from './units';
 import type { Map as MLMap, ExpressionSpecification } from 'maplibre-gl';
 import type { BuiltCity, FC } from './build';
-import { ZONES, type CityNow, type RoadNow } from './parse';
+import { DIRT, ZONES, type CityNow, type RoadNow } from './parse';
 import type { SimResult, SimData, SimFailure, SimLine, Arrival } from './sim';
 import { fmtTime } from './directions';
 import type { Commute, CommuteKind } from './sim/people';
@@ -31,8 +31,8 @@ import { bottomSheet, isPhone } from './sheet';
 
 /** the card's tabs; 'visit' and 'problems' share one, "Places" */
 type View = 'moves' | 'layers' | 'stats' | 'visit' | 'problems';
-type Layer = 'none' | 'traffic' | 'zones' | 'landValue' | 'noise' | 'pollution' | 'crime' | AreaLayer;
-const LAYERS: Layer[] = ['none', 'traffic', 'zones', 'landValue', 'noise', 'pollution', 'crime'];
+type Layer = 'none' | 'traffic' | 'zones' | 'landValue' | 'noise' | 'pollution' | 'air' | 'crime' | AreaLayer;
+const LAYERS: Layer[] = ['none', 'traffic', 'zones', 'landValue', 'noise', 'pollution', 'air', 'crime'];
 const TRAFFIC = 'sim-traffic', RASTER = 'sim-grid', COVER = 'sim-cover', COMMUTE = 'sim-commute', VISIT = 'sim-visit';
 /** how many places the tourist ranking lists and pins */
 const TOP = 10;
@@ -64,6 +64,7 @@ const RAMPS: Record<Exclude<Layer, 'none' | 'traffic' | 'zones'>, string[]> = {
   landValue: ['#f7fcb9', '#c2e699', '#78c679', '#31a354', '#006837'],
   noise: ['#efe7f6', '#cbb7e3', '#9e86c8', '#7350ae', '#4a1486'],
   pollution: ['#fff1d6', '#f3c78a', '#d9904a', '#a8582a', '#6e3510'],
+  air: ['#e6eeeb', '#b9cbc6', '#84a09c', '#4f736f', '#234542'],
   crime: ['#fff3c4', '#fdc77a', '#f88d4f', '#e04a3a', '#a50f2d'],
   population: ['#fee0b6', '#fdb072', '#f27a4a', '#cf3524', '#7f0d0d'],
   young: ['#e0f3f0', '#a2d9ce', '#5fb8a8', '#2a8c7c', '#00584c'],
@@ -100,7 +101,7 @@ void ['City data', 'Close', 'Add your save to see traffic, population and transi
   'This .skysave couldn\'t be read', 'It may be damaged or incomplete. Make it again from the save (.crp).', 'This .skysave is from a newer version of Skyline Map', 'Reload the page to update Skyline Map, then open it again.',
   'Export .skysave', 'Exported {file}', 'A .skysave keeps what Skyline Map uses from this save (and your fares and toll prices) in a small file that opens with this map export.',
   'Choose another save', 'Remove city data', 'Save: {city}', 'In game {date}', 'Saved {date}',
-  'Traffic', 'Land value', 'Noise', 'Ground pollution', 'Crime',
+  'Traffic', 'Land value', 'Noise', 'Ground pollution', 'Air pollution', 'Crime',
   'Free-flowing', 'Jammed', 'Low', 'High', 'None', 'Matched roads only. The game\'s traffic view shows the same value.',
   'The game records this only for the central 25 tiles.', 'Whole map.',
   'Whole city, from the save', 'Population', 'Workers', 'Jobs', 'Unemployment', 'Education', 'Uneducated', 'Educated', 'Well educated', 'Highly educated',
@@ -353,14 +354,14 @@ export function createSim(map: MLMap, deps: {
     } else if (isArea(st.layer)) {
       if (d.areas) drawAreas(d.areas, st.layer);
     } else {
-      const g = d.grids;
-      if (!g) return;
-      const imm = st.layer !== 'pollution';
-      const half = imm ? IMM_HALF : NAT_HALF, res = imm ? 256 : 512;
-      const vals: ArrayLike<number> = st.layer === 'landValue' ? g.landValue : st.layer === 'noise' ? g.noise : st.layer === 'crime' ? g.crime : g.pollution;
+      const g = d.grids, second = dirt(st.layer);
+      if (!g && !second) return;
+      const imm = !second && st.layer !== 'pollution';
+      const half = second ? DIRT.side * DIRT.cell / 2 : imm ? IMM_HALF : NAT_HALF, res = second ? DIRT.side : imm ? 256 : 512;
+      const vals: ArrayLike<number> = second ?? (st.layer === 'landValue' ? g!.landValue : st.layer === 'noise' ? g!.noise : st.layer === 'crime' ? g!.crime : g!.pollution);
       // scale tops: land value and noise views reach full colour at 100 (ImmaterialResourceManager.UpdateTexture),
       // pollution is 0..255, crime is shown against the game's 70 "high" threshold
-      const top = st.layer === 'pollution' ? 255 : st.layer === 'crime' ? 70 : 100;
+      const top = second || st.layer === 'pollution' ? 255 : st.layer === 'crime' ? 70 : 100;
       const ramp = RAMPS[st.layer].map(hexRgb);
       const small = document.createElement('canvas'); small.width = res; small.height = res;
       const c = small.getContext('2d')!; const img = c.createImageData(res, res);
@@ -372,7 +373,7 @@ export function createSim(map: MLMap, deps: {
         img.data[o] = col[0]; img.data[o + 1] = col[1]; img.data[o + 2] = col[2]; img.data[o + 3] = 150 + Math.round(70 * k);
       }
       c.putImageData(img, 0, 0);
-      const S = imm ? 4 : 2, cv = document.createElement('canvas'); cv.width = res * S; cv.height = res * S;
+      const S = res === 256 ? 4 : 2, cv = document.createElement('canvas'); cv.width = res * S; cv.height = res * S;
       const cc = cv.getContext('2d')!; cc.imageSmoothingEnabled = true; cc.imageSmoothingQuality = 'high'; cc.drawImage(small, 0, 0, cv.width, cv.height);
       const corners = [toLngLat(-half, half), toLngLat(half, half), toLngLat(half, -half), toLngLat(-half, -half)] as [[number, number], [number, number], [number, number], [number, number]];
       map.addSource(RASTER, { type: 'image', url: cv.toDataURL('image/png'), coordinates: corners });
@@ -422,7 +423,9 @@ export function createSim(map: MLMap, deps: {
     const p = k * (r.length - 1), i = Math.min(r.length - 2, Math.floor(p)), f = p - i;
     return [0, 1, 2].map((j) => Math.round(r[i][j] + (r[i + 1][j] - r[i][j]) * f)) as [number, number, number];
   }
-  function layerName(l: Layer) { return t(isArea(l) ? AREA_NAMES[l] : l === 'traffic' ? 'Traffic' : l === 'zones' ? 'Zones' : l === 'landValue' ? 'Land value' : l === 'noise' ? 'Noise' : l === 'pollution' ? 'Ground pollution' : 'Crime'); }
+  /** the second game's pollution of a layer */
+  function dirt(l: Layer): Uint8Array | undefined { return l === 'pollution' ? st.now?.pollution?.ground : l === 'air' || l === 'noise' ? st.now?.pollution?.[l] : undefined; }
+  function layerName(l: Layer) { return t(isArea(l) ? AREA_NAMES[l] : l === 'traffic' ? 'Traffic' : l === 'zones' ? 'Zones' : l === 'landValue' ? 'Land value' : l === 'noise' ? 'Noise' : l === 'pollution' ? 'Ground pollution' : l === 'air' ? 'Air pollution' : 'Crime'); }
   function syncChip() {
     const chip = document.getElementById('simChip')!; chip.classList.toggle('on', st.open); chip.setAttribute('aria-expanded', String(st.open));
     legendChip.hidden = st.open || !st.data || st.layer === 'none';
@@ -442,7 +445,7 @@ export function createSim(map: MLMap, deps: {
       return `<div class="sim-legend sim-zones">${ZONES.map((name, i) => (cells[i] ? `<div class="p-row"><span><i class="swatch" style="background:${ZONE_COLORS[i]}"></i>${esc(t(name))}</span><span>${esc(fmtAreaLarge(cells[i] * 64))}</span></div>` : '')).join('')}<p class="sim-note">${esc(t('Zoned land, built on or not.'))}</p></div>`;
     }
     const [lo, hi] = l === 'traffic' ? [t('Free-flowing'), t('Jammed')] : [l === 'landValue' ? t('Low') : t('None'), t('High')];
-    const note = l === 'traffic' ? (st.style === 'simple' ? t('Roads without slowdowns keep their usual colour.') + ' ' : '') + (st.now ? t('How much slower cars drove than on an empty road, waiting at junctions included. Roads no car used have no colour.') : t('Matched roads only. The game\'s traffic view shows the same value.')) + (st.now ? (hasTimes() ? ' ' + t('Times are when the game took them: around midnight, 6:00, noon and 18:00.') : '') : st.dir.size && st.mode === 'directional' ? ' ' + t('Zoomed in, busy two-way roads show each direction (estimated). Others show the game\'s combined value.') : '') : l === 'pollution' ? t('Whole map.') : t('The game records this only for the central 25 tiles.');
+    const note = l === 'traffic' ? (st.style === 'simple' ? t('Roads without slowdowns keep their usual colour.') + ' ' : '') + (st.now ? t('How much slower cars drove than on an empty road, waiting at junctions included. Roads no car used have no colour.') : t('Matched roads only. The game\'s traffic view shows the same value.')) + (st.now ? (hasTimes() ? ' ' + t('Times are when the game took them: around midnight, 6:00, noon and 18:00.') : '') : st.dir.size && st.mode === 'directional' ? ' ' + t('Zoomed in, busy two-way roads show each direction (estimated). Others show the game\'s combined value.') : '') : st.now || l === 'pollution' ? t('Whole map.') : t('The game records this only for the central 25 tiles.');
     const simple = l === 'traffic' ? `<label class="switch-row sim-simple"><input type="checkbox" data-tstyle ${st.style === 'simple' ? 'checked' : ''}> <span><span>${esc(t('Simple view'))}</span><span class="switch-hint">${esc(t('Only slow and jammed roads are coloured.'))}</span></span></label>` : '';
     const times = l === 'traffic' && hasTimes() ? `<div class="sim-layers sim-times" role="radiogroup" aria-label="${esc(t('Time of day'))}">${(['day', 0, 1, 2, 3] as const).map((v) => `<button role="radio" aria-checked="${st.time === v}" data-time="${v}">${esc(v === 'day' ? t('Whole day') : TIMES[v])}</button>`).join('')}</div>` : '';
     const ways = l === 'traffic' && st.now && st.data?.trafficDir ? `<label class="switch-row sim-simple"><input type="checkbox" data-tdir ${st.mode === 'directional' ? 'checked' : ''}> <span><span>${esc(t('By direction'))}</span><span class="switch-hint">${esc(t('Zoomed in, each side of a two-way road has its own colour.'))}</span></span></label>` : '';
@@ -543,7 +546,7 @@ export function createSim(map: MLMap, deps: {
     return `<h4>${t('Used for directions')}</h4><p class="sim-note sim-rules">${[rules, traffic].filter(Boolean).join(' ')}</p>`;
   }
   /** what this save can show (an older .skysave has no resident layers, a Cities: Skylines II save not all of them) */
-  function hasLayer(d: SimData, l: Layer) { return l === 'none' || (l === 'traffic' ? !!d.traffic : l === 'zones' ? !!st.now?.zones.length : isArea(l) ? !!d.areas?.[l === 'population' ? 'residents' : l].some(Boolean) : !!d.grids); }
+  function hasLayer(d: SimData, l: Layer) { return l === 'none' || (l === 'traffic' ? !!d.traffic : l === 'zones' ? !!st.now?.zones.length : isArea(l) ? !!d.areas?.[l === 'population' ? 'residents' : l].some(Boolean) : st.now ? !!dirt(l)?.some(Boolean) : l !== 'air' && !!d.grids); }
   function layerPicker(d: SimData) {
     const chips = (ls: Layer[]) => ls.filter((l) => l !== 'none' && hasLayer(d, l)).map((l) => `<button aria-pressed="${st.layer === l}" data-layer="${l}">${esc(layerName(l))}</button>`).join('');
     return `<div role="group" aria-label="${esc(t('Map layers'))}"><div class="sim-layers">${chips(LAYERS)}</div>${hasLayer(d, 'population') ? `<h5>${t('Residents')}</h5><div class="sim-layers">${chips(AREA_LAYERS)}</div>` : ''}</div>${legend(st.layer)}`;

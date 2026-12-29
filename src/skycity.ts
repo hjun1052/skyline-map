@@ -10,7 +10,7 @@
 // to be text; a file that doesn't add up is refused as a whole.
 import { sanitizeContext, type CityContext } from './context';
 import type { OneWaySource } from './oneway';
-import { ZONES, type CArea, type CBuilding, type CityData, type CityExtras, type CityNow, type CLane, type CNode, type CSeg, type CSegType, type CTransport, type Vec3 } from './parse';
+import { DIRT, ZONES, type CArea, type CBuilding, type CityData, type CityExtras, type CityNow, type CLane, type CNode, type CSeg, type CSegType, type CTransport, type Vec3 } from './parse';
 import { gunzip } from './gunzip';
 import { gzip, isSkysave, pack, unpack } from './skysave';
 
@@ -215,13 +215,14 @@ function packExtras(x: CityExtras) {
   };
 }
 /** the columns of each table of CityNow, and what a value is multiplied by to be whole */
-const NOW: { [K in Exclude<keyof CityNow, 'year' | 'left'>]: Record<keyof CityNow[K][number], number> } = {
+const NOW: { [K in Exclude<keyof CityNow, 'year' | 'left' | 'pollution'>]: Record<keyof CityNow[K][number], number> } = {
   roads: { id: 1, slow: 1, busy: 1, head: 1, f: 1, b: 1, t0: 1, t1: 1, t2: 1, t3: 1, f0: 1, f1: 1, f2: 1, f3: 1, b0: 1, b1: 1, b2: 1, b3: 1 }, lines: { id: 1, riders: 1, room: 1, vehicles: 1, waiting: 1, every: 10 }, waiting: { stop: 1, line: 1, n: 1 },
   vehicles: { line: 1, stop: 1, x: 10, z: 10, riders: 1 }, zones: { x: 10, z: 10, turn: 1000, w: 1, d: 1, kind: 1 },
   people: { id: 1, residents: 1, young: 1, senior: 1, away: 1, happy: 1, workers: 1, jobs: 1, students: 1 }, trips: { home: 1, to: 1, school: 1, n: 1 },
   past: { month: 1, population: 1, money: 1, happy: 10, educated: 10, passengers: 1 },
 };
-const packNow = (now: CityNow) => ({ year: now.year, left: now.left, ...Object.fromEntries(Object.entries(NOW).map(([k, cols]) => [k, Object.fromEntries(Object.entries(cols).map(([c, by]) => [c, deltas((now as any)[k].map((r: any) => Math.round(r[c] * by)))]))])) });
+const DIRTS = ['ground', 'air', 'noise'] as const;
+const packNow = (now: CityNow) => ({ year: now.year, left: now.left, ...(now.pollution && { pollution: Object.fromEntries(DIRTS.map((k) => [k, grid(now.pollution![k], 1, DIRT.side)])) }), ...Object.fromEntries(Object.entries(NOW).map(([k, cols]) => [k, Object.fromEntries(Object.entries(cols).map(([c, by]) => [c, deltas((now as any)[k].map((r: any) => Math.round(r[c] * by)))]))])) });
 function readNow(x: any): CityNow {
   const table = (k: keyof typeof NOW) => {
     if ((k === 'people' || k === 'trips' || k === 'past') && x[k] === undefined) return []; // a map kept before these were read
@@ -230,7 +231,7 @@ function readNow(x: any): CityNow {
     if (n > (k === 'trips' ? PAIRS : THINGS) || cols.some(([, , v]) => v.length !== n)) throw new Error('bad city data');
     return Array.from({ length: n }, (_, i) => Object.fromEntries(cols.map(([c, by, v]) => [c, v[i] / by]))) as any[];
   };
-  const now: CityNow = { year: Number.isInteger(x.year) ? x.year : 0, left: x.left === true, roads: table('roads'), lines: table('lines'), waiting: table('waiting'), vehicles: table('vehicles'), zones: table('zones'), people: table('people'), trips: table('trips'), past: table('past') };
+  const now: CityNow = { year: Number.isInteger(x.year) ? x.year : 0, left: x.left === true, roads: table('roads'), lines: table('lines'), waiting: table('waiting'), vehicles: table('vehicles'), zones: table('zones'), people: table('people'), trips: table('trips'), past: table('past'), ...(x.pollution && { pollution: Object.fromEntries(DIRTS.map((k) => [k, Uint8Array.from(ungrid(x.pollution[k], DIRT.side))])) as NonNullable<CityNow['pollution']> }) };
   const near = (p: { x: number; z: number }) => Math.abs(p.x) <= FAR && Math.abs(p.z) <= FAR, share = (v: number) => v >= 0 && v <= 100;
   if (!now.roads.every(({ id: _, slow, busy, head, ...at }) => share(slow) && share(busy) && head >= -1 && head < 8 && Object.values(at).every((v) => v === -1 || share(v))) || !now.vehicles.every((v) => near(v) && v.riders >= 0) || !now.waiting.every((w) => w.n >= 0) || !now.lines.every((l) => Math.min(l.riders, l.room, l.vehicles, l.waiting, l.every) >= 0)
     || !now.zones.every((z) => near(z) && z.w > 0 && z.w <= 64 && z.d > 0 && z.d <= 64 && z.kind in ZONES)) throw new Error('bad city data');

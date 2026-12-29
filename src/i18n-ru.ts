@@ -1683,4 +1683,5 @@ export const RU: Record<string, string> = {
   "Transit passengers a month": "Пассажиров транспорта в месяц",
   "Money": "Деньги",
   "Month not over yet": "Месяц ещё не закончился",
+  "Air pollution": "Загрязнение воздуха",
 };
