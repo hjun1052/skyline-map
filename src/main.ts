@@ -402,6 +402,7 @@ function showCity(city: BuiltCity) {
   syncUi(); applyStyle(); // bike lanes from the file or from a save (bikeFromSave)
   for (const id of ['dirFab', 'dirBtn', 'reachBtn', 'closureMenu']) { $(id).classList.toggle('off', !canRoute()); $(id).setAttribute('aria-disabled', String(!canRoute())); }
   if (!hasLanes()) toast(canRoute() ? t('Directions on this map are approximate') : t('Directions are off for this map'));
+  if (city.now) sim.give(city.now, city.arrivals);
   renderDrawer(city);
   void pricing.attach(city, shared?.groups);
   schem.reset();
@@ -1062,7 +1063,7 @@ let waits: { city: BuiltCity; id: string } | null = null;
 function shareOpen(now?: { id: string; go: boolean }) {
   const city = state.city!; waits = null;
   void shareUi().then((m) => m.openShare({
-    city: city.meta.name, hasSave: sim.hasSave, ownSave: async () => sim.saveDate() !== null && !!await street.scene(), buildings: city.meta.stats.buildings ?? null, population: sim.population, changed: accountLabel,
+    city: city.meta.name, hasSave: sim.hasSave, secondGame, ownSave: async () => sim.saveDate() !== null && !!await street.scene(), buildings: city.meta.stats.buildings ?? null, population: sim.population, changed: accountLabel,
     ready: async () => { await saveIn(); await new Promise<void>((done) => { map.once('idle', () => done()); map.triggerRepaint(); setTimeout(done, 10_000); }); }, // (`loaded` is true for a moment before the city is drawn)
     supply: (id, save) => { if (save) { waits = { city, id }; sim.pick(); } else void street.able(t('Satellite')).then((ok) => { if (ok && state.city === city) shareOpen({ id, go: false }); }); },
     canPhotograph: street.atHand, time: new Date(2000, 0, 1, satellite.hour).toLocaleTimeString(locale(), { hour: 'numeric' }),

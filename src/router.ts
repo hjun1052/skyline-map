@@ -1394,13 +1394,13 @@ export class Router {
   private trafficDir = false;
   /** densities (0-100 %) for matched segments, and per direction where the save's vehicles split them with enough
    *  evidence (sim/directional.ts, `trusted`); routing uses them only while setTraffic(true) */
-  applyTraffic(ids: ArrayLike<number>, pct: ArrayLike<number>, dir?: { ids: ArrayLike<number>; f: ArrayLike<number>; b: ArrayLike<number>; trusted: ArrayLike<number> }) {
+  applyTraffic(ids: ArrayLike<number>, pct: ArrayLike<number>, dir?: { ids: ArrayLike<number>; f: ArrayLike<number>; b: ArrayLike<number>; trusted: ArrayLike<number> }, /** how much slower a road is at its value */ factor = trafficFactor) {
     this.clearTraffic();
     const byId = new Map(this.edges.map((e) => [e.id, e]));
     for (let i = 0; i < ids.length; i++) {
       const e = byId.get(ids[i]);
       if (!e || !e.acc.drive) continue;
-      e.tf = trafficFactor(pct[i]); e.tp = pct[i]; this.trafficEdges.push(e);
+      e.tf = factor(pct[i]); e.tp = pct[i]; this.trafficEdges.push(e);
     }
     if (dir) for (let i = 0; i < dir.ids.length; i++) {
       const e = byId.get(dir.ids[i]);
@@ -1619,7 +1619,7 @@ export class Router {
    * Every vehicle of a line on its way to each stop: the rest of the hop it is on (by where it is along it), then each
    * further hop with the time spent at the stops between, one lap at most. An estimate on the same times Directions uses.
    */
-  arrivals(v: LineVehicles): Map<number, Arrival[]> {
+  arrivals(v: { [K in keyof LineVehicles]: ArrayLike<number> }): Map<number, Arrival[]> {
     const out = new Map<number, Arrival[]>(), byId = new Map(this.lines.map((l) => [l.id, l])), ways = new Map<string, Way>(), ends = new Map<number, (string | undefined)[]>();
     let left = ARRIVALS, look = LOOKED;
     for (let i = 0; i < v.line.length && left > 0; i++) {

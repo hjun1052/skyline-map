@@ -10,7 +10,7 @@
 // to be text; a file that doesn't add up is refused as a whole.
 import { sanitizeContext, type CityContext } from './context';
 import type { OneWaySource } from './oneway';
-import type { CArea, CBuilding, CityData, CityExtras, CLane, CNode, CSeg, CSegType, CTransport, Vec3 } from './parse';
+import { ZONES, type CArea, type CBuilding, type CityData, type CityExtras, type CityNow, type CLane, type CNode, type CSeg, type CSegType, type CTransport, type Vec3 } from './parse';
 import { gunzip } from './gunzip';
 import { gzip, isSkysave, pack, unpack } from './skysave';
 
@@ -107,12 +107,13 @@ export async function packMap(c: CityData): Promise<Uint8Array> {
 const MAX_SIDE = 2048;
 
 /** What the game could never make is refused: a few bytes that say "a road of 20,000 km" would fill the memory of whoever
- *  opens the link. The map is 17 km wide and up to 1 km high; a large city has 2,500 km of roads, up to 6 of them at a node.
+ *  opens the link. The map is 17 km wide and up to 1 km high (4 km in the second
+ *  game, planes above it); a large city has 2,500 km of roads, up to 6 of them at a node.
  *  The game itself stops at 32,768 nodes, 36,864 roads and 49,152 buildings; mods raise that a few times.
  *  Neighbours are looked for all over the app, so thousands of things on one spot would take minutes: what is limited is the
  *  number of pairs in the same square of 64 m, over the whole map. A large city has under 1 million.
  *  Every line is followed from stop to stop along the roads it takes: a large city has 440 stops and 5,400 such roads. */
-const FAR = 12_000, LOW = -1200, HIGH = 2500, ROADS = 20_000_000, AT_NODE = 64, THINGS = 262_144, NAMED = 20_000, LANES = 128, LISTED = 1024, CORNERS = 16, CELL = 64, PAIRS = 4_000_000, STOPS = 20_000, RIDES = 2_000_000;
+const FAR = 12_000, LOW = -1200, HIGH = 5000, ROADS = 20_000_000, AT_NODE = 64, THINGS = 262_144, NAMED = 20_000, LANES = 128, LISTED = 1024, CORNERS = 16, CELL = 64, PAIRS = 4_000_000, STOPS = 20_000, RIDES = 2_000_000;
 function plausible(c: CityData): CityData {
   const at = (p: Vec3) => { if (!(Math.abs(p.x) <= FAR && Math.abs(p.z) <= FAR && p.y >= LOW && p.y <= HIGH)) throw new Error('off the map'); };
   if (Math.max(c.nodes.size, c.segs.length, c.buildings.length, c.segTypes.size) > THINGS || Math.max(c.transports.length, c.districts.length, c.parks.length) > LISTED || [...c.segTypes.values()].some((s) => s.lanes.length > LANES)) throw new Error('too many');
@@ -210,8 +211,26 @@ function packExtras(x: CityExtras) {
     districts: [...x.districtStats].map(([id, s]) => ({ id, ...s })), stops: [...x.stopInfo].map(([id, s]) => ({ id, ...s })),
     ...(o && { oneway: { id: deltas(ids!), dir: planes(ids!.map((i) => o.dir.get(i)!)), source: planes(ids!.map((i) => SOURCES.indexOf(o.source.get(i)!))), truth: planes(ids!.map((i) => o.truth.get(i) ?? 0)) } }),
     ...(speeds && { speed: { id: deltas(speeds.map(([i]) => i)), v: planes(speeds.flatMap(([, v]) => v.map((k) => (k === null ? -1 : Math.round(k * FINE))))) } }),
-    ...(x.inferredLegs && { inferred: deltas([...x.inferredLegs]) }), ...(x.factsOnly && { facts: deltas([...x.factsOnly]) }), ...(x.guessed && { guessed: x.guessed }), ...(x.unnamed && { unnamed: x.unnamed }),
+    ...(x.inferredLegs && { inferred: deltas([...x.inferredLegs]) }), ...(x.factsOnly && { facts: deltas([...x.factsOnly]) }), ...(x.guessed && { guessed: x.guessed }), ...(x.unnamed && { unnamed: x.unnamed }), ...(x.now && { now: packNow(x.now) }),
   };
+}
+/** the columns of each table of CityNow, and what a value is multiplied by to be whole */
+const NOW: { [K in Exclude<keyof CityNow, 'year'>]: Record<keyof CityNow[K][number], number> } = {
+  roads: { id: 1, slow: 1, busy: 1 }, lines: { id: 1, riders: 1, room: 1, vehicles: 1, waiting: 1, every: 10 }, waiting: { stop: 1, line: 1, n: 1 },
+  vehicles: { line: 1, stop: 1, x: 10, z: 10, riders: 1 }, zones: { x: 10, z: 10, turn: 1000, w: 1, d: 1, kind: 1 },
+};
+const packNow = (now: CityNow) => ({ year: now.year, ...Object.fromEntries(Object.entries(NOW).map(([k, cols]) => [k, Object.fromEntries(Object.entries(cols).map(([c, by]) => [c, deltas((now as any)[k].map((r: any) => Math.round(r[c] * by)))]))])) });
+function readNow(x: any): CityNow {
+  const table = (k: keyof typeof NOW) => {
+    const cols = Object.entries(NOW[k]).map(([c, by]) => [c, by, summed(x[k][c])] as const), n = cols[0][2].length;
+    if (n > THINGS || cols.some(([, , v]) => v.length !== n)) throw new Error('bad city data');
+    return Array.from({ length: n }, (_, i) => Object.fromEntries(cols.map(([c, by, v]) => [c, v[i] / by]))) as any[];
+  };
+  const now: CityNow = { year: Number.isInteger(x.year) ? x.year : 0, roads: table('roads'), lines: table('lines'), waiting: table('waiting'), vehicles: table('vehicles'), zones: table('zones') };
+  const near = (p: { x: number; z: number }) => Math.abs(p.x) <= FAR && Math.abs(p.z) <= FAR, share = (v: number) => v >= 0 && v <= 100;
+  if (!now.roads.every((r) => share(r.slow) && share(r.busy)) || !now.vehicles.every((v) => near(v) && v.riders >= 0) || !now.waiting.every((w) => w.n >= 0) || !now.lines.every((l) => Math.min(l.riders, l.room, l.vehicles, l.waiting, l.every) >= 0)
+    || !now.zones.every((z) => near(z) && z.w > 0 && z.w <= 64 && z.d > 0 && z.d <= 64 && z.kind in ZONES)) throw new Error('bad city data');
+  return now;
 }
 const GRID = 900 * 900 * 8;
 function readExtras(x: any): CityExtras {
@@ -235,7 +254,7 @@ function readExtras(x: any): CityExtras {
       return { oneway: { dir: new Map(Array.from(id, (k, i) => [k, dir(d[i])])), source: new Map(Array.from(id, (k, i) => [k, SOURCES[s[i]]])), truth: new Map(Array.from(id, (k, i) => [k, dir(t[i])] as [number, 1 | -1]).filter((_, i) => t[i])), stats: { oneway: id.length, groups: 0, conflicts: 0, bySource } } };
     })()),
     ...(x.speed && (() => { const id = summed(x.speed.id), v = whole(x.speed.v, id.length * 2), k = (i: number) => (v[i] < 0 ? null : v[i] / FINE); return { carSpeed: new Map(Array.from(id, (s, i) => [s, [k(2 * i), k(2 * i + 1)] as [number | null, number | null]])) }; })()),
-    ...(x.inferred && { inferredLegs: new Set(summed(x.inferred)) }), ...(x.facts && { factsOnly: new Set(summed(x.facts)) }),
+    ...(x.now && { now: readNow(x.now) }), ...(x.inferred && { inferredLegs: new Set(summed(x.inferred)) }), ...(x.facts && { factsOnly: new Set(summed(x.facts)) }),
   };
 }
 

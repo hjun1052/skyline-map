@@ -50,16 +50,23 @@ A packed column holds the first bytes of all elements, then the second bytes, an
 | Districts | `Areas.District` with its corners | |
 | Names | `NameSystem`: only what the player typed. A text's length is counted in UTF-16 units, its letters are UTF-8; asset names too, which since 2026 at the latest have a 16-byte id after them | |
 | Forests | `Objects.Tree` | |
+| Building levels | `Prefabs.SpawnableBuildingData`: the zone and the level of an asset that grows by itself | the same as the asset's name says for 839 of 841 |
+| Traffic | `Net.Road`: 8 sums of time, then 8 of way (four quarters of the day, twice; the two halves aren't the directions). Way ÷ time is 1 where nobody was held up, never more. The unit isn't known, so the map shows only how much slower cars were, and how a road's traffic compares with the others' | long queues lie before junctions |
+| Zoned land | `Zones.Block` (middle, direction, size) and `Zones.Cell` (6 bytes: flags, of which the first takes the cell away, zone number, height); the number's meaning from `Prefabs.ZoneData` | all cells under grown buildings have the building's zone (154,738 in the largest save) |
+| Passengers | `Creatures.CurrentVehicle`, `Vehicles.LayoutElement` (the cars of a train), `Routes.CurrentRoute`, `Prefabs.PublicTransportVehicleData` (places); who waits from `Routes.WaitingPassengers`, the interval the game aims for from `Routes.TransportLine` | everyone aboard is in a vehicle that exists; a few buses are up to 8% over their places |
+| In-game year | `Common.TimeData` and the frame in `SimulationSystem`; 262,144 frames are a day, which is a month of the calendar | the year the save's own description gives |
+
+These city data show one moment and are kept and shared with the map (`CityNow` in `src/parse.ts`). A part whose layout is another stays away; the map opens all the same. They were not compared with the numbers in the running game.
 
 A service building's height can be that of its mast or chimney, so it is only used where it is lower than what the map would assume.
 
 ## Not read, and limits
 
 - **Street and district names the game made up** aren't in the save (it keeps a number for a text in the game's own files). Unnamed districts are "District 1", unnamed lines "Bus 7".
-- Traffic, population, land value and the other city data are not read. Satellite view, street view and real models need the first game's files.
+- Population, land value and the other city data are not read. Satellite view, street view and real models need the first game's files.
 - Cargo lines and invisible paths are left out.
 - Outside the playable area the world map is used, with the sea filled in up to the usual water level; the game doesn't save the water there. A map without a world map goes on as its edge is, smoothed: that ground is made up.
-- Everything unpacked is limited to 1 GB, one part to 256 MB. The browser keeps the map that was read, not the save.
+- Everything unpacked is limited to 1 GB (once for the map, once more for the city data), one part to 256 MB. The browser keeps the map that was read, not the save.
 
 When a save can't be read, the message has a link to a form on GitHub, filled in with the format's number and the part that failed. Nothing is sent by itself, and the save stays in the browser.
 

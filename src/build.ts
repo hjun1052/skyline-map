@@ -33,6 +33,9 @@ export interface BuiltCity {
   districtField?: { n: number; cell: number; l1: Int32Array; d1: Float32Array; l2: Int32Array; d2: Float32Array; land: Uint8Array };
   /** network for the schematic map (worker only, not sent to the page) */
   schem?: SchemInput;
+  /** a Cities: Skylines II save: the city at that moment, and the vehicles on their way to each stop */
+  now?: import('./parse').CityNow;
+  arrivals?: Map<number, import('./sim').Arrival[]>;
   /** City Discoveries (records found in the export), see discover.ts */
   discoveries?: import('./discover').DiscoveryResult | null;
 }

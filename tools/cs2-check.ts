@@ -30,20 +30,24 @@ function pack(b: Uint8Array, size: number): Buffer {
   for (let k = 0, i = 0; k < size; k++) for (let j = 0; j < n; j++, i++) { const v = b[j * size + k]; out[i] = v - last; last = v; }
   return out;
 }
-const FLAG: Record<string, number> = { 'Net.Curve': 34, 'Net.Node': 34, 'Net.Lane': 34, 'Prefabs.PrefabRef': 34, 'Areas.Node': 36, 'Net.CarLane': 2, 'Routes.Waypoint': 2 };
+const FLAG: Record<string, number> = { 'Net.Curve': 34, 'Net.Node': 34, 'Net.Lane': 34, 'Prefabs.PrefabRef': 34, 'Areas.Node': 36, 'Zones.Cell': 36, 'Net.CarLane': 2, 'Routes.Waypoint': 2 };
 /** groups of entities: per component one Buffer for all of them, or null for a tag */
 type Group = { count: number; parts: Record<string, Buffer | null> };
-const PREFABS = ['Small Road', 'Highway Oneway - 2 lanes', 'Car Drive Lane 3', 'Highway Drive Lane 4', 'Pedestrian Lane 3', 'EU_ResidentialLow01_L5_2x4', 'Wieża 水塔 🗼', 'District Area', 'Bus Line', 'EU_BusStop02', 'Bicycle Lane 2'];
+const PREFABS = ['Small Road', 'Highway Oneway - 2 lanes', 'Car Drive Lane 3', 'Highway Drive Lane 4', 'Pedestrian Lane 3', 'EU_ResidentialLow01_L5_2x4', 'Wieża 水塔 🗼', 'District Area', 'Bus Line', 'EU_BusStop02', 'Bicycle Lane 2', 'EU Residential High', 'Industrial Manufacturing', 'Bus01'];
 const P = (n: string) => PREFABS.indexOf(n); // the prefab entities come first, so this is also their id
 
 async function save(change: { size?: number; cut?: number; /** no world map */ lone?: boolean; /** no list of tags and no ids after the asset names, as before 2025 */ old?: boolean } = {}): Promise<Uint8Array> {
   const line = (a: number[], b: number[]) => f32(...[0, 1 / 3, 2 / 3, 1].flatMap((s) => a.map((v, k) => v + (b[k] - v) * s))), Y = 100, HALF = Math.SQRT1_2;
-  const np = PREFABS.length, N = np, E = N + 3, L = E + 2, H = L + 6, D = H + 1, S = D + 1, B = S + 2, W = B + 1;
+  const np = PREFABS.length, N = np, E = N + 3, L = E + 2, H = L + 6, D = H + 1, S = D + 1, B = S + 2, W = B + 1, V = W + 2 + 2 + 3;
   const groups: Group[] = [
-    { count: np, parts: { 'Prefabs.PrefabData': u32(...PREFABS.map((_, i) => i)), 'Prefabs.ObjectGeometryData': Buffer.concat(PREFABS.map(() => f32(-7.8, 0, -15.8, 7.8, 9, 15.8))), 'Prefabs.BuildingData': Buffer.concat(PREFABS.map(() => u32(2, 4, 0))) } },
+    { count: np, parts: { 'Prefabs.PrefabData': u32(...PREFABS.map((_, i) => i)), 'Prefabs.ObjectGeometryData': Buffer.concat(PREFABS.map(() => f32(-7.8, 0, -15.8, 7.8, 9, 15.8))), 'Prefabs.BuildingData': Buffer.concat(PREFABS.map(() => u32(2, 4, 0))),
+      'Prefabs.ZoneData': Buffer.concat(PREFABS.map((n, i) => Buffer.from([i, 0, n === 'EU Residential High' ? 1 : n === 'Industrial Manufacturing' ? 3 : 0, 0]))), 'Prefabs.PublicTransportVehicleData': Buffer.concat(PREFABS.map(() => Buffer.concat([Buffer.alloc(5), u32(40), Buffer.alloc(4)]))),
+      'Prefabs.SpawnableBuildingData': Buffer.concat(PREFABS.map((n) => Buffer.concat([u32(-1), Buffer.from([n.includes('_L5_') ? 4 : 0])]))) } },
     { count: 3, parts: { 'Net.Node': Buffer.concat([[0, 0], [100, 0], [100, 200]].map(([x, z]) => f32(x, Y, z, 0, 0, 0, 1))) } },
     // a two-way street eastwards, then a one-way road in an S, drawn northwards but driven southwards, with a bicycle lane against the cars
-    { count: 2, parts: { 'Net.Edge': u32(N, N + 1, N + 1, N + 2), 'Net.Curve': Buffer.concat([line([0, Y, 0], [100, Y, 0]), f32(100, Y, 0, 140, Y, 60, 60, Y, 140, 100, Y, 200)]), 'Prefabs.PrefabRef': u32(P('Small Road'), P('Highway Oneway - 2 lanes')) } },
+    { count: 2, parts: { 'Net.Edge': u32(N, N + 1, N + 1, N + 2), 'Net.Curve': Buffer.concat([line([0, Y, 0], [100, Y, 0]), f32(100, Y, 0, 140, Y, 60, 60, Y, 140, 100, Y, 200)]), 'Prefabs.PrefabRef': u32(P('Small Road'), P('Highway Oneway - 2 lanes')),
+      // cars took four times as long as they needed on the first; none drove on the second
+      'Net.Road': Buffer.concat([f32(...Array(8).fill(4), ...Array(8).fill(1)), Buffer.from([0]), Buffer.alloc(65)]) } },
     { count: 5, parts: { 'Net.Lane': Buffer.alloc(5 * 24), 'Net.EdgeLane': null, 'Common.Owner': u32(E, E, E + 1, E + 1, E + 1),
       'Net.Curve': Buffer.concat([line([0, Y, -1.5], [100, Y, -1.5]), line([100, Y, 1.5], [0, Y, 1.5]), line([98, Y, 200], [98, Y, 0]), line([102, Y, 200], [102, Y, 0]), line([106, Y, 0], [106, Y, 200])]),
       'Net.CarLane': Buffer.concat([22.2222, 22.2222, 55.5556, 55.5556, 0].map((v) => Buffer.concat([u32(-1, 0), f32(v, v), Buffer.alloc(11)]))), 'Prefabs.PrefabRef': u32(P('Car Drive Lane 3'), P('Car Drive Lane 3'), P('Highway Drive Lane 4'), P('Highway Drive Lane 4'), P('Bicycle Lane 2')) } },
@@ -52,16 +56,24 @@ async function save(change: { size?: number; cut?: number; /** no world map */ l
     { count: 1, parts: { 'Buildings.Building': Buffer.alloc(13), 'Buildings.ResidentialProperty': null, 'Objects.Transform': f32(50, Y, 40, 0, HALF, 0, HALF), 'Prefabs.PrefabRef': u32(P('EU_ResidentialLow01_L5_2x4')) } },
     { count: 1, parts: { 'Areas.District': u32(0), 'Areas.Node': Buffer.concat([u32(4), ...[[-300, -300], [300, -300], [300, 300], [-300, 300]].map(([x, z]) => f32(x, Y, z, 0))]), 'Prefabs.PrefabRef': u32(P('District Area')) } },
     { count: 2, parts: { 'Routes.TransportStop': Buffer.alloc(32), 'Objects.Transform': f32(10, Y, 5, 0, 0, 0, 1, 100, Y, 150, 0, 0, 0, 1) } },
-    { count: 1, parts: { 'Routes.TransportLine': Buffer.alloc(16), 'Routes.RouteNumber': u32(7), 'Routes.Color': Buffer.from([10, 20, 30, 255]), 'Prefabs.PrefabRef': u32(P('Bus Line')) } },
-    { count: 2, parts: { 'Routes.Waypoint': u32(1, 0), 'Routes.Position': f32(100, Y, 150, 10, Y, 0), 'Routes.Connected': u32(S + 1, S), 'Common.Owner': u32(B, B) } },
+    { count: 1, parts: { 'Routes.TransportLine': f32(0, 150, 0, 0), 'Routes.RouteNumber': u32(7), 'Routes.Color': Buffer.from([10, 20, 30, 255]), 'Prefabs.PrefabRef': u32(P('Bus Line')) } },
+    { count: 2, parts: { 'Routes.Waypoint': u32(1, 0), 'Routes.Position': f32(100, Y, 150, 10, Y, 0), 'Routes.Connected': u32(S + 1, S), 'Routes.WaitingPassengers': u32(7, 0, 0, 0), 'Common.Owner': u32(B, B) } },
     // from the first stop along a street lane and a highway lane; the second lane's end is written out (a stop on the way)
     { count: 2, parts: { 'Routes.Segment': u32(0, 1), 'Common.Owner': u32(B, B), 'Pathfind.PathElement': Buffer.concat([u32(2, L), Buffer.from([0x10, 0]), u32(L + 2), Buffer.from([0x20]), f32(0.25), Buffer.from([0]), u32(0)]) } },
     { count: 3, parts: { 'Objects.Tree': Buffer.alloc(6), 'Objects.Transform': f32(...[1, 2, 3].flatMap((i) => [-1000 + i, Y, -1000, 0, 0, 0, 1])) } },
+    // a bus of two parts on its way to the first waypoint, one passenger in the front and two behind
+    { count: 1, parts: { 'Vehicles.PublicTransport': Buffer.alloc(4), 'Vehicles.LayoutElement': u32(2, V, V + 1), 'Routes.CurrentRoute': u32(B), 'Common.Target': u32(W), 'Objects.Transform': f32(60, Y, 0, 0, 0, 0, 1), 'Prefabs.PrefabRef': u32(P('Bus01')) } },
+    { count: 1, parts: { 'Vehicles.PublicTransport': Buffer.alloc(4), 'Routes.CurrentRoute': u32(B), 'Objects.Transform': f32(50, Y, 0, 0, 0, 0, 1), 'Prefabs.PrefabRef': u32(P('Bus01')) } },
+    { count: 3, parts: { 'Creatures.CurrentVehicle': u32(V, 0, V + 1, 0, V + 1, 0) } },
+    // two zoned blocks: 3 by 2 cells of housing with one cell that is taken away, then 1 by 1 of industry
+    { count: 2, parts: { 'Zones.Block': Buffer.concat([f32(200, Y, 200, 0, 1), u32(3, 2), f32(400, Y, 200, 1, 0), u32(1, 1)]), 'Zones.Cell': Buffer.concat([u32(6, 1), ...[0, 0, 0, 0, 0, 1, 2].map((k) => Buffer.from([k & 1, 0, k === 2 ? P('Industrial Manufacturing') : P('EU Residential High'), 0, 9, 0]))]) } },
+    { count: 1, parts: { 'Common.TimeData': Buffer.concat([u32(1000, 2030), Buffer.from([11, 6, 0])]) } },
   ];
   const types = [...new Set(groups.flatMap((g) => Object.keys(g.parts)))], flag = (t: string) => FLAG[t] ?? (groups.some((g) => g.parts[t]) ? 2 : 1);
   const table = (rows: Buffer[]) => Buffer.concat([u32(rows.length), ...rows.map((r) => Buffer.concat([u32(r.length), r]))]);
   const column = (t: string, b: Buffer, count: number) => {
     if (!(flag(t) & 32)) return b;
+    if (t === 'Zones.Cell') { const head = pack(b.subarray(0, 8), 4), rest = pack(b.subarray(8), 6); rest[0] -= b[7]; return Buffer.concat([head, rest]); }
     if (t !== 'Areas.Node') return pack(b, t === 'Net.Curve' ? 12 : b.length / count);
     // counts and corners share one running sum
     const head = pack(b.subarray(0, 4), 4), rest = pack(b.subarray(4), 16); rest[0] -= b[3]; return Buffer.concat([head, rest]);
@@ -74,6 +86,7 @@ async function save(change: { size?: number; cut?: number; /** no world map */ l
   // a map without the world around it: no id, and nothing between the two sizes
   const terrain = change.lone ? Buffer.concat([u32(0, 0, 0, 4096, 4096), packed, tail.subarray(0, 24), tail.subarray(8, 24), u32(0, 0)]) : Buffer.concat([map(4096, 0), packed, u32(4096, 4096), packed, tail]);
   const systems: Record<string, Buffer> = {
+    'Simulation.SimulationSystem': u32(0, 1000 + 262144), // one day of the game, a month of its calendar, after it began
     'Prefabs.PrefabSystem': Buffer.concat([u32(0, PREFABS.length, 0), ...PREFABS.map((n) => Buffer.concat([text(/Road|Highway Oneway/.test(n) ? 'Game.Prefabs.RoadPrefab' : 'Game.Prefabs.OtherPrefab'), text(n), Buffer.alloc(change.old ? 0 : 16)]))]),
     'Simulation.TerrainSystem': terrain, 'Simulation.WaterSystem': Buffer.concat([map(2048, 0), pack(lake, 16)]),
     'UI.NameSystem': Buffer.concat([u32(0, 2, H), u32(5), Buffer.from('Zażół'), u32(D, 6), Buffer.from('강남 A동')]),
@@ -103,9 +116,22 @@ async function made() {
   const T = makeTerrainSampler(c);
   ok('ground and lake', Math.abs(T.ground(0, 0) - 100) < 0.1 && T.surf(0, 0) === T.ground(0, 0) && Math.abs(T.surf(5000, 5000) - T.ground(5000, 5000) - 5) < 0.01 && Math.abs(c.seaLevel - 105) < 0.1);
   ok('trees', c.forest.reduce((a, v) => a + v, 0) === 180);
+  const now = c.extras!.now!, line = now.lines[0];
+  ok('traffic: how much cars were slowed; a road without any has no value', now.roads.length === 1 && now.roads[0].id === street.id && now.roads[0].slow === 75, JSON.stringify(now.roads));
+  ok('passengers of a bus of two parts, its places, who waits, the interval', line.id === t.id && line.riders === 3 && line.room === 80 && line.vehicles === 1 && line.waiting === 7 && line.every === 150 && now.waiting[0].stop === t.stops[1] && now.vehicles[0].stop === t.stops[1], JSON.stringify(line));
+  const cells = (k: number) => now.zones.filter((z) => z.kind === k).reduce((n, z) => n + z.w * z.d, 0);
+  ok('zoned land, in its place', cells(2) === 5 && cells(5) === 1 && now.zones.length === 3 && now.zones[0].x === 200 && now.zones[0].z === 204, JSON.stringify(now.zones));
+  ok('the year, after a new year', now.year === 2031, String(now.year));
+  ok('a building’s level is the save’s, not the one in the asset’s name', /Level4$/.test(h.icls), h.icls);
+  const r = new Router(c, new Map(), c.extras!.oneway, detectTolls(c));
+  ok('the bus is on the board of its next stop', !!r.arrivals({ line: [now.vehicles[0].line], stop: [now.vehicles[0].stop], x: [now.vehicles[0].x], z: [now.vehicles[0].z], riders: [3] }).get(t.stops[1])?.length);
   const other = await readCok(await save({ lone: true, old: true })), O = makeTerrainSampler(other);
   ok('an older save, and a map without a world around it', other.segs.length === c.segs.length && Math.abs(O.ground(0, 0) - 100) < 0.1 && Math.abs(O.ground(8000, 0) - 100) < 0.1 && Math.abs(O.surf(5000, 5000) - O.ground(5000, 5000) - 5) < 0.01);
   const back = await unpackMap(await packMap(c));
+  const near = (a: any, b: any): boolean => (typeof a === 'number' ? Math.abs(a - b) < 0.06 : Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((k) => near(a[k], b[k])));
+  ok('and its city data', near(now, back.extras!.now));
+  for (const [what, bad] of [['a zone far off the map', { zones: [{ ...now.zones[0], x: 1e6 }] }], ['a huge zone', { zones: [{ ...now.zones[0], w: 5000 }] }], ['an unknown zone', { zones: [{ ...now.zones[0], kind: 9 }] }], ['a road slowed by 900 %', { roads: [{ ...now.roads[0], slow: 900 }] }]] as [string, object][])
+    ok('refused in a shared city: ' + what, await unpackMap(await packMap({ ...c, extras: { ...c.extras!, now: { ...now, ...(bad as Partial<typeof now>) } } })).then(() => false, () => true));
   ok('the same after sharing', back.extras!.source === 'cs2' && back.buildings[0].height === 9 && back.segs.length === c.segs.length && back.extras!.oneway!.dir.get(one.id) === -1);
   ok('asset names', tidy('EU_CommercialLow01_L5_2x6') === 'Commercial Low' && tidy('HighSchool01') === 'High School' && tidy('CCP4_CommercialLowSignature11') === 'Commercial Low Signature' && tidy('My Own Tower') === 'My Own Tower');
   ok('unpacking undoes packing', Buffer.from(unpackColumn(pack(Buffer.from([1, 2, 250, 4, 5, 6]), 3), 3)).equals(Buffer.from([1, 2, 250, 4, 5, 6])));
@@ -119,6 +145,10 @@ async function made() {
 }
 
 function real(c: CityData) {
+  const now = c.extras!.now!, ids = new Set(c.segs.map((s) => s.id)), stopsOf = new Set(c.transports.flatMap((l) => l.stops)), sum = (k: 'riders' | 'room' | 'vehicles' | 'waiting') => now.lines.reduce((n, l) => n + l[k], 0);
+  ok('traffic is on roads of the map', now.roads.length > 0 && now.roads.every((r) => ids.has(r.id)), `${now.roads.length} roads`);
+  // (the game lets a few more board: 86 on a bus for 80)
+  ok('no line carries far more than fits, and people wait at its stops', now.lines.every((l) => l.riders <= l.room * 1.1) && now.waiting.every((w) => stopsOf.has(w.stop)), `${sum('riders')} of ${sum('room')} places in ${sum('vehicles')} vehicles, ${sum('waiting')} waiting`);
   const T = makeTerrainSampler(c), pct = (n: number, all: number) => `${(100 * n / Math.max(1, all)).toFixed(1)}%`;
   const flat = [...c.nodes.values()].filter((n) => n.og && n.srv === 'Road' && Math.abs(n.x) < 7100 && Math.abs(n.z) < 7100), near = flat.filter((n) => Math.abs(n.y - T.ground(n.x, n.z)) < 3).length;
   ok('junctions on the ground are within 3 m of it', near > flat.length * 0.9, pct(near, flat.length));

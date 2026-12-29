@@ -72,7 +72,7 @@ export interface SimData {
    *  vehicle records aren't read (older format) */
   trafficDir: DirTraffic | null;
   /** m_trafficDensity (0-100 %) for matched segments only */
-  traffic: { ids: Uint16Array; pct: Uint8Array } | null;
+  traffic: { ids: Uint16Array | Uint32Array; pct: Uint8Array } | null;
   /** occupancy for matched buildings only; -1 = the building has no units of that kind */
   buildings: { ids: Uint16Array; residents: Int32Array; households: Int32Array; homes: Int32Array; workers: Int32Array; students: Int32Array; visitors: Int32Array; level: Uint8Array; happiness: Uint8Array;
     /** tourists there now, visiting or staying at it as a hotel, by Citizen.TouristType [i * 5 + type] (absent in .skysave files made before it was read) */

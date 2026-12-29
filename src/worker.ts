@@ -134,6 +134,8 @@ self.onmessage = async (e: MessageEvent) => {
         vellumCtx.closable = { sources: { roads: { features: built.sources.roads.features.map((f) => ({ properties: f.properties })) }, rails: { features: built.sources.rails.features.map((f) => ({ properties: f.properties })) } } };
       }
       stopNames = built.stopNames ?? new Map();
+      const now = city.extras?.now;
+      if (now) { const of = (k: keyof (typeof now.vehicles)[number]) => now.vehicles.map((v) => v[k]); built.now = now; built.arrivals = router.arrivals({ line: of('line'), stop: of('stop'), x: of('x'), z: of('z'), riders: of('riders') }); }
       delete built.stopNames;
       schemInput = built.schem ?? null; schemCache.clear();
       delete built.schem;
@@ -240,6 +242,7 @@ self.onmessage = async (e: MessageEvent) => {
       // the open city as one file for a link, under the name it is shared by. The save's part is tied to the map as whoever opens the link will read it
       const city = lastCity && { ...lastCity, name: String(msg.name) };
       if (!city) { self.postMessage({ type: 'share', id: msg.id, buffer: null }); return; }
+      if (!msg.save && city.extras?.now) city.extras = { ...city.extras, now: undefined };
       // reading it back also makes sure that it opens: better no link than a dead one
       const sim = msg.save && lastSim?.city === lastCity ? lastSim!.sim : null, map = await packMap(city), back = await unpackMap(map);
       const bytes = await packCity({ map, save: sim ? await makeSkysave({ ...sim, save: { ...sim.save, city: city.name } }, back) : undefined, above: msg.above ?? undefined, groups: msg.groups });
@@ -273,6 +276,9 @@ self.onmessage = async (e: MessageEvent) => {
     } else if (msg.type === 'simClear') {
       simToken++; lastSim = null; lastPeople = null; lastScenery = null;
       router?.clearRules(); router?.clearTraffic(); router?.clearControls();
+      // a Cities: Skylines II map brings its own traffic: how long cars took, not a density to work it out from
+      const roads = lastCity?.extras?.now?.roads;
+      if (roads) router?.applyTraffic(roads.map((r) => r.id), roads.map((r) => r.slow), undefined, (slow) => 100 / Math.max(10, 100 - slow));
       // .vellummap: back to the estimated lanes
       if (vellumCtx?.savedRouter) { routeOn(vellumCtx.est, vellumCtx.stopNames, vellumCtx.closable); vellumCtx.savedRouter = false; }
     } else if (msg.type === 'traffic') {

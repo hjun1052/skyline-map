@@ -7,9 +7,10 @@
 // 0 and whose "none" is -1: 0 means none in our data.
 //
 // What the map gets: roads, paths and tracks with their real lanes, directions and speed limits; buildings with their lots and
-// heights; terrain, water and trees; districts; bus, tram, train and subway lines with the way they drive. Not in a save, so
+// heights; terrain, water and trees; districts; bus, tram, train and subway lines with the way they drive; and the city at that
+// moment (`now`): traffic, zoned land, passengers. Not in a save, so
 // not on the map: the game's own (translated) names of streets, districts and buildings the player didn't name.
-import type { CArea, CBuilding, CityData, CLane, CNode, CSeg, CSegType, CTransport, Vec3 } from './parse';
+import type { CArea, CBuilding, CityData, CityNow, CLane, CNode, CSeg, CSegType, CTransport, Vec3 } from './parse';
 import type { OneWayResult } from './oneway';
 import { FormatError, inflate, isZip, zipEntries, areaAt, type Entry, type StopInfo } from './vellummap';
 
@@ -40,6 +41,8 @@ export function unpackColumn(b: Uint8Array, size: number, sum = 0): Uint8Array {
   for (let k = 0, i = 0; k < size; k++) for (let j = 0; j < n; j++, i++) { sum = (sum + b[i]) & 255; out[j * size + k] = sum; }
   return out;
 }
+/** a component of exactly this size, or null: for what the map can do without */
+const maybe = (t: Table, name: string, size: number) => (t.raw(name)?.length === t.count * size ? t.col(name, size) : null);
 /** the entity a component points to, as our id */
 const ref = (v: DataView, at: number) => v.getInt32(at, true) + 1;
 const view = (b: Uint8Array) => new DataView(b.buffer, b.byteOffset, b.byteLength);
@@ -93,6 +96,9 @@ class Save {
     if (out.length !== b.size) throw damaged('a part has the wrong size');
     return out;
   }
+
+  /** what comes next may unpack as much again: the map is done, and its blocks are gone */
+  afresh() { this.spent = 0; }
 
   /** the block of a system, null when the save has none */
   system(name: string): Uint8Array | null { const i = this.systems.indexOf(name); return i < 0 ? null : this.block(3 + this.archetypes.length + i); }
@@ -206,8 +212,8 @@ function ground(save: Save): { height: Float32Array; water: Float32Array; sea: n
 export const tidy = (n: string) => n.replace(/^(EU|NA|USNE|USSW|UK|FR|DE|JP|CN|KR|SC|[A-Z]{2,4}\d?)_/, '').replace(/_?L\d_\d+x\d+$/, '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/([A-Za-z])\d+(?=\s|_|$)/g, '$1').replace(/_/g, ' ').trim() || n;
 
 /** service, sub-service and class as the drawing code (build.ts) knows them from the first game */
-function serviceOf(has: (n: string) => boolean, name: string): [string, string, string] {
-  const b = (n: string) => has('Buildings.' + n), level = ` - Level${/_L(\d)/.exec(name)?.[1] ?? 1}`;
+function serviceOf(has: (n: string) => boolean, name: string, grown?: number): [string, string, string] {
+  const b = (n: string) => has('Buildings.' + n), level = ` - Level${grown ?? /_L(\d)/.exec(name)?.[1] ?? 1}`;
   if (b('ResidentialProperty') && !b('School')) { const high = /High|Mixed|LowRent/.test(name); return ['Residential', high ? 'ResidentialHigh' : 'ResidentialLow', (high ? 'High' : 'Low') + ' Residential' + level]; }
   if (b('CommercialProperty')) return ['Commercial', /High/.test(name) ? 'CommercialHigh' : 'CommercialLow', 'Commercial' + level];
   if (b('OfficeProperty')) return ['Office', 'OfficeGeneric', 'Office' + level];
@@ -390,15 +396,17 @@ function build(save: Save, { name, saved }: { name: string; saved: string }): Ci
   const size = new Map<number, { w: number; d: number; h: number }>();
   for (const t of save.with('Prefabs.ObjectGeometryData')) { const g = t.raw('Prefabs.ObjectGeometryData')!, z = g.length / t.count, v = view(g); if (z < 24) continue; for (let j = 0; j < t.count; j++) { const o = j * z, f = (k: number) => v.getFloat32(o + k * 4, true); size.set(t.base + j, { w: f(3) - f(0), d: f(5) - f(2), h: f(4) }); } }
   for (const t of save.with('Prefabs.BuildingData')) { const g = t.raw('Prefabs.BuildingData')!, z = g.length / t.count, v = view(g); for (let j = 0; j < t.count; j++) { const s = size.get(t.base + j); if (s) { s.w = v.getInt32(j * z, true) * 8; s.d = v.getInt32(j * z + 4, true) * 8; } } }
+  const levels = new Map<number, number>(); // of the assets that grow on zoned land
+  for (const t of save.with('Prefabs.SpawnableBuildingData')) { const c = maybe(t, 'Prefabs.SpawnableBuildingData', 5); if (c) for (let j = 0; j < t.count; j++) { const l = c.getUint8(j * 5 + 4); if (l >= 1 && l <= 5) levels.set(t.base + j, l); } }
   const buildings: CBuilding[] = [];
   for (const t of save.with('Buildings.Building', 'Objects.Transform', 'Prefabs.PrefabRef')) {
     const c = t.col('Objects.Transform', 28)!, asset = t.col('Prefabs.PrefabRef', 4)!, own = t.col('Common.Owner', 4), prefab = prefabOf(t);
     for (let j = 0; j < t.count; j++) {
       const s = size.get(ref(asset, j * 4)), p = vec(c, j * 28), n = prefab(j).name, id = t.base + j;
-      if (!s || !(s.w > 0 && s.d > 0 && s.w < 4000 && s.d < 4000)) continue;
+      if (!s || !(s.w > 0 && s.d > 0 && s.w < 4000 && s.d < 4000) || Math.abs(p.x) > HALF || Math.abs(p.z) > HALF) continue; // (a mod may leave things far off the map)
       const [qx, qy, qz, qw] = [12, 16, 20, 24].map((k) => c.getFloat32(j * 28 + k, true)), cos = 1 - 2 * (qy * qy + qx * qx), sin = 2 * (qw * qy + qx * qz);
       const pts = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => { const x = a * s.w / 2, z = b * s.d / 2; return { x: p.x + x * cos + z * sin, y: p.y, z: p.z - x * sin + z * cos }; });
-      const [srv, subsrv, icls] = serviceOf(t.has, n), parent = own ? ref(own, j * 4) : 0;
+      const [srv, subsrv, icls] = serviceOf(t.has, n, levels.get(ref(asset, j * 4))), parent = own ? ref(own, j * 4) : 0;
       if (parent) owners.set(id, parent);
       buildings.push({ id, name: tidy(n), myname: names.get(id) ?? '', srv, subsrv, icls, parent, sub: 0, pts, ...(s.h > 0 && s.h < 1500 ? { height: s.h } : {}) });
     }
@@ -455,10 +463,116 @@ function build(save: Save, { name, saved }: { name: string; saved: string }): Ci
     for (let j = 0; j < t.count; j++) { const x = Math.floor((c.getFloat32(j * 28, true) + HALF) / 33.75), z = Math.floor((c.getFloat32(j * 28 + 8, true) + HALF) / 33.75); if (x >= 0 && z >= 0 && x < F && z < F) forest[z * F + x] = Math.min(255, forest[z * F + x] + 60); }
   }
 
+  let now: CityNow | undefined;
+  try { save.afresh(); now = nowOf(save, prefabs, transports); } catch (e) { console.warn('[atlas] city data of the save', e); }
+
   return {
     name: name || 'Untitled city', generated: saved, seaLevel: sea, nodes, segs, buildings, segTypes, districts, parks: [], transports, height, water, terrainSize: T, forest, forestSize: F,
-    extras: { source: 'cs2', caps: { lanes: true, buildingParts: true }, producer: 'Cities: Skylines II', districtGrid, districtStats: new Map(), stopInfo, oneway, carSpeed, inferredLegs: new Set(), factsOnly: new Set() },
+    extras: { source: 'cs2', caps: { lanes: true, buildingParts: true }, producer: 'Cities: Skylines II', districtGrid, districtStats: new Map(), stopInfo, oneway, carSpeed, inferredLegs: new Set(), factsOnly: new Set(), ...(now && { now }) },
   };
+}
+
+/** the city at the moment of the save. A part whose layout is another stays empty: the map doesn't need it */
+function nowOf(save: Save, prefabs: Map<number, { kind: string; name: string }>, transports: CTransport[]): CityNow {
+  const now: CityNow = { year: 0, roads: [], lines: [], waiting: [], vehicles: [], zones: [] };
+  const part = (what: string, f: () => void) => { try { f(); } catch (e) { console.warn('[atlas] ' + what, e); } };
+
+  part('date', () => {
+    const s = save.system('Simulation.SimulationSystem');
+    // a day of the game is a month of its calendar
+    for (const t of save.with('Common.TimeData')) { const c = maybe(t, 'Common.TimeData', 11); if (c && s && s.length >= 8) now.year = Math.floor((c.getInt32(4, true) * 12 + c.getUint8(8) + Math.floor((view(s).getUint32(4, true) - c.getUint32(0, true)) / 262144 + (c.getUint8(9) + c.getUint8(10) / 60) / 24)) / 12); }
+  });
+
+  // traffic: eight sums of time, then eight of way, for the quarters of the day (and twice, not once per direction).
+  // Way ÷ time is 1 for a car nobody holds up
+  part('traffic', () => {
+    const roads: { id: number; slow: number; way: number }[] = [];
+    for (const t of save.with('Net.Road', 'Net.Edge')) {
+      const c = maybe(t, 'Net.Road', 65);
+      if (c) for (let j = 0; j < t.count; j++) {
+        let time = 0, way = 0;
+        for (let k = 0; k < 8; k++) { time += c.getFloat32(j * 65 + k * 4, true); way += c.getFloat32(j * 65 + 32 + k * 4, true); }
+        if (time > 0 && way > 0 && way <= time * 1.01) roads.push({ id: t.base + j, slow: Math.max(0, Math.round(100 * (1 - way / time))), way });
+      }
+    }
+    const order = roads.map((r) => r.way).sort((a, b) => a - b);
+    const below = (v: number) => { let a = 0, b = order.length; while (a < b) { const m = (a + b) >> 1; if (order[m] < v) a = m + 1; else b = m; } return a; };
+    now.roads = roads.map(({ id, slow, way }) => ({ id, slow, busy: Math.floor(100 * below(way) / order.length) }));
+  });
+
+  part('passengers', () => {
+    const stop = new Map<number, number>(), waiting = new Map<number, number>(), on = new Map(transports.map((l) => [l.id, { id: l.id, riders: 0, room: 0, vehicles: 0, waiting: 0, every: 0 }]));
+    for (const t of save.with('Routes.Waypoint', 'Routes.Connected', 'Common.Owner')) {
+      const at = maybe(t, 'Routes.Connected', 4), o = maybe(t, 'Common.Owner', 4), size = (t.raw('Routes.WaitingPassengers')?.length ?? 0) / t.count, w = size >= 4 && Number.isInteger(size) ? maybe(t, 'Routes.WaitingPassengers', size) : null;
+      if (at && o) for (let j = 0; j < t.count; j++) {
+        const line = on.get(ref(o, j * 4)), n = w ? w.getInt32(j * size, true) : 0;
+        stop.set(t.base + j, ref(at, j * 4));
+        if (line && n > 0) { line.waiting += n; now.waiting.push({ stop: ref(at, j * 4), line: line.id, n }); }
+      }
+    }
+    for (const t of save.with('Routes.TransportLine')) { const c = maybe(t, 'Routes.TransportLine', 16); if (c) for (let j = 0; j < t.count; j++) { const l = on.get(t.base + j), v = c.getFloat32(j * 16 + 4, true); if (l && v > 0 && v < 1e5) l.every = v; } }
+    // a train's cars belong to the first of them
+    const first = new Map<number, number>(), aboard = new Map<number, number>(), fits = new Map<number, number>(), asset = new Map<number, number>();
+    for (const t of save.with('Prefabs.PublicTransportVehicleData')) { const c = maybe(t, 'Prefabs.PublicTransportVehicleData', 13); if (c) for (let j = 0; j < t.count; j++) fits.set(t.base + j, c.getInt32(j * 13 + 5, true)); }
+    for (const t of save.with('Vehicles.PublicTransport', 'Prefabs.PrefabRef')) { const c = maybe(t, 'Prefabs.PrefabRef', 4); if (c) for (let j = 0; j < t.count; j++) asset.set(t.base + j, ref(c, j * 4)); }
+    const cars = new Map<number, number[]>();
+    for (const t of save.with('Vehicles.PublicTransport', 'Vehicles.LayoutElement')) {
+      const raw = t.raw('Vehicles.LayoutElement')!, v = view(raw);
+      for (let j = 0, p = 0; j < t.count; j++) { const n = v.getInt32(p, true), list = Array.from({ length: n }, (_, k) => ref(v, p + 4 + k * 4)); p += 4 + n * 4; cars.set(t.base + j, list); for (const x of list) first.set(x, t.base + j); }
+    }
+    for (const t of save.with('Creatures.CurrentVehicle')) {
+      const size = t.raw('Creatures.CurrentVehicle')!.length / t.count, c = Number.isInteger(size) && size >= 4 ? maybe(t, 'Creatures.CurrentVehicle', size) : null;
+      if (c) for (let j = 0; j < t.count; j++) { const v = ref(c, j * size), f = first.get(v) ?? v; aboard.set(f, (aboard.get(f) ?? 0) + 1); }
+    }
+    for (const t of save.with('Vehicles.PublicTransport', 'Routes.CurrentRoute', 'Objects.Transform')) {
+      const r = maybe(t, 'Routes.CurrentRoute', 4), c = t.col('Objects.Transform', 28)!, to = maybe(t, 'Common.Target', 4);
+      if (r) for (let j = 0; j < t.count; j++) {
+        const id = t.base + j, line = on.get(ref(r, j * 4)), riders = aboard.get(id) ?? 0, next = to && stop.get(ref(to, j * 4)), x = c.getFloat32(j * 28, true), z = c.getFloat32(j * 28 + 8, true);
+        if (!line || (first.get(id) ?? id) !== id) continue;
+        line.vehicles++; line.riders += riders;
+        for (const car of cars.get(id)?.length ? cars.get(id)! : [id]) line.room += Math.max(0, fits.get(asset.get(car) ?? 0) ?? 0);
+        if (next && Math.abs(x) < 1e4 && Math.abs(z) < 1e4) now.vehicles.push({ line: line.id, stop: next, x, z, riders });
+      }
+    }
+    now.lines = [...on.values()];
+  });
+
+  part('zones', () => {
+    const kinds = new Map<number, number>(); // zone number → index in ZONES
+    for (const t of save.with('Prefabs.ZoneData')) {
+      const c = maybe(t, 'Prefabs.ZoneData', 4);
+      if (c) for (let j = 0; j < t.count; j++) {
+        const name = prefabs.get(t.base + j)?.name ?? '', use = c.getUint8(j * 4 + 2);
+        // (apartments over shops and cheap flats are as dense as the medium kind and the high one)
+        const kind = use === 1 ? (/High|LowRent/i.test(name) ? 2 : /Medium|Mixed/i.test(name) ? 1 : 0) : use === 2 ? (/High/i.test(name) ? 4 : 3) : use === 3 ? (/Office/i.test(name) ? 6 : 5) : -1;
+        if (kind >= 0) kinds.set(c.getUint16(j * 4, true), kind);
+      }
+    }
+    for (const t of save.with('Zones.Block', 'Zones.Cell')) {
+      const b = maybe(t, 'Zones.Block', 28), raw = t.raw('Zones.Cell')!, head = t.count * 4;
+      if (!b || !save.packed('Zones.Cell') || raw.length < head) continue;
+      // all counts first, then all cells, the running sum going on
+      const n = view(unpackColumn(raw.subarray(0, head), 4)), cells = view(unpackColumn(raw.subarray(head), 6, raw.subarray(0, head).reduce((a, v) => (a + v) & 255, 0)));
+      for (let j = 0, p = 0; j < t.count; j++) {
+        const f = (k: number) => b.getFloat32(j * 28 + k * 4, true), w = b.getInt32(j * 28 + 20, true), d = b.getInt32(j * 28 + 24, true), count = n.getInt32(j * 4, true);
+        if (count !== w * d || w < 1 || d < 1 || w > 64 || d > 64 || (p + count) * 6 > cells.byteLength) throw new Error('unknown layout');
+        const kind = Array.from({ length: count }, (_, k) => { const at = (p + k) * 6; return cells.getUint16(at, true) & 1 ? -1 : kinds.get(cells.getUint16(at + 2, true)) ?? -1; });
+        p += count;
+        // the largest rectangles of one kind, from the first corner on
+        for (let k = 0; k < count; k++) {
+          const v = kind[k], x = k % w, y = Math.floor(k / w);
+          if (v < 0) continue;
+          let wide = 1, deep = 1;
+          while (x + wide < w && kind[k + wide] === v) wide++;
+          while (y + deep < d && Array.from({ length: wide }, (_, i) => kind[k + deep * w + i]).every((q) => q === v)) deep++;
+          for (let r = 0; r < deep; r++) for (let i = 0; i < wide; i++) kind[k + r * w + i] = -1;
+          const a = (w - 2 * x - wide) * 4, c = (d - 2 * y - deep) * 4, zx = f(0) + f(4) * a + f(3) * c, zz = f(2) - f(3) * a + f(4) * c;
+          if (Math.abs(zx) < 1e4 && Math.abs(zz) < 1e4) now.zones.push({ x: zx, z: zz, turn: Math.atan2(f(3), f(4)), w: wide, d: deep, kind: v });
+        }
+      }
+    }
+  });
+  return now;
 }
 
 /** a curve per entity: four points of 12 bytes */

@@ -52,6 +52,25 @@ export interface CityData {
   extras?: CityExtras;
 }
 
+/** a Cities: Skylines II save: the city at the moment it was saved. Kept and shared with the map, since the save itself isn't */
+export interface CityNow {
+  /** in-game year */
+  year: number;
+  /** roads that had cars on them: how much slower than without anyone in the way these drove (0-100 %), and the share of
+   *  roads with less traffic (0-100 %) */
+  roads: { id: number; slow: number; busy: number }[];
+  /** people aboard, how many fit, vehicles, people waiting, and the seconds the game aims for between two vehicles */
+  lines: { id: number; riders: number; room: number; vehicles: number; waiting: number; every: number }[];
+  /** people waiting, per stop and line */
+  waiting: { stop: number; line: number; n: number }[];
+  /** line vehicles: the stop each heads for, where it is, people aboard */
+  vehicles: { line: number; stop: number; x: number; z: number; riders: number }[];
+  /** zoned land in rectangles: middle, direction (radians), size in cells of 8 m, and ZONES' index */
+  zones: { x: number; z: number; turn: number; w: number; d: number; kind: number }[];
+}
+/** zoned land by use, low to high density */
+export const ZONES = ['Low-density housing', 'Medium-density housing', 'High-density housing', 'Low-density shops', 'High-density shops', 'Industry', 'Offices'] as const;
+
 export interface Unnamed { districts: number[]; parks: number[]; lines: { id: number; kind: string; n: number }[] }
 export interface CityExtras {
   source: 'vellummap' | 'cmm' | 'cs2' | 'save';
@@ -60,6 +79,8 @@ export interface CityExtras {
   /** routing copy only: segments whose lanes are their real prefab's, named by a matched save (the rest are estimated) */
   exactLanes?: Set<number>;
   producer: string;
+  /** a Cities: Skylines II save's city data, when it could be read */
+  now?: CityNow;
   /** 900² cells x (4 area ids + 4 alphas), the game's own district grid */
   districtGrid?: Uint8Array;
   districtStats: Map<number, import('./vellummap').DistrictStats>;
