@@ -106,6 +106,9 @@ export async function packMap(c: CityData): Promise<Uint8Array> {
 /** the largest grids a game's map can have are 1081² (terrain) and 512² (trees) */
 const MAX_SIDE = 2048;
 
+/** whether a packed map brings a Cities: Skylines II save's city data; the rest of it isn't read */
+export const hasCityData = async (file: Uint8Array) => !!(await unwrap(file, MAP, 64 * MiB, 16 * MiB)).extras?.now;
+
 /** What the game could never make is refused: a few bytes that say "a road of 20,000 km" would fill the memory of whoever
  *  opens the link. The map is 17 km wide and up to 1 km high (4 km in the second
  *  game, planes above it); a large city has 2,500 km of roads, up to 6 of them at a node.
@@ -211,7 +214,7 @@ function packExtras(x: CityExtras) {
     districts: [...x.districtStats].map(([id, s]) => ({ id, ...s })), stops: [...x.stopInfo].map(([id, s]) => ({ id, ...s })),
     ...(o && { oneway: { id: deltas(ids!), dir: planes(ids!.map((i) => o.dir.get(i)!)), source: planes(ids!.map((i) => SOURCES.indexOf(o.source.get(i)!))), truth: planes(ids!.map((i) => o.truth.get(i) ?? 0)) } }),
     ...(speeds && { speed: { id: deltas(speeds.map(([i]) => i)), v: planes(speeds.flatMap(([, v]) => v.map((k) => (k === null ? -1 : Math.round(k * FINE))))) } }),
-    ...(x.inferredLegs && { inferred: deltas([...x.inferredLegs]) }), ...(x.factsOnly && { facts: deltas([...x.factsOnly]) }), ...(x.guessed && { guessed: x.guessed }), ...(x.unnamed && { unnamed: x.unnamed }), ...(x.now && { now: packNow(x.now) }),
+    ...(x.inferredLegs && { inferred: deltas([...x.inferredLegs]) }), ...(x.factsOnly && { facts: deltas([...x.factsOnly]) }), ...(x.guessed && { guessed: x.guessed }), ...(x.unnamed && { unnamed: x.unnamed }), ...(x.left && { left: true }), ...(x.now && { now: packNow(x.now) }),
   };
 }
 /** the columns of each table of CityNow, and what a value is multiplied by to be whole */
@@ -262,7 +265,7 @@ function readExtras(x: any): CityExtras {
       return { oneway: { dir: new Map(Array.from(id, (k, i) => [k, dir(d[i])])), source: new Map(Array.from(id, (k, i) => [k, SOURCES[s[i]]])), truth: new Map(Array.from(id, (k, i) => [k, dir(t[i])] as [number, 1 | -1]).filter((_, i) => t[i])), stats: { oneway: id.length, groups: 0, conflicts: 0, bySource } } };
     })()),
     ...(x.speed && (() => { const id = summed(x.speed.id), v = whole(x.speed.v, id.length * 2), k = (i: number) => (v[i] < 0 ? null : v[i] / FINE); return { carSpeed: new Map(Array.from(id, (s, i) => [s, [k(2 * i), k(2 * i + 1)] as [number | null, number | null]])) }; })()),
-    ...(x.now && { now: readNow(x.now) }), ...(x.inferred && { inferredLegs: new Set(summed(x.inferred)) }), ...(x.facts && { factsOnly: new Set(summed(x.facts)) }),
+    ...((x.left === true || x.now?.left === true) && { left: true }), ...(x.now && { now: readNow(x.now) }), ...(x.inferred && { inferredLegs: new Set(summed(x.inferred)) }), ...(x.facts && { factsOnly: new Set(summed(x.facts)) }),
   };
 }
 

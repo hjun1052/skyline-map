@@ -21,6 +21,8 @@ export interface OneWayResult {
   source: Map<number, OneWaySource>;
   /** direction vehicles were seen driving each one-way segment (transit paths) */
   truth: Map<number, 1 | -1>;
+  /** cars were seen driving on the left */
+  left?: boolean;
   stats: { oneway: number; groups: number; conflicts: number; bySource: Record<OneWaySource, number> };
 }
 
@@ -141,7 +143,8 @@ export function inferOneWay(city: CityData, opts: { hideTruth?: Set<number> } = 
   for (const [id, v] of keepRight) { const [r, k] = find(id); rule.set(r, (rule.get(r) ?? 0) + v * k); }
   let right = 0, left = 0;
   for (const [id, t] of truth) { if (!kind.has(id) || opts.hideTruth?.has(id)) continue; const [r, k] = find(id), v = Math.sign(rule.get(r) ?? 0) * k; if (v) { if (t === v) right++; else left++; } }
-  if (left > right && left >= 5) for (const [id, v] of keepRight) keepRight.set(id, -v as 1 | -1);
+  const onLeft = left > right && left >= 5;
+  if (onLeft) for (const [id, v] of keepRight) keepRight.set(id, -v as 1 | -1);
 
   // ---- orient each group
   const groups = new Map<number, [number, number][]>();
@@ -154,12 +157,12 @@ export function inferOneWay(city: CityData, opts: { hideTruth?: Set<number> } = 
       const t = truth.get(id);
       if (t && !opts.hideTruth?.has(id)) tv += t * k;
       const v = keepRight.get(id); if (v) kr += v * k;
-      pr += kind.get(id)! * k;
+      pr += kind.get(id)! * k * (onLeft ? -1 : 1); // such a city's export has its car lanes the other way round (docs/research/directional-traffic.md)
     }
     const [rootDir, src]: [number, OneWaySource] = tv !== 0 ? [Math.sign(tv), 'transit'] : kr !== 0 ? [Math.sign(kr), 'keepright'] : [pr >= 0 ? 1 : -1, 'prior'];
     for (const [id, k] of members) { dir.set(id, (rootDir * k) as 1 | -1); source.set(id, src); bySource[src]++; }
   }
-  return { dir, source, truth, stats: { oneway: ow.length, groups: groups.size, conflicts, bySource } };
+  return { dir, source, truth, ...(onLeft && { left: true }), stats: { oneway: ow.length, groups: groups.size, conflicts, bySource } };
 }
 
 export type { P };

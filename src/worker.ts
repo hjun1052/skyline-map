@@ -44,6 +44,7 @@ function routeOn(rc: { city: CityData; oneway: ReturnType<typeof inferOneWay>; t
 let schemInput: SchemInput | null = null;
 const schemCache = new Map<string, unknown>();
 
+/** the open map's ground above its sea, for the contour lines */
 let lastHeight: { h: Float32Array; size: number } | null = null;
 /** the one-way roads the open map was drawn with, where it is sure of the direction */
 let drawnWays = new Map<number, 1 | -1>();
@@ -141,7 +142,7 @@ self.onmessage = async (e: MessageEvent) => {
       schemInput = built.schem ?? null; schemCache.clear();
       delete built.schem;
       // from here on this is the open city: had it failed above, the page would still show the one before
-      lastHeight = { h: city.height, size: city.terrainSize };
+      lastHeight = { h: city.seaLevel ? city.height.map((v) => v - city.seaLevel) : city.height, size: city.terrainSize };
       lastCity = city; history = null; lastSim = null; lastPeople = null; lastScenery = null;
       progress('Rendering', 96);
       const df = built.districtField;

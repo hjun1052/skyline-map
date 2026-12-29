@@ -466,16 +466,15 @@ function build(save: Save, { name, saved }: { name: string; saved: string }): Ci
     for (let j = 0; j < t.count; j++) { const x = Math.floor((c.getFloat32(j * 28, true) + HALF) / 33.75), z = Math.floor((c.getFloat32(j * 28 + 8, true) + HALF) / 33.75); if (x >= 0 && z >= 0 && x < F && z < F) forest[z * F + x] = Math.min(255, forest[z * F + x] + 60); }
   }
 
+  let right = 0; // cars that go the way the road was drawn are on its right
+  for (const e of edges.values()) for (const l of e.lanes) if (l.car && l.dir !== 'Both') right += Math.sign(l.pos) * (l.dir === 'Forward' ? 1 : -1);
+  const left = right < 0;
   let now: CityNow | undefined;
-  try { save.afresh(); now = nowOf(save, prefabs, transports, segs, buildings);
-    let right = 0; // cars that go the way the road was drawn are on its right
-    for (const e of edges.values()) for (const l of e.lanes) if (l.car && l.dir !== 'Both') right += Math.sign(l.pos) * (l.dir === 'Forward' ? 1 : -1);
-    now.left = right < 0;
-  } catch (e) { console.warn('[atlas] city data of the save', e); }
+  try { save.afresh(); now = nowOf(save, prefabs, transports, segs, buildings); now.left = left; } catch (e) { console.warn('[atlas] city data of the save', e); }
 
   return {
     name: name || 'Untitled city', generated: saved, seaLevel: sea, nodes, segs, buildings, segTypes, districts, parks: [], transports, height, water, terrainSize: T, forest, forestSize: F,
-    extras: { source: 'cs2', caps: { lanes: true, buildingParts: true }, producer: 'Cities: Skylines II', districtGrid, districtStats: new Map(), stopInfo, oneway, carSpeed, inferredLegs: new Set(), factsOnly: new Set(), ...(now && { now }) },
+    extras: { source: 'cs2', caps: { lanes: true, buildingParts: true }, producer: 'Cities: Skylines II', districtGrid, districtStats: new Map(), stopInfo, oneway, carSpeed, inferredLegs: new Set(), factsOnly: new Set(), left, ...(now && { now }) },
   };
 }
 
@@ -586,7 +585,7 @@ function nowOf(save: Save, prefabs: Map<number, { kind: string; name: string }>,
       for (let j = 0, p = 0; j < t.count; j++) {
         const f = (k: number) => b.getFloat32(j * 28 + k * 4, true), w = b.getInt32(j * 28 + 20, true), d = b.getInt32(j * 28 + 24, true), count = n.getInt32(j * 4, true);
         if (count !== w * d || w < 1 || d < 1 || w > 64 || d > 64 || (p + count) * 6 > cells.byteLength) throw new Error('unknown layout');
-        const kind = Array.from({ length: count }, (_, k) => { const at = (p + k) * 6; return cells.getUint16(at, true) & 1 ? -1 : kinds.get(cells.getUint16(at + 2, true)) ?? -1; });
+        const kind = Array.from({ length: count }, (_, k) => { const at = (p + k) * 6; return cells.getUint16(at, true) & 3 ? -1 : kinds.get(cells.getUint16(at + 2, true)) ?? -1; });
         p += count;
         // the largest rectangles of one kind, from the first corner on
         for (let k = 0; k < count; k++) {

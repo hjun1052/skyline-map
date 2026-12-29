@@ -43,7 +43,8 @@ function highways(city: ReturnType<typeof parseCity>, ow: ReturnType<typeof infe
     if ([a, b].some((q) => r.highwayEnd(q).length)) continue; // the trip starts or ends on one
     const acc = hw.map((e: any) => e.acc); for (const e of hw) e.acc = { ...e.acc, drive: false };
     const banned = r.driveRoute(a, b, new Map()); hw.forEach((e: any, k: number) => { e.acc = acc[k]; });
-    if (banned && !banned.bent) wrong++;
+    // (a way that starts or ends at some other junction, away from the roads beside the point, is not a way there)
+    if (banned && !banned.bent && !banned.sHit?.node && !banned.tHit?.node) wrong++;
   }
   extra.sort((x, y) => x - y);
   console.log(`  avoid highways: ${used} trips use one, ${free} have a way without (median ${extra.length ? extra[extra.length >> 1].toFixed(2) + '× time' : '-'}), ${forced} do not`);

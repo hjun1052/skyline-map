@@ -19,8 +19,9 @@ export type Mode = 'drive' | 'transit' | 'walk' | 'bike';
 /** Road classes with no access part-way along (the game's highway-flagged networks). */
 const HIGHWAY = new Set(['motorway', 'motorway_link', 'trunk']);
 /** seconds added while searching, never to a time shown: per toll gate and per metre of highway. Any way round beats
- *  even a few metres of highway; with both to be avoided a gate counts for more than any length of highway */
-const GATE_SHUN = 1e7, HIGHWAY_SHUN = 100;
+ *  even a few metres of highway, but not one against a one-way or where cars are barred; with both to be avoided a gate
+ *  counts for more than any length of highway */
+const GATE_SHUN = 1e7, HIGHWAY_SHUN = 100, WRONG_SHUN = 1e6;
 const highwayMetres = (es: { cls: string; len: number }[]) => es.reduce((m, e) => m + (HIGHWAY.has(e.cls) ? e.len : 0), 0);
 
 /**
@@ -83,7 +84,7 @@ export interface Leg {
   /** ride legs: the stop nodes from boarding to alighting (maps the leg onto the schematic map) */
   stopIds?: number[];
   /** driving, walking and biking legs: the roads used, in order, and the metres of each on the route (locals on it: sim/locals.ts) */
-  roads?: { seg: number; len: number }[];
+  roads?: { seg: number; len: number; /** a toll gate's */ gate?: number }[];
   /** driving legs: the road under each stretch of `coords`, in order (navigation simulation) */
   spans?: Span[];
   /** driving legs with traffic-aware routing on: the save's traffic on each stretch from coords[i], in the direction driven */
@@ -219,6 +220,7 @@ export class Router {
   private edgeOfSeg = new Map<number, number>();
 
   constructor(private city: CityData, private stopNames: Map<number, string>, oneway?: OneWayResult, tolls?: TollData) {
+    this.leftHand = !!(city.extras?.left ?? oneway?.left);
     for (const b of tolls?.booths ?? []) this.booths.set(b.id, { name: b.name, unconfirmed: !!b.unconfirmed, road: b.roads[0] ?? '' });
     const node = (id: number): number => {
       let i = this.nodeIdx.get(id);
@@ -288,7 +290,9 @@ export class Router {
         if (!n || this.stopWalk.has(sid)) continue;
         this.stopPos.set(sid, [n.x, n.z]);
         const w = this.joins([n.x, n.z], 'walk', 3, 160, false);
-        if (w.length) this.stopWalk.set(sid, w);
+        // from the stop itself to the nearest path
+        const gap = Math.min(...w.map((x) => x.snap?.d ?? 0)) / WALK;
+        if (w.length) this.stopWalk.set(sid, w.map((x) => ({ ...x, extra: x.extra + gap })));
       }
     }
     const groups = new Map<number, XY[][]>();
@@ -698,14 +702,16 @@ export class Router {
   private driveOk(e: Edge, fwd: boolean) { return this.allowed(e, 'drive') && !(this.restrictBan && e.noCar?.[fwd ? 0 : 1]) && !(e.ow !== 0 && e.sure && (fwd ? 1 : -1) !== e.ow && (!this.relaxed || e.confirmed)); }
   /** Time on the edge; against a likely-but-unproven one-way it is heavily penalised, never banned. */
   /** The fixed parts of driveCost (wrong-way penalty, 'Avoid tolls'): paid in full on any stretch of the edge. */
-  private wrongWayFixed(e: Edge, fwd: boolean) { return (e.ow !== 0 && (fwd ? 1 : -1) !== e.ow ? (e.sure ? 600 : 90) : 0) + (this.avoidTolls && e.gate ? GATE_SHUN : 0); }
+  private wrongWayFixed(e: Edge, fwd: boolean) { return (e.ow !== 0 && (fwd ? 1 : -1) !== e.ow ? (e.sure ? 600 : 90) : 0) + this.wrongShun(e, fwd) + (this.avoidTolls && e.gate ? GATE_SHUN : 0); }
+  /** 'Avoid highways' is no reason to break a rule of the road */
+  private wrongShun(e: Edge, fwd: boolean) { return this.avoidHighways && !this.timing && ((e.ow !== 0 && (fwd ? 1 : -1) !== e.ow) || e.noCar?.[fwd ? 0 : 1]) ? WRONG_SHUN : 0; }
   private driveCost(e: Edge, fwd: boolean) {
     let base = this.cost(e, 'drive', fwd) + (this.avoidTolls && e.gate ? GATE_SHUN : 0); // 'Avoid tolls': only the gates that can't be avoided remain
     // TM:PE vehicle restrictions below Strict: the restricted direction costs TM:PE's own factor while searching,
     // never in the reported time (see driveTime)
     if (!this.restrictBan && !this.timing && e.noCar?.[fwd ? 0 : 1]) base *= this.restrictFactor;
     // 'Avoid highways': only the highways that can't be done without remain
-    const shun = this.avoidHighways && !this.timing && HIGHWAY.has(e.cls) ? e.len * HIGHWAY_SHUN : 0;
+    const shun = (this.avoidHighways && !this.timing && HIGHWAY.has(e.cls) ? e.len * HIGHWAY_SHUN : 0) + this.wrongShun(e, fwd);
     if (this.timing !== 'trip' && e.ow !== 0 && (fwd ? 1 : -1) !== e.ow) {
       // the wrong-way penalty scales with the time without traffic, so traffic doesn't multiply it
       const tf = this.tfOf(e, fwd);
@@ -774,7 +780,10 @@ export class Router {
     const b = this.lane.base[st - E2];
     return { e: b >> 1, fwd: !(b & 1), mask: this.lane.mask[st - E2] };
   }
-  /** Seconds lost at a junction: waiting at crossroads, and turning (right < left < U-turn). */
+  /** cars drive on the left; and what the rules of a save in use say */
+  private leftHand = false;
+  private leftRule = false;
+  /** Seconds lost at a junction: waiting at crossroads, and turning (right < left < U-turn; on the left the other way round). */
   /** `first`: the turn out of a trip's first road, where TM:PE relaxes lane arrows (CustomPathFind start lanes) */
   private turnCost(inE: Edge, inFwd: boolean, outE: Edge, outFwd: boolean, v: number, first = false) {
     const deg = this.driveDegree(v);
@@ -786,7 +795,7 @@ export class Router {
     let d = ((depart - arrive) * 180) / Math.PI;
     d = ((d % 360) + 540) % 360 - 180; // + = left (counter-clockwise)
     const ad = Math.abs(d);
-    return 3 + (uturn || ad >= 150 ? 45 : ad < 30 ? 0 : d < 0 ? 4 : 10);
+    return 3 + (uturn || ad >= 150 ? 45 : ad < 30 ? 0 : d < 0 !== (this.leftHand || (this.rulesOn && this.leftRule)) ? 4 : 10);
   }
   /** Dijkstra over directed edges, so turns and one-way rules can be charged at each junction. */
   /** Like Google: try the few nearest usable roads at each end, paying for the distance to reach them. */
@@ -819,7 +828,7 @@ export class Router {
     if (onRoads) {
       // avoiding tolls or highways: if the road joins only lead through one, a nearby junction may not
       const bad = unwanted(onRoads);
-      if (bad) { const [S, T] = this.stopOkEnds(from, to, SH, TH); const alt = S.length && T.length ? this.driveSearchOn(S, T, penalty) : null; if (alt && unwanted(alt) < bad) return alt; }
+      if (bad) { const [S, T] = this.avoidHighways ? [this.besideOnly(SH), this.besideOnly(TH)] : this.stopOkEnds(from, to, SH, TH); const alt = S.length && T.length ? this.driveSearchOn(S, T, penalty) : null; if (alt && unwanted(alt) < bad) return alt; }
       return onRoads;
     }
     if (!SH.length || !TH.length) return null;
@@ -836,11 +845,18 @@ export class Router {
     this.relaxed = true;
     try { const b = this.driveSearchOn(SH, TH, penalty); return b ? { ...b, bent: true } : null; } finally { this.relaxed = false; }
   }
+  /** the joins without junctions farther out than the nearest road (the slack of driveHits), and without those on a motorway
+   *  or ramp alone: a way round starts where the trip does, not across a river from it */
+  private besideOnly(H: DriveHit[]) {
+    const d0 = Math.min(...H.filter((h) => !h.node).map((h) => h.d));
+    return H.filter((h) => !h.node || (h.d <= d0 + 30 && this.onStreet(h)));
+  }
+  private onStreet(h: DriveHit) { return this.adj[this.edges[h.e][h.frac ? 'b' : 'a']].some((ei) => this.allowed(this.edges[ei], 'drive') && !HIGHWAY.has(this.edges[ei].cls)); }
   /** With an end on a motorway, ramp or highway, the other end's junction stand-ins only where an ordinary road meets
    *  (a car can't stop at a node on a motorway or ramp alone); otherwise the joins unchanged */
   private stopOkEnds(from: XY, to: XY, SH: DriveHit[], TH: DriveHit[]): [DriveHit[], DriveHit[]] {
     if (!this.highwayEnd(from).length && !this.highwayEnd(to).length) return [SH, TH];
-    const ok = (h: DriveHit) => !h.node || this.adj[this.edges[h.e][h.frac ? 'b' : 'a']].some((ei) => this.allowed(this.edges[ei], 'drive') && !HIGHWAY.has(this.edges[ei].cls));
+    const ok = (h: DriveHit) => !h.node || this.onStreet(h);
     return [SH.filter(ok), TH.filter(ok)];
   }
   /**
@@ -1178,7 +1194,7 @@ export class Router {
     const named = new Map<string, number>();
     for (const p of parts) if (p.ed.name) named.set(p.ed.name, (named.get(p.ed.name) ?? 0) + p.ed.len);
     const via = [...named].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
-    return { mode, dist, time, via, legs: [{ kind, dist, time, coords: coords.map((p) => toLngLat(p[0], p[1])), steps, roads: parts.map((p) => ({ seg: p.ed.id, len: p.ed.len })), ...(spans.length ? { spans } : {}), ...(traffic.length ? { traffic } : {}), ...(controls.length ? { controls } : {}) }], ...(tolls.length ? { tolls } : {}), ...(tolls.length && this.avoidTolls ? { tollsUnavoidable: true } : {}), ...(this.avoidHighways && highwayMetres(parts.map((p) => p.ed)) ? { highwayLeft: highwayMetres(parts.map((p) => p.ed)) } : {}) };
+    return { mode, dist, time, via, legs: [{ kind, dist, time, coords: coords.map((p) => toLngLat(p[0], p[1])), steps, roads: parts.map((p) => ({ seg: p.ed.id, len: p.ed.len, ...(p.ed.gate && { gate: p.ed.gate }) })), ...(spans.length ? { spans } : {}), ...(traffic.length ? { traffic } : {}), ...(controls.length ? { controls } : {}) }], ...(tolls.length ? { tolls } : {}), ...(tolls.length && this.avoidTolls ? { tollsUnavoidable: true } : {}), ...(this.avoidHighways && highwayMetres(parts.map((p) => p.ed)) ? { highwayLeft: highwayMetres(parts.map((p) => p.ed)) } : {}) };
   }
 
   // ------------------------------------------------------------ transit
@@ -1273,8 +1289,11 @@ export class Router {
         const tip = parts.length ? parts[parts.length - 1].pts.at(-1)! : this.pos[states[i]];
         const end: XY = last ? this.endPoint(to, tip) : this.stopPos.get(stopAt(states[i + 1])) ?? tip;
         const coords = [i0 === 0 ? this.endPoint(from, parts[0]?.pts[0] ?? walkStart) : walkStart, ...parts.flatMap((p) => p.pts), end];
-        const d = parts.reduce((a, p) => a + p.ed.len, 0);
-        if (d > 5) legs.push({ kind: 'walk', dist: d, time: d / WALK, coords: coords.map((p) => toLngLat(p[0], p[1])), steps: turnSteps(parts, 'walk', (ed) => ed.len / WALK) });
+        // to and from a stop its distance from the path counts too; the trip's own ends are added below
+        const off = (a: XY, b: XY) => Math.hypot(a[0] - b[0], a[1] - b[1]), start = parts[0]?.pts[0] ?? this.pos[states[i0]];
+        const d = parts.reduce((a, p) => a + p.ed.len, 0) + (i0 ? off(walkStart, start) : 0) + (last ? 0 : off(tip, end));
+        // changing at one and the same place is no walk
+        if (d > 5 && !(i0 && !last && off(walkStart, end) < 5)) legs.push({ kind: 'walk', dist: d, time: d / WALK, coords: coords.map((p) => toLngLat(p[0], p[1])), steps: turnSteps(parts, 'walk', (ed) => ed.len / WALK) });
         i++;
       } else {
         const li = lineOf(states[i]), l = this.lines[li];
@@ -1398,7 +1417,7 @@ export class Router {
       (this.laneRule.get(k) ?? this.laneRule.set(k, new Map()).get(k)!).set(m.to, m);
     }
     this.laneStateRule = this.laneStates(this.laneRule);
-    this.restrictRule = r.restrictFactor;
+    this.restrictRule = r.restrictFactor; this.leftRule = r.summary.leftHand;
     this.setRules(true);
   }
   // ---------------------------------------------------------------- traffic from a matched save (estimate)
@@ -1435,7 +1454,7 @@ export class Router {
   clearControls() { this.controls = new Map(); }
   clearRules() {
     this.setRules(false);
-    this.ruleEdits = []; this.hopEdits = []; this.uturnRule = new Set(); this.turnRule = new Map(); this.laneRule = new Map(); this.laneStateRule = NO_LANES; this.restrictRule = null;
+    this.leftRule = false; this.ruleEdits = []; this.hopEdits = []; this.uturnRule = new Set(); this.turnRule = new Map(); this.laneRule = new Map(); this.laneStateRule = NO_LANES; this.restrictRule = null;
   }
   /** what the applied rules changed, for the page */
   rulesSummary() { return { edges: this.ruleEdits.length, hops: this.hopEdits.length, uturns: this.uturnRule.size }; }
@@ -1881,10 +1900,14 @@ function arrivalHeading(r: Route): XY | undefined {
 /** routes between neighbouring stops joined into one route with one leg (see Router.routeVia); `labels`: the points' names */
 export function joinRoutes(parts: Route[], labels: string[]): Route {
   const coords: XY[] = [], steps: Step[] = [], spans: Span[] = [], traffic: TrafficPiece[] = [], controls: { i: number; kind: ControlKind }[] = [];
-  const roads: { seg: number; len: number }[] = [];
+  const roads: NonNullable<Leg['roads']> = [], tolls: TollPass[] = [];
   let legDist = 0, legTime = 0;
   parts.forEach((r, k) => {
     const last = k === parts.length - 1;
+    // a stop on a toll gate: the two parts are one passage
+    const gate = roads.at(-1)?.gate, same = gate && gate === r.legs[0]?.roads?.[0]?.gate && r.tolls?.[0]?.booth === gate;
+    tolls.push(...(r.tolls ?? []).slice(same ? 1 : 0));
+    let skip = same ? gate : 0;
     for (const l of r.legs) {
       const off = coords.length;
       coords.push(...l.coords);
@@ -1894,6 +1917,7 @@ export function joinRoutes(parts: Route[], labels: string[]): Route {
       if (l.traffic) traffic.push(...l.traffic.map((x) => ({ ...x, i: x.i + off })));
       if (l.controls) controls.push(...l.controls.map((x) => ({ ...x, i: x.i + off })));
       for (const st of l.steps) {
+        if (skip && st.booth === skip) { skip = 0; continue; }
         if (st.maneuver === 'arrive' && !last) {
           const name = labels[k + 1];
           steps.push({ ...st, text: t('Arrive at stop {n}', { n: k + 1 }) + (name ? ' · ' + name : ''), maneuver: 'stop' });
@@ -1907,7 +1931,6 @@ export function joinRoutes(parts: Route[], labels: string[]): Route {
   if (controls.length) leg.controls = controls;
   const dist = parts.reduce((a, r) => a + r.dist, 0);
   const out: Route = { mode: parts[0].mode, dist, time: parts.reduce((a, r) => a + r.time, 0), via: parts.reduce((a, r) => (r.dist > a.dist ? r : a)).via, legs: [leg] };
-  const tolls = parts.flatMap((r) => r.tolls ?? []);
   if (tolls.length) out.tolls = tolls;
   const against = parts.flatMap((r) => r.againstLikelyOneWay ?? []);
   if (against.length) out.againstLikelyOneWay = against;

@@ -13,7 +13,7 @@ import { isCmm } from '../src/cmm';
 import { buildCity, laneInfo, makeTerrainSampler } from '../src/build';
 import { Router } from '../src/router';
 import { detectTolls } from '../src/tolls';
-import { packMap, unpackMap } from '../src/skycity';
+import { hasCityData, packMap, unpackMap } from '../src/skycity';
 import { FormatError } from '../src/vellummap';
 import type { CityData } from '../src/parse';
 import { zip } from './zip';
@@ -69,8 +69,8 @@ async function save(change: { size?: number; cut?: number; /** no world map */ l
     { count: 1, parts: { 'Vehicles.PublicTransport': Buffer.alloc(4), 'Vehicles.LayoutElement': u32(2, V, V + 1), 'Routes.CurrentRoute': u32(B), 'Common.Target': u32(W), 'Objects.Transform': f32(60, Y, 0, 0, 0, 0, 1), 'Prefabs.PrefabRef': u32(P('Bus01')) } },
     { count: 1, parts: { 'Vehicles.PublicTransport': Buffer.alloc(4), 'Routes.CurrentRoute': u32(B), 'Objects.Transform': f32(50, Y, 0, 0, 0, 0, 1), 'Prefabs.PrefabRef': u32(P('Bus01')) } },
     { count: 3, parts: { 'Creatures.CurrentVehicle': u32(V, 0, V + 1, 0, V + 1, 0) } },
-    // two zoned blocks: 3 by 2 cells of housing with one cell that is taken away, then 1 by 1 of industry
-    { count: 2, parts: { 'Zones.Block': Buffer.concat([f32(200, Y, 200, 0, 1), u32(3, 2), f32(400, Y, 200, 1, 0), u32(1, 1)]), 'Zones.Cell': Buffer.concat([u32(6, 1), ...[0, 0, 0, 0, 0, 1, 2].map((k) => Buffer.from([k & 1, 0, k === 2 ? P('Industrial Manufacturing') : P('EU Residential High'), 0, 9, 0]))]) } },
+    // two zoned blocks: 3 by 2 cells of housing with one cell that is taken away and one that another block has, then 1 by 1 of industry
+    { count: 2, parts: { 'Zones.Block': Buffer.concat([f32(200, Y, 200, 0, 1), u32(3, 2), f32(400, Y, 200, 1, 0), u32(1, 1)]), 'Zones.Cell': Buffer.concat([u32(6, 1), ...[0, 0, 3, 0, 0, 1, 2].map((k) => Buffer.from([k === 3 ? 2 : k & 1, 0, k === 2 ? P('Industrial Manufacturing') : P('EU Residential High'), 0, 9, 0]))]) } },
     { count: 1, parts: { 'Common.TimeData': Buffer.concat([u32(1000, 2030), Buffer.from([11, 6, 0])]) } },
     // a shop's building with a company of up to 5 jobs; a household in the house, one on its way in, a commuters' one
     { count: 1, parts: { 'Buildings.Building': Buffer.alloc(13), 'Objects.Transform': f32(50, Y, 340, 0, 0, 0, 1), 'Prefabs.PrefabRef': u32(P('EU_ResidentialLow01_L5_2x4')) } },
@@ -143,7 +143,7 @@ async function made() {
   ok('traffic by direction: free eastwards, slow westwards, worst around 18:00', jam.head === 0 && jam.f === 0 && jam.b === 86 && jam.f3 === 0 && jam.b3 === 95 && !now.left);
   ok('passengers of a bus of two parts, its places, who waits, the interval', line.id === t.id && line.riders === 3 && line.room === 80 && line.vehicles === 1 && line.waiting === 7 && line.every === 150 && now.waiting[0].stop === t.stops[1] && now.vehicles[0].stop === t.stops[1], JSON.stringify(line));
   const cells = (k: number) => now.zones.filter((z) => z.kind === k).reduce((n, z) => n + z.w * z.d, 0);
-  ok('zoned land, in its place', cells(2) === 5 && cells(5) === 1 && now.zones.length === 3 && now.zones[0].x === 200 && now.zones[0].z === 204, JSON.stringify(now.zones));
+  ok('zoned land, in its place', cells(2) === 4 && cells(5) === 1 && now.zones.length === 2 && now.zones[0].x === 204 && now.zones[0].z === 200, JSON.stringify(now.zones));
   const [home, shop] = now.people;
   ok('residents without the dead and those on their way in, as the game counts them; their happiness', now.people.length === 2 && home.id === h.id && home.residents === 2 && home.young === 1 && home.senior === 0 && home.away === 2 && home.happy === 80, JSON.stringify(now.people));
   ok('jobs of a company in its building, commuters from outside among the workers', shop.workers === 2 && shop.jobs === 5 && shop.residents === 0 && shop.happy === -1);
@@ -180,6 +180,8 @@ async function made() {
   for (const [what, bad] of [['more children than residents', { people: [{ ...home, young: 9 }] }], ['a happiness over 100', { people: [{ ...home, happy: 101 }] }], ['a way of nobody', { trips: [{ ...now.trips[0], n: 0 }] }], ['a zone far off the map', { zones: [{ ...now.zones[0], x: 1e6 }] }], ['months out of order', { past: [...now.past].reverse() }], ['fewer than no people', { past: [{ ...now.past[0], population: -1 }] }], ['a huge zone', { zones: [{ ...now.zones[0], w: 5000 }] }], ['an unknown zone', { zones: [{ ...now.zones[0], kind: 9 }] }], ['a road slowed by 900 %', { roads: [{ ...now.roads[0], slow: 900 }] }], ['a direction slowed by 900 %', { roads: [{ ...now.roads[0], b3: 900 }] }]] as [string, object][])
     ok('refused in a shared city: ' + what, await unpackMap(await packMap({ ...c, extras: { ...c.extras!, now: { ...now, ...(bad as Partial<typeof now>) } } })).then(() => false, () => true));
   ok('the same after sharing', back.extras!.source === 'cs2' && back.buildings[0].height === 9 && back.segs.length === c.segs.length && back.extras!.oneway!.dir.get(one.id) === -1);
+  ok('a shared city says whether it brings city data, and keeps the side of the road without it', await hasCityData(await packMap(c)) && !(await hasCityData(await packMap({ ...c, extras: { ...c.extras!, now: undefined } }))) && c.extras!.left === false
+    && (await unpackMap(await packMap({ ...c, extras: { ...c.extras!, now: undefined, left: true } }))).extras!.left === true);
   ok('asset names', tidy('EU_CommercialLow01_L5_2x6') === 'Commercial Low' && tidy('HighSchool01') === 'High School' && tidy('CCP4_CommercialLowSignature11') === 'Commercial Low Signature' && tidy('My Own Tower') === 'My Own Tower');
   ok('unpacking undoes packing', Buffer.from(unpackColumn(pack(Buffer.from([1, 2, 250, 4, 5, 6]), 3), 3)).equals(Buffer.from([1, 2, 250, 4, 5, 6])));
   const bad = async (name: string, f: Uint8Array) => { let e: unknown; try { await readCok(f); } catch (x) { e = x; } ok(name, e instanceof FormatError, e instanceof Error ? e.message : 'opened'); };

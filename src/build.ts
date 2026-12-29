@@ -21,11 +21,11 @@ export interface BuiltCity {
     /** set for formats other than .cslmap: where the map came from and what it can do (see CityExtras.caps) */
     source?: { format: 'vellummap' | 'cmm' | 'cs2' | 'save'; producer: string; lanes: boolean; exactDistricts: boolean; /** routing runs on estimated lanes: every route is approximate */ approxRoutes?: boolean; guessed?: { roads: number; buildings: number }; /** areas called by their number, as the game's name for them isn't in a save */ unnamed?: { n: number; like: string } };
     stats: Record<string, number>;
-    elevation: { min: number; max: number };
+    /** metres above the sea */ elevation: { min: number; max: number };
     lines: { id: number; name: string; type: string; color: string; stops: number; bbox: [number, number, number, number] | null; stopNames?: string[]; shape?: 'both' | 'loop'; /** part of the path is rebuilt from the network, not exported (.cmm) */ estimated?: true }[];
   };
   sources: Record<string, FC>;
-  dem: { surface: Float32Array; size: number };
+  dem: { surface: Float32Array; size: number; sea: number };
   search: SearchEntry[];
   /** station name per stop node (kept in the worker for routing) */
   stopNames?: Map<number, string>;
@@ -881,10 +881,10 @@ export function buildCity(city: CityData, progress: (msg: string) => void = () =
   stats.districts = city.districts.length; stats.nodes = city.nodes.size;
 
   return {
-    meta: { name: city.name, generated: city.generated, bounds: [toLngLat(-HALF, -HALF), toLngLat(HALF, HALF)], stats, elevation: { min: emin, max: emax }, lines,
+    meta: { name: city.name, generated: city.generated, bounds: [toLngLat(-HALF, -HALF), toLngLat(HALF, HALF)], stats, elevation: { min: emin - city.seaLevel, max: emax - city.seaLevel }, lines,
       ...(city.extras ? { source: { format: city.extras.source, producer: city.extras.producer, lanes: city.extras.caps.lanes, exactDistricts: !!city.extras.districtGrid, guessed: city.extras.guessed, unnamed: unnamed(city) } } : {}) },
     sources: { land: fc(land), water: fc(water), lots: fc(lots), buildings: fc(blds), roads: fc(roads), rails: fc(rails), transit: fc(transit), places: fc(places), roadLabels: fc(roadLabels), grid: fc(grid), districts: fc(districtFeats) },
-    dem: { surface: T.surface, size: n },
+    dem: { surface: T.surface, size: n, sea: city.seaLevel },
     districtField: (() => {
       // land mask on the same grid: the regions fade out at the shore (no samples on open water)
       const land = new Uint8Array(dn * dn);

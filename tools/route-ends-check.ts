@@ -42,6 +42,21 @@ const endsOn = (r: Route | undefined, p: XY) => !!r && Math.hypot(line(r).at(-1)
 
 function unit() {
   console.log('made-up networks');
+  // 'Avoid highways' where a highway bridge is the only way off an island (z >= 0, x = 0): it is taken and said, and the
+  // trip doesn't start at a junction afour the water instead
+  const isle = toy([[1, 0, 0], [2, 0, 300], [3, 300, 300], [4, 300, 0], [5, 1300, 0]], [[1, 1, 2, 'Basic Road'], [2, 2, 3, 'Highway'], [3, 3, 4, 'Basic Road'], [4, 4, 5, 'Basic Road'], [5, 3, 2, 'Highway']]);
+  const off = isle.route([0, 50], [1200, 0], 'drive', { avoidHighways: true })[0];
+  if (!off || !startsOn(off, [0, 50]) || Math.round(off.highwayLeft ?? 0) !== 300) fail(`off an island only by highway: ${JSON.stringify(off && [line(off)[0], off.highwayLeft])}`);
+  // nor is a one-way road driven against to save a few metres of highway, even one whose direction is a guess
+  const close = toy([[1, 0, 0], [2, 300, 0], [3, 360, 0], [4, 700, 0], [5, 300, 200], [6, 360, 200]], [[1, 1, 2, 'Basic Road'], [2, 2, 3, 'Highway'], [3, 3, 4, 'Basic Road'], [4, 2, 5, 'Basic Road'], [5, 6, 5, 'Oneway Road'], [6, 6, 3, 'Basic Road']]);
+  Object.assign((close as any).edges.find((e: any) => e.id === 5), { sure: false, confirmed: false });
+  if (close.route([50, 0], [650, 0], 'drive', { avoidHighways: true })[0]?.legs[0].roads?.some((r) => r.seg === 5)) fail('avoiding a highway drove against a one-way road');
+  // turning afour the other traffic takes longer: left where cars keep right, right where they keep left
+  const four = toy([[1, 0, 0], [2, -300, 0], [3, 300, 0], [4, 0, 300], [5, 0, -300]], [[1, 2, 1, 'Basic Road'], [2, 1, 3, 'Basic Road'], [3, 1, 4, 'Basic Road'], [4, 1, 5, 'Basic Road']]);
+  const turns = () => [[0, 250], [0, -250]].map((to) => four.route([-250, 0], to as XY, 'drive')[0].time), onRight = turns(); (four as any).leftHand = true;
+  const onLeft = turns();
+  if (Math.abs(onRight[0] - onRight[1]) < 1 || Math.abs(onRight[0] - onLeft[1]) > 0.01 || Math.abs(onRight[1] - onLeft[0]) > 0.01) fail(`turns on the left are those on the right the other way round: ${onRight} | ${onLeft}`);
+
   // A retaining wall can be part of a driveable highway prefab or a standalone decoration.
   const wallClass = (name: string, icls: string, st?: CSegType) =>
     classify({ id: 1, sn: 1, en: 2, name, icls, width: 8, customName: '', pts: [], path: null }, st, laneInfo(st)).cls;

@@ -4,7 +4,7 @@
 import { imperial } from './units';
 import type { Map as MLMap, GeoJSONSource, MapMouseEvent, MapTouchEvent } from 'maplibre-gl';
 import { fromLngLat, type XY } from './geo';
-import { elevationAt } from './dem';
+import { aboveSea } from './dem';
 import { t, locale, fmtFixed } from './i18n';
 
 type LL = [number, number];
@@ -42,7 +42,7 @@ export function createMeasure(map: MLMap, hooks: { onOpen: () => void }) {
       const a = xy(r[i - 1]), b = xy(r[i]), L = Math.hypot(a[0] - b[0], a[1] - b[1]);
       const n = Math.max(1, Math.ceil(L / 10));
       for (let k = i === 1 ? 0 : 1; k <= n; k++) {
-        const t = k / n, h = elevationAt(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t);
+        const t = k / n, h = aboveSea(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t);
         if (h === null) return null;
         out.push({ d: acc + L * t, h });
       }

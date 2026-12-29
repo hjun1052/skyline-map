@@ -5,7 +5,7 @@ import { HALF, MAP_SIZE } from './geo';
 // custom protocol, so MapLibre's native hillshade, color-relief and 3D
 // terrain work directly on game data.
 
-type Dem = { surface: Float32Array; size: number };
+type Dem = { surface: Float32Array; size: number; /** its sea level */ sea: number };
 /** the open city's, and that of the city whose picture is being taken (shot.ts; its tiles are csldem://shot/…) */
 let dem: Dem | null = null, shotDem: Dem | null = null;
 export function setShotDem(d: Dem | null) { shotDem = d; }
@@ -34,6 +34,9 @@ function sample(x: number, z: number, { surface, size } = dem!): number {
 
 /** Ground/water-surface height in metres at a game position, or null before a map is loaded. */
 export function elevationAt(x: number, z: number): number | null { return dem ? sample(x, z) : null; }
+
+/** the same above the sea, as heights are shown */
+export function aboveSea(x: number, z: number): number | null { return dem ? sample(x, z) - dem.sea : null; }
 
 let registered = false;
 export function registerDemProtocol() {

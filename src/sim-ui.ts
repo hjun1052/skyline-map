@@ -1109,7 +1109,7 @@ export function createSim(map: MLMap, deps: {
     pick: () => { open(); if (!secondGame()) input.click(); },
     /** a save is loaded over the open map */
     hasSave: () => !!st.data,
-    population: () => st.data?.city?.population ?? null,
+    population: () => st.data?.city?.population ?? ((st.now?.people.reduce((n, b) => n + b.residents, 0) || st.now?.past.at(-1)?.population) || null),
     /** a save is being read */
     busy: () => st.busy,
     /** resolves once no save is being read */

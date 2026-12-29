@@ -101,6 +101,7 @@ export function createDiscoveries(map: MLMap, deps: { onOpen: () => void }) {
   // so a stop or line called "1001" is never reformatted.
   const NAMES = new Set(['line', 'lines', 'a', 'b', 'low', 'name', 'other', 'list']);
   const fmtParam = (k: string, v: string) => {
+    if (v === 'Unnamed station') return t(v); // the worker's word for a station without a name
     const m = /^(\d[\d,]*(?:\.\d+)?)(\s*(?:m²|km|m|%))?$/.exec(v);
     if (!m || (!m[2] && NAMES.has(k))) return v;
     if (!m[2]) return fmtNum(m[1]);

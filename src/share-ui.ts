@@ -4,7 +4,7 @@
 import { ago, locale, t, tn } from './i18n';
 import { frame, newsLines, openAccount, whoAmI, type Me } from './account';
 import { face, HEART, photoUrl, shot } from './gallery';
-import { unpackCity, type FromAbove, type Groups, type Shared } from './skycity';
+import { hasCityData, unpackCity, type FromAbove, type Groups, type Shared } from './skycity';
 import type { Photo } from './photos';
 import type { Comment } from './talk';
 
@@ -149,11 +149,13 @@ export async function openShare(deps: ShareDeps, now?: { id: string; go: boolean
     if (!as) return true;
     say(t('Looking at what the link has now…'));
     // nothing can be lost of a file that nobody can open any more
-    const had = await fetchShared(as, stop.signal).catch((e) => { if (e instanceof Told && e.damaged && !stop.signal.aborted) return { save: undefined, above: undefined, groups: undefined }; throw e; }), file = !await deps.ownSave();
+    const had = await fetchShared(as, stop.signal).catch((e) => { if (e instanceof Told && e.damaged && !stop.signal.aborted) return { map: undefined, save: !!save, above: undefined, groups: undefined }; throw e; }), file = !await deps.ownSave();
+    // the second game's city data is in the map itself
+    const figures = !!had.save || (!!had.map && await hasCityData(had.map).catch(() => !!save));
     say(''); known = as; grouped = had.groups;
-    if (save) save.checked = !!had.save;
+    if (save) save.checked = figures;
     above.checked = !!had.above && able;
-    const gone = [had.above && !able && t('satellite pictures'), had.save && !save && t('traffic and city figures')].filter(Boolean);
+    const gone = [had.above && !able && t('satellite pictures'), figures && !save && t('traffic and city figures')].filter(Boolean);
     if (!gone.length) return true;
     lost.innerHTML = `<p><b>${esc(t('The link would lose: {what}', { what: gone.join(', ') }))}</b></p><p>${esc(file ? t('To keep them, add the save (.crp) this map was exported from.') : t('To keep them, add the folder with your game.'))}</p><button type="button" class="pill" data-supply="${esc(as)}" data-of="${file ? 'save' : 'models'}">${esc(file ? t('Choose save file') : t('Add the folder'))}</button>`;
     lost.hidden = false; go.textContent = t('Update without them');

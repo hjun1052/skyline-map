@@ -98,6 +98,8 @@ export interface CityExtras {
   /** routing copy only: segments whose lanes are their real prefab's, named by a matched save (the rest are estimated) */
   exactLanes?: Set<number>;
   producer: string;
+  /** cars drive on the left, where the file says */
+  left?: boolean;
   /** a Cities: Skylines II save's city data, when it could be read */
   now?: CityNow;
   /** 900² cells x (4 area ids + 4 alphas), the game's own district grid */

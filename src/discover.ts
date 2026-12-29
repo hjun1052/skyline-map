@@ -43,6 +43,8 @@ export interface DiscoveryResult {
 
 // ------------------------------------------------------------------ formatting
 const n0 = (v: number) => Math.round(v).toLocaleString('en-US');
+/** stands for a station's name where it has none: a key the page translates, in the notes too */
+export const UNNAMED = 'Unnamed station';
 export function fmtLen(m: number): [string, string] {
   if (m < 1000) return [n0(m), 'm'];
   return [(m / 1000).toFixed(m < 10000 ? 2 : 1), 'km'];
@@ -176,6 +178,11 @@ export function discover(city: CityData, built: BuiltCity): DiscoveryResult {
   const routeSegs = new Map<string, number[]>();
   for (const s of city.segs) if (s.path) routeSegs.set(s.sn + ',' + s.en, s.path);
   const stopName = built.stopNames ?? new Map<number, string>();
+  // a station that has no name counts like any other; the page has a word for it
+  const nameOf = (stop: number) => stopName.get(stop) || UNNAMED;
+  const stationAt = new Map<number, number>();
+  built.sources.places.features.forEach((f, i) => { if (f.properties.kind === 'station') for (const s of String(f.properties.sids ?? '').split(',')) if (s) stationAt.set(+s, i); });
+  const sameStation = (a: number, b: number) => (stationAt.has(a) && stationAt.get(a) === stationAt.get(b)) || (!!stopName.get(a) && stopName.get(a) === stopName.get(b));
   const lineInfo = city.transports.filter((tr) => tr.stops.length >= 2 && lineById.has(tr.id)).map((tr) => {
     const mode = modeOf(tr.type), hops: { a: number; b: number; ids: number[]; len: number }[] = [], all = new Set<number>();
     for (let i = 0; i < tr.stops.length; i++) {
@@ -192,7 +199,7 @@ export function discover(city: CityData, built: BuiltCity): DiscoveryResult {
   const MODE_TITLES: Record<string, string> = { train: 'Longest railway line', metro: 'Longest metro line', tram: 'Longest tram line', monorail: 'Longest monorail line', bus: 'Longest bus route', ferry: 'Longest ferry route', cablecar: 'Longest cable car' };
   // i18n-keys
   void ['Longest railway line', 'Longest metro line', 'Longest tram line', 'Longest monorail line', 'Longest bus route', 'Longest ferry route', 'Longest cable car',
-    '{n} lines of this kind; this one runs {len} end to end, counting each stretch of track once.', 'The only line of its kind, {len} end to end.'];
+    '{n} lines of this kind; this one covers {len}, counting each stretch once.', 'The only line of its kind, covering {len}.'];
   // end i18n-keys
   for (const mode of ['train', 'metro', 'monorail', 'tram', 'bus', 'ferry', 'cablecar']) {
     const ls = lineInfo.filter((l) => l.mode === mode);
@@ -201,13 +208,13 @@ export function discover(city: CityData, built: BuiltCity): DiscoveryResult {
     if (best.len < 400) continue;
     const [v, u] = fmtLen(best.len);
     push({ id: 'longest-' + mode, cat: 'transit', icon: mode, title: MODE_TITLES[mode], value: v, unit: u, subject: best.tr.name, color: best.line.color,
-      note: ls.length > 1 ? '{n} lines of this kind; this one runs {len} end to end, counting each stretch of track once.' : 'The only line of its kind, {len} end to end.',
+      note: ls.length > 1 ? '{n} lines of this kind; this one covers {len}, counting each stretch once.' : 'The only line of its kind, covering {len}.',
       params: { n: String(ls.length), len: lenText(best.len) }, geom: lineGeom(best.ids), bbox: lineBox(best.ids) });
   }
 
   // busiest interchange: the station the most lines stop at (every line counts once)
   {
-    const st = built.sources.places.features.filter((f) => f.properties.kind === 'station' && f.properties.name && Number(f.properties.nlines) >= 3)
+    const st = built.sources.places.features.filter((f) => f.properties.kind === 'station' && Number(f.properties.nlines) >= 3)
       .sort((a, b) => Number(b.properties.nlines) - Number(a.properties.nlines));
     if (st.length) {
       const top = st[0], n = Number(top.properties.nlines), ties = st.filter((f) => Number(f.properties.nlines) === n);
@@ -217,7 +224,7 @@ export function discover(city: CityData, built: BuiltCity): DiscoveryResult {
       // i18n-keys
       void ['Station with the most lines', '{n} lines stop here: {lines}.', '{n} lines stop here: {lines}. {others} other stations tie with it.'];
       // end i18n-keys
-      push({ id: 'interchange', cat: 'transit', icon: modes[0] ?? 'metro', title: 'Station with the most lines', value: String(n), unit: 'lines', subject: String(top.properties.name), color: String(top.properties.color),
+      push({ id: 'interchange', cat: 'transit', icon: modes[0] ?? 'metro', title: 'Station with the most lines', value: String(n), unit: 'lines', subject: String(top.properties.name || UNNAMED), subjectKey: !top.properties.name, color: String(top.properties.color),
         note: ties.length > 1 ? '{n} lines stop here: {lines}. {others} other stations tie with it.' : '{n} lines stop here: {lines}.',
         params: { n: String(n), lines: names.join(', '), others: String(ties.length - 1) }, geom: [pinF(p)], bbox: bboxOf([p], 500) });
     }
@@ -226,7 +233,7 @@ export function discover(city: CityData, built: BuiltCity): DiscoveryResult {
   // longest non-stop run and closest stations, between consecutive stops of rail and ferry lines
   {
     const hops = lineInfo.filter((l) => !['bus', 'tour', 'air', 'other'].includes(l.mode))
-      .flatMap((l) => l.hops.filter((h) => h.len > 0 && stopName.get(h.a) && stopName.get(h.b) && stopName.get(h.a) !== stopName.get(h.b)).map((h) => ({ ...h, l })));
+      .flatMap((l) => l.hops.filter((h) => h.len > 0 && !sameStation(h.a, h.b)).map((h) => ({ ...h, l })));
     if (hops.length >= 3) {
       const far = hops.reduce((a, b) => (b.len > a.len ? b : a));
       const [v, u] = fmtLen(far.len);
@@ -234,7 +241,7 @@ export function discover(city: CityData, built: BuiltCity): DiscoveryResult {
       void ['Longest non-stop run', '{line} runs {len} between {a} and {b} without stopping.'];
       // end i18n-keys
       push({ id: 'nonstop', cat: 'transit', icon: far.l.mode, title: 'Longest non-stop run', value: v, unit: u, subject: far.l.tr.name, color: far.l.line.color,
-        note: '{line} runs {len} between {a} and {b} without stopping.', params: { line: far.l.tr.name, len: lenText(far.len), a: stopName.get(far.a)!, b: stopName.get(far.b)! },
+        note: '{line} runs {len} between {a} and {b} without stopping.', params: { line: far.l.tr.name, len: lenText(far.len), a: nameOf(far.a), b: nameOf(far.b) },
         geom: [...lineGeom(far.ids), ...[far.a, far.b].map((n) => city.nodes.get(n)).filter(Boolean).map((n) => pinF([n!.x, n!.z], 'point'))], bbox: lineBox(far.ids) });
       const rail = hops.filter((h) => h.l.mode !== 'ferry' && h.l.mode !== 'cablecar');
       if (rail.length >= 3) {
@@ -243,8 +250,8 @@ export function discover(city: CityData, built: BuiltCity): DiscoveryResult {
         // i18n-keys
         void ['Closest stations', '{a} and {b} are only {len} apart on {line}.'];
         // end i18n-keys
-        push({ id: 'closest', cat: 'transit', icon: close.l.mode, title: 'Closest stations', value: cv, unit: cu, subject: `${stopName.get(close.a)} – ${stopName.get(close.b)}`, color: close.l.line.color,
-          note: '{a} and {b} are only {len} apart on {line}.', params: { line: close.l.tr.name, len: lenText(close.len), a: stopName.get(close.a)!, b: stopName.get(close.b)! },
+        push({ id: 'closest', cat: 'transit', icon: close.l.mode, title: 'Closest stations', value: cv, unit: cu, subject: stopName.get(close.a) && stopName.get(close.b) ? `${stopName.get(close.a)} – ${stopName.get(close.b)}` : close.l.tr.name, color: close.l.line.color,
+          note: '{a} and {b} are only {len} apart on {line}.', params: { line: close.l.tr.name, len: lenText(close.len), a: nameOf(close.a), b: nameOf(close.b) },
           geom: [...lineGeom(close.ids), ...[close.a, close.b].map((n) => city.nodes.get(n)).filter(Boolean).map((n) => pinF([n!.x, n!.z], 'point'))], bbox: lineBox(close.ids) });
       }
     }
@@ -256,8 +263,8 @@ export function discover(city: CityData, built: BuiltCity): DiscoveryResult {
     for (const l of lineInfo) {
       if (!['train', 'metro', 'monorail', 'tram'].includes(l.mode)) continue;
       for (const id of l.tr.stops) {
-        const n = city.nodes.get(id), name = stopName.get(id);
-        if (!n || !name) continue;
+        const n = city.nodes.get(id), name = nameOf(id);
+        if (!n) continue;
         stops.push({ name, x: n.x, z: n.z, y: n.y, depth: T.ground(n.x, n.z) - n.y, mode: l.mode, line: l.tr.name, color: l.line.color });
       }
     }
@@ -266,7 +273,7 @@ export function discover(city: CityData, built: BuiltCity): DiscoveryResult {
       // i18n-keys
       void ['Deepest station', 'Platforms lie {d} below the ground above them, on {line}.'];
       // end i18n-keys
-      push({ id: 'deep-station', cat: 'transit', icon: deep.mode, title: 'Deepest station', value: n0(deep.depth), unit: 'm below ground', subject: deep.name, color: deep.color,
+      push({ id: 'deep-station', cat: 'transit', icon: deep.mode, title: 'Deepest station', value: n0(deep.depth), unit: 'm below ground', subject: deep.name, subjectKey: deep.name === UNNAMED, color: deep.color,
         note: 'Platforms lie {d} below the ground above them, on {line}.', params: { d: n0(deep.depth) + ' m', line: deep.line }, geom: [pinF([deep.x, deep.z])], bbox: bboxOf([[deep.x, deep.z]], 400) });
     }
     if (stops.length >= 4) {
@@ -275,7 +282,7 @@ export function discover(city: CityData, built: BuiltCity): DiscoveryResult {
         // i18n-keys
         void ['Highest station', '{h} above sea level, {d} higher than the lowest station, {low}.'];
         // end i18n-keys
-        push({ id: 'high-station', cat: 'transit', icon: hi.mode, title: 'Highest station', value: n0(hi.y - sea), unit: 'm above sea', subject: hi.name, color: hi.color,
+        push({ id: 'high-station', cat: 'transit', icon: hi.mode, title: 'Highest station', value: n0(hi.y - sea), unit: 'm above sea', subject: hi.name, subjectKey: hi.name === UNNAMED, color: hi.color,
           note: '{h} above sea level, {d} higher than the lowest station, {low}.', params: { h: n0(hi.y - sea) + ' m', d: n0(hi.y - lo.y) + ' m', low: lo.name }, geom: [pinF([hi.x, hi.z])], bbox: bboxOf([[hi.x, hi.z]], 400) });
       }
     }

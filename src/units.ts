@@ -39,7 +39,7 @@ export function fmtLength(m: number): string {
 /** A long total such as a city's road length: km or mi with one decimal. */
 export const fmtLong = (m: number) => (imperial() ? `${fmtFixed(m / MI, 1)} mi` : `${fmtFixed(m / 1000, 1)} km`);
 /** Heights, depths and widths: whole metres or feet. */
-export const fmtHeight = (m: number) => (imperial() ? `${int(m * FT)} ft` : `${Math.round(m)} m`);
+export const fmtHeight = (m: number) => (imperial() ? `${int(m * FT)} ft` : `${int(m)} m`);
 /** Widths given to a tenth of a metre (a road's carriageway): as given, or whole feet. */
 export const fmtWidth = (m: number) => (imperial() ? `${int(m * FT)} ft` : `${m} m`);
 /** Larger areas (reachable land, closures): ha / km², or acres / mi². */
