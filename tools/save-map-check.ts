@@ -28,7 +28,7 @@ const ok = (name: string, good: boolean, more: unknown = '') => { console.log(`$
 const table: AssetNames = JSON.parse(readFileSync('src/asset-names.json', 'utf8'));
 
 console.log('\n1. Always');
-{ // the paths of a save whose list a mod has made twice as long: a unit in the second half, which one in the first goes on to
+{ // the paths of a save whose list a mod has made longer: a unit in the second half, which one in the first goes on to
   const unit = (next: number, ...segs: number[]) => [0, 1, 0, 0, 0, 1, segs.length, next >> 16, (next >> 8) & 255, next & 255, 0, 0, 0, 1, 0, 0, 0, 0, 0, ...segs.flatMap((g) => [g >> 8, g & 255, 255, 0])];
   const save = (slots: number, second: number): SaveData => {
     const used = new Uint8Array(2 * (slots - 1) + Math.ceil((slots - 1) / 64)); // EncodedArray, whole values only
@@ -36,7 +36,7 @@ console.log('\n1. Always');
     let c = 0x80; const name = [...'PathManager'].map((x) => { const d = (x.charCodeAt(0) - c) & 255; c = x.charCodeAt(0); return d; });
     const bytes = Uint8Array.from(Buffer.concat([Buffer.from([0, 7, 254, 0x80, 0, name.length, ...name]), used, Buffer.from([...unit(second, 11, 12), ...unit(0, 13), 0, 8, ...Array(400).fill(0)])]));
     return { bytes, version: 121034, sections: new Map([['PathManager', 2]]) } as unknown as SaveData; };
-  for (const [slots, second] of [[262144, 200000], [524288, 400000]]) { const p = readPaths(save(slots, second)); ok(`${slots} path units`, p.next[1] === second && p.count[second] === 1 && p.posSeg.join() === '11,12,13', p.posSeg.join()); }
+  for (const [slots, second] of [[262144, 200000], [524288, 400000], [1048576, 900000], [2097152, 2000000]]) { const p = readPaths(save(slots, second)); ok(`${slots} path units`, p.next[1] === second && p.count[second] === 1 && p.posSeg.join() === '11,12,13', p.posSeg.join()); }
   let why = ''; try { readPaths(save(300000, 280000)); } catch (e) { why = String(e); } ok('no other number of them', /PathManager|early/.test(why), why);
 }
 {
