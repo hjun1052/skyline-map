@@ -1288,7 +1288,7 @@ export class Router {
         if (endJoin && endJoin.len > 0.5) { const r = rev(endJoin); parts.push({ ed: r, pts: r.pts }); }
         const tip = parts.length ? parts[parts.length - 1].pts.at(-1)! : this.pos[states[i]];
         const end: XY = last ? this.endPoint(to, tip) : this.stopPos.get(stopAt(states[i + 1])) ?? tip;
-        const coords = [i0 === 0 ? this.endPoint(from, parts[0]?.pts[0] ?? walkStart) : walkStart, ...parts.flatMap((p) => p.pts), end];
+        const coords = [i0 === 0 ? this.endPoint(from, parts[0]?.pts[0] ?? walkStart) : walkStart, ...(parts.length ? parts.flatMap((p) => p.pts) : [this.pos[states[i0]]]), end];
         // to and from a stop its distance from the path counts too; the trip's own ends are added below
         const off = (a: XY, b: XY) => Math.hypot(a[0] - b[0], a[1] - b[1]), start = parts[0]?.pts[0] ?? this.pos[states[i0]];
         const d = parts.reduce((a, p) => a + p.ed.len, 0) + (i0 ? off(walkStart, start) : 0) + (last ? 0 : off(tip, end));

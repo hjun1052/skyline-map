@@ -47,13 +47,14 @@ const linesOf = (r: Router) => (r as unknown as { lines: Line[] }).lines;
   const arr = city.transports.filter((t) => /Metro|Train/.test(t.type)).map((t) => { const nm = built.stopNames!; return headsigns(t.stops.map((s) => { const n = city.nodes.get(s)!; return { name: nm.get(s), at: [n.x, n.z] as [number, number] }; })).filter(Boolean).length / t.stops.length; });
   ok(arr.some((x) => x === 1), `${arr.filter(Boolean).length} of ${arr.length} rail lines of the sample city say where they end`);
 }
-{ // the same city in a mirror drives on the left
+{ // the same city in a mirror drives on the left; its export gives the car lanes the other way round (docs/research/directional-traffic.md)
+  const turned = new Map([...city.segTypes].map(([k, t]) => [k, { ...t, lanes: t.lanes.map((l) => (/Vehicle/.test(l.type) ? { ...l, dir: l.dir === 'Forward' ? 'Backward' : l.dir === 'Backward' ? 'Forward' : l.dir } : l)) }]));
   const m = (p: { x: number; y: number; z: number }) => ({ ...p, x: -p.x });
-  const left = inferOneWay({ ...city, nodes: new Map([...city.nodes].map(([k, n]) => [k, { ...n, x: -n.x }])), segs: city.segs.map((s) => ({ ...s, pts: s.pts.map(m) })) });
+  const left = inferOneWay({ ...city, segTypes: turned, nodes: new Map([...city.nodes].map(([k, n]) => [k, { ...n, x: -n.x }])), segs: city.segs.map((s) => ({ ...s, pts: s.pts.map(m) })) });
   const same = (o: typeof left) => [...oneway.dir].filter(([id, d]) => o.dir.get(id) === d).length / oneway.dir.size;
   ok(same(left) > 0.98, `in a city that drives on the left, ${(same(left) * 100).toFixed(1)}% of the one-way roads are read right`);
   const some = new Set(city.transports.filter((t) => /Bus/.test(t.type)).slice(0, 6).flatMap((t) => t.stops.map((a, i) => a + ',' + t.stops[(i + 1) % t.stops.length])));
-  const few = inferOneWay({ ...city, nodes: new Map([...city.nodes].map(([k, n]) => [k, { ...n, x: -n.x }])), segs: city.segs.filter((s) => !s.path || some.has(s.sn + ',' + s.en)).map((s) => ({ ...s, pts: s.pts.map(m) })) });
+  const few = inferOneWay({ ...city, segTypes: turned, nodes: new Map([...city.nodes].map(([k, n]) => [k, { ...n, x: -n.x }])), segs: city.segs.filter((s) => !s.path || some.has(s.sn + ',' + s.en)).map((s) => ({ ...s, pts: s.pts.map(m) })) });
   ok(same(few) > 0.9, `with few lines to tell from, ${(same(few) * 100).toFixed(1)}%`);
 }
 { // a bus lane against the traffic
