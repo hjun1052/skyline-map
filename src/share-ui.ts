@@ -133,7 +133,7 @@ export async function openShare(deps: ShareDeps, now?: { id: string; go: boolean
         ${url ? `<img src="${url}" alt="${esc(t('The picture shown with the link'))}">` : ''}
         <label for="shName">${esc(t('Name'))}</label><input id="shName" required maxlength="60" autocomplete="off" value="${esc(to?.name ?? [...deps.city].slice(0, 60).join(''))}">
         ${cities.length ? `<label for="shAs">${esc(t('Link'))}</label><select id="shAs"><option value="">${esc(t('A new link'))}</option>${cities.map((c) => `<option value="${esc(c.id)}"${c === to ? ' selected' : ''}>${esc(t('Replace {city}', { city: c.name }))}</option>`).join('')}</select>` : ''}
-        ${deps.hasSave() ? `<label class="share-check"><input type="checkbox" id="shSave" checked> ${esc(deps.secondGame() ? t('Include the city data: traffic, zones, passengers') : t('Include what the save adds: traffic, passengers, land value, city figures'))}</label>` : ''}
+        ${deps.hasSave() ? `<label class="share-check"><input type="checkbox" id="shSave" checked> ${esc(deps.secondGame() ? t('Include the city data: traffic, zones, residents, passengers') : t('Include what the save adds: traffic, passengers, land value, city figures'))}</label>` : ''}
         <label class="share-check"><input type="checkbox" id="shAbove"${able ? '' : ' disabled'}> ${esc(able ? t('Include satellite pictures of the whole city at {time}', { time: deps.time }) : t('Include satellite pictures (open the satellite map once, then share)'))}</label>
         <div id="shLost" role="status" hidden></div>
         <p id="shWho">${esc(who(as))}</p>

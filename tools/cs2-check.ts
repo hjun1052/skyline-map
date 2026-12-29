@@ -4,6 +4,8 @@
 //    two-way street, a one-way street, a rotated house, a district, a bus line and a lake; then damaged versions of it.
 // 2. With a real save (`npm run check:cs2 -- <file.cok>`, or tools/fixtures/local/*.cok, git-ignored): what the save says in
 //    two places must agree: roads and the ground under them, curves and junctions, lots and asset names, bus routes and roads.
+import { areasOfNow } from '../src/sim/areas';
+import { buildingCentres, commuteOfNow } from '../src/sim/people';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { zstdCompressSync } from 'node:zlib';
 import { isCok, readCok, serviceOf, tidy, unpackColumn } from '../src/cs2save';
@@ -36,9 +38,10 @@ type Group = { count: number; parts: Record<string, Buffer | null> };
 const PREFABS = ['Small Road', 'Highway Oneway - 2 lanes', 'Car Drive Lane 3', 'Highway Drive Lane 4', 'Pedestrian Lane 3', 'EU_ResidentialLow01_L5_2x4', 'Wieża 水塔 🗼', 'District Area', 'Bus Line', 'EU_BusStop02', 'Bicycle Lane 2', 'EU Residential High', 'Industrial Manufacturing', 'Bus01'];
 const P = (n: string) => PREFABS.indexOf(n); // the prefab entities come first, so this is also their id
 
-async function save(change: { size?: number; cut?: number; /** no world map */ lone?: boolean; /** no list of tags and no ids after the asset names, as before 2025 */ old?: boolean } = {}): Promise<Uint8Array> {
+async function save(change: { size?: number; cut?: number; /** no world map */ lone?: boolean; /** the game counts people on their way in, too */ all?: boolean; /** no list of tags and no ids after the asset names, as before 2025 */ old?: boolean } = {}): Promise<Uint8Array> {
   const line = (a: number[], b: number[]) => f32(...[0, 1 / 3, 2 / 3, 1].flatMap((s) => a.map((v, k) => v + (b[k] - v) * s))), Y = 100, HALF = Math.SQRT1_2;
-  const np = PREFABS.length, N = np, E = N + 3, L = E + 2, H = L + 6, D = H + 1, S = D + 1, B = S + 2, W = B + 1, V = W + 2 + 2 + 3;
+  const np = PREFABS.length, N = np, E = N + 3, L = E + 2, H = L + 6, D = H + 1, S = D + 1, B = S + 2, W = B + 1, V = W + 2 + 2 + 3, X = V + 2 + 3 + 2 + 1;
+  const person = (age: number, well: number, health: number) => Buffer.concat([Buffer.from([age, 0, well, health]), Buffer.alloc(10)]);
   const groups: Group[] = [
     { count: np, parts: { 'Prefabs.PrefabData': u32(...PREFABS.map((_, i) => i)), 'Prefabs.ObjectGeometryData': Buffer.concat(PREFABS.map(() => f32(-7.8, 0, -15.8, 7.8, 9, 15.8))), 'Prefabs.BuildingData': Buffer.concat(PREFABS.map(() => u32(2, 4, 0))),
       'Prefabs.ZoneData': Buffer.concat(PREFABS.map((n, i) => Buffer.from([i, 0, n === 'EU Residential High' ? 1 : n === 'Industrial Manufacturing' ? 3 : 0, 0]))), 'Prefabs.PublicTransportVehicleData': Buffer.concat(PREFABS.map(() => Buffer.concat([Buffer.alloc(5), u32(40), Buffer.alloc(4)]))),
@@ -68,6 +71,16 @@ async function save(change: { size?: number; cut?: number; /** no world map */ l
     // two zoned blocks: 3 by 2 cells of housing with one cell that is taken away, then 1 by 1 of industry
     { count: 2, parts: { 'Zones.Block': Buffer.concat([f32(200, Y, 200, 0, 1), u32(3, 2), f32(400, Y, 200, 1, 0), u32(1, 1)]), 'Zones.Cell': Buffer.concat([u32(6, 1), ...[0, 0, 0, 0, 0, 1, 2].map((k) => Buffer.from([k & 1, 0, k === 2 ? P('Industrial Manufacturing') : P('EU Residential High'), 0, 9, 0]))]) } },
     { count: 1, parts: { 'Common.TimeData': Buffer.concat([u32(1000, 2030), Buffer.from([11, 6, 0])]) } },
+    // a shop's building with a company of up to 5 jobs; a household in the house, one on its way in, a commuters' one
+    { count: 1, parts: { 'Buildings.Building': Buffer.alloc(13), 'Objects.Transform': f32(50, Y, 340, 0, 0, 0, 1), 'Prefabs.PrefabRef': u32(P('EU_ResidentialLow01_L5_2x4')) } },
+    { count: 1, parts: { 'Companies.WorkProvider': u32(5), 'Buildings.PropertyRenter': u32(X) } },
+    { count: 2, parts: { 'Citizens.Household': Buffer.from([4, 0]), 'Buildings.PropertyRenter': u32(H, H) } },
+    { count: 1, parts: { 'Citizens.Household': Buffer.from([4]), 'Citizens.CommuterHousehold': null } },
+    // two adults with a job, one of them dead, and a commuter; a child at a school that isn't on the map; a senior who only is on the way in
+    { count: 3, parts: { 'Citizens.Citizen': Buffer.concat([person(1, 80, 60), person(1, 0, 0), person(1, 0, 0)]), 'Citizens.HouseholdMember': u32(X + 2, X + 2, X + 4), 'Citizens.HealthProblem': Buffer.concat([0, 2, 0].map((k) => Buffer.concat([Buffer.alloc(8), Buffer.from([k, 0])]))), 'Citizens.Worker': Buffer.concat([1, 1, 1].map(() => Buffer.concat([u32(X + 1), Buffer.alloc(6)]))) } },
+    { count: 1, parts: { 'Citizens.Citizen': person(0, 90, 91), 'Citizens.HouseholdMember': u32(X + 2), 'Citizens.Student': Buffer.concat([u32(N), Buffer.alloc(5)]) } },
+    { count: 1, parts: { 'Citizens.Citizen': person(3, 10, 10), 'Citizens.HouseholdMember': u32(X + 3) } },
+    { count: 1, parts: { 'City.Population': u32(change.all ? 3 : 2, 9, 80, 80) } },
   ];
   const types = [...new Set(groups.flatMap((g) => Object.keys(g.parts)))], flag = (t: string) => FLAG[t] ?? (groups.some((g) => g.parts[t]) ? 2 : 1);
   const table = (rows: Buffer[]) => Buffer.concat([u32(rows.length), ...rows.map((r) => Buffer.concat([u32(r.length), r]))]);
@@ -124,6 +137,16 @@ async function made() {
   ok('passengers of a bus of two parts, its places, who waits, the interval', line.id === t.id && line.riders === 3 && line.room === 80 && line.vehicles === 1 && line.waiting === 7 && line.every === 150 && now.waiting[0].stop === t.stops[1] && now.vehicles[0].stop === t.stops[1], JSON.stringify(line));
   const cells = (k: number) => now.zones.filter((z) => z.kind === k).reduce((n, z) => n + z.w * z.d, 0);
   ok('zoned land, in its place', cells(2) === 5 && cells(5) === 1 && now.zones.length === 3 && now.zones[0].x === 200 && now.zones[0].z === 204, JSON.stringify(now.zones));
+  const [home, shop] = now.people;
+  ok('residents without the dead and those on their way in, as the game counts them; their happiness', now.people.length === 2 && home.id === h.id && home.residents === 2 && home.young === 1 && home.senior === 0 && home.away === 2 && home.happy === 80, JSON.stringify(now.people));
+  ok('jobs of a company in its building, commuters from outside among the workers', shop.workers === 2 && shop.jobs === 5 && shop.residents === 0 && shop.happy === -1);
+  const counted = (await readCok(await save({ all: true }))).extras!.now!.people[0];
+  ok('a game that counts people on their way in', counted.residents === 3 && counted.senior === 1);
+  ok('the way to work, both ends on the map', JSON.stringify(now.trips) === JSON.stringify([{ home: home.id, to: shop.id, school: 0, n: 1 }]));
+  const centres = buildingCentres(c), work = commuteOfNow(now.trips, centres, shop.id, 'workers')!, jobs = commuteOfNow(now.trips, centres, home.id, 'jobs')!;
+  ok('commutes from either end, 300 m apart', work.total === 1 && work.places[0].id === home.id && jobs.places[0].id === shop.id && Math.abs(jobs.median - 300) < 0.1 && commuteOfNow(now.trips, centres, home.id, 'schools')!.total === 0);
+  const squares = areasOfNow(now, centres);
+  ok('squares of residents, and where they are by day', squares.residents.join() === '2,0' && squares.day.join() === '0,1' && squares.happy[0] === 160, `${squares.residents} | ${squares.day}`);
   ok('the year, after a new year', now.year === 2031, String(now.year));
   ok('a building’s level is the save’s, not the one in the asset’s name', /Level4$/.test(h.icls), h.icls);
   const r = new Router(c, new Map(), c.extras!.oneway, detectTolls(c));
@@ -134,7 +157,7 @@ async function made() {
   const back = await unpackMap(await packMap(c));
   const near = (a: any, b: any): boolean => (typeof a === 'number' ? Math.abs(a - b) < 0.06 : Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((k) => near(a[k], b[k])));
   ok('and its city data', near(now, back.extras!.now));
-  for (const [what, bad] of [['a zone far off the map', { zones: [{ ...now.zones[0], x: 1e6 }] }], ['a huge zone', { zones: [{ ...now.zones[0], w: 5000 }] }], ['an unknown zone', { zones: [{ ...now.zones[0], kind: 9 }] }], ['a road slowed by 900 %', { roads: [{ ...now.roads[0], slow: 900 }] }], ['a direction slowed by 900 %', { roads: [{ ...now.roads[0], b3: 900 }] }]] as [string, object][])
+  for (const [what, bad] of [['more children than residents', { people: [{ ...home, young: 9 }] }], ['a happiness over 100', { people: [{ ...home, happy: 101 }] }], ['a way of nobody', { trips: [{ ...now.trips[0], n: 0 }] }], ['a zone far off the map', { zones: [{ ...now.zones[0], x: 1e6 }] }], ['a huge zone', { zones: [{ ...now.zones[0], w: 5000 }] }], ['an unknown zone', { zones: [{ ...now.zones[0], kind: 9 }] }], ['a road slowed by 900 %', { roads: [{ ...now.roads[0], slow: 900 }] }], ['a direction slowed by 900 %', { roads: [{ ...now.roads[0], b3: 900 }] }]] as [string, object][])
     ok('refused in a shared city: ' + what, await unpackMap(await packMap({ ...c, extras: { ...c.extras!, now: { ...now, ...(bad as Partial<typeof now>) } } })).then(() => false, () => true));
   ok('the same after sharing', back.extras!.source === 'cs2' && back.buildings[0].height === 9 && back.segs.length === c.segs.length && back.extras!.oneway!.dir.get(one.id) === -1);
   ok('asset names', tidy('EU_CommercialLow01_L5_2x6') === 'Commercial Low' && tidy('HighSchool01') === 'High School' && tidy('CCP4_CommercialLowSignature11') === 'Commercial Low Signature' && tidy('My Own Tower') === 'My Own Tower');
@@ -153,6 +176,9 @@ function real(c: CityData) {
   ok('traffic is on roads of the map', now.roads.length > 0 && now.roads.every((r) => ids.has(r.id)), `${now.roads.length} roads`);
   // (the game lets a few more board: 86 on a bus for 80)
   ok('no line carries far more than fits, and people wait at its stops', now.lines.every((l) => l.riders <= l.room * 1.1) && now.waiting.every((w) => stopsOf.has(w.stop)), `${sum('riders')} of ${sum('room')} places in ${sum('vehicles')} vehicles, ${sum('waiting')} waiting`);
+  const all = (k: 'residents' | 'workers' | 'jobs' | 'students' | 'away') => now.people.reduce((n, b) => n + b[k], 0), lots0 = new Set(c.buildings.map((b) => b.id));
+  ok('people live and work in buildings of the map, few places have more workers than jobs', all('residents') > 0 && now.people.every((b) => lots0.has(b.id)) && now.trips.every((r) => lots0.has(r.home) && lots0.has(r.to)) && now.people.filter((b) => b.workers > b.jobs).length < now.people.length * 0.02, `${all('residents')} residents, ${all('workers')} of ${all('jobs')} jobs, ${all('students')} students, happiness ${(now.people.reduce((n, b) => n + b.residents * Math.max(0, b.happy), 0) / all('residents')).toFixed(1)}`);
+  ok('no more trips than people who go out', now.trips.reduce((n, r) => n + r.n, 0) <= all('away') * 1.01);
   const T = makeTerrainSampler(c), pct = (n: number, all: number) => `${(100 * n / Math.max(1, all)).toFixed(1)}%`;
   const flat = [...c.nodes.values()].filter((n) => n.og && n.srv === 'Road' && Math.abs(n.x) < 7100 && Math.abs(n.z) < 7100), near = flat.filter((n) => Math.abs(n.y - T.ground(n.x, n.z)) < 3).length;
   ok('junctions on the ground are within 3 m of it', near > flat.length * 0.9, pct(near, flat.length));

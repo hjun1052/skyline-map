@@ -36,6 +36,7 @@ export interface BuiltCity {
   /** a Cities: Skylines II save: the city at that moment, and the vehicles on their way to each stop */
   now?: import('./parse').CityNow;
   arrivals?: Map<number, import('./sim').Arrival[]>;
+  areas?: import('./sim/areas').Areas;
   /** City Discoveries (records found in the export), see discover.ts */
   discoveries?: import('./discover').DiscoveryResult | null;
 }

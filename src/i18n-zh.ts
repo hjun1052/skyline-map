@@ -1667,10 +1667,10 @@ export const ZH: Record<string, string> = {
   "{n} service": "{n} 个运行方案",
   "{n} services": "{n} 个运行方案",
   "Grouped lines as one": "合并显示",
-  "Include the city data: traffic, zones, passengers": "包含城市数据：交通、分区、乘客",
+  "Include the city data: traffic, zones, residents, passengers": "包含城市数据：交通、分区、居民、乘客",
   "Zoned land, built on or not.": "已划分区域的土地，无论是否已建设。",
   "How much slower cars drove than on an empty road, waiting at junctions included. Roads no car used have no colour.": "车辆比在空旷道路上慢多少，包括在路口等待的时间。没有车辆经过的道路不着色。",
-  "This map has no city data. Open the save (.cok) again to add traffic, zones and passengers.": "此地图没有城市数据。重新打开存档（.cok）即可添加交通、分区和乘客。",
+  "This map has no city data. Open the save (.cok) again to add traffic, zones, residents and passengers.": "此地图没有城市数据。重新打开存档（.cok）即可添加交通、分区、居民和乘客。",
   "Passengers aboard each line when the game was saved.": "保存游戏时各线路车上的乘客。",
   "From the save itself, at the moment it was made.": "来自存档本身，为保存那一刻的状态。",
   "In-game year {year}": "游戏内年份：{year}。",
@@ -1694,4 +1694,5 @@ export const ZH: Record<string, string> = {
   "Whole day": "全天",
   "By time of day": "按时段",
   "Zoomed in, each side of a two-way road has its own colour.": "放大后，双向道路的两侧各有自己的颜色。",
+  "{n} more have no home in the city.": "另有 {n} 人在本市没有住所。",
 };

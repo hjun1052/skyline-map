@@ -14,7 +14,8 @@ import { cityKeys, scanExport, scanIdentities, bornById, exportTime, type Histor
 import type { CityData } from './parse';
 import type { LaneCatalog } from './lane-infer';
 import { loadSim, transferables, type SimData } from './sim';
-import { commuteOf, buildingCentres, type SimPeople } from './sim/people';
+import { areasOfNow } from './sim/areas';
+import { commuteOf, commuteOfNow, buildingCentres, type SimPeople } from './sim/people';
 import { lineRidersOf } from './sim/riders';
 import { localsOn } from './sim/locals';
 import { haulFlow } from './sim/hauls';
@@ -135,7 +136,7 @@ self.onmessage = async (e: MessageEvent) => {
       }
       stopNames = built.stopNames ?? new Map();
       const now = city.extras?.now;
-      if (now) { const of = (k: keyof (typeof now.vehicles)[number]) => now.vehicles.map((v) => v[k]); built.now = now; built.arrivals = router.arrivals({ line: of('line'), stop: of('stop'), x: of('x'), z: of('z'), riders: of('riders') }); }
+      if (now) { const of = (k: keyof (typeof now.vehicles)[number]) => now.vehicles.map((v) => v[k]); built.now = { ...now, trips: [] }; built.areas = areasOfNow(now, buildingCentres(city)); built.arrivals = router.arrivals({ line: of('line'), stop: of('stop'), x: of('x'), z: of('z'), riders: of('riders') }); }
       delete built.stopNames;
       schemInput = built.schem ?? null; schemCache.clear();
       delete built.schem;
@@ -249,9 +250,9 @@ self.onmessage = async (e: MessageEvent) => {
       self.postMessage({ type: 'share', id: msg.id, buffer: bytes.buffer }, { transfer: [bytes.buffer as ArrayBuffer] });
     } else if (msg.type === 'commute') {
       // one matched building's commute view (sim/people.ts commuteOf); null: no save loaded for this map, or a bad id
-      const lp = lastPeople && lastPeople.city === lastCity ? lastPeople : null;
+      const lp = lastPeople && lastPeople.city === lastCity ? lastPeople : null, trips = lastCity?.extras?.now?.trips;
       if (lp && !lp.centres) lp.centres = buildingCentres(lp.city);
-      self.postMessage({ type: 'commute', id: msg.id, result: lp ? commuteOf(lp.people, lp.centres!, msg.building, msg.kind) : null });
+      self.postMessage({ type: 'commute', id: msg.id, result: trips ? commuteOfNow(trips, buildingCentres(lastCity!), msg.building, msg.kind) : lp ? commuteOf(lp.people, lp.centres!, msg.building, msg.kind) : null });
     } else if (msg.type === 'riders') {
       // who is on one line now (sim/riders.ts); null as for 'commute', or when the save's vehicles weren't read
       const lp = lastPeople && lastPeople.city === lastCity ? lastPeople : null;

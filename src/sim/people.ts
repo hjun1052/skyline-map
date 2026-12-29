@@ -2,7 +2,7 @@
 // readers (citizens.ts, vehicles.ts); the raw arrays are dropped afterwards and the page asks for one building at a time.
 // Everything here is the moment the game saved, not an average.
 import { BUILDING_COUNT } from './buildings';
-import type { CityData } from '../parse';
+import type { CityData, CityNow } from '../parse';
 import { toLngLat } from '../geo';
 import { LINE_COUNT } from './transport';
 import { CF, location, type SavePeople } from './citizens';
@@ -126,15 +126,24 @@ export function buildingCentres(city: CityData): Map<number, [number, number]> {
 /** one building's commute view; null for a bad id or a building the export doesn't place */
 export function commuteOf(sp: SimPeople, centres: Map<number, [number, number]>, b: number, kind: CommuteKind): Commute | null {
   if (!Number.isInteger(b) || b < 1 || b >= BUILDING_COUNT) return null;
-  const c0 = centres.get(b);
-  if (!c0) return null;
   const l = kind === 'workers' ? sp.workHomes : kind === 'students' ? sp.schoolHomes : kind === 'jobs' ? sp.homeWorks : sp.homeSchools;
-  const per = new Map<number, number>(), dist: number[] = [];
-  for (let k = l.start[b]; k < l.start[b + 1]; k++) {
-    const to = l.to[k], c = centres.get(to);
-    if (!c) continue;
-    per.set(to, (per.get(to) ?? 0) + 1);
-    dist.push(Math.hypot(c[0] - c0[0], c[1] - c0[1]));
+  const per = new Map<number, number>();
+  for (let k = l.start[b]; k < l.start[b + 1]; k++) per.set(l.to[k], (per.get(l.to[k]) ?? 0) + 1);
+  return commuteTo(per, centres, b, kind);
+}
+/** the same from a Cities: Skylines II save */
+export function commuteOfNow(trips: CityNow['trips'], centres: Map<number, [number, number]>, b: number, kind: CommuteKind): Commute | null {
+  const home = kind === 'jobs' || kind === 'schools', school = kind === 'students' || kind === 'schools' ? 1 : 0;
+  return commuteTo(new Map(trips.filter((r) => r.school === school && (home ? r.home : r.to) === b).map((r) => [home ? r.to : r.home, r.n])), centres, b, kind);
+}
+/** `per`: people by the building at the other end */
+function commuteTo(per: Map<number, number>, centres: Map<number, [number, number]>, b: number, kind: CommuteKind): Commute | null {
+  const c0 = centres.get(b), dist: number[] = [];
+  if (!c0) return null;
+  for (const [to, n] of per) {
+    const c = centres.get(to);
+    if (!c) { per.delete(to); continue; }
+    for (let i = 0; i < n; i++) dist.push(Math.hypot(c[0] - c0[0], c[1] - c0[1]));
   }
   dist.sort((a, b) => a - b);
   const places = [...per].sort((a, b) => b[1] - a[1]).map(([id, n]) => { const c = centres.get(id)!; return { id, n, at: toLngLat(c[0], c[1]) as [number, number] }; });

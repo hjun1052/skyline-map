@@ -1659,10 +1659,10 @@ export const KO: Record<string, string> = {
   "{n} service": "운행 {n}개",
   "{n} services": "운행 {n}개",
   "Grouped lines as one": "묶어서 보기",
-  "Include the city data: traffic, zones, passengers": "도시 데이터도 넣기: 교통, 용도지역, 승객",
+  "Include the city data: traffic, zones, residents, passengers": "도시 데이터도 넣기: 교통, 용도지역, 주민, 승객",
   "Zoned land, built on or not.": "건물이 있든 없든 용도지역으로 지정된 땅이에요.",
   "How much slower cars drove than on an empty road, waiting at junctions included. Roads no car used have no colour.": "빈 도로보다 차가 얼마나 느리게 달렸는지예요. 교차로에서 기다린 시간도 들어 있어요. 차가 다니지 않은 도로는 색이 없어요.",
-  "This map has no city data. Open the save (.cok) again to add traffic, zones and passengers.": "이 지도에는 도시 데이터가 없어요. 세이브(.cok)를 다시 열면 교통, 용도지역, 승객이 나와요.",
+  "This map has no city data. Open the save (.cok) again to add traffic, zones, residents and passengers.": "이 지도에는 도시 데이터가 없어요. 세이브(.cok)를 다시 열면 교통, 용도지역, 주민, 승객이 나와요.",
   "Passengers aboard each line when the game was saved.": "게임을 저장한 순간 노선마다 타고 있던 승객이에요.",
   "From the save itself, at the moment it was made.": "세이브에서 읽은, 저장한 순간의 도시예요.",
   "In-game year {year}": "게임 속 {year}년이에요.",
@@ -1686,4 +1686,5 @@ export const KO: Record<string, string> = {
   "Whole day": "하루 전체",
   "By time of day": "시간대별",
   "Zoomed in, each side of a two-way road has its own colour.": "확대하면 양방향 도로의 양쪽이 각각 다른 색으로 나와요.",
+  "{n} more have no home in the city.": "나머지 {n}명은 이 도시에 집이 없어요.",
 };

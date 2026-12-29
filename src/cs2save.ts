@@ -52,7 +52,7 @@ class Save {
   private flags = new Map<string, number>();
   private types: string[] = [];
   private systems: string[] = [];
-  private archetypes: Archetype[] = [];
+  archetypes: Archetype[] = [];
   private spent = 0;
 
   constructor(private data: Uint8Array, private unzip: (b: Uint8Array, size: number) => Uint8Array) {
@@ -464,7 +464,7 @@ function build(save: Save, { name, saved }: { name: string; saved: string }): Ci
   }
 
   let now: CityNow | undefined;
-  try { save.afresh(); now = nowOf(save, prefabs, transports, segs);
+  try { save.afresh(); now = nowOf(save, prefabs, transports, segs, buildings);
     let right = 0; // cars that go the way the road was drawn are on its right
     for (const e of edges.values()) for (const l of e.lanes) if (l.car && l.dir !== 'Both') right += Math.sign(l.pos) * (l.dir === 'Forward' ? 1 : -1);
     now.left = right < 0;
@@ -477,8 +477,8 @@ function build(save: Save, { name, saved }: { name: string; saved: string }): Ci
 }
 
 /** the city at the moment of the save. A part whose layout is another stays empty: the map doesn't need it */
-function nowOf(save: Save, prefabs: Map<number, { kind: string; name: string }>, transports: CTransport[], segs: CSeg[]): CityNow {
-  const now: CityNow = { year: 0, left: false, roads: [], lines: [], waiting: [], vehicles: [], zones: [] };
+function nowOf(save: Save, prefabs: Map<number, { kind: string; name: string }>, transports: CTransport[], segs: CSeg[], buildings: CBuilding[]): CityNow {
+  const now: CityNow = { year: 0, left: false, roads: [], lines: [], waiting: [], vehicles: [], zones: [], people: [], trips: [] };
   const part = (what: string, f: () => void) => { try { f(); } catch (e) { console.warn('[atlas] ' + what, e); } };
 
   part('date', () => {
@@ -597,6 +597,55 @@ function nowOf(save: Save, prefabs: Map<number, { kind: string; name: string }>,
         }
       }
     }
+  });
+  part('people', () => {
+    save.afresh();
+    const last = save.archetypes[save.archetypes.length - 1], size = last ? last.base + last.count : 0;
+    // columns whose length differs between versions of the game; the fields read here are at their start in all of them
+    const start = (t: Table, name: string, least: number) => { const by = (t.raw(name)?.length ?? 0) / t.count; return Number.isInteger(by) && by >= least ? { v: t.col(name, by)!, by } : null; };
+    const renter = new Int32Array(size), lives = new Uint8Array(size), dead = new Uint8Array(size); // household or company → its building; 1 = a household of this city, 2 = one that has moved in
+    for (const t of save.with('Buildings.PropertyRenter')) { const c = start(t, 'Buildings.PropertyRenter', 4); if (c) for (let j = 0; j < t.count; j++) renter[t.base + j] = ref(c.v, j * c.by); }
+    for (const t of save.with('Citizens.Household')) {
+      const c = start(t, 'Citizens.Household', 1);
+      if (c && !t.has('Citizens.TouristHousehold') && !t.has('Citizens.CommuterHousehold') && !t.has('Agents.MovingAway')) for (let j = 0; j < t.count; j++) lives[t.base + j] = c.v.getUint8(j * c.by) & 4 ? 2 : 1;
+    }
+    for (const t of save.with('Citizens.HealthProblem')) { const c = start(t, 'Citizens.HealthProblem', 9); if (c) for (let j = 0; j < t.count; j++) dead[t.base + j] = c.v.getUint8(j * c.by + 8) & 2; }
+    const on = new Map(buildings.map((b) => [b.id, { id: b.id, residents: 0, young: 0, senior: 0, away: 0, happy: 0, workers: 0, jobs: 0, students: 0 }]));
+    const place = (e: number) => on.get(e) ?? on.get(renter[e]); // a service is its own building, a company rents one
+    for (const t of save.with('Companies.WorkProvider')) { const c = start(t, 'Companies.WorkProvider', 4); if (c) for (let j = 0; j < t.count; j++) { const b = place(t.base + j); if (b) b.jobs += Math.max(0, c.v.getInt32(j * c.by, true)); } }
+    // the game counts households on their way in or not, depending on its version: whichever is nearer to its own number
+    const people = function* () {
+      for (const t of save.with('Citizens.Citizen', 'Citizens.HouseholdMember')) {
+        const c = start(t, 'Citizens.Citizen', 10), m = start(t, 'Citizens.HouseholdMember', 4);
+        if (c && m) for (let j = 0; j < t.count; j++) if (!dead[t.base + j]) yield { t, c, j, house: ref(m.v, j * m.by) };
+      }
+    };
+    let all = 0, settled = 0, own = -1;
+    for (const { house } of people()) if (lives[house]) { all++; if (lives[house] === 2) settled++; }
+    for (const t of save.with('City.Population')) own = start(t, 'City.Population', 4)?.v.getInt32(0, true) ?? -1;
+    const least = own >= 0 && Math.abs(settled - own) < Math.abs(all - own) ? 2 : 1;
+    const trips = new Map<number, number>(); // home × size + place, twice (work, school)
+    const goes = new Map<Table, ReturnType<typeof start>[]>();
+    for (const { t, c, j, house } of people()) {
+      if (!goes.has(t)) goes.set(t, [start(t, 'Citizens.Worker', 4), start(t, 'Citizens.Student', 4)]);
+      const home = lives[house] >= least ? on.get(renter[house]) : undefined, at = j * c.by;
+      if (home) {
+        const age = c.v.getUint16(at, true) & 3; // 0 child, 1 adult, 2 teen, 3 old
+        home.residents++; if (!(age & 1)) home.young++; if (age === 3) home.senior++;
+        home.happy += (c.v.getUint8(at + 2) + c.v.getUint8(at + 3)) >> 1; // wellbeing and health
+      }
+      let away = false;
+      goes.get(t)!.forEach((g, school) => {
+        const e = g ? ref(g.v, j * g.by) : 0, to = place(e);
+        if (e) away = true;
+        if (!to) return;
+        if (school) to.students++; else to.workers++;
+        if (home) { const k = (home.id * size + to.id) * 2 + school; trips.set(k, (trips.get(k) ?? 0) + 1); }
+      });
+      if (home && away) home.away++;
+    }
+    now.people = [...on.values()].filter((b) => b.residents || b.workers || b.jobs || b.students).map((b) => ({ ...b, happy: b.residents ? Math.round(b.happy / b.residents) : -1 }));
+    now.trips = [...trips].sort((a, b) => a[0] - b[0]).map(([k, n]) => { const p = Math.floor(k / 2); return { home: Math.floor(p / size), to: p % size, school: k % 2, n }; });
   });
   return now;
 }

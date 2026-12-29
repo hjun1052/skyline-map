@@ -242,11 +242,12 @@ export function createSim(map: MLMap, deps: {
     deps.onData?.();
   }
   /** a Cities: Skylines II map brings its own city data */
-  function give(now: CityNow, arrivals: SimData['arrivals']) {
+  function give(now: CityNow, arrivals: SimData['arrivals'], areas: SimData['areas']) {
     const roads = now.roads, ways = roads.filter((r) => r.f >= 0 && r.b >= 0);
-    apply({ ok: true, save: { city: '', savedAt: null, gameDate: null }, v: { verdict: 'match' }, traffic: roads.length ? { ids: Uint32Array.from(roads, (r) => r.id), pct: Uint8Array.from(roads, (r) => r.slow) } : null, trafficDir: ways.length ? { ids: Int32Array.from(ways, (r) => r.id), f: [], b: [], queue: [], heading: [], trusted: [] } : null, buildings: null, tmpe: null, lines: null, arrivals,
+    apply({ ok: true, save: { city: '', savedAt: null, gameDate: null }, v: { verdict: 'match' }, traffic: roads.length ? { ids: Uint32Array.from(roads, (r) => r.id), pct: Uint8Array.from(roads, (r) => r.slow) } : null, trafficDir: ways.length ? { ids: Int32Array.from(ways, (r) => r.id), f: [], b: [], queue: [], heading: [], trusted: [] } : null, buildings: null, tmpe: null, lines: null, arrivals, areas, commute: now.people.some((b) => b.residents),
       controls: null, city: null, grids: null, unavailable: [], rulesSummary: null, savedLanes: null, roadFacts: null } as unknown as SimData);
     st.now = now; for (const r of roads) st.roads.set(r.id, r);
+    now.people.forEach((b, i) => st.bld.set(b.id, i));
     timeOf('day');
     if (roads.length) deps.onRules();
     render();
@@ -485,7 +486,7 @@ export function createSim(map: MLMap, deps: {
   }
   const secondGame = () => deps.city()?.meta.source?.format === 'cs2';
   function intro() {
-    if (secondGame()) return `<p class="sim-lede">${t('This map has no city data. Open the save (.cok) again to add traffic, zones and passengers.')}</p>`;
+    if (secondGame()) return `<p class="sim-lede">${t('This map has no city data. Open the save (.cok) again to add traffic, zones, residents and passengers.')}</p>`;
     return `<p class="sim-lede">${t('Enhance your map with real traffic, population, transit, and other data from your Cities: Skylines save.')}</p>
       <div class="tl-actions"><button class="pill primary" data-a="pick">${t('Choose a save (.crp)')}</button></div>
       <p class="sim-tip">${tip()}</p>
@@ -539,8 +540,8 @@ export function createSim(map: MLMap, deps: {
     const rules = parts.length ? esc(t('Directions, reach and closures now follow the traffic rules in your save: {list}.', { list: parts.join(', ') })) + (r!.leftHand ? ' ' + esc(t('Left-hand traffic: one-way directions and per-direction rules aren\'t applied yet.')) : '') : '';
     return `<h4>${t('Used for directions')}</h4><p class="sim-note sim-rules">${[rules, traffic].filter(Boolean).join(' ')}</p>`;
   }
-  /** what this save can show (an older .skysave has no resident layers) */
-  function hasLayer(d: SimData, l: Layer) { return l === 'none' || (l === 'traffic' ? !!d.traffic : l === 'zones' ? !!st.now?.zones.length : isArea(l) ? !!d.areas?.cell.length : !!d.grids); }
+  /** what this save can show (an older .skysave has no resident layers, a Cities: Skylines II save not all of them) */
+  function hasLayer(d: SimData, l: Layer) { return l === 'none' || (l === 'traffic' ? !!d.traffic : l === 'zones' ? !!st.now?.zones.length : isArea(l) ? !!d.areas?.[l === 'population' ? 'residents' : l].some(Boolean) : !!d.grids); }
   function layerPicker(d: SimData) {
     const chips = (ls: Layer[]) => ls.filter((l) => hasLayer(d, l)).map((l) => `<button role="radio" aria-checked="${st.layer === l}" data-layer="${l}">${esc(layerName(l))}</button>`).join('');
     return `<div role="radiogroup" aria-label="${esc(t('Map layers'))}"><div class="sim-layers">${chips(LAYERS)}</div>${hasLayer(d, 'population') ? `<h5>${t('Residents')}</h5><div class="sim-layers">${chips(AREA_LAYERS)}</div>` : ''}</div>${legend(st.layer)}`;
@@ -654,6 +655,12 @@ export function createSim(map: MLMap, deps: {
       <div class="sim-lines">${rows.map(({ l, m }) => { const tot = l.residents + l.tourists; return `<button class="sim-line" data-line="${l.id}"><i class="dot" style="background:${m!.color}"></i><span class="nm">${esc(m!.name)}</span><span class="bar"><i style="width:${(tot / max) * 100}%;background:${m!.color}"></i></span><b>${num(tot)}</b></button>`; }).join('')}</div>`;
   }
   /** a Cities: Skylines II map: who is on the lines at that moment (the save has no weekly figures) */
+  function peopleNow({ people }: CityNow) {
+    const sum = (k: 'residents' | 'workers' | 'jobs' | 'students') => people.reduce((n, b) => n + b[k], 0), all = sum('residents');
+    if (!all) return '';
+    const stat = (k: string, v: string) => `<div><span>${esc(t(k))}</span><b>${esc(v)}</b></div>`;
+    return `<h4>${t('Residents')}</h4><div class="m-stats sim-stats">${stat('Population', num(all))}${stat('Happiness', pct(Math.round(people.reduce((n, b) => n + b.residents * Math.max(0, b.happy), 0) / all)))}${stat('Workers', num(sum('workers')))}${stat('Jobs', num(sum('jobs')))}${stat('Students', num(sum('students')))}</div>`;
+  }
   function ridersNow(now: CityNow) {
     const lines = deps.city()?.meta.lines ?? [], rows = now.lines.flatMap((l) => { const m = lines.find((x) => x.id === l.id); return m ? [{ l, m }] : []; }).sort((a, b) => b.l.riders - a.l.riders);
     if (!rows.length) return `<p class="sim-note">${esc(t('This city has no transit lines.'))}</p>`;
@@ -692,7 +699,7 @@ export function createSim(map: MLMap, deps: {
       body = (st.now ? `<p class="sim-note">${esc([t('From the save itself, at the moment it was made.'), st.now.year ? t('In-game year {year}', { year: String(st.now.year) }) : ''].filter(Boolean).join(' '))}</p>` : manage(d, !!el.querySelector<HTMLDetailsElement>('.sim-save')?.open))
         + radios('sim-tabs', t('City data'), views.filter((v) => v !== places[1]).map((v) => [v, listed(v) ? t('Places') : name[v]]), (v) => v === st.view || (listed(v) && listed(st.view)))
         + radios('sim-layers sim-views', t('Places'), listed(st.view) ? places.map((v) => [v, name[v]]) : [], (v) => v === st.view)
-        + (st.view === 'moves' ? moving(d) : st.view === 'layers' ? layerPicker(d) : st.view === 'stats' ? st.now ? ridersNow(st.now) : saves.rowHtml() + cityStats(d) + ridership(d) : st.view === 'visit' ? visit(d) : problems(d))
+        + (st.view === 'moves' ? moving(d) : st.view === 'layers' ? layerPicker(d) : st.view === 'stats' ? st.now ? peopleNow(st.now) + ridersNow(st.now) : saves.rowHtml() + cityStats(d) + ridership(d) : st.view === 'visit' ? visit(d) : problems(d))
         + (un.length ? `<p class="sim-note">${esc(t('Some data couldn\'t be read from this save: {list}.', { list: un.join(', ') }))}</p>` : '');
     }
     // a choice in the list keeps its place; another tab starts at the top
@@ -800,11 +807,12 @@ export function createSim(map: MLMap, deps: {
       fitTo([c.from, ...c.places.map((p) => p.at)], document.getElementById('panel')!, map.getZoom() + 1);
     }
     if (!box || Number(box.dataset.bld) !== c.building) return;
-    const v = { n: num(c.total), m: num(c.places.length) };
+    const v = { n: num(c.total), m: num(c.places.length) }, b = st.now?.people[st.bld.get(c.building) ?? -1];
+    const rest = b && c.kind === 'workers' ? b.workers - c.total : 0; // (commuters from outside, mostly)
     const head = c.kind === 'workers' ? t('{n} employees from {m} homes', v) : c.kind === 'students' ? t('{n} students from {m} homes', v)
       : c.kind === 'jobs' ? t('{n} residents work at {m} places', v) : t('{n} residents study at {m} schools', v);
     box.querySelector('.p-commute-out')!.innerHTML = c.total
-      ? `<p><b>${esc(head)}</b><br>${esc(t('Half are within {d} in a straight line (an estimate of distance, not of travel time).', { d: fmtDist(c.median) }))}</p><button class="link-btn" data-commute-hide>${esc(t('Hide from map'))}</button>`
+      ? `<p><b>${esc(head)}</b><br>${esc(t('Half are within {d} in a straight line (an estimate of distance, not of travel time).', { d: fmtDist(c.median) }))}${rest > 0 ? `<br>${esc(t('{n} more have no home in the city.', { n: num(rest) }))}` : ''}</p><button class="link-btn" data-commute-hide>${esc(t('Hide from map'))}</button>`
       : `<p>${esc(t('Nobody on the map is linked to this building in the save.'))}</p>`;
     deps.onPanelResize?.();
   }
@@ -906,6 +914,7 @@ export function createSim(map: MLMap, deps: {
   const ZONED = new Set(['Residential', 'Commercial', 'Industrial', 'Office']);
   function buildingHtml(id: number) {
     const d = st.data;
+    if (d && st.now) return nowBuilding(id, d);
     if (!d?.buildings) return '';
     const i = st.bld.get(id);
     if (i === undefined) return unmatched();
@@ -928,8 +937,25 @@ export function createSim(map: MLMap, deps: {
     if (has(b.workers)) kinds.push(['workers', t('Where employees live')]);
     if (has(b.students)) kinds.push(['students', t('Where students live')]);
     if (b.homes[i] > 0) kinds.push(['jobs', t('Where residents work')], ['schools', t('Where residents study')]);
-    if ((kinds.length && d.commute) || d.follow) rows += `<div class="p-commute" data-bld="${id}"><div class="p-actions">${d.commute ? kinds.map(([k, label]) => `<button class="pill" data-commute="${k}" aria-pressed="false">${esc(label)}</button>`).join('') : ''}${d.follow ? `<button class="pill" data-follow="here" data-bld="${id}">${esc(t('Follow someone here'))}</button>` : ''}</div><div class="p-commute-out"></div></div>`;
+    rows += commuteBox(id, kinds, d);
     return section(rows);
+  }
+  function commuteBox(id: number, kinds: [CommuteKind, string][], d: SimData) {
+    if (!((kinds.length && d.commute) || d.follow)) return '';
+    return `<div class="p-commute" data-bld="${id}"><div class="p-actions">${d.commute ? kinds.map(([k, label]) => `<button class="pill" data-commute="${k}" aria-pressed="false">${esc(label)}</button>`).join('') : ''}${d.follow ? `<button class="pill" data-follow="here" data-bld="${id}">${esc(t('Follow someone here'))}</button>` : ''}</div><div class="p-commute-out"></div></div>`;
+  }
+  /** who lives, works and studies in a building of a Cities: Skylines II save */
+  function nowBuilding(id: number, d: SimData) {
+    const b = st.now!.people[st.bld.get(id) ?? -1], kinds: [CommuteKind, string][] = [];
+    if (!b) return '';
+    let rows = '';
+    if (b.residents) rows += row('Residents', num(b.residents)) + (b.young ? row('Children and teens', num(b.young)) : '') + (b.senior ? row('Seniors', num(b.senior)) : '') + row('Happiness', pct(b.happy));
+    if (b.workers || b.jobs) rows += row('Workers', b.jobs ? `${num(b.workers)} / ${num(b.jobs)}` : num(b.workers));
+    if (b.students) rows += row('Students', num(b.students));
+    if (b.workers) kinds.push(['workers', t('Where employees live')]);
+    if (b.students) kinds.push(['students', t('Where students live')]);
+    if (b.away) kinds.push(['jobs', t('Where residents work')], ['schools', t('Where residents study')]);
+    return section(rows + commuteBox(id, kinds, d));
   }
   function nowRoad(id: number, oneWay: boolean) {
     const r = st.roads.get(id);

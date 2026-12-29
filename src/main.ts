@@ -402,7 +402,7 @@ function showCity(city: BuiltCity) {
   syncUi(); applyStyle(); // bike lanes from the file or from a save (bikeFromSave)
   for (const id of ['dirFab', 'dirBtn', 'reachBtn', 'closureMenu']) { $(id).classList.toggle('off', !canRoute()); $(id).setAttribute('aria-disabled', String(!canRoute())); }
   if (!hasLanes()) toast(canRoute() ? t('Directions on this map are approximate') : t('Directions are off for this map'));
-  if (city.now) sim.give(city.now, city.arrivals);
+  if (city.now) sim.give(city.now, city.arrivals, city.areas);
   renderDrawer(city);
   void pricing.attach(city, shared?.groups);
   schem.reset();

@@ -1659,10 +1659,10 @@ export const RU: Record<string, string> = {
   "{n} service": "{n} маршрут",
   "{n} services": "{n} маршрутов",
   "Grouped lines as one": "Группы одним маршрутом",
-  "Include the city data: traffic, zones, passengers": "Добавить данные города: движение, зоны, пассажиры",
+  "Include the city data: traffic, zones, residents, passengers": "Добавить данные города: движение, зоны, жители, пассажиры",
   "Zoned land, built on or not.": "Размеченная земля, застроенная или нет.",
   "How much slower cars drove than on an empty road, waiting at junctions included. Roads no car used have no colour.": "Насколько медленнее ехали машины, чем по пустой дороге, с учётом ожидания на перекрёстках. Дороги без машин не окрашены.",
-  "This map has no city data. Open the save (.cok) again to add traffic, zones and passengers.": "У этой карты нет данных города. Откройте сохранение (.cok) ещё раз, чтобы добавить движение, зоны и пассажиров.",
+  "This map has no city data. Open the save (.cok) again to add traffic, zones, residents and passengers.": "У этой карты нет данных города. Откройте сохранение (.cok) ещё раз, чтобы добавить движение, зоны, жителей и пассажиров.",
   "Passengers aboard each line when the game was saved.": "Пассажиры в транспорте каждой линии в момент сохранения.",
   "From the save itself, at the moment it was made.": "Из самого сохранения, на момент его создания.",
   "In-game year {year}": "Игровой год: {year}.",
@@ -1686,4 +1686,5 @@ export const RU: Record<string, string> = {
   "Whole day": "Весь день",
   "By time of day": "По времени суток",
   "Zoomed in, each side of a two-way road has its own colour.": "При приближении у каждой стороны двусторонней дороги свой цвет.",
+  "{n} more have no home in the city.": "Ещё {n} не имеют дома в этом городе.",
 };

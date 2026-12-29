@@ -72,6 +72,11 @@ export interface CityNow {
   vehicles: { line: number; stop: number; x: number; z: number; riders: number }[];
   /** zoned land in rectangles: middle, direction (radians), size in cells of 8 m, and ZONES' index */
   zones: { x: number; z: number; turn: number; w: number; d: number; kind: number }[];
+  /** buildings people live, work or study in: residents, of which children and teens, seniors, and those with a job or a
+   *  school anywhere; their mean happiness (0-100, -1 where nobody lives); people working there, how many could; students */
+  people: { id: number; residents: number; young: number; senior: number; away: number; happy: number; workers: number; jobs: number; students: number }[];
+  /** residents by home and by the workplace or school (`school` 1) they go to, both on the map */
+  trips: { home: number; to: number; school: number; n: number }[];
 }
 /** zoned land by use, low to high density */
 export const ZONES = ['Low-density housing', 'Medium-density housing', 'High-density housing', 'Low-density shops', 'High-density shops', 'Industry', 'Offices'] as const;
