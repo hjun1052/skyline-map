@@ -1523,6 +1523,7 @@ const sim = createSim(map, {
   onLoaded: (f) => { if (state.recentId) void rememberSave(state.recentId, f.name, f); if (waits?.city === state.city) shareOpen({ id: waits!.id, go: false }); }, // the entry of the map it was loaded on
   context: async () => (state.city ? loadContext(state.city.meta.name) : null),
   onTrafficStyle: (s) => setTrafficStyle(s),
+  onTrafficMode: (m) => setTrafficMode(m),
   // a stranger's file brings no prices: they would replace one's own for a city of the same name
   adoptContext: async (raw) => { if (!shared) await adoptContext(raw); },
   onPanelResize: () => panelSheet.refresh(),
@@ -1777,7 +1778,7 @@ function syncUi() {
   $('optTrafficModeCombined').hidden = trafficMode !== 'combined';
   const dirHint = $('optTrafficModeDirectional');
   dirHint.hidden = trafficMode !== 'directional';
-  dirHint.textContent = sim.hasTrafficDir() ? t("Estimated per direction where your save's vehicles show it; other roads keep the combined value.") : t("This save can't tell the directions apart, so each road shows the combined value.");
+  dirHint.textContent = sim.hasTrafficDir() ? secondGame() ? t('Zoomed in, each side of a two-way road has its own colour.') : t("Estimated per direction where your save's vehicles show it; other roads keep the combined value.") : t("This save can't tell the directions apart, so each road shows the combined value.");
   const tilted = map.getPitch() > 5, view = standing ? 'real' : tilted ? 'boxes' : 'flat';
   $('tilt').classList.toggle('on', tilted);
   document.querySelectorAll<HTMLElement>('#tiltPop [data-view]').forEach((b) => { const on = b.dataset.view === view; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
@@ -1819,12 +1820,15 @@ function setTrafficStyle(s: TrafficStyle) {
 }
 $('optTrafficMode').addEventListener('click', (e) => {
   const m = ((e.target as HTMLElement).closest('[data-tmode]') as HTMLElement | null)?.dataset.tmode as TrafficMode | undefined;
-  if (!m || m === trafficMode) return;
+  if (m && m !== trafficMode) setTrafficMode(m);
+});
+/** traffic for each direction on its own or together: from the Layers menu or the City data panel */
+function setTrafficMode(m: TrafficMode) {
   trafficMode = m;
   try { localStorage.setItem(TRAFFIC_MODE, m); } catch { /* storage blocked: this visit only */ }
   sim.setTrafficMode(m); syncUi();
   if (!$('panel').hidden) panelRefresh?.(); // a road panel open shows the directions or not
-});
+}
 $('optTraffic').onchange = (e) => {
   const box = e.target as HTMLInputElement;
   if (!sim.hasTraffic()) { box.checked = false; $('layerPop').hidden = true; sim.open(); return; } // no save yet: open where it is added

@@ -46,9 +46,9 @@ async function save(change: { size?: number; cut?: number; /** no world map */ l
     { count: 3, parts: { 'Net.Node': Buffer.concat([[0, 0], [100, 0], [100, 200]].map(([x, z]) => f32(x, Y, z, 0, 0, 0, 1))) } },
     // a two-way street eastwards, then a one-way road in an S, drawn northwards but driven southwards, with a bicycle lane against the cars
     { count: 2, parts: { 'Net.Edge': u32(N, N + 1, N + 1, N + 2), 'Net.Curve': Buffer.concat([line([0, Y, 0], [100, Y, 0]), f32(100, Y, 0, 140, Y, 60, 60, Y, 140, 100, Y, 200)]), 'Prefabs.PrefabRef': u32(P('Small Road'), P('Highway Oneway - 2 lanes')),
-      // cars took four times as long as they needed on the first; none drove on the second
-      'Net.Road': Buffer.concat([f32(...Array(8).fill(4), ...Array(8).fill(1)), Buffer.from([0]), Buffer.alloc(65)]) } },
-    { count: 5, parts: { 'Net.Lane': Buffer.alloc(5 * 24), 'Net.EdgeLane': null, 'Common.Owner': u32(E, E, E + 1, E + 1, E + 1),
+      // cars took four times as long as they needed on the first, longest around 18:00; none drove on the second
+      'Net.Road': Buffer.concat([f32(2, 2, 2, 10, 2, 2, 2, 10, ...Array(8).fill(1)), Buffer.from([0]), Buffer.alloc(65)]) } },
+    { count: 5, parts: { 'Net.LaneFlow': Buffer.concat([f32(1, 1, 1, 1, 1, 1, 1, 1, 0, 0), f32(3, 3, 3, 19, 1, 1, 1, 1, 0, 0), Buffer.alloc(3 * 40)]), 'Net.Lane': Buffer.alloc(5 * 24), 'Net.EdgeLane': null, 'Common.Owner': u32(E, E, E + 1, E + 1, E + 1),
       'Net.Curve': Buffer.concat([line([0, Y, -1.5], [100, Y, -1.5]), line([100, Y, 1.5], [0, Y, 1.5]), line([98, Y, 200], [98, Y, 0]), line([102, Y, 200], [102, Y, 0]), line([106, Y, 0], [106, Y, 200])]),
       'Net.CarLane': Buffer.concat([22.2222, 22.2222, 55.5556, 55.5556, 0].map((v) => Buffer.concat([u32(-1, 0), f32(v, v), Buffer.alloc(11)]))), 'Prefabs.PrefabRef': u32(P('Car Drive Lane 3'), P('Car Drive Lane 3'), P('Highway Drive Lane 4'), P('Highway Drive Lane 4'), P('Bicycle Lane 2')) } },
     { count: 1, parts: { 'Net.Lane': Buffer.alloc(24), 'Net.EdgeLane': null, 'Net.PedestrianLane': Buffer.alloc(8), 'Common.Owner': u32(E), 'Net.Curve': line([0, Y, 6.5], [100, Y, 6.5]), 'Prefabs.PrefabRef': u32(P('Pedestrian Lane 3')) } },
@@ -118,6 +118,9 @@ async function made() {
   ok('trees', c.forest.reduce((a, v) => a + v, 0) === 180);
   const now = c.extras!.now!, line = now.lines[0];
   ok('traffic: how much cars were slowed; a road without any has no value', now.roads.length === 1 && now.roads[0].id === street.id && now.roads[0].slow === 75, JSON.stringify(now.roads));
+  const jam = now.roads[0];
+  ok('traffic around four times of the day', [jam.t0, jam.t1, jam.t2, jam.t3].join() === '50,50,50,90', JSON.stringify(jam));
+  ok('traffic by direction: free eastwards, slow westwards, worst around 18:00', jam.head === 0 && jam.f === 0 && jam.b === 86 && jam.f3 === 0 && jam.b3 === 95 && !now.left);
   ok('passengers of a bus of two parts, its places, who waits, the interval', line.id === t.id && line.riders === 3 && line.room === 80 && line.vehicles === 1 && line.waiting === 7 && line.every === 150 && now.waiting[0].stop === t.stops[1] && now.vehicles[0].stop === t.stops[1], JSON.stringify(line));
   const cells = (k: number) => now.zones.filter((z) => z.kind === k).reduce((n, z) => n + z.w * z.d, 0);
   ok('zoned land, in its place', cells(2) === 5 && cells(5) === 1 && now.zones.length === 3 && now.zones[0].x === 200 && now.zones[0].z === 204, JSON.stringify(now.zones));
@@ -131,7 +134,7 @@ async function made() {
   const back = await unpackMap(await packMap(c));
   const near = (a: any, b: any): boolean => (typeof a === 'number' ? Math.abs(a - b) < 0.06 : Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((k) => near(a[k], b[k])));
   ok('and its city data', near(now, back.extras!.now));
-  for (const [what, bad] of [['a zone far off the map', { zones: [{ ...now.zones[0], x: 1e6 }] }], ['a huge zone', { zones: [{ ...now.zones[0], w: 5000 }] }], ['an unknown zone', { zones: [{ ...now.zones[0], kind: 9 }] }], ['a road slowed by 900 %', { roads: [{ ...now.roads[0], slow: 900 }] }]] as [string, object][])
+  for (const [what, bad] of [['a zone far off the map', { zones: [{ ...now.zones[0], x: 1e6 }] }], ['a huge zone', { zones: [{ ...now.zones[0], w: 5000 }] }], ['an unknown zone', { zones: [{ ...now.zones[0], kind: 9 }] }], ['a road slowed by 900 %', { roads: [{ ...now.roads[0], slow: 900 }] }], ['a direction slowed by 900 %', { roads: [{ ...now.roads[0], b3: 900 }] }]] as [string, object][])
     ok('refused in a shared city: ' + what, await unpackMap(await packMap({ ...c, extras: { ...c.extras!, now: { ...now, ...(bad as Partial<typeof now>) } } })).then(() => false, () => true));
   ok('the same after sharing', back.extras!.source === 'cs2' && back.buildings[0].height === 9 && back.segs.length === c.segs.length && back.extras!.oneway!.dir.get(one.id) === -1);
   ok('asset names', tidy('EU_CommercialLow01_L5_2x6') === 'Commercial Low' && tidy('HighSchool01') === 'High School' && tidy('CCP4_CommercialLowSignature11') === 'Commercial Low Signature' && tidy('My Own Tower') === 'My Own Tower');
@@ -172,6 +175,8 @@ function real(c: CityData) {
   for (let i = 1; i <= n; i++) if (r.route(some(i), some(i + 101), 'drive', {}).length) found++;
   if (lots.length > 50) ok('trips by car between homes and shops', found > n * 0.9, `${found} of ${n}`);
   // as the worker does it
+  const oneway = c.extras!.oneway!.dir, both = now.roads.filter((x) => x.f >= 0 && x.b >= 0), against = now.roads.filter((x) => oneway.has(x.id) && (oneway.get(x.id) === 1 ? x.b : x.f) >= 0);
+  ok('two-way roads have traffic each way, one-way roads almost never against it', both.length > now.roads.length / 5 && against.length <= oneway.size / 50, `${both.length} both ways, ${against.length} of ${oneway.size} the wrong way, drives on the ${now.left ? 'left' : 'right'}`);
   r.applyTraffic(now.roads.map((x) => x.id), now.roads.map((x) => x.slow), undefined, (slow) => 100 / Math.max(10, 100 - slow));
   const trip = () => Array.from({ length: 10 }, (_, i) => r.route(some(i + 1), some(i + 102), 'drive', {})[0]?.time ?? 0).reduce((a, v) => a + v, 0), free = trip(); r.setTraffic(true); const held = trip();
   ok('trips take longer with traffic', held > free, `${(held / free).toFixed(2)} times as long`);

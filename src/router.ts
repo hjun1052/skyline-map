@@ -1405,7 +1405,7 @@ export class Router {
     if (dir) for (let i = 0; i < dir.ids.length; i++) {
       const e = byId.get(dir.ids[i]);
       if (!e || e.tf === undefined || !dir.trusted[i]) continue;
-      e.tfd = [trafficFactor(dir.f[i]), trafficFactor(dir.b[i])]; e.tpd = [dir.f[i], dir.b[i]];
+      e.tfd = [factor(dir.f[i]), factor(dir.b[i])]; e.tpd = [dir.f[i], dir.b[i]];
     }
   }
   clearTraffic() {

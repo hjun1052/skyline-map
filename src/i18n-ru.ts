@@ -1681,4 +1681,9 @@ export const RU: Record<string, string> = {
   "Industry": "Промышленность",
   "Offices": "Офисы",
   "Zones": "Зоны",
+  "Traffic around {time}": "Движение около {time}",
+  "Times are when the game took them: around midnight, 6:00, noon and 18:00.": "Время — как его записывает игра: около полуночи, 6:00, полудня и 18:00.",
+  "Whole day": "Весь день",
+  "By time of day": "По времени суток",
+  "Zoomed in, each side of a two-way road has its own colour.": "При приближении у каждой стороны двусторонней дороги свой цвет.",
 };

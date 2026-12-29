@@ -1681,4 +1681,9 @@ export const KO: Record<string, string> = {
   "Industry": "공업",
   "Offices": "오피스",
   "Zones": "용도지역",
+  "Traffic around {time}": "{time} 무렵 교통량",
+  "Times are when the game took them: around midnight, 6:00, noon and 18:00.": "시간대는 게임이 나눠 기록한 대로 0시, 6시, 12시, 18시 무렵이에요.",
+  "Whole day": "하루 전체",
+  "By time of day": "시간대별",
+  "Zoomed in, each side of a two-way road has its own colour.": "확대하면 양방향 도로의 양쪽이 각각 다른 색으로 나와요.",
 };

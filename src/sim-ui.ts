@@ -6,7 +6,7 @@ import { trafficColor, drawnFrom, legendBackground, type TrafficStyle } from './
 import { fmtSpeed, fmtDist, fmtAreaLarge } from './units';
 import type { Map as MLMap, ExpressionSpecification } from 'maplibre-gl';
 import type { BuiltCity, FC } from './build';
-import { ZONES, type CityNow } from './parse';
+import { ZONES, type CityNow, type RoadNow } from './parse';
 import type { SimResult, SimData, SimFailure, SimLine, Arrival } from './sim';
 import { fmtTime } from './directions';
 import type { Commute, CommuteKind } from './sim/people';
@@ -52,6 +52,8 @@ const COMMUTE_COLOR: Record<CommuteKind, string> = { workers: '#e8710a', jobs: '
 const RIDE_FROM = '#1a73e8', RIDE_TO = '#d93025';
 /** from this zoom, two-way roads with a directional estimate show one line per direction */
 const DIR_ZOOM = 14;
+/** around when the second game sums up its traffic */
+const TIMES = ['0:00', '6:00', '12:00', '18:00'];
 const IMM_HALF = 128 * 38.4; // immaterial grid: 256 cells of 38.4 m, central 25 tiles only
 const NAT_HALF = 256 * 33.75; // natural grid: 512 cells of 33.75 m, the whole map
 // sequential ramps (low → high); index 0 is the colour at the bottom of the scale
@@ -126,6 +128,8 @@ export function createSim(map: MLMap, deps: {
   context?: () => Promise<unknown>;
   /** the viewer switched the traffic layer between the gradient and the simple view (the page keeps the choice) */
   onTrafficStyle?: (s: TrafficStyle) => void;
+  /** … or asked for each direction on its own */
+  onTrafficMode?: (m: TrafficMode) => void;
   /** a .skysave brought fares and toll prices: keep them (checked, and not over newer ones) */
   adoptContext?: (c: unknown) => Promise<void>;
   /** the commute text in the place panel changed size (the page resizes that panel's sheet) */
@@ -140,7 +144,7 @@ export function createSim(map: MLMap, deps: {
 }) {
   const st = {
     open: false, busy: false, step: '', file: '', id: 0, src: null as File | null,
-    data: null as SimData | null, /** a Cities: Skylines II map's own data, which `data` then stands for */ now: null as CityNow | null, volume: new Map<number, number>(), fail: null as SimFailure | null,
+    data: null as SimData | null, /** a Cities: Skylines II map's own data, which `data` then stands for */ now: null as CityNow | null, roads: new Map<number, RoadNow>(), fail: null as SimFailure | null,
     /** the commute or riders view on the map: the request in flight, and how to draw the last answer again after a style change */
     commuteReq: 0, commute: null as (() => void) | null,
     layer: 'none' as Layer,
@@ -148,7 +152,7 @@ export function createSim(map: MLMap, deps: {
     view: 'moves' as View, places: [] as (TouristPlace & { lot: Feature })[],
     /** the same for all visitors; which of the two rankings shows; buildings with a problem, and the kind picked in the list */
     crowd: [] as (BusyPlace & { lot: Feature })[], rank: 'all' as 'all' | 'tourists', problems: [] as { mask: number; lot: Feature }[], kind: null as number | null, pins: '', shown: 'moves' as View,
-    bikes: [] as number[], traffic: new Map<number, number>(), dir: new Map<number, { f: number; b: number; ok: boolean; q: number; h: number }>(), mode: 'combined' as TrafficMode, style: 'gradient' as TrafficStyle, drawn: [] as number[], bld: new Map<number, number>(), tm: new Map<number, TmSeg>(), lines: new Map<number, SimLine>(),
+    bikes: [] as number[], traffic: new Map<number, number>(), dir: new Map<number, { f: number; b: number; ok: boolean; q: number; h: number }>(), mode: 'combined' as TrafficMode, /** a Cities: Skylines II map: the whole day, or the time of it shown (TIMES) */ time: 'day' as 'day' | 0 | 1 | 2 | 3, style: 'gradient' as TrafficStyle, drawn: [] as number[], bld: new Map<number, number>(), tm: new Map<number, TmSeg>(), lines: new Map<number, SimLine>(),
   };
 
   const el = document.createElement('div');
@@ -239,19 +243,30 @@ export function createSim(map: MLMap, deps: {
   }
   /** a Cities: Skylines II map brings its own city data */
   function give(now: CityNow, arrivals: SimData['arrivals']) {
-    const roads = now.roads;
-    apply({ ok: true, save: { city: '', savedAt: null, gameDate: null }, v: { verdict: 'match' }, traffic: roads.length ? { ids: Uint32Array.from(roads, (r) => r.id), pct: Uint8Array.from(roads, (r) => r.slow) } : null, trafficDir: null, buildings: null, tmpe: null, lines: null, arrivals,
+    const roads = now.roads, ways = roads.filter((r) => r.f >= 0 && r.b >= 0);
+    apply({ ok: true, save: { city: '', savedAt: null, gameDate: null }, v: { verdict: 'match' }, traffic: roads.length ? { ids: Uint32Array.from(roads, (r) => r.id), pct: Uint8Array.from(roads, (r) => r.slow) } : null, trafficDir: ways.length ? { ids: Int32Array.from(ways, (r) => r.id), f: [], b: [], queue: [], heading: [], trusted: [] } : null, buildings: null, tmpe: null, lines: null, arrivals,
       controls: null, city: null, grids: null, unavailable: [], rulesSummary: null, savedLanes: null, roadFacts: null } as unknown as SimData);
-    st.now = now; for (const r of roads) st.volume.set(r.id, r.busy);
+    st.now = now; for (const r of roads) st.roads.set(r.id, r);
+    timeOf('day');
     if (roads.length) deps.onRules();
     render();
   }
+  /** traffic of the whole day, or around one time of it */
+  function timeOf(time: typeof st.time) {
+    st.time = time; st.traffic.clear(); st.dir.clear();
+    for (const r of st.roads.values()) {
+      const [v, f, b] = time === 'day' ? [r.slow, r.f, r.b] : [r[`t${time}`], r[`f${time}`], r[`b${time}`]];
+      if (v >= 0) st.traffic.set(r.id, v);
+      if (v >= 0 && f >= 0 && b >= 0) st.dir.set(r.id, { f, b, ok: true, q: 0, h: r.head });
+    }
+  }
+  const hasTimes = () => [...st.roads.values()].some((r) => r.t0 >= 0);
   function clearView() {
     const had = !!st.data;
     hideCommute();
     if (map.getSource('roads')) for (const id of st.bikes) map.removeFeatureState({ source: 'roads', id }, 'bike');
     st.bikes = [];
-    st.data = null; st.now = null; st.volume.clear(); st.traffic.clear(); st.dir.clear(); st.bld.clear(); st.tm.clear(); st.lines.clear(); st.places = []; st.crowd = []; st.problems = []; st.kind = null; st.view = 'moves';
+    st.data = null; st.now = null; st.roads.clear(); st.time = 'day'; st.traffic.clear(); st.dir.clear(); st.bld.clear(); st.tm.clear(); st.lines.clear(); st.places = []; st.crowd = []; st.problems = []; st.kind = null; st.view = 'moves';
     hidePins();
     removeLayers();
     if (had) deps.onData?.();
@@ -313,8 +328,8 @@ export function createSim(map: MLMap, deps: {
       }, underCommute());
       const splitIds = st.mode === 'directional' ? [...st.dir].filter(([id, x]) => x.ok && st.traffic.has(id)).map(([id]) => id) : [];
       if (splitIds.length) {
-        // each direction on the right of travel (left-hand-traffic saves get no split: sim/index.ts)
-        const side = 1;
+        // each direction on its side of the road (the first game's left-hand saves get no split: sim/index.ts)
+        const side = st.now?.left ? -1 : 1;
         for (const [key, sign] of [['f', 1], ['b', -1]] as const) {
           const v = ['coalesce', ['feature-state', 't' + key], -1] as ExpressionSpecification;
           map.addLayer({
@@ -410,7 +425,7 @@ export function createSim(map: MLMap, deps: {
     const chip = document.getElementById('simChip')!; chip.classList.toggle('on', st.open); chip.setAttribute('aria-expanded', String(st.open));
     legendChip.hidden = st.open || !st.data || st.layer === 'none';
     const dirLabel = st.layer === 'traffic' && st.mode === 'directional' && st.data?.trafficDir?.ids.length;
-    if (!legendChip.hidden) legendChip.innerHTML = `${legendBar(st.layer, true)}<span>${esc(dirLabel ? t('Traffic, directions where estimated') : layerName(st.layer))}</span>`;
+    if (!legendChip.hidden) legendChip.innerHTML = `${legendBar(st.layer, true)}<span>${esc(st.layer === 'traffic' && st.time !== 'day' ? t('Traffic around {time}', { time: TIMES[st.time] }) : dirLabel && !st.now ? t('Traffic, directions where estimated') : layerName(st.layer))}</span>`;
   }
   function legendBar(l: Layer, mini = false) {
     if (l === 'none') return '';
@@ -425,9 +440,11 @@ export function createSim(map: MLMap, deps: {
       return `<div class="sim-legend sim-zones">${ZONES.map((name, i) => (cells[i] ? `<div class="p-row"><span><i class="swatch" style="background:${ZONE_COLORS[i]}"></i>${esc(t(name))}</span><span>${esc(fmtAreaLarge(cells[i] * 64))}</span></div>` : '')).join('')}<p class="sim-note">${esc(t('Zoned land, built on or not.'))}</p></div>`;
     }
     const [lo, hi] = l === 'traffic' ? [t('Free-flowing'), t('Jammed')] : [l === 'landValue' ? t('Low') : t('None'), t('High')];
-    const note = l === 'traffic' ? (st.style === 'simple' ? t('Roads without slowdowns keep their usual colour.') + ' ' : '') + (st.now ? t('How much slower cars drove than on an empty road, waiting at junctions included. Roads no car used have no colour.') : t('Matched roads only. The game\'s traffic view shows the same value.')) + (st.dir.size && st.mode === 'directional' ? ' ' + t('Zoomed in, two-way roads with enough vehicles show one estimated line per direction; other roads keep the game\'s combined value.') : '') : l === 'pollution' ? t('Whole map.') : t('The game records this only for the central 25 tiles.');
+    const note = l === 'traffic' ? (st.style === 'simple' ? t('Roads without slowdowns keep their usual colour.') + ' ' : '') + (st.now ? t('How much slower cars drove than on an empty road, waiting at junctions included. Roads no car used have no colour.') : t('Matched roads only. The game\'s traffic view shows the same value.')) + (st.now ? (hasTimes() ? ' ' + t('Times are when the game took them: around midnight, 6:00, noon and 18:00.') : '') : st.dir.size && st.mode === 'directional' ? ' ' + t('Zoomed in, two-way roads with enough vehicles show one estimated line per direction; other roads keep the game\'s combined value.') : '') : l === 'pollution' ? t('Whole map.') : t('The game records this only for the central 25 tiles.');
     const simple = l === 'traffic' ? `<label class="switch-row sim-simple"><input type="checkbox" data-tstyle ${st.style === 'simple' ? 'checked' : ''}> <span><span>${esc(t('Simple view'))}</span><span class="switch-hint">${esc(t('Only slow and jammed roads are coloured.'))}</span></span></label>` : '';
-    return `<div class="sim-legend">${legendBar(l)}<div class="sim-legend-ends"><span>${esc(lo)}</span><span>${esc(hi)}</span></div>${simple}<p class="sim-note">${esc(note)}</p></div>`;
+    const times = l === 'traffic' && hasTimes() ? `<div class="sim-layers sim-times" role="radiogroup" aria-label="${esc(t('Time of day'))}">${(['day', 0, 1, 2, 3] as const).map((v) => `<button role="radio" aria-checked="${st.time === v}" data-time="${v}">${esc(v === 'day' ? t('Whole day') : TIMES[v])}</button>`).join('')}</div>` : '';
+    const ways = l === 'traffic' && st.now && st.data?.trafficDir ? `<label class="switch-row sim-simple"><input type="checkbox" data-tdir ${st.mode === 'directional' ? 'checked' : ''}> <span><span>${esc(t('By direction'))}</span><span class="switch-hint">${esc(t('Zoomed in, each side of a two-way road has its own colour.'))}</span></span></label>` : '';
+    return `<div class="sim-legend">${times}${legendBar(l)}<div class="sim-legend-ends"><span>${esc(lo)}</span><span>${esc(hi)}</span></div>${ways}${simple}<p class="sim-note">${esc(note)}</p></div>`;
   }
 
   function areaLegend(l: AreaLayer) {
@@ -719,6 +736,9 @@ export function createSim(map: MLMap, deps: {
     if (bld) { const p = ranked().find((x) => x.group === +bld); if (p) { close(); deps.openPlace(p.lot, 'lots'); } return; }
     const pk = (tg.closest('[data-park]') as HTMLElement | null)?.dataset.park;
     if (pk) { const p = st.data && parksOf(st.data).find((x) => x.p.id === +pk); if (p) { close(); deps.openPlace(p.f, 'park-label'); } return; }
+    const time = (tg.closest('[data-time]') as HTMLElement | null)?.dataset.time;
+    if (time) { timeOf(time === 'day' ? 'day' : (+time as 0 | 1 | 2 | 3)); draw(); syncChip(); render(); return; }
+    if (tg.matches('[data-tdir]')) { deps.onTrafficMode?.((tg as HTMLInputElement).checked ? 'directional' : 'combined'); return; }
     if (tg.matches('[data-tstyle]')) { deps.onTrafficStyle?.((tg as HTMLInputElement).checked ? 'simple' : 'gradient'); return; }
     const line = (tg.closest('[data-line]') as HTMLElement | null)?.dataset.line;
     if (line) { close(); deps.selectLine(+line); } // its panel opens where this card is
@@ -911,12 +931,21 @@ export function createSim(map: MLMap, deps: {
     if ((kinds.length && d.commute) || d.follow) rows += `<div class="p-commute" data-bld="${id}"><div class="p-actions">${d.commute ? kinds.map(([k, label]) => `<button class="pill" data-commute="${k}" aria-pressed="false">${esc(label)}</button>`).join('') : ''}${d.follow ? `<button class="pill" data-follow="here" data-bld="${id}">${esc(t('Follow someone here'))}</button>` : ''}</div><div class="p-commute-out"></div></div>`;
     return section(rows);
   }
+  function nowRoad(id: number, oneWay: boolean) {
+    const r = st.roads.get(id);
+    if (!r) return '';
+    const sub = (h: number, v: number) => `<div class="p-row sub"><span>${esc(t(COMPASS[h % 8]))}</span><span>${pct(v)}</span></div>`;
+    const times = [r.t0, r.t1, r.t2, r.t3];
+    return section(row('Cars slowed by', pct(r.slow)) + (!oneWay && r.f >= 0 && r.b >= 0 ? sub(r.head, r.f) + sub(r.head + 4, r.b) : '')
+      + (times.some((v) => v >= 0) ? `<div class="p-row sub"><span>${esc(t('By time of day'))}</span></div><div class="p-times">${times.map((v, q) => `<div><i style="--h:${Math.max(0, v)}%"></i><b>${v < 0 ? '–' : pct(v)}</b><small>${TIMES[q]}</small></div>`).join('')}</div>` : '')
+      + row('Traffic', t('More than on {n}% of roads', { n: num(r.busy) })));
+  }
   /** `oneWay`: the road carries traffic one way only (then its single value is that direction's) */
   function roadHtml(id: number, oneWay = false) {
     const d = st.data;
     if (!d) return '';
     const tv = st.traffic.get(id), f = d.roadFacts?.get(id);
-    if (st.now) return tv === undefined ? '' : section(row('Cars slowed by', pct(tv)) + row('Traffic', t('More than on {n}% of roads', { n: num(st.volume.get(id) ?? 0) })));
+    if (st.now) return nowRoad(id, oneWay);
     if (tv === undefined && !f) return unmatched();
     let rows = '';
     // .vellummap: the road type the save names, and its lanes where Skyline Map knows that type (same values as a .cslmap)

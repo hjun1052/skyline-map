@@ -278,7 +278,7 @@ self.onmessage = async (e: MessageEvent) => {
       router?.clearRules(); router?.clearTraffic(); router?.clearControls();
       // a Cities: Skylines II map brings its own traffic: how long cars took, not a density to work it out from
       const roads = lastCity?.extras?.now?.roads;
-      if (roads) router?.applyTraffic(roads.map((r) => r.id), roads.map((r) => r.slow), undefined, (slow) => 100 / Math.max(10, 100 - slow));
+      if (roads) router?.applyTraffic(roads.map((r) => r.id), roads.map((r) => r.slow), { ids: roads.map((r) => r.id), f: roads.map((r) => r.f), b: roads.map((r) => r.b), trusted: roads.map((r) => (r.f >= 0 && r.b >= 0 ? 1 : 0)) }, (slow) => 100 / Math.max(10, 100 - slow));
       // .vellummap: back to the estimated lanes
       if (vellumCtx?.savedRouter) { routeOn(vellumCtx.est, vellumCtx.stopNames, vellumCtx.closable); vellumCtx.savedRouter = false; }
     } else if (msg.type === 'traffic') {

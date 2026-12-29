@@ -1689,4 +1689,9 @@ export const ZH: Record<string, string> = {
   "Industry": "工业",
   "Offices": "办公",
   "Zones": "分区",
+  "Traffic around {time}": "{time} 前后的交通",
+  "Times are when the game took them: around midnight, 6:00, noon and 18:00.": "时段按游戏的记录：午夜、6:00、中午和 18:00 前后。",
+  "Whole day": "全天",
+  "By time of day": "按时段",
+  "Zoomed in, each side of a two-way road has its own colour.": "放大后，双向道路的两侧各有自己的颜色。",
 };

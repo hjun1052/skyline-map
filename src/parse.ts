@@ -52,13 +52,18 @@ export interface CityData {
   extras?: CityExtras;
 }
 
+/** `slow` for the whole day; `t0`…`t3` around 0:00, 6:00, 12:00 and 18:00. `f`… is the way the road was drawn, `b`… the
+ *  other. -1 where no car drove or the map was kept before these were read. `head`: COMPASS' index of the way it was drawn */
+export type RoadNow = { id: number; slow: number; busy: number; head: number } & Record<'f' | 'b' | `${'t' | 'f' | 'b'}${0 | 1 | 2 | 3}`, number>;
 /** a Cities: Skylines II save: the city at the moment it was saved. Kept and shared with the map, since the save itself isn't */
 export interface CityNow {
   /** in-game year */
   year: number;
   /** roads that had cars on them: how much slower than without anyone in the way these drove (0-100 %), and the share of
    *  roads with less traffic (0-100 %) */
-  roads: { id: number; slow: number; busy: number }[];
+  roads: RoadNow[];
+  /** cars drive on the left */
+  left: boolean;
   /** people aboard, how many fit, vehicles, people waiting, and the seconds the game aims for between two vehicles */
   lines: { id: number; riders: number; room: number; vehicles: number; waiting: number; every: number }[];
   /** people waiting, per stop and line */

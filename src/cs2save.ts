@@ -10,7 +10,7 @@
 // heights; terrain, water and trees; districts; bus, tram, train and subway lines with the way they drive; and the city at that
 // moment (`now`): traffic, zoned land, passengers. Not in a save, so
 // not on the map: the game's own (translated) names of streets, districts and buildings the player didn't name.
-import type { CArea, CBuilding, CityData, CityNow, CLane, CNode, CSeg, CSegType, CTransport, Vec3 } from './parse';
+import type { CArea, CBuilding, CityData, CityNow, CLane, CNode, CSeg, CSegType, CTransport, RoadNow, Vec3 } from './parse';
 import type { OneWayResult } from './oneway';
 import { FormatError, inflate, isZip, zipEntries, areaAt, type Entry, type StopInfo } from './vellummap';
 
@@ -464,7 +464,11 @@ function build(save: Save, { name, saved }: { name: string; saved: string }): Ci
   }
 
   let now: CityNow | undefined;
-  try { save.afresh(); now = nowOf(save, prefabs, transports); } catch (e) { console.warn('[atlas] city data of the save', e); }
+  try { save.afresh(); now = nowOf(save, prefabs, transports, segs);
+    let right = 0; // cars that go the way the road was drawn are on its right
+    for (const e of edges.values()) for (const l of e.lanes) if (l.car && l.dir !== 'Both') right += Math.sign(l.pos) * (l.dir === 'Forward' ? 1 : -1);
+    now.left = right < 0;
+  } catch (e) { console.warn('[atlas] city data of the save', e); }
 
   return {
     name: name || 'Untitled city', generated: saved, seaLevel: sea, nodes, segs, buildings, segTypes, districts, parks: [], transports, height, water, terrainSize: T, forest, forestSize: F,
@@ -473,8 +477,8 @@ function build(save: Save, { name, saved }: { name: string; saved: string }): Ci
 }
 
 /** the city at the moment of the save. A part whose layout is another stays empty: the map doesn't need it */
-function nowOf(save: Save, prefabs: Map<number, { kind: string; name: string }>, transports: CTransport[]): CityNow {
-  const now: CityNow = { year: 0, roads: [], lines: [], waiting: [], vehicles: [], zones: [] };
+function nowOf(save: Save, prefabs: Map<number, { kind: string; name: string }>, transports: CTransport[], segs: CSeg[]): CityNow {
+  const now: CityNow = { year: 0, left: false, roads: [], lines: [], waiting: [], vehicles: [], zones: [] };
   const part = (what: string, f: () => void) => { try { f(); } catch (e) { console.warn('[atlas] ' + what, e); } };
 
   part('date', () => {
@@ -483,21 +487,43 @@ function nowOf(save: Save, prefabs: Map<number, { kind: string; name: string }>,
     for (const t of save.with('Common.TimeData')) { const c = maybe(t, 'Common.TimeData', 11); if (c && s && s.length >= 8) now.year = Math.floor((c.getInt32(4, true) * 12 + c.getUint8(8) + Math.floor((view(s).getUint32(4, true) - c.getUint32(0, true)) / 262144 + (c.getUint8(9) + c.getUint8(10) / 60) / 24)) / 12); }
   });
 
-  // traffic: eight sums of time, then eight of way, for the quarters of the day (and twice, not once per direction).
-  // Way ÷ time is 1 for a car nobody holds up
+  // traffic: eight sums of time, then eight of way, around 0:00, 6:00, 12:00 and 18:00 (and twice, not once per
+  // direction: that is in the lanes, four sums each). Way ÷ time is 1 for a car nobody holds up
   part('traffic', () => {
-    const roads: { id: number; slow: number; way: number }[] = [];
+    const roads: (RoadNow & { way: number })[] = [], slowed = (time: number, way: number) => (time > 0 && way > 0 && way <= time * 1.01 ? Math.max(0, Math.round(100 * (1 - way / time))) : -1);
+    const heads = new Map(segs.map((s) => { const a = s.pts[0], b = s.pts[s.pts.length - 1]; return [s.id, [b.x - a.x, b.z - a.z]]; })), sides = new Map<number, Float64Array>(); // road → per direction 4 × time, 4 × way
+    part('traffic by direction', () => {
+      for (const t of save.with('Net.LaneFlow', 'Net.EdgeLane', 'Net.Curve', 'Common.Owner')) {
+        const c = maybe(t, 'Net.LaneFlow', 40), o = maybe(t, 'Common.Owner', 4);
+        if (!c || !o || t.has('Net.MasterLane')) continue;
+        const v = curves(t);
+        for (let j = 0; j < t.count; j++) {
+          const id = ref(o, j * 4), h = heads.get(id);
+          if (!h) continue;
+          const at = (k: number) => v.getFloat32(j * 48 + k, true), k = (at(36) - at(0)) * h[0] + (at(44) - at(8)) * h[1] >= 0 ? 0 : 8;
+          const x = sides.get(id) ?? sides.set(id, new Float64Array(16)).get(id)!;
+          for (let q = 0; q < 8; q++) x[k + q] += c.getFloat32(j * 40 + q * 4, true);
+        }
+      }
+    });
     for (const t of save.with('Net.Road', 'Net.Edge')) {
       const c = maybe(t, 'Net.Road', 65);
       if (c) for (let j = 0; j < t.count; j++) {
-        let time = 0, way = 0;
-        for (let k = 0; k < 8; k++) { time += c.getFloat32(j * 65 + k * 4, true); way += c.getFloat32(j * 65 + 32 + k * 4, true); }
-        if (time > 0 && way > 0 && way <= time * 1.01) roads.push({ id: t.base + j, slow: Math.max(0, Math.round(100 * (1 - way / time))), way });
+        const id = t.base + j, sum = (o: number) => [0, 1, 2, 3].map((q) => c.getFloat32(j * 65 + o + q * 4, true) + c.getFloat32(j * 65 + o + 16 + q * 4, true)), all = (v: ArrayLike<number>, o = 0) => v[o] + v[o + 1] + v[o + 2] + v[o + 3];
+        const time = sum(0), way = sum(32), slow = slowed(all(time), all(way)), h = heads.get(id);
+        if (slow < 0) continue;
+        // both ways together make the road's own value; where the lanes tell something else (rebuilt since), they are left out
+        let x = sides.get(id);
+        const ways = x ? [slowed(all(x), all(x, 4)), slowed(all(x, 8), all(x, 12))].filter((v) => v >= 0) : [];
+        if (!ways.length || slow < Math.min(...ways) - 10 || slow > Math.max(...ways) + 10) x = undefined;
+        const r = { id, slow, way: all(way), head: h ? (Math.round(Math.atan2(h[1], h[0]) / (Math.PI / 4)) + 8) % 8 : 0, f: x ? slowed(all(x), all(x, 4)) : -1, b: x ? slowed(all(x, 8), all(x, 12)) : -1 } as RoadNow & { way: number };
+        for (const q of [0, 1, 2, 3] as const) { r[`t${q}`] = slowed(time[q], way[q]); r[`f${q}`] = x ? slowed(x[q], x[4 + q]) : -1; r[`b${q}`] = x ? slowed(x[8 + q], x[12 + q]) : -1; }
+        roads.push(r);
       }
     }
     const order = roads.map((r) => r.way).sort((a, b) => a - b);
     const below = (v: number) => { let a = 0, b = order.length; while (a < b) { const m = (a + b) >> 1; if (order[m] < v) a = m + 1; else b = m; } return a; };
-    now.roads = roads.map(({ id, slow, way }) => ({ id, slow, busy: Math.floor(100 * below(way) / order.length) }));
+    now.roads = roads.map(({ way, ...r }) => ({ ...r, busy: Math.floor(100 * below(way) / order.length) }));
   });
 
   part('passengers', () => {
