@@ -55,8 +55,8 @@ const DIR_ZOOM = 14;
 const IMM_HALF = 128 * 38.4; // immaterial grid: 256 cells of 38.4 m, central 25 tiles only
 const NAT_HALF = 256 * 33.75; // natural grid: 512 cells of 33.75 m, the whole map
 // sequential ramps (low → high); index 0 is the colour at the bottom of the scale
-/** ZONES' colours, near the game's own: green homes, blue shops, yellow industry, purple offices */
-const ZONE_COLORS = ['#a5d86e', '#55b04a', '#1f7a3a', '#7cc4f0', '#2b7cc9', '#e8b92e', '#a26bd0'];
+/** ZONES' colours, near the game's own: green homes, blue shops, brown industry (its yellow is the main roads' here), purple offices */
+const ZONE_COLORS = ['#a5d86e', '#55b04a', '#1f7a3a', '#7cc4f0', '#2b7cc9', '#b5713a', '#a26bd0'];
 const RAMPS: Record<Exclude<Layer, 'none' | 'traffic' | 'zones'>, string[]> = {
   landValue: ['#f7fcb9', '#c2e699', '#78c679', '#31a354', '#006837'],
   noise: ['#efe7f6', '#cbb7e3', '#9e86c8', '#7350ae', '#4a1486'],

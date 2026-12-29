@@ -170,6 +170,10 @@ function real(c: CityData) {
   let found = 0; const n = 40, some = (i: number) => { const p = lots[Math.floor(i * 7919) % lots.length].pts[0]; return [p.x, p.z] as [number, number]; };
   for (let i = 1; i <= n; i++) if (r.route(some(i), some(i + 101), 'drive', {}).length) found++;
   if (lots.length > 50) ok('trips by car between homes and shops', found > n * 0.9, `${found} of ${n}`);
+  // as the worker does it
+  r.applyTraffic(now.roads.map((x) => x.id), now.roads.map((x) => x.slow), undefined, (slow) => 100 / Math.max(10, 100 - slow));
+  const trip = () => Array.from({ length: 10 }, (_, i) => r.route(some(i + 1), some(i + 102), 'drive', {})[0]?.time ?? 0).reduce((a, v) => a + v, 0), free = trip(); r.setTraffic(true); const held = trip();
+  ok('trips take longer with traffic', held > free, `${(held / free).toFixed(2)} times as long`);
   console.log(`  ${c.name}: ${roads.length} roads and tracks, ${c.buildings.length} buildings, ${c.transports.length} lines, ${c.districts.length} districts, water at ${c.seaLevel.toFixed(1)} m`);
 }
 
