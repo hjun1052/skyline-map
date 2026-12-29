@@ -1659,4 +1659,5 @@ export const KO: Record<string, string> = {
   "Group as one line": "한 노선으로 묶기",
   "{n} service": "운행 {n}개",
   "{n} services": "운행 {n}개",
+  "Grouped lines as one": "묶어서 보기",
 };

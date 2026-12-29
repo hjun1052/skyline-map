@@ -1667,4 +1667,5 @@ export const ZH: Record<string, string> = {
   "Group as one line": "合并为一条线路",
   "{n} service": "{n} 个运行方案",
   "{n} services": "{n} 个运行方案",
+  "Grouped lines as one": "合并显示",
 };

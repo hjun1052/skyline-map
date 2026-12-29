@@ -75,9 +75,11 @@ export function createSchematic(d: SchemDeps) {
   const placeOf = (s: SStation): Place => ({ label: s.name || t('Unnamed stop'), ll: toLngLat(s.gx, s.gz) as LL });
 
   // ---------------------------------------------------------------- data
-  const groups = () => d.pricing.groups.map((g) => ({ name: g.name, lines: g.lines }));
+  let apart = false; // every game line by itself, though some are grouped
+  try { apart = localStorage.getItem('atlas:schem-apart') === '1'; } catch { /* storage blocked */ }
+  const groups = () => (apart ? [] : d.pricing.groups).map((g) => ({ name: g.name, lines: g.lines }));
   let drawnWith = '';
-  d.pricing.on(() => { if (JSON.stringify(groups()) === drawnWith) return; if (el.hidden) st.layout = null; else request(); });
+  d.pricing.on(() => { if (JSON.stringify(groups()) === drawnWith) { if (!el.hidden) renderModes(); return; } if (el.hidden) st.layout = null; else request(); });
   function request() {
     drawnWith = JSON.stringify(groups());
     $<HTMLElement>('.sm-busy').hidden = false;
@@ -121,7 +123,8 @@ export function createSchematic(d: SchemDeps) {
     applySelection();
   }
   function renderModes() {
-    $<HTMLElement>('.sm-modes').innerHTML = MODE_ORDER.filter((m) => st.available.includes(m)).map((m) => `<button class="chip${st.modes.includes(m) ? ' on' : ''}" data-mode="${m}" aria-pressed="${st.modes.includes(m)}"><img src="${iconDataUrl(m)}" alt="">${esc(t(MODE_NAMES[m]))}</button>`).join('');
+    $<HTMLElement>('.sm-modes').innerHTML = MODE_ORDER.filter((m) => st.available.includes(m)).map((m) => `<button class="chip${st.modes.includes(m) ? ' on' : ''}" data-mode="${m}" aria-pressed="${st.modes.includes(m)}"><img src="${iconDataUrl(m)}" alt="">${esc(t(MODE_NAMES[m]))}</button>`).join('')
+      + (d.pricing.groups.length ? `<button class="chip sm-group${apart ? '' : ' on'}" data-grouped aria-pressed="${!apart}">${esc(t('Grouped lines as one'))}</button>` : '');
   }
   function renderLegend() {
     const L = st.layout!;
@@ -381,6 +384,13 @@ export function createSchematic(d: SchemDeps) {
       st.sel = null; card.hidden = true; sheet.hide();
       return request();
     }
+    if (tg.closest('[data-grouped]')) {
+      apart = !apart;
+      try { localStorage.setItem('atlas:schem-apart', apart ? '1' : '0'); } catch { /* ignore */ }
+      if (st.sel?.kind === 'line') clearSelection();
+      renderModes();
+      return request();
+    }
     if (tg.closest('[data-card-close]')) return clearSelection();
     if (!el.contains(tg) || tg.closest('.sm-view')) return;
     const service = tg.closest<HTMLElement>('[data-service]')?.dataset.service;
@@ -423,6 +433,7 @@ export function createSchematic(d: SchemDeps) {
     legend.hidden = !st.legendOpen;
     $<HTMLElement>('.sm-city').textContent = d.cityName();
     if (opts.route) { st.pendingRoute = opts.route; st.from = st.to = null; }
+    renderModes();
     if (!st.layout) request();
     else { draw(!opts.route); if (opts.route) { const r = opts.route; st.pendingRoute = null; showRoute(r); } }
   }

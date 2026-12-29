@@ -1659,4 +1659,5 @@ export const RU: Record<string, string> = {
   "Group as one line": "Объединить в один маршрут",
   "{n} service": "{n} маршрут",
   "{n} services": "{n} маршрутов",
+  "Grouped lines as one": "Группы одним маршрутом",
 };

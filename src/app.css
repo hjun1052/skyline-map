@@ -1359,6 +1359,7 @@ button.arr-row:hover { background: var(--hover); }
 .smc-legs li small { grid-column: 2; color: var(--muted); font-size: 12px; }
 
 /* diagram interaction */
+.sm-modes .sm-group { margin-left: 8px; padding-left: 14px; }
 .sm-st, .sm-label, .sm-badge { cursor: pointer; }
 .sm-svg .sm-lines path, .sm-svg .sm-stations > *, .sm-svg .sm-labels text, .sm-svg .sm-badge, .sm-svg .sm-links { transition: opacity .2s; }
 .sm-svg.focus .sm-line:not(.on), .sm-svg.focus .sm-st:not(.on), .sm-svg.focus .sm-label:not(.on), .sm-svg.focus .sm-badge:not(.on), .sm-svg.focus .sm-links { opacity: .14; }
