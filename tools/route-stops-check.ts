@@ -137,6 +137,9 @@ function unit() {
     const forced = B.route([50, 0], [1550, 0], 'drive', { avoidHighways: true })[0], plain = B.route([50, 0], [1550, 0], 'drive')[0];
     ok(!!forced && on(forced) && !!forced.highwayLeft && Math.abs(forced.time - plain.time) < 0.01, 'the only way is still offered, says so, and takes as long as before');
     ok(!A.routeVia([[50, 0], [250, 0], [1550, 0]], 'drive', { avoidHighways: true }).some(on), 'and through a stop');
+    // 20 m of highway against 4 km round
+    const C = toy([[1, 0, 0], [2, 300, 0], [3, 320, 0], [4, 620, 0], [5, 300, 2000], [6, 320, 2000]], [[1, 1, 2, 'Basic Road'], [2, 2, 3, 'Highway'], [3, 3, 4, 'Basic Road'], ...round]);
+    ok(!C.route([50, 0], [570, 0], 'drive', { avoidHighways: true }).some(on), 'however short the highway and long the way round');
   }
 
   console.log('limits');

@@ -701,8 +701,8 @@ export class Router {
     // TM:PE vehicle restrictions below Strict: the restricted direction costs TM:PE's own factor while searching,
     // never in the reported time (see driveTime)
     if (!this.restrictBan && !this.timing && e.noCar?.[fwd ? 0 : 1]) base *= this.restrictFactor;
-    // 'Avoid highways': an hour per kilometre while searching, so only the highways that can't be done without remain
-    const shun = this.avoidHighways && !this.timing && HIGHWAY.has(e.cls) ? e.len * 3.6 : 0;
+    // 'Avoid highways': 100 seconds a metre while searching, so that even a few metres lose to any way round and only the highways that can't be done without remain
+    const shun = this.avoidHighways && !this.timing && HIGHWAY.has(e.cls) ? e.len * 100 : 0;
     if (this.timing !== 'trip' && e.ow !== 0 && (fwd ? 1 : -1) !== e.ow) {
       // the wrong-way penalty scales with the time without traffic, so traffic doesn't multiply it
       const tf = this.tfOf(e, fwd);
