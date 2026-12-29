@@ -161,9 +161,10 @@ export function layoutSchematic(input: SchemInput, modes: string[], params: Part
     const routes = of.map((l) => l.route), long = (r: number[]) => r.slice(1).reduce((s, x, i) => s + Math.hypot(input.stations[x].x - input.stations[r[i]].x, input.stations[x].z - input.stations[r[i]].z), 0);
     const along = (own: number[], a: number, b: number, stops: Set<number>): number[] => {
       let best = [a, b], most = 1.5 * long(best);
-      for (const r of routes) for (let i = 0; i < r.length; i++) if (r !== own && r[i] === a) for (const step of [1, -1]) {
+      for (const r of routes) for (let i = 0, circle = r[0] === r[r.length - 1], n = circle ? r.length - 1 : r.length; i < n; i++) if (r !== own && r[i] === a) for (const step of [1, -1]) {
         const way = [a];
-        for (let j = i + step; j >= 0 && j < r.length; j += step) {
+        for (let k = 1; k < n && (circle || (i + k * step >= 0 && i + k * step < n)); k++) {
+          const j = (i + k * step + n) % n;
           way.push(r[j]);
           if (r[j] === b) { const m = long(way); if (way.length > best.length && m <= most || way.length === best.length && m < long(best)) best = way; break; }
           if (stops.has(r[j]) || way.length > 60) break;

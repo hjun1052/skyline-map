@@ -48,6 +48,10 @@ const index: string[] = [];
   if (hopsBetween(x, 4, 0).map((h) => h.b).join() !== '3,2,1,0') fail('a ride back along an express');
   const { badges } = placeLabels(L);
   if (badges.some((b) => b.text !== 'Line 5' || b.line !== 2) || badges.length > 3) fail('names at the ends of a group');
+  // on a circle too, wherever its list of stations starts
+  const ring: SchemInput = { stations: [[0, 0], [1, 0], [1, 1], [0, 1]].map(([x, z], i) => ({ x: x * 800, z: z * 800, name: 'ABCD'[i] })), lines: [{ ...line(1, 'Local', []), stations: [0, 1, 2, 3] }, { ...line(2, 'Express', []), stations: [3, 1, 2] }], groups: [{ name: 'Circle', lines: [1, 2] }] };
+  const e = layoutSchematic(ring, ['metro']).lines.find((l) => l.id === 2)!;
+  if (e.route.join() !== '3,0,1,2,3' || e.skips?.join() !== '0') fail(`an express on a circle: ${e.route}`);
   if (layoutSchematic({ ...input, groups: undefined }, ['metro']).lines.some((l) => l.as || l.skips || l.strand !== l.id)) fail('lines without a group changed');
 }
 for (const f of files) {
