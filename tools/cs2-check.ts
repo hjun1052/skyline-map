@@ -145,6 +145,10 @@ async function made() {
   ok('the way to work, both ends on the map', JSON.stringify(now.trips) === JSON.stringify([{ home: home.id, to: shop.id, school: 0, n: 1 }]));
   const centres = buildingCentres(c), work = commuteOfNow(now.trips, centres, shop.id, 'workers')!, jobs = commuteOfNow(now.trips, centres, home.id, 'jobs')!;
   ok('commutes from either end, 300 m apart', work.total === 1 && work.places[0].id === home.id && jobs.places[0].id === shop.id && Math.abs(jobs.median - 300) < 0.1 && commuteOfNow(now.trips, centres, home.id, 'schools')!.total === 0);
+  {
+    const at = new Map<number, [number, number]>([[1, [0, 0]], [2, [100, 0]], [3, [200, 0]], [4, [300, 0]]]), of = (...n: number[]) => commuteOfNow(n.map((n, i) => ({ home: i + 2, to: 1, school: 0, n })), at, 1, 'workers')!;
+    ok('half of the people live nearer than the median, whatever a shared city claims', of(1, 1, 1).median === 200 && of(3, 1, 1).median === 100 && of(1, 1, 2).median === 300 && of(2, 2).median === 200 && of(1, 2 ** 31 - 1, 5).median === 200 && of(1, 2 ** 31 - 1, 5).total === 2 ** 31 + 5);
+  }
   const squares = areasOfNow(now, centres);
   ok('squares of residents, and where they are by day', squares.residents.join() === '2,0' && squares.day.join() === '0,1' && squares.happy[0] === 160, `${squares.residents} | ${squares.day}`);
   ok('the year, after a new year', now.year === 2031, String(now.year));

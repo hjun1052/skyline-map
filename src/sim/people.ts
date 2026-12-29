@@ -138,14 +138,18 @@ export function commuteOfNow(trips: CityNow['trips'], centres: Map<number, [numb
 }
 /** `per`: people by the building at the other end */
 function commuteTo(per: Map<number, number>, centres: Map<number, [number, number]>, b: number, kind: CommuteKind): Commute | null {
-  const c0 = centres.get(b), dist: number[] = [];
+  const c0 = centres.get(b), dist: [metres: number, people: number][] = [];
   if (!c0) return null;
   for (const [to, n] of per) {
     const c = centres.get(to);
     if (!c) { per.delete(to); continue; }
-    for (let i = 0; i < n; i++) dist.push(Math.hypot(c[0] - c0[0], c[1] - c0[1]));
+    dist.push([Math.hypot(c[0] - c0[0], c[1] - c0[1]), n]);
   }
-  dist.sort((a, b) => a - b);
+  // the median person, counted and never written out one by one: a shared city can claim any number
+  dist.sort((a, b) => a[0] - b[0]);
+  const total = dist.reduce((sum, [, n]) => sum + n, 0);
+  let i = 0;
+  for (let past = dist[0]?.[1] ?? 0; past <= Math.floor(total / 2) && i < dist.length - 1; past += dist[i][1]) i++;
   const places = [...per].sort((a, b) => b[1] - a[1]).map(([id, n]) => { const c = centres.get(id)!; return { id, n, at: toLngLat(c[0], c[1]) as [number, number] }; });
-  return { kind, building: b, from: toLngLat(c0[0], c0[1]) as [number, number], places, total: dist.length, median: dist.length ? dist[dist.length >> 1] : 0 };
+  return { kind, building: b, from: toLngLat(c0[0], c0[1]) as [number, number], places, total, median: dist[i]?.[0] ?? 0 };
 }
