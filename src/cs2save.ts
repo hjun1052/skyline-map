@@ -514,8 +514,8 @@ function nowOf(save: Save, prefabs: Map<number, { kind: string; name: string }>,
         if (slow < 0) continue;
         // both ways together make the road's own value; where the lanes tell something else (rebuilt since), they are left out
         let x = sides.get(id);
-        const ways = x ? [slowed(all(x), all(x, 4)), slowed(all(x, 8), all(x, 12))].filter((v) => v >= 0) : [];
-        if (!ways.length || slow < Math.min(...ways) - 10 || slow > Math.max(...ways) + 10) x = undefined;
+        const both = x ? slowed(all(x) + all(x, 8), all(x, 4) + all(x, 12)) : -1;
+        if (both < 0 || Math.abs(both - slow) > 10) x = undefined;
         const r = { id, slow, way: all(way), head: h ? (Math.round(Math.atan2(h[1], h[0]) / (Math.PI / 4)) + 8) % 8 : 0, f: x ? slowed(all(x), all(x, 4)) : -1, b: x ? slowed(all(x, 8), all(x, 12)) : -1 } as RoadNow & { way: number };
         for (const q of [0, 1, 2, 3] as const) { r[`t${q}`] = slowed(time[q], way[q]); r[`f${q}`] = x ? slowed(x[q], x[4 + q]) : -1; r[`b${q}`] = x ? slowed(x[8 + q], x[12 + q]) : -1; }
         roads.push(r);

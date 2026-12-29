@@ -260,7 +260,7 @@ export function createSim(map: MLMap, deps: {
       if (v >= 0 && f >= 0 && b >= 0) st.dir.set(r.id, { f, b, ok: true, q: 0, h: r.head });
     }
   }
-  const hasTimes = () => [...st.roads.values()].some((r) => r.t0 >= 0);
+  const hasTimes = () => [...st.roads.values()].some((r) => Math.max(r.t0, r.t1, r.t2, r.t3) >= 0);
   function clearView() {
     const had = !!st.data;
     hideCommute();
