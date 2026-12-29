@@ -1493,7 +1493,7 @@ body:has(#layerPop:not([hidden])) #simLegend { display: none; }
 .p-commute-out .link-btn { margin: 0 22px 10px; }
 .p-row.sub { padding-top: 0; font-size: 12.5px; }
 .p-row.sub span:last-child { color: var(--muted); font-weight: 400; }
-.p-times { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; padding: 2px 0 8px; text-align: center; font-size: 12.5px; }
+.p-times { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; padding: 2px 22px 8px; text-align: center; font-size: 12.5px; }
 .p-times i { display: block; height: 36px; border-radius: 4px; background: linear-gradient(to top, var(--accent) var(--h), var(--hover) var(--h)); }
 .p-times b { display: block; margin-top: 4px; font-weight: 500; }
 .p-times small { color: var(--muted); font-size: 11.5px; }
