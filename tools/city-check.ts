@@ -468,7 +468,7 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
   { const { default: site } = (await import('../worker/index' as string)) as any, to = async (u: string) => { const r = await site.fetch(new Request(u), { ASSETS: { fetch: async () => new Response('a file') } }); return r.headers.get('Location') ?? `${r.status}`; };
     ok((await to('https://skyline.codz.me/c/RC0LEVmypL?comment=5')) === 'https://skylinemap.app/c/RC0LEVmypL?comment=5' && (await to('https://skyline.codz.me/gallery?by=%EC%84%9C')) === 'https://skylinemap.app/gallery?by=%EC%84%9C'
       && (await to('https://skylinemap.app/gallery')) === '200' && (await to('https://skyline.codz.me/relay/other')) === '200'
-      && (await to('https://skyline.codz.me/blog/cities-skylines-city-map')) === 'https://skylinemap.app/blog/cities-skylines-city-map' && (await to('https://skyline.codz.me/showcase')) === 'https://skylinemap.app/showcase'
+      && (await to('https://skyline.codz.me/blog/cities-skylines-city-map')) === 'https://skylinemap.app/blog/cities-skylines-city-map' && (await to('https://skyline.codz.me/showcase')) === 'https://skylinemap.app/showcase' && (await to('https://skyline.codz.me/world')) === 'https://skylinemap.app/world'
       && (await to('https://skylinemap.app/blog/cities-skylines-city-map')) === '200' && (await to('https://skyline.codz.me/showcase/d-hero-960.webp')) === '200' && (await to('https://skyline.codz.me/')) === '200', 'pages at the old address go on to the new one, its start page and files stay'); }
   const [{ Accounts }, { city, cityLink, cityPage, galleryPage }] = await Promise.all(files.map((f) => import(f))) as [any, any];
   const r2 = new Map<string, Uint8Array>(); let r2Down = false, alarm = 0;
@@ -563,6 +563,15 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
     ok(g.status === 200 && html2.includes('<title>Gallery of Cities: Skylines cities · Skyline Map</title>') && html2.includes(`rel="canonical" href="${base}/gallery"`) && !html2.includes('noindex') && scripts(html2) === scripts(html), 'the gallery has a page of its own');
     ok(['Content-Security-Policy', 'Referrer-Policy', 'X-Content-Type-Options'].every((h) => g.headers.get(h) === page.headers.get(h)), 'cities open in it, so it has the rules of their pages');
     ok(await (await send('/gallery', undefined, {}, { CITIES: undefined })).text() === 'no such page', 'none where cities can\'t be shared'); }
+  { // the world map: what tools/world made, with the names of today
+    ok((await send('/city/world')).status === 404 && (await send('/city/world/x')).status === 404, 'no world yet');
+    const v = '1767000000000', put = (k: string, d: Uint8Array | object) => r2.set(k, d instanceof Uint8Array ? d : new TextEncoder().encode(JSON.stringify(d))); put(`world/${v}/1-0-1.jpg`, jpg);
+    put('world/now', { v, size: 2048, levels: 1, places: [], cities: [{ id, x: 1, y: 2, side: 540 }, { id: 'gone', x: 5, y: 6, side: 540 }], lines: [{ way: 'road', city: id, pts: [] }, { way: 'road', city: 'gone', pts: [] }, { way: 'rail', pts: [] }] });
+    const w = (await (await send('/city/world')).json()) as { cities: { id: string; name: string; by: string }[]; lines: unknown[] };
+    ok(w.cities.length === 1 && w.cities[0].id === id && w.cities[0].name === store.city(id).name && w.lines.length === 2 && !JSON.stringify(w).includes('gone'), 'cities have the names of today, and one that is gone is not on it');
+    const t = await send(`/city/tile/${v}-1-0-1`); ok(t.status === 200 && t.headers.get('Content-Type') === 'image/jpeg' && t.headers.get('Cache-Control')!.includes('immutable'), 'a piece of the picture');
+    for (const bad of [`${v}-1-0-2`, `${v}-1-0`, '..%2Fnow', 'now', '']) ok((await send(`/city/tile/${bad}`)).status === 404, `no other file: ${bad || 'nothing'}`);
+    r2.delete('world/now'); r2.delete(`world/${v}/1-0-1.jpg`); }
 
   // renewing, reports, whoever runs the site
   const later = async () => { const now = Date.now; Date.now = () => now() + 600_001; try { await store.alarm(); } finally { Date.now = now; } };

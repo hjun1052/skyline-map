@@ -148,6 +148,7 @@ export class Accounts extends DurableObject<AccountEnv> {
   unsay(session: string, comment: number) { const me = this.who(session); return !me ? 'signed-out' : this.cities.talk.unsay(me.id === this.env.ADMIN ? null : me.id, comment) ? 'ok' : 'not-found'; }
 
   liked(session: string, from: number) { const me = this.who(session); return me && this.cities.liked(me.id, from); }
+  named(ids: string[]) { return this.cities.named(ids); }
   gallery(before: number | null, find: Find = {}) { return this.cities.gallery(before, find); }
   list(session: string, id: string, on: boolean) {
     const me = this.who(session);
@@ -229,7 +230,7 @@ const set = (name: string, value: string, seconds: number, site: 'Lax' | 'None')
 /** the first page of the gallery is what every visitor of the start page asks for: from Cloudflare's cache for a minute, so that they don't all ask the one database */
 export const shelf = (): Cache | undefined => (globalThis as { caches?: { default?: Cache } }).caches?.default;
 /** after a change: here at once, in Cloudflare's other places within the minute */
-export const emptyShelf = (req: Request) => shelf()?.delete(new URL('/city/gallery', req.url).href);
+export const emptyShelf = (req: Request) => Promise.all(['/city/gallery', '/city/world'].map((at) => shelf()?.delete(new URL(at, req.url).href)));
 export const json = (body: object, status = 200, headers: HeadersInit = {}) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers } });
 export const fail = (status: number, error: string) => json({ error }, status);
 

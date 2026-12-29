@@ -1690,4 +1690,6 @@ export const RU: Record<string, string> = {
   "Subway": "Метро",
   "Airplane": "Авиа",
   "Pick a city to open its map. You can zoom in, get directions and follow its transit lines.": "Нажмите на город, чтобы открыть его карту: её можно приближать, строить маршруты и смотреть линии транспорта.",
+  "World map": "Карта мира",
+  "There is no world map yet.": "Карты мира пока нет.",
 };

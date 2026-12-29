@@ -1698,4 +1698,6 @@ export const ZH: Record<string, string> = {
   "Subway": "地铁",
   "Airplane": "航空",
   "Pick a city to open its map. You can zoom in, get directions and follow its transit lines.": "点击城市即可打开它的地图，可以放大、查路线、看公交和地铁线路。",
+  "World map": "世界地图",
+  "There is no world map yet.": "还没有世界地图。",
 };

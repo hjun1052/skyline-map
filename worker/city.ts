@@ -4,6 +4,8 @@
 //   GET  /city/file/<rev>, /city/picture/<rev>, /city/photo/<rev>
 //   GET  /gallery[?q=…|?by=…]  the same page, with the gallery alone, or a mayor's cities
 //   GET  /city/gallery[/<n>][?q=<words>|?by=<nickname>]  { cities, more }: a page of the gallery, `more` is the next one's <n>; with `by` also { mayor }
+//   GET  /world              the page of the world map (src/world.ts)
+//   GET  /city/world         what it shows: where each city stands, its name, the main roads; /city/tile/<version>-<z>-<x>-<y>: a piece of its picture
 //   GET  /city/mine          the signed-in person's cities (for whoever runs the site also the reports, and what waits for the gallery)
 //   GET  /city/liked[/<n>]   { cities, more }: those the signed-in person likes
 //   POST /city/save          a form: name, file, picture, gallery, buildings, population, and id to replace a city's file
@@ -40,7 +42,7 @@ const findOf = (url: URL): Find | null => {
   const q = url.searchParams.get('q')?.trim() ?? '', by = url.searchParams.get('by')?.trim() ?? '';
   return q.length > CITY.find || by.length > CITY.find ? null : by ? { by } : q ? { q } : {};
 };
-const METHOD = new Map([['of', 'GET'], ['file', 'GET'], ['picture', 'GET'], ['photo', 'GET'], ['snap', 'POST'], ['caption', 'POST'], ['gallery', 'GET'], ['mine', 'GET'], ['liked', 'GET'], ['news', 'POST'], ['talk', 'GET'], ['like', 'POST'], ['say', 'POST'], ['comments', 'POST'], ['poll', 'POST'], ['unpoll', 'POST'], ['vote', 'POST'], ['save', 'POST'], ['list', 'POST'], ['rename', 'POST'], ['delete', 'POST'], ['settle', 'POST'], ['block', 'POST'], ['report', 'POST'], ['helper', 'POST']]);
+const METHOD = new Map([['of', 'GET'], ['file', 'GET'], ['picture', 'GET'], ['photo', 'GET'], ['snap', 'POST'], ['caption', 'POST'], ['gallery', 'GET'], ['world', 'GET'], ['tile', 'GET'], ['mine', 'GET'], ['liked', 'GET'], ['news', 'POST'], ['talk', 'GET'], ['like', 'POST'], ['say', 'POST'], ['comments', 'POST'], ['poll', 'POST'], ['unpoll', 'POST'], ['vote', 'POST'], ['save', 'POST'], ['list', 'POST'], ['rename', 'POST'], ['delete', 'POST'], ['settle', 'POST'], ['block', 'POST'], ['report', 'POST'], ['helper', 'POST']]);
 
 export async function city(req: Request, env: CityEnv, url: URL): Promise<Response> {
   try { return await answer(req, env, url); } catch (e) { console.error('city', e); return fail(503, 'busy'); }
@@ -53,6 +55,8 @@ async function answer(req: Request, env: CityEnv, url: URL): Promise<Response> {
   if (!open(env)) return fail(503, 'off');
   if (post && req.headers.get('Origin') !== url.origin) return fail(403, 'origin');
 
+  // the world map, made by tools/world: a piece of it never changes, and one that is only sea isn't there
+  if (what === 'tile' || what === 'world') return world(req, env, url, what === 'tile' ? arg ?? '' : null, arg);
   if (!(await allowed(req, env, post ? 'city:' : what === 'file' || what === 'picture' || what === 'photo' || what === 'talk' ? `${what}:` : 'view:'))) return fail(429, 'slow-down');
   if (what === 'file' || what === 'picture' || what === 'photo') {
     // browsers get these only for the map's own page, so that this is no place to host files or pictures for other sites.
@@ -178,6 +182,29 @@ async function save(req: Request, env: AccountEnv & { CITIES: R2Bucket }, key: s
   if (!(await store(env).finishCity(key, s.id, s.rev, id === null, name, file.size, !!picture, about))) return fail(409, 'gone');
   await emptyShelf(req);
   return json({ id: s.id });
+}
+
+// ------------------------------------------------------------------ the world map
+
+async function world(req: Request, env: AccountEnv & { CITIES: R2Bucket }, url: URL, tile: string | null, arg?: string): Promise<Response> {
+  const [, v, at] = /^(\d{13})-(\d-\d{1,3}-\d{1,3})$/.exec(tile ?? '') ?? [];
+  if (tile === null ? arg !== undefined : !v) return fail(404, 'not-found');
+  const key = `${url.origin}${url.pathname}`, kept = await shelf()?.match(key);
+  const send = (body: BodyInit) => new Response(body, { headers: tile === null ? { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store' } : { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' } });
+  if (kept) return send(kept.body!);
+  if (!(await allowed(req, env, tile === null ? 'view:' : 'tile:'))) return fail(429, 'slow-down');
+  const o = await env.CITIES.get(tile === null ? 'world/now' : `world/${v}/${at}.jpg`);
+  if (!o) return fail(404, 'not-found');
+  if (tile !== null) { const bytes = await new Response(o.body).arrayBuffer(); await shelf()?.put(key, send(bytes)); return send(bytes); }
+  // names, pictures and figures as they are now; a city that has left the gallery is no longer named, and its roads are gone
+  const w = (await new Response(o.body).json()) as { cities: { id: string }[]; lines: { city?: string }[] }, there = new Map((await store(env).named(w.cities.map((c) => c.id))).map((c) => [c.id, c]));
+  const text = JSON.stringify({ ...w, cities: w.cities.flatMap((c) => { const now = there.get(c.id); return now ? [{ ...c, name: now.name, by: now.by, rev: now.rev, picture: now.picture, cover: now.cover, population: now.population }] : []; }), lines: w.lines.filter((l) => !l.city || there.has(l.city)) });
+  await shelf()?.put(key, new Response(text, { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=60' } }));
+  return send(text);
+}
+/** strangers' names stand on it, so it has the rules of their cities' pages */
+export async function worldPage(req: Request, env: CityEnv): Promise<Response> {
+  const page = await env.ASSETS.fetch(req); return open(env) && READ.has(req.method) && page.ok ? guarded(await page.text(), 200) : page;
 }
 
 // ------------------------------------------------------------------ the page of a link

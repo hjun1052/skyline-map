@@ -12,3 +12,4 @@ marketing/
 
 # local-only test files (tools/vellum-sim-check.ts)
 tools/fixtures/local/
+.world

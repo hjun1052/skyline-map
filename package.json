@@ -35,6 +35,8 @@
     "check:cmm": "tsx tools/cmm-check.ts",
     "check:cs2": "tsx tools/cs2-check.ts",
     "check:save-map": "tsx tools/save-map-check.ts",
+    "world": "node --max-old-space-size=12000 --import tsx tools/world/build.ts",
+    "check:world": "tsx tools/world-check.ts",
     "asset-names": "tsx tools/asset-names.ts",
     "check:phone": "tsx tools/phone-check.ts",
     "check:account": "tsx tools/account-check.ts",

@@ -1,12 +1,12 @@
 // Skyline Atlas worker: serves the static app as before, and runs the Send to Phone relay at /relay/<room>.
 // Deployed only with wrangler.relay.jsonc (the default wrangler.jsonc is static assets only, so the relay stays off in
-// production until it is deliberately switched on). Only /relay/*, /account/* (account.ts), /city/*, /c/*, /gallery (city.ts), and for the old address the other pages (/blog/*, /showcase, /privacy)
+// production until it is deliberately switched on). Only /relay/*, /account/* (account.ts), /city/*, /c/*, /gallery, /world (city.ts), and for the old address the other pages (/blog/*, /showcase, /privacy)
 // reach this code (`run_worker_first`); every other request is a static asset, which is free and never invokes the worker. The relay forwards end-to-end encrypted messages between a desktop and a phone
 // and stores nothing but a room's timestamps and byte count (see room-core.ts and docs/send-to-phone-feasibility.md).
 import { DurableObject } from 'cloudflare:workers';
 import { account } from './account';
 import { sendMails } from './mail';
-import { city, cityLink, galleryPage, type CityEnv } from './city';
+import { city, cityLink, galleryPage, worldPage, type CityEnv } from './city';
 import { CLOSE, join, message, nextCheck, expired, other, restore, spend, checkTicket, issueTicket, signedClient, clientOf, utcDay, b64, LIMITS, BUDGET, type Budget, type BudgetState, type Role, type RoomError, type RoomLimits, type RoomState } from './room-core';
 
 export { Accounts } from './account';
@@ -43,12 +43,13 @@ export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
     // the address the site had before: every page goes on to the new one, which is also how search engines learn of it. Only its start page, a static file, does so itself (src/main.ts)
-    const page = /^\/(c\/|blog\/|(gallery|showcase|privacy)$)/.test(url.pathname);
+    const page = /^\/(c\/|blog\/|(gallery|world|showcase|privacy)$)/.test(url.pathname);
     if (page && url.hostname === 'skyline.codz.me') return Response.redirect(`https://skylinemap.app${url.pathname}${url.search}`, 301);
     if (url.pathname.startsWith('/account/')) return account(req, env, url);
     if (url.pathname.startsWith('/city/')) return city(req, env, url);
     if (url.pathname.startsWith('/c/')) return cityLink(req, env, url);
     if (url.pathname === '/gallery') return galleryPage(req, env, url);
+    if (url.pathname === '/world') return worldPage(req, env);
     const isNew = url.pathname === '/relay/new', m = ROOM_PATH.exec(url.pathname);
     if (!isNew && !m) return env.ASSETS.fetch(req);
     if (isNew ? req.method !== 'POST' : req.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return new Response(isNew ? 'Expected POST' : 'Expected a WebSocket', { status: isNew ? 405 : 426 });

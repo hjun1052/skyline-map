@@ -1690,4 +1690,6 @@ export const KO: Record<string, string> = {
   "Subway": "지하철",
   "Airplane": "항공",
   "Pick a city to open its map. You can zoom in, get directions and follow its transit lines.": "도시를 누르면 지도가 열려요. 확대하고, 길을 찾고, 노선도 볼 수 있어요.",
+  "World map": "세계 지도",
+  "There is no world map yet.": "아직 세계 지도가 없어요.",
 };

@@ -207,6 +207,8 @@ export class CityStore {
     } else r = this.sql(`${CityStore.ROW} WHERE city.listed = 1 AND city.rowid < ?${by ? ' AND city.account = (SELECT id FROM account WHERE name = ?)' : ''} ORDER BY city.rowid DESC LIMIT ?`, from, ...(by ? [by] : []), CITY.page + 1);
     return { ...(by && { mayor: this.mayor(by) }), cities: r.slice(0, CITY.page).map(this.city), more: r.length > CITY.page ? (r[CITY.page - 1].n as number) : null };
   }
+  /** those of the gallery among `ids`, for the world map */
+  named(ids: string[]): City[] { const want = new Set(ids); return this.sql(`${CityStore.ROW} WHERE city.listed = 1`).filter((r) => want.has(r.id as string)).map(this.city); }
   /** the cities somebody likes, the last one first, for nobody but them. One that only people with the link see is there too: they had it */
   // ponytail: pages by how many came before, so one city may be missed when a like is taken back while turning them; by time and city if that ever matters
   liked(account: string, from: number): { cities: City[]; more: number | null } {
