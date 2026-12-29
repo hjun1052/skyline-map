@@ -236,7 +236,7 @@ function readNow(x: any): CityNow {
     || !now.zones.every((z) => near(z) && z.w > 0 && z.w <= 64 && z.d > 0 && z.d <= 64 && z.kind in ZONES)) throw new Error('bad city data');
   if (!now.people.every(({ id: _, happy, ...counts }) => happy >= -1 && happy <= 100 && Object.values(counts).every((v) => v >= 0) && Math.max(counts.young + counts.senior, counts.away) <= counts.residents)
     || !now.trips.every((r) => r.n > 0 && (r.school === 0 || r.school === 1))
-    || !now.past.every((m, i) => m.month >= 0 && m.month < 120_000 && (!i || m.month > now.past[i - 1].month) && Math.min(m.population, m.passengers) >= 0 && [m.happy, m.educated].every((v) => v === -1 || share(v)))) throw new Error('bad city data');
+    || !now.past.every((m, i) => m.month >= 0 && m.month < 120_000 && (!i || m.month > now.past[i - 1].month) && m.population >= 0 && m.passengers >= -1 && [m.happy, m.educated].every((v) => v === -1 || share(v)))) throw new Error('bad city data');
   return now;
 }
 const GRID = 900 * 900 * 8;

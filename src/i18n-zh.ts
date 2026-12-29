@@ -1690,4 +1690,5 @@ export const ZH: Record<string, string> = {
   "No figure for this month": "本月无数据",
   "Transit passengers a month": "每月公共交通乘客",
   "Money": "资金",
+  "Month not over yet": "本月尚未结束",
 };

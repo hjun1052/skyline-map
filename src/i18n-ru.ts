@@ -1682,4 +1682,5 @@ export const RU: Record<string, string> = {
   "No figure for this month": "Нет данных за этот месяц",
   "Transit passengers a month": "Пассажиров транспорта в месяц",
   "Money": "Деньги",
+  "Month not over yet": "Месяц ещё не закончился",
 };

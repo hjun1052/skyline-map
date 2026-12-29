@@ -82,7 +82,7 @@ async function save(change: { size?: number; cut?: number; /** no world map */ l
     { count: 1, parts: { 'Citizens.Citizen': person(0, 90, 91), 'Citizens.HouseholdMember': u32(X + 2), 'Citizens.Student': Buffer.concat([u32(N), Buffer.alloc(5)]) } },
     { count: 1, parts: { 'Citizens.Citizen': person(3, 10, 10), 'Citizens.HouseholdMember': u32(X + 3) } },
     // the game's record: 100 values and one being filled; happiness came with an update, for the last 40
-    ...[['PopulationCount', 100, (i: number) => 70 + i], ['Money', 100, (i: number) => -8000 + i * 100], ['Wellbeing', 40, () => 90 * 160], ['Health', 40, () => 70 * 160], ['PassengerCountBus', 100, () => 2], ['PassengerCountTaxi', 100, () => 50]].map(([n, len, f]) => ({ count: 1, parts: { 'City.CityStatistic': record(len as number, f as (i: number) => number), 'Prefabs.PrefabRef': u32(P(n as string)) } })),
+    ...[['PopulationCount', 100, (i: number) => 70 + i], ['Money', 100, (i: number) => -8000 + i * 100], ['Wellbeing', 40, () => 90 * 160], ['Health', 40, () => 70 * 160], ['PassengerCountBus', 100, (i: number) => (i < 92 ? 2 : 9)], ['PassengerCountTaxi', 100, () => 50]].map(([n, len, f]) => ({ count: 1, parts: { 'City.CityStatistic': record(len as number, f as (i: number) => number), 'Prefabs.PrefabRef': u32(P(n as string)) } })),
     { count: 5, parts: { 'City.CityStatistic': Buffer.concat([10, 20, 30, 0, 20].map((v) => record(100, () => v))), 'City.StatisticParameter': u32(0, 1, 2, 3, 4), 'Prefabs.PrefabRef': u32(...Array(5).fill(P('EducationCount'))) } },
     { count: 1, parts: { 'City.Population': u32(change.all ? 3 : 2, 9, 80, 80) } },
   ];
@@ -155,9 +155,10 @@ async function made() {
   }
   const squares = areasOfNow(now, centres);
   ok('squares of residents, and where they are by day', squares.residents.join() === '2,0' && squares.day.join() === '0,1' && squares.happy[0] === 160, `${squares.residents} | ${squares.day}`);
-  const past = JSON.stringify([{ month: 2030 * 12 + 10, population: 105, money: -4500, happy: -1, educated: 25, passengers: 64 }, { month: 2030 * 12 + 11, population: 137, money: -1300, happy: 93.4307, educated: 25, passengers: 64 }, { month: 2031 * 12, population: 169, money: 1900, happy: 75.7396, educated: 25, passengers: 64 }]);
+  // at 6:00 on the first day of the year (a day is a month): 8 of the 32 values are of the new month
+  const past = JSON.stringify([{ month: 2030 * 12 + 10, population: 129, money: -2100, happy: -1, educated: 25, passengers: 64 }, { month: 2030 * 12 + 11, population: 161, money: 1100, happy: 79.5031, educated: 25, passengers: 64 }, { month: 2031 * 12, population: 169, money: 1900, happy: 75.7396, educated: 25, passengers: -1 }]);
   const told = (c: { extras?: { now?: { past: { happy: number }[] } } }) => JSON.stringify(c.extras!.now!.past.map((m) => ({ ...m, happy: +m.happy.toFixed(4) })));
-  ok('the city month by month, up to the last whole value; no happiness before the game recorded it; taxis left out', told(c) === past, told(c));
+  ok('the city month by month, as it was at the end of each; no passengers of a month not over yet; no happiness before the game recorded it; taxis left out', told(c) === past, told(c));
   ok('the same from a newer save, which writes fractions', told(await readCok(await save({ format: 87 }))) === past);
   ok('the year, after a new year', now.year === 2031, String(now.year));
   ok('a building’s level is the save’s, not the one in the asset’s name', /Level4$/.test(h.icls), h.icls);
@@ -191,7 +192,7 @@ function real(c: CityData) {
   const all = (k: 'residents' | 'workers' | 'jobs' | 'students' | 'away') => now.people.reduce((n, b) => n + b[k], 0), lots0 = new Set(c.buildings.map((b) => b.id));
   ok('people live and work in buildings of the map, few places have more workers than jobs', all('residents') > 0 && now.people.every((b) => lots0.has(b.id)) && now.trips.every((r) => lots0.has(r.home) && lots0.has(r.to)) && now.people.filter((b) => b.workers > b.jobs).length < now.people.length * 0.02, `${all('residents')} residents, ${all('workers')} of ${all('jobs')} jobs, ${all('students')} students, happiness ${(now.people.reduce((n, b) => n + b.residents * Math.max(0, b.happy), 0) / all('residents')).toFixed(1)}`);
   const last = now.past[now.past.length - 1], mean = now.people.reduce((n, b) => n + b.residents * Math.max(0, b.happy), 0) / all('residents');
-  ok('the city month by month, to the year of the save, ending near what is there now', now.past.length > 1 && Math.floor(last.month / 12) === now.year && Math.abs(last.population / all('residents') - 1) < 0.08 && now.past.every((m, i) => !i || m.month === now.past[i - 1].month + 1), `${now.past.length} months, ${last.population} of ${all('residents')} people, happiness ${last.happy.toFixed(1)} (now ${mean.toFixed(1)}), ${last.educated.toFixed(1)} % highly educated, ${last.passengers} passengers, money ${last.money}`);
+  ok('the city month by month, to the year of the save, ending near what is there now', now.past.length > 1 && Math.floor(last.month / 12) === now.year && Math.abs(last.population / all('residents') - 1) < 0.08 && now.past.every((m, i) => !i || m.month === now.past[i - 1].month + 1), `${now.past.length} months, ${last.population} of ${all('residents')} people, happiness ${last.happy.toFixed(1)} (now ${mean.toFixed(1)}), ${last.educated.toFixed(1)} % highly educated, ${now.past[now.past.length - 2].passengers} passengers the month before, money ${last.money}`);
   ok('no more trips than people who go out', now.trips.reduce((n, r) => n + r.n, 0) <= all('away') * 1.01);
   const T = makeTerrainSampler(c), pct = (n: number, all: number) => `${(100 * n / Math.max(1, all)).toFixed(1)}%`;
   const flat = [...c.nodes.values()].filter((n) => n.og && n.srv === 'Road' && Math.abs(n.x) < 7100 && Math.abs(n.z) < 7100), near = flat.filter((n) => Math.abs(n.y - T.ground(n.x, n.z)) < 3).length;

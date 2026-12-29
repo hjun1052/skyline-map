@@ -482,13 +482,13 @@ function build(save: Save, { name, saved }: { name: string; saved: string }): Ci
 /** the city at the moment of the save. A part whose layout is another stays empty: the map doesn't need it */
 function nowOf(save: Save, prefabs: Map<number, { kind: string; name: string }>, transports: CTransport[], segs: CSeg[], buildings: CBuilding[]): CityNow {
   const now: CityNow = { year: 0, left: false, roads: [], lines: [], waiting: [], vehicles: [], zones: [], people: [], trips: [], past: [] };
-  let month = -1; // year × 12 + month
+  let time = -1; // year × 12 + month, and how much of that month is over
   const part = (what: string, f: () => void) => { try { f(); } catch (e) { console.warn('[atlas] ' + what, e); } };
 
   part('date', () => {
     const s = save.system('Simulation.SimulationSystem');
     // a day of the game is a month of its calendar
-    for (const t of save.with('Common.TimeData')) { const c = maybe(t, 'Common.TimeData', 11); if (c && s && s.length >= 8) { month = c.getInt32(4, true) * 12 + c.getUint8(8) + Math.floor((view(s).getUint32(4, true) - c.getUint32(0, true)) / 262144 + (c.getUint8(9) + c.getUint8(10) / 60) / 24); now.year = Math.floor(month / 12); } }
+    for (const t of save.with('Common.TimeData')) { const c = maybe(t, 'Common.TimeData', 11); if (c && s && s.length >= 8) { time = c.getInt32(4, true) * 12 + c.getUint8(8) + (view(s).getUint32(4, true) - c.getUint32(0, true)) / 262144 + (c.getUint8(9) + c.getUint8(10) / 60) / 24; now.year = Math.floor(time / 12); } }
   });
 
   // traffic: eight sums of time, then eight of way, around 0:00, 6:00, 12:00 and 18:00 (and twice, not once per
@@ -670,13 +670,15 @@ function nowOf(save: Save, prefabs: Map<number, { kind: string; name: string }>,
       }
     }
     const people = stats.get('PopulationCount'), money = stats.get('Money'), well = stats.get('Wellbeing'), health = stats.get('Health'), schooled = [0, 1, 2, 3, 4].map((k) => stats.get('EducationCount' + k));
-    if (month < 0 || !people || !money) return;
+    if (time < 0 || !people || !money) return;
     const share = (part: number, all: number) => (all > 0 && part >= 0 ? Math.min(100, (part / all) * 100) : -1);
-    for (let back = 0; back + PER <= long; back += PER) { // whole months only
+    // first the month being played, as it stands and without its passengers so far, then each whole month at its end
+    const month = Math.floor(time), begun = Math.floor((time - month) * PER);
+    for (let k = 0, back = 0; k ? back + PER <= long : long > 0; back = begun + PER * k++) {
       const all = people(back), learned = schooled.map((s) => s?.(back) ?? NaN);
-      let passengers = 0;
-      for (const r of rides) for (let k = back; k < back + PER; k++) passengers += Math.max(0, r(k) || 0);
-      const row = { month: month - back / PER, population: Math.max(0, all), money: Math.max(-(2 ** 31), Math.min(2 ** 31 - 1, money(back))), happy: share(((well?.(back) || NaN) + (health?.(back) || NaN)) / 200, all), educated: share(learned[4], learned.reduce((a, n) => a + n, 0)), passengers };
+      let passengers = k ? 0 : -1;
+      if (k) for (const r of rides) for (let i = back; i < back + PER; i++) passengers += Math.max(0, r(i) || 0);
+      const row = { month: month - k, population: Math.max(0, all), money: Math.max(-(2 ** 31), Math.min(2 ** 31 - 1, money(back))), happy: share(((well?.(back) || NaN) + (health?.(back) || NaN)) / 200, all), educated: share(learned[4], learned.reduce((a, n) => a + n, 0)), passengers };
       if (!Number.isFinite(row.money) || !Number.isFinite(all)) break;
       now.past.unshift(row);
     }

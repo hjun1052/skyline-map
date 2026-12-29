@@ -1682,4 +1682,5 @@ export const KO: Record<string, string> = {
   "No figure for this month": "이 달은 수치 없음",
   "Transit passengers a month": "월간 대중교통 승객",
   "Money": "자금",
+  "Month not over yet": "아직 안 끝난 달",
 };

@@ -78,7 +78,8 @@ export interface CityNow {
   /** residents by home and by the workplace or school (`school` 1) they go to, both on the map */
   trips: { home: number; to: number; school: number; n: number }[];
   /** the city month by month, oldest first; empty when the save's record can't be read. `month`: year × 12 + month (0-11);
-   *  happiness and highly educated residents in %, -1 where unknown; passengers of public transport that month */
+   *  happiness and highly educated residents in %, -1 where unknown; passengers of public transport that
+   *  month, -1 while it isn't over */
   past: { month: number; population: number; money: number; happy: number; educated: number; passengers: number }[];
 }
 /** zoned land by use, low to high density */

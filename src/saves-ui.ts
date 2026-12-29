@@ -50,7 +50,7 @@ export function sparkline(at: number[], v: (number | null)[]): { x: number[]; y:
   return { x, y, d: x.map((q, i) => (y[i] === null ? '' : `${i && y[i - 1] !== null ? 'L' : 'M'}${q.toFixed(2)} ${y[i]!.toFixed(2)}${(y[i - 1] ?? y[i + 1] ?? null) === null ? 'h0' : ''}`)).join('') };
 }
 
-interface Line { label: string; v: (number | null)[]; show: (v: number) => string; diff?: (v: number) => string }
+interface Line { label: string; v: (number | null)[]; show: (v: number) => string; diff?: (v: number) => string; /** what a moment without a value says, when not `say.none` */ none?: string }
 /** charts of several figures over the same moments (`at`), with one slider for all of them; wireCharts makes them work */
 export const chartsHtml = (at: number[], figs: Line[], slider: string, sel: number) => `<div class="saves-head"><b></b><input type="range" aria-label="${esc(slider)}" min="0" max="${at.length - 1}" step="1" value="${sel}"></div>
       ${figs.map(({ label, v }) => `<div class="saves-fig"><div><span>${esc(t(label))}</span><b></b><small></small></div><div class="saves-plot" aria-hidden="true"><svg viewBox="0 0 100 100" preserveAspectRatio="none"><path d="${sparkline(at, v).d}"/></svg><i></i><u></u></div></div>`).join('')}`;
@@ -63,7 +63,7 @@ export function wireCharts(el: HTMLElement, at: number[], figs: Line[], say: { h
     el.querySelector('.saves-head b')!.textContent = head; range.setAttribute('aria-valuetext', head);
     plots.forEach((p, k) => {
       const f = figs[k], n = f.v[i], from = f.v.findIndex((q) => q !== null), d = n === null || i === from ? null : n - f.v[from]!;
-      p.querySelector('b')!.textContent = n === null ? say.none : f.show(n);
+      p.querySelector('b')!.textContent = n === null ? f.none ? t(f.none) : say.none : f.show(n);
       p.querySelector('small')!.textContent = d === null ? '' : t('{change} since {date}', { change: (d < 0 ? '−' : d ? '+' : '±') + (f.diff ?? f.show)(Math.abs(d)), date: say.day(from) });
       const dot = p.querySelector<HTMLElement>('i')!, hair = p.querySelector<HTMLElement>('u')!;
       hair.style.left = `${lines[k].x[i]}%`; dot.hidden = n === null;
@@ -92,7 +92,7 @@ const pastLines = (past: CityNow['past']): Line[] => {
     { label: 'Population', v: past.map((m) => m.population), show: num },
     { label: 'Happiness', v: past.map((m) => share(m.happy)), show: pct, diff: points },
     { label: 'Highly educated', v: past.map((m) => share(m.educated)), show: pct, diff: points },
-    { label: 'Transit passengers a month', v: past.map((m) => m.passengers), show: num },
+    { label: 'Transit passengers a month', v: past.map((m) => share(m.passengers)), show: num, none: 'Month not over yet' },
     { label: 'Money', v: past.map((m) => m.money), show: owed },
   ] as Line[]).filter(({ v }) => v.some((n) => n));
   // end i18n-keys
