@@ -36,6 +36,7 @@
     "check:cs2": "tsx tools/cs2-check.ts",
     "check:save-map": "tsx tools/save-map-check.ts",
     "asset-names": "tsx tools/asset-names.ts",
+    "building-shapes": "tsx tools/building-shapes.ts",
     "check:phone": "tsx tools/phone-check.ts",
     "check:account": "tsx tools/account-check.ts",
     "check:city": "tsx tools/city-check.ts",
@@ -47,7 +48,8 @@
     "check:nav-traffic": "tsx tools/nav-traffic-check.ts",
     "check:hscroll": "tsx tools/hscroll-check.ts",
     "check:lane-route": "tsx tools/lane-route-check.ts",
-    "check:street": "tsx tools/street-check.ts"
+    "check:street": "tsx tools/street-check.ts",
+    "check:shapes": "tsx tools/shapes-check.ts"
   },
   "author": "",
   "license": "AGPL-3.0-only",

@@ -200,8 +200,8 @@ export function buildStyle(o: StyleOptions, fontBase: string): StyleSpecificatio
     ...railLayers('ground', ['==', ['get', 'brunnel'], ''] as unknown as E),
 
     // ---- buildings
-    { id: 'building', type: 'fill', source: 'buildings', minzoom: 14, paint: { 'fill-color': bldFill, 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 14, 0, 15, 1] } },
-    { id: 'building-line', type: 'line', source: 'buildings', minzoom: 15, paint: { 'line-color': p.bldLine, 'line-width': ['interpolate', ['linear'], ['zoom'], 15, 0.4, 19, 1.2], 'line-opacity': ['interpolate', ['linear'], ['zoom'], 15, 0, 16, 1] } },
+    { id: 'building', type: 'fill', source: 'buildings', filter: ['!', ['has', 'up']], minzoom: 14, paint: { 'fill-color': bldFill, 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 14, 0, 15, 1] } },
+    { id: 'building-line', type: 'line', source: 'buildings', filter: ['!', ['has', 'up']], minzoom: 15, paint: { 'line-color': p.bldLine, 'line-width': ['interpolate', ['linear'], ['zoom'], 15, 0.4, 19, 1.2], 'line-opacity': ['interpolate', ['linear'], ['zoom'], 15, 0, 16, 1] } },
     {
       id: 'building-3d', type: 'fill-extrusion', source: 'buildings', minzoom: 15, layout: { visibility: vis(o.buildings3d) },
       paint: {

@@ -26,6 +26,7 @@ import type { Scenery } from './sim/scenery';
 import { SaveError } from './sim/reader';
 import { loadBytes } from './gunzip';
 import { isCok, readCok } from './cs2save';
+import type { Shapes } from './shapes';
 import { inWords, isCrp, readSaveMap, type AssetNames } from './savemap';
 import type { Found } from './street/folder';
 import { readVellummap, vellumToCity, vellumIdentities, isZip, FormatError } from './vellummap';
@@ -116,7 +117,9 @@ self.onmessage = async (e: MessageEvent) => {
         } catch (err) { console.warn('[atlas] estimated lanes failed; directions stay off', err); }
       }
       const drawAs = est ? new Map(est.city.segs.flatMap((s) => { const st = est!.city.segTypes.get(s.name); return st && !s.path ? [[s.id, st] as const] : []; })) : undefined;
-      const built = buildCity(shown, p, oneway, tolls, drawAs);
+      // what its buildings look like from above; without the list (a stale page after a deploy) they are drawn as blocks
+      const shapes = msg.shot || city.extras?.source === 'cs2' ? null : await import('./building-shapes.json').then((m) => (m.default ?? m) as unknown as Shapes, () => null);
+      const built = buildCity(shown, p, oneway, tolls, drawAs, shapes);
       if (msg.shot) { // only its picture is wanted (shot.ts): the whole city, from too far away for houses
         const { buildings: _b, grid: _g, ...sources } = built.sources;
         self.postMessage({ type: 'city', city: { meta: built.meta, dem: built.dem, sources } }, { transfer: [built.dem.surface.buffer] });

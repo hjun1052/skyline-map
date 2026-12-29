@@ -18,6 +18,7 @@ You can also drag a file onto the window or pick one with the file browser. Both
 - WebGL vector rendering with MapLibre GL: smooth zoom, rotation (right-drag) and tilt
 - Roads drawn at their real width at high zoom, with casings and clean junctions. Highways, arterials, local streets, paths, bridges and tunnels each have their own style
 - Zoned lots tinted by use, with smaller buildings drawn inside each lot. Buildings extrude in 3D when the camera tilts
+- Buildings of the first game in their own shape and height (`src/shapes.ts`): `src/building-shapes.json` has the outline from above and the height of each building type of the game and of the Workshop items on the maintainer's computer (`npm run building-shapes`, needs the game; no models or textures go in), and is loaded only when a map of the first game is opened. The corners of a lot come in the same order in every format, so they tell which way the building faces. A tower on a wide base is two blocks in 3D, a viewing tower is drawn as its stem, and a lot whose type has nothing higher than 2 m gets no building. Types not in the list, and Cities: Skylines II, keep a rectangle inside the lot
 - Water, forests, built-up areas and airport grounds traced from the game's heightmap and density grids, then smoothed
 - Hillshading and optional 3D terrain from the heightmap. Terrain mode adds elevation tints and contour lines
 - Transit overlay: each line in its own colour, with parallel lines offset side by side, plus station and bus-stop markers. The lines sharing a track keep their sides from end to end, whichever way its pieces were drawn (`src/sides.ts`); stations with several lines are white circles with a dark ring; lines almost as light (or dark) as the map get a grey edge. Selecting a transit line keeps its original colour, doubles its stroke, places it above neighbouring lines, and greys the other visible lines until the selection is cleared. A grouped line highlights all its services; selecting one service highlights that service alone.
@@ -66,6 +67,7 @@ Guides at `/blog/` (exporting, opening .cslmap files, satellite and street view,
 |---|---|
 | `src/parse.ts` | Fast regex reader for the export XML |
 | `src/build.ts` | Classification, lots/buildings, transit, labels, landcover (runs in a Web Worker) |
+| `src/shapes.ts`, `src/building-shapes.json` | Building outlines and heights by type, and their place on the lot (`npm run building-shapes` makes the list, `npm run check:shapes` checks it) |
 | `src/geo.ts` | Projection, marching squares, smoothing, line merging |
 | `src/access.ts` | Who may walk, drive or cycle on each network type, from its lanes plus documented exceptions |
 | `src/oneway.ts` | Recovers one-way driving directions the export leaves ambiguous (junction rules + transit routes + keep-right rule) |

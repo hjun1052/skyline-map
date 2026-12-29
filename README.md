@@ -61,7 +61,7 @@ The dev server also lists the exports in your CSLMapView folder on the start scr
 | `npm run local` | Serve the production build and find the models of your own game for street view (below) |
 | `npm run check` | Geometry, transit-time, pricing and file-finder self-checks |
 | `npm run check:i18n` | Checks all supported translations and their placeholders |
-| `npm run check:data` | Runs 11 data checks (routing, transit, tolls, districts, reach…) on the sample city |
+| `npm run check:data` | Runs 16 data checks (routing, transit, tolls, districts, reach…) on the sample city |
 | `npm run check:<name> [files…]` | Runs one data check on your own exports (see [docs/architecture.md](docs/architecture.md)) |
 | `npm run check:street` | Street view geometry and the local model server |
 | `npm run check:sim` | Save-file checks; needs real saves and exports on your computer, so it doesn't run in CI |
