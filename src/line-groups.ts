@@ -49,7 +49,12 @@ export function createLineGroups(d: { store: ContextStore; lines: () => Line[]; 
       <div class="lg-pick" role="group" aria-label="${esc(t('Lines in this group'))}">${rows.map(([, l]) => `<label><input type="checkbox" value="${l.id}"${f.ids.has(l.id) ? ' checked' : ''}>${bullet(l)}<span>${esc(l.name)}<small>${esc(route(l))}</small></span></label>`).join('')}</div>
       <div class="p-actions"><button class="pill primary"${f.ids.size < 2 ? ' disabled' : ''}>${t('Save')}</button><button type="button" class="pill ghost" data-lg="cancel">${t('Cancel')}</button>${f.group === null ? '' : `<button type="button" class="pill danger" data-lg="split">${t('Ungroup')}</button>`}</div></form>`;
   }
-  const open = (group: number | null, at: number, ids: number[], name: string) => { form = { group, at, ids: new Set(ids), name }; d.redraw(); document.querySelector<HTMLInputElement>('.lg-form input[name=name]')?.focus({ preventScroll: true }); };
+  const open = (group: number | null, at: number, ids: number[], name: string) => { form = { group, at, ids: new Set(ids), name }; d.redraw();
+    const el = document.querySelector<HTMLFormElement>('.lg-form');
+    // on a phone the name would bring up the keyboard over the list
+    el?.querySelector<HTMLInputElement>(matchMedia('(pointer: coarse)').matches ? '.lg-pick input' : 'input[name=name]')?.focus({ preventScroll: true });
+    el?.scrollIntoView({ block: 'nearest' });
+  };
 
   /** the part of a panel about groups took a press */
   function press(what: string, line: number) {
