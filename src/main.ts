@@ -267,7 +267,7 @@ async function vellumNotice(f: File): Promise<boolean> {
   dlg.className = 'card vellum-notice'; dlg.setAttribute('aria-labelledby', 'vnTitle');
   dlg.innerHTML = `<h2 id="vnTitle">${esc(t('Opening a .vellummap'))}</h2>
     <p>${esc(t('Vellum Bridge exports have no lane data, so Skyline Map estimates lanes, speeds and one-way streets from each road\'s type and width.'))}</p>
-    <ul><li>${esc(t('Directions, travel-time areas and closure analysis are approximate. Adding the save (.crp) the export was made from gives them the real lanes and one-way streets.'))}</li>
+    <ul><li>${esc(t('Routes are approximate for now. Add the save (.crp) this map was made from to use its real lanes and one-way streets.'))}</li>
     <li>${esc(t('Lane counts, speed limits and bike lanes need that save too, and a few city discoveries are left out.'))}</li></ul>
     <p class="vn-hint">${esc(t('For the full map, open a .cslmap export of the same city.'))} <a href="/blog/cities-skylines-city-map.html" target="_blank" rel="noopener">${esc(t('How to export your city with CSLMapView'))}</a></p>
     <label class="vn-check"><input type="checkbox"> ${esc(t('Don\'t show this again'))}</label>
@@ -396,7 +396,6 @@ function showCity(city: BuiltCity) {
   if (shared && !after && !waiting && $('welcome').hidden && LINK.exec(location.pathname)?.[1] !== shared.city.id) history.replaceState(null, '', `/c/${shared.city.id}`);
   $('startBack').hidden = false; $('loading').hidden = true;
   for (const id of ['topbar', 'layerSwitch', 'controls', 'dirFab']) $(id).hidden = false;
-  $('cityChip').textContent = city.meta.name;
   cityTexts(city);
   credit(city);
   syncUi(); applyStyle(); // bike lanes from the file or from a save (bikeFromSave)
@@ -564,10 +563,11 @@ function drawMine(list: Recent[], models: number) {
   const others = sharedByMe.filter((c) => ![...inFolder, ...kept].some((k) => k.c === c)).map((c) => ({ when: c.updated, html: tile(c.name, `<a class="tile" href="/c/${esc(c.id)}">`, '</a>', theirs(c), [t('Shared by you')], manageBtn(c)) }));
   const tiles = () => [...$('mineList').querySelectorAll<HTMLElement>('.tile')], at = tiles().indexOf(document.activeElement as HTMLElement);
   $('mineList').innerHTML = [...inFolder, ...kept, ...others].sort((a, b) => b.when - a.when).map((k) => k.html).join('')
-    + `<li class="tile-add"><button type="button" class="tile" data-open="${detectOS() ? 'steam' : 'file'}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><b>${esc(t('Open a city'))}</b><small>${esc(t('or drop it anywhere on this page'))}</small></button></li>`;
+    + `<li class="tile-add"><button type="button" class="tile" data-open="${detectOS() ? 'steam' : 'file'}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><b>${esc(t('Open a city'))}</b><small>${esc(t('or drop a file here'))}</small></button></li>`;
   $('noMaps').hidden = !mapless || !!(inFolder.length + kept.length + others.length);
   $('modelsNote').hidden = !models;
   $('modelsNote').innerHTML = models ? `${esc(t('Models from your game, for street view and satellite: {size}.', { size: models < 1e9 ? `${Math.ceil(models / 1e6)} MB` : `${fmtFixed(models / 1e9, 1)} GB` }))} <button type="button" class="recent-models" data-models>${esc(t('Remove'))}</button>` : '';
+  syncMine();
   findMine();
   if (arrived) $('mine').scrollIntoView();
   if (arrived || at >= 0) tiles()[arrived ? 0 : at]?.focus({ preventScroll: true });
@@ -646,7 +646,9 @@ const plain = (e: MouseEvent) => !(e.button || e.metaKey || e.ctrlKey || e.shift
 const banner = $('startHero'), INTRO = 'atlas:intro', guide = $<HTMLDialogElement>('guide');
 if (!detectOS()) { document.querySelectorAll<HTMLElement>('[data-open=steam]').forEach((b) => (b.hidden = true)); banner.querySelector<HTMLElement>('[data-open=file]')!.hidden = false; }
 try { banner.hidden = localStorage.getItem(INTRO) === 'closed'; } catch { /* storage blocked: it stays */ }
-function hideIntro() { banner.hidden = true; try { localStorage.setItem(INTRO, 'closed'); } catch { /* closed for now */ } }
+/** without a city of one's own, the banner already says how to open one */
+const syncMine = () => { $('mine').hidden = !banner.hidden && $('noMaps').hidden && $('modelsNote').hidden && !$('mineList').querySelector(':scope > :not(.tile-add)'); };
+function hideIntro() { banner.hidden = true; syncMine(); try { localStorage.setItem(INTRO, 'closed'); } catch { /* closed for now */ } }
 $('introClose').onclick = () => { hideIntro(); findField.focus({ preventScroll: true }); };
 $('guideClose').onclick = () => guide.close();
 const openSampleCity = () => { dropSample(); const u = new URL(location.href); u.searchParams.set('sample', ''); history.replaceState(null, '', u); void openSample(); };
@@ -752,14 +754,7 @@ function renderDrawer(city: BuiltCity) {
     ${shared ? `<div class="city-meta">${esc(t('Shared by {name}', { name: shared.city.by }))} <button type="button" class="recent-models" data-report>${esc(cities?.own() === shared.city.id ? t('Manage') : t('Report this city'))}</button></div>` : ''}
     <div class="city-meta">${t('Saved {date}', { date: esc(fmtGenerated(city.meta.generated)) })}${state.currentFile ? ' · ' + esc(state.currentFile) : ''}</div>
     ${city.meta.source ? `<div class="city-source">${esc(city.meta.source.format === 'cs2' ? t('Opened from a Cities: Skylines II save') : city.meta.source.format === 'save' ? t('Opened from a save') : city.meta.source.format === 'cmm' ? t('Opened from {producer} (.cmm)', { producer: city.meta.source.producer }) : t('Opened from {producer} (.vellummap)', { producer: city.meta.source.producer || 'Vellum' }))}${city.meta.source.format !== 'vellummap' ? ` <span class="exp-tag">${esc(t('Experimental'))}</span>` : ''}${city.meta.source.lanes ? '' : ` <button class="link-btn" data-why-no-route>${esc(!city.meta.source.approxRoutes ? t('Directions are off for this map') : sim.savedLanes() !== null ? t('Directions use lanes from your save') : t('Directions on this map are approximate'))}</button>`}${guessNote(city)}</div>` : ''}
-    <div class="stats">
-      <div class="stat"><b>${n(s.buildings)}</b><span>${t('Buildings')}</span></div>
-      <div class="stat"><b>${n(s.roads)}</b><span>${t('Road segments')}</span></div>
-      <div class="stat"><b>${n(s.lines)}</b><span>${t('Transit lines')}</span></div>
-      <div class="stat"><b>${n(s.stations)}</b><span>${t('Stations')}</span></div>
-      <div class="stat"><b>${n(s.districts)}</b><span>${t('Districts')}</span></div>
-      <div class="stat"><b>${fmtHeight(city.meta.elevation.max)}</b><span>${t('Highest point')}</span></div>
-    </div>`;
+    <div class="city-meta">${esc([tn(s.buildings, '{n} building', '{n} buildings'), tn(s.stations, '{n} station', '{n} stations'), t('Highest point {height}', { height: fmtHeight(city.meta.elevation.max) })].join(' · '))}</div>`;
   const order = ['train', 'metro', 'monorail', 'tram', 'ferry', 'cablecar', 'bus', 'tour', 'air', 'other'];
   const drawn = city.meta.lines.filter((l) => l.bbox), whole = groupRows();
   const lines = [...drawn.filter((l) => !pricing.groupOf(l.id)).map((l) => ({ at: `data-line="${l.id}"`, name: l.name, type: l.type, color: l.color })), ...whole.map((g) => ({ ...g, at: `data-group="${g.at}"` }))]
@@ -866,7 +861,7 @@ const reloadLiked = () => { if (atGallery() && new URLSearchParams(location.sear
 function cityChanged(id: string, name: string | null) {
   const listed = cities?.find(id); if (listed && name) listed.name = name;
   if (shared?.city.id !== id || !state.city) return;
-  if (name) { shared.city.name = state.city.meta.name = name; $('cityChip').textContent = name; cityTexts(state.city); if (!$('cityPanel').hidden && !$('cityPanelBody').querySelector('.g-list')) cities?.about(shared.city); return; }
+  if (name) { shared.city.name = state.city.meta.name = name; cityTexts(state.city); if (!$('cityPanel').hidden && !$('cityPanelBody').querySelector('.g-list')) cities?.about(shared.city); return; }
   shared = null; closeCity(); dropSample(); shareLabel(); renderDrawer(state.city); credit(state.city); // what is left is a map that nobody else sees
 }
 /** the places that comments name, on the map as long as the panel beside it is open */
@@ -1288,7 +1283,7 @@ function describeRest(f: MapGeoJSONFeature, p: any, layer: string, geom: any, ln
     const bld = c.sources.buildings.features.find((x) => x.properties.id === p.id) as any;
     selectAsset(p.id);
     const level = /Level ?(\d)/.exec(p.icls ?? '')?.[1];
-    panel(head(nameOf(p) || buildingKind(p) || t('Building'), buildingKind(p) ?? p.cat) + `<div class="p-rows">${row('District', p.district)}${row('This part', p.part ? p.asset : null)}${row('Buildings in asset', Number(p.nparts) > 1 ? p.nparts : null)}${row('Zone / service', String(p.srv ?? '').replace(/([a-z])([A-Z])/g, '$1 $2'))}${row('Class', p.icls)}${p.named && !p.part ? row('Asset', p.asset) : ''}${row('Level', level)}${row('Lot area', p.area ? fmtAreaSmall(p.area) : null)}${row('Est. height', bld?.properties.h ? fmtHeight(bld.properties.h) : null)}${row('Asset ID', p.id)}</div>${sim.buildingHtml(Number(p.id))}`);
+    panel(head(nameOf(p) || buildingKind(p) || t('Building'), buildingKind(p) ?? p.cat) + `<div class="p-rows">${row('District', p.district)}${row('This part', p.part ? p.asset : null)}${row('Buildings in asset', Number(p.nparts) > 1 ? p.nparts : null)}${p.named && !p.part ? row('Asset', p.asset) : ''}${row('Level', level)}${row('Lot area', p.area ? fmtAreaSmall(p.area) : null)}${row('Est. height', bld?.properties.h ? fmtHeight(bld.properties.h) : null)}</div>${sim.buildingHtml(Number(p.id))}`);
     return;
   }
   if (layer === 'water') { panel(head(t('Water'), t('Lake, river or sea')) + `<div class="p-rows">${row('Position', coordText(lng, lat))}</div>`, '#a2cdf3'); return; }
@@ -1337,12 +1332,12 @@ function inPoly(pt: [number, number], rings: [number, number][][]) {
   const inside = (r: [number, number][]) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { if ((r[i][1] > pt[1]) !== (r[j][1] > pt[1]) && pt[0] < ((r[j][0] - r[i][0]) * (pt[1] - r[i][1])) / (r[j][1] - r[i][1]) + r[i][0]) c = !c; } return c; };
   return inside(rings[0]) && !rings.slice(1).some(inside);
 }
-/** "What if it closes?" button for a panel */
+/** "Close a road or station" button for a panel */
 /** a named station's stops, so that closing it leaves another one of that name open */
 const ownStops = (p: Record<string, unknown>, layer: string) => (layer === 'station' && p.name && p.sids ? String(p.sids).split(',').map(Number) : undefined);
 function closeBtn(p: import('./closure').ClosurePick) {
   if (!canRoute()) return '';
-  return `<button class="pill" data-close-pick="${esc(JSON.stringify(p))}"><svg viewBox="0 0 24 24" width="16" height="16"><path fill-rule="evenodd" d="${CLOSURE_ICON}"/></svg>${t('What if it closes?')}</button>`;
+  return `<button class="pill" data-close-pick="${esc(JSON.stringify(p))}"><svg viewBox="0 0 24 24" width="16" height="16"><path fill-rule="evenodd" d="${CLOSURE_ICON}"/></svg>${t('Close a road or station')}</button>`;
 }
 function lineLen(c: [number, number][]) { let l = 0; for (let i = 1; i < c.length; i++) { const a = fromLngLat(c[i - 1][0], c[i - 1][1]), b = fromLngLat(c[i][0], c[i][1]); l += Math.hypot(a[0] - b[0], a[1] - b[1]); } return l; }
 /** road lengths in panels: metric exactly as before (2 decimals over 1 km), else feet/miles */
@@ -1430,7 +1425,7 @@ const pricing = createContextStore();
 const pricingEd = createContextEditor(pricing, {
   flyTo: (x, z) => map.flyTo({ center: toLngLat(x, z), zoom: Math.max(map.getZoom(), 16.5), speed: 1.4 }),
   toast,
-  onOpen: () => { closeDrawer(); if (measure.isActive()) measure.close(); },
+  onOpen: () => { closeDrawer(); if (measure.isActive()) measure.close(); if (reach.isActive()) reach.close(); if (timelapse.isActive()) timelapse.close(); },
 });
 const groups = createLineGroups({ store: pricing, lines: () => state.city?.meta.lines ?? [], redraw: () => panelRefresh?.(), raise: () => panelSheet.to('full'), show: (i) => selectGroup(i, true), line: (id) => { panelRefresh = () => selectLine(id, false); } });
 groups.wire($('panelBody'));
@@ -1476,7 +1471,7 @@ const nav = createNav({
 });
 
 const measure = createMeasure(map, {
-  onOpen: () => { closePanel(); sim.close(); if (timelapse.isActive()) timelapse.close(); if (dir.isOpen()) dir.close(); if (reach.isActive()) reach.close(); discoveries.close(); closure.close(); },
+  onOpen: () => { closePanel(); sim.close(); pricingEd.close(); if (timelapse.isActive()) timelapse.close(); if (dir.isOpen()) dir.close(); if (reach.isActive()) reach.close(); discoveries.close(); closure.close(); },
 });
 $('measureBtn').onclick = () => measure.toggle();
 
@@ -1486,7 +1481,7 @@ const reach = createReach(map, {
   land: () => state.city?.districtField ?? null,
   night: () => state.mode === 'night',
   traffic: () => dir.trafficOn(),
-  onOpen: () => { closeDrawer(); closePanel(); sim.close(); if (dir.isOpen()) dir.close(); if (measure.isActive()) measure.close(); if (timelapse.isActive()) timelapse.close(); discoveries.close(); closure.close(); },
+  onOpen: () => { closeDrawer(); closePanel(); sim.close(); pricingEd.close(); if (dir.isOpen()) dir.close(); if (measure.isActive()) measure.close(); if (timelapse.isActive()) timelapse.close(); discoveries.close(); closure.close(); },
 });
 $('reachBtn').onclick = needRouting(() => { closeDrawer(); const c = map.getCenter(); reach.open([c.lng, c.lat]); });
 
@@ -1494,7 +1489,7 @@ const timelapse = createTimelapse(map, {
   worker, city: () => state.city, toast,
   // not for somebody else's city or the sample: another city of the same name would do
   folder: () => LINK.test(location.pathname) || new URL(location.href).searchParams.has('sample') ? [] : folder.flatMap((m) => (m.get && cityOf(m.file) === state.city?.meta.name.normalize('NFC') ? [{ name: m.file, get: m.get }] : [])),
-  onOpen: () => { leaveSatellite(); closeDrawer(); closePanel(); sim.close(); if (reach.isActive()) reach.close(); if (measure.isActive()) measure.close(); discoveries.close(); closure.close(); },
+  onOpen: () => { leaveSatellite(); closeDrawer(); closePanel(); sim.close(); pricingEd.close(); if (reach.isActive()) reach.close(); if (measure.isActive()) measure.close(); discoveries.close(); closure.close(); },
 });
 // (Cities: Skylines II numbers everything anew in each save: what is new can't be told)
 $('timelapseBtn').onclick = () => { if (secondGame()) toast(t('The time-lapse works with cities from the first game only.')); else timelapse.open(); };
@@ -1634,7 +1629,7 @@ map.on('contextmenu', (e) => {
   ctxPlace = { label: placeLabelAt(e.point), ll: [e.lngLat.lng, e.lngLat.lat], ...roadAt(e.point) };
   const [x, z] = fromLngLat(e.lngLat.lng, e.lngLat.lat);
   ctx.innerHTML = `<div class="ctx-title">${esc(ctxPlace.label === t('Dropped pin') ? `x ${Math.round(x)}, z ${Math.round(z)}` : ctxPlace.label)}</div>
-    ${canRoute() ? `<button data-c="from">${t('Directions from here')}</button>${dir.canAddStop() ? `<button data-c="stop">${t('Add stop here')}</button>` : ''}<button data-c="to">${t('Directions to here')}</button>` : ''}<button data-c="measure">${t('Measure distance')}</button>${canRoute() ? `<button data-c="reach">${t('How far can I get from here?')}</button>` : ''}${sim.saveDate() !== null && !isPhone() ? `<button data-c="street">${t('Street view here')}</button>` : ''}`;
+    ${canRoute() ? `<button data-c="from">${t('Directions from here')}</button>${dir.canAddStop() ? `<button data-c="stop">${t('Add stop here')}</button>` : ''}<button data-c="to">${t('Directions to here')}</button>` : ''}<button data-c="measure">${t('Measure distance')}</button>${canRoute() ? `<button data-c="reach">${t('Travel range from here')}</button>` : ''}${sim.saveDate() !== null && !isPhone() ? `<button data-c="street">${t('Street view here')}</button>` : ''}`;
   const r = map.getContainer().getBoundingClientRect();
   ctx.style.left = Math.min(e.point.x + r.left, innerWidth - 230) + 'px';
   ctx.style.top = Math.min(e.point.y + r.top, innerHeight - 210) + 'px';
@@ -1886,7 +1881,7 @@ function canCycle() { return hasLanes() || sim.bikeShare() !== null; }
 /** .vellummap: which roads the cycling layer can show */
 function cyclingNote() {
   const s = sim.bikeShare();
-  if (s !== null) toast(s >= 1 ? t('Bike lanes from your save.') : t('Bike lanes from your save, where it names a road type Skyline Map knows: {pct}% of the road network by length. Roads elsewhere may have bike lanes too.', { pct: Math.floor(100 * s) }));
+  if (s !== null) toast(s >= 1 ? t('Bike lanes from your save.') : t('Bike lanes are known for {pct}% of the roads. Others may have them too.', { pct: Math.floor(100 * s) }));
 }
 /** run `f`, or, on a map without lanes, explain why it is off */
 function needLanes(f: () => unknown) { return () => { if (hasLanes()) return void f(); closeDrawer(); explainNoLanes(true); }; }
@@ -1896,11 +1891,11 @@ function explainNoLanes(laneFeature = false) {
   const saved = sim.savedLanes();
   panel(approxRoutes()
     ? head(laneFeature ? t('This needs a .cslmap export or a save') : saved !== null ? t('Directions use lanes from your save') : t('Directions on this map are approximate'), '.vellummap') + `<p class="p-note">${esc(saved !== null && saved >= 1
-      ? t("This .vellummap file has no lane data. The save you added fills it in, so directions, travel-time areas, closure analysis and the cycling layer use its lanes, one-way streets and bike lanes. Results can still differ a little from the game.")
+      ? t("Lanes, one-way streets and bike lanes come from the save you added. Routes can differ a little from the game.")
       : saved !== null
-      ? t("This .vellummap file has no lane data. The save you added fills it in where it names a road type Skyline Map knows: lanes, one-way streets and bike lanes come from the save on {pct}% of the road network (by length), and the rest are estimated from each road's type and width. Routes and times are close but not exact.", { pct: Math.floor(100 * saved) })
-      : t("This .vellummap file has no lane data (one-way streets, speed limits, bike lanes, which lanes cars, buses and people may use). Directions, travel-time areas and closure analysis estimate it from each road's type and width, so routes and times are approximate, and a route may use a one-way street the wrong way. Add the save (.crp) the export was made from to use its real lanes, one-way streets and bike lanes, or open a .cslmap export of the same city (from CSLMapView) for the full lane data."))}</p>`
-    : head(t('Directions are off for this map'), '.vellummap') + `<p class="p-note">${esc(t("This .vellummap file has no lane data (one-way streets, speed limits, bike lanes, which lanes cars, buses and people may use), so routes can't be worked out reliably. Directions, travel-time areas, closure analysis and the cycling layer need a .cslmap export of the same city."))}</p>`);
+      ? t("Lanes, one-way streets and bike lanes come from your save on {pct}% of the roads. The rest are estimated, so routes and times may be a little off.", { pct: Math.floor(100 * saved) })
+      : t("This map file has no lane data, so routes and times are estimates and may go the wrong way down a one-way street. Add the save (.crp) this map was made from for its real lanes, one-way streets and bike lanes. For all lane data, open a .cslmap file of the same city."))}</p>`
+    : head(t('Directions are off for this map'), '.vellummap') + `<p class="p-note">${esc(t("This map file has no lane data, so routes can't be worked out. For directions and the bike map, open a .cslmap file of the same city."))}</p>`);
 }
 $('cityInfo').addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('[data-why-no-route]')) { closeDrawer(); explainNoLanes(); } else if ((e.target as HTMLElement).closest('[data-read-types]')) void readTypes(); });
 /** a line at the bottom; with a link it stays longer, and can be closed */

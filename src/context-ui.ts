@@ -108,7 +108,7 @@ export function createContextStore() {
       given = from;
       booths = city.sources.places.features.filter((f) => f.properties.kind === 'toll').map((f) => {
         const p = f.properties as any, [x, z] = fromLngLat(...((f.geometry as any).coordinates as [number, number]));
-        return { id: +p.id, name: p.named ? String(p.name) : '', x, z, road: String(p.roads || '').split(' · ')[0] || String(p.roadTypes || '').split(' · ')[0] || '', unconfirmed: !!p.unconfirmed };
+        return { id: +p.id, name: p.named ? String(p.name) : '', x, z, road: String(p.roads || '').split(' · ')[0], unconfirmed: !!p.unconfirmed };
       });
       lines = city.meta.lines.filter((l) => l.type !== 'tour' && l.type !== 'air').map((l) => ({ id: l.id, name: l.name, mode: l.type, color: l.color }));
       const saved = await loadContext(city.meta.name);
@@ -244,7 +244,7 @@ export function createContextEditor(store: ContextStore, hooks: { flyTo: (x: num
     renderedTab = st.tab;
     const tabs: [Tab, string][] = [['tolls', t('Tolls')], ['fares', t('Transit fares')], ['currency', t('Currency')], ['backup', t('Backup')]];
     wrap.innerHTML = `
-      <div class="ctx-head" data-sheet-drag><div><b>${t('City pricing')}</b><div class="muted small">${esc(t('{city} · saved in this browser', { city: c.city }))}</div></div>
+      <div class="ctx-head" data-sheet-drag><div><b>${t('Tolls, fares & currency')}</b></div>
         <button class="icon-btn" data-close aria-label="${t('Close')}">${svg(CLOSE)}</button></div>
       <div class="ctx-tabs" role="tablist">${tabs.map(([tb, l]) => `<button role="tab" data-tab="${tb}" class="${st.tab === tb ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div class="ctx-body">${st.tab === 'currency' ? currencyTab() : st.tab === 'tolls' ? tollsTab() : st.tab === 'fares' ? faresTab() : backupTab()}</div>`;
@@ -269,19 +269,19 @@ export function createContextEditor(store: ContextStore, hooks: { flyTo: (x: num
 
   // ---------------------------------------------------------------- tolls
   const boothName = (b: Booth) => b.name || (b.unconfirmed ? t('Toll lanes') : t('Toll booth'));
-  const boothCount = () => `${tn(store.booths.length, '{n} booth', '{n} booths')} · ${t('{n} with their own fee', { n: store.booths.filter((b) => store.tollFee(b.id).source === 'own').length })}`;
+  const boothCount = () => { const own = store.booths.filter((b) => store.tollFee(b.id).source === 'own').length; return tn(store.booths.length, '{n} booth', '{n} booths') + (own ? ` · ${t('{n} with their own fee', { n: own })}` : ''); };
   function tollsTab() {
     const c = store.ctx!, bs = store.booths;
     if (!bs.length) return `<div class="ctx-empty">${t('This city has no toll booths.')}</div>${orphanNote()}`;
     const q = st.q.toLowerCase();
     const list = bs.filter((b) => !q || boothName(b).toLowerCase().includes(q) || b.road.toLowerCase().includes(q));
-    return `<p class="ctx-intro">${t('The export has no toll prices. Set a fee per booth, or one default for all of them. Drivers are charged each time a route passes through a booth.')}</p>
+    return `<p class="ctx-intro">${t('Map files don\'t include tolls. Directions add the ones you set here.')}</p>
       <div class="ctx-row ctx-default"><div><b>${t('Default fee')}</b><div class="muted small">${t('For booths without their own fee')}</div></div>${moneyIn('data-toll-default', c.tollDefault, t('Not set'))}</div>
       <div class="ctx-sub"><span>${boothCount()}</span>${bs.length > 6 ? `<input type="search" class="ctx-search" data-q placeholder="${t('Filter booths')}" value="${esc(st.q)}">` : ''}</div>
       <div class="ctx-list">${list.map((b) => {
         const own = store.tollFee(b.id), def = c.tollDefault;
-        return `<div class="ctx-row" data-booth-row="${b.id}"><button class="ctx-name" data-fly="${b.x},${b.z}" title="${t('Show on map')}"><img src="${iconDataUrl('toll')}" alt=""><span><b>${esc(boothName(b))}</b><span class="muted small">${esc(b.road || t('Unnamed road'))}${b.unconfirmed ? ' · ' + t('no booth building') : ''}</span></span></button>
-          ${moneyIn(`data-booth="${b.id}"`, own.source === 'own' ? own.fee : null, def !== null && !b.unconfirmed ? t('{fee} default', { fee: fmtMoney(def, cur()) }) : t('Not set'))}</div>`;
+        return `<div class="ctx-row" data-booth-row="${b.id}"><button class="ctx-name" data-fly="${b.x},${b.z}" title="${t('Show on map')}"><span><b>${esc(b.name || b.road || t('Unnamed road'))}</b>${b.name || b.unconfirmed ? `<span class="muted small">${esc([b.name && (b.road || t('Unnamed road')), b.unconfirmed && t('no booth building')].filter(Boolean).join(' · '))}</span>` : ''}</span></button>
+          ${moneyIn(`data-booth="${b.id}"`, own.source === 'own' ? own.fee : null, def !== null && !b.unconfirmed ? t('{fee} default', { fee: fmtMoney(def, cur()) }) : '')}</div>`;
       }).join('') || `<div class="ctx-empty">${t('No booth matches.')}</div>`}</div>${orphanNote()}`;
   }
 
@@ -329,7 +329,7 @@ export function createContextEditor(store: ContextStore, hooks: { flyTo: (x: num
     const nd = Object.keys(c.fareDefaults).length;
     const n = c.tolls.length + c.fares.length + nd + (c.tollDefault !== null ? 1 : 0);
     const big = (k: number, one: string, other: string) => `<span>${tn(k, one, other).replace(k.toLocaleString(locale()), `<b>${k.toLocaleString(locale())}</b>`)}</span>`;
-    return `<p class="ctx-intro">${t('Pricing is kept in this browser, separate from the map file, and follows the city to newer exports of the same save. Export it to back it up or share it.')}</p>
+    return `<p class="ctx-intro">${t('Prices are kept in this browser and stay when you open a newer map of the same city. Export them to back them up or share them.')}</p>
       <div class="ctx-card"><div class="ctx-stats">${big(c.tolls.length, '{n} toll fee', '{n} toll fees')}${big(c.fares.length, '{n} line fare', '{n} line fares')}${big(nd, '{n} mode default', '{n} mode defaults')}</div>
       <div class="muted small">${t('Last changed {date}', { date: new Date(c.updated).toLocaleString(locale()) })}</div></div>
       <div class="ctx-actions"><button class="pill primary" data-export ${n || c.groups?.length ? '' : 'disabled'}>${t('Export JSON')}</button><label class="pill">${t('Import JSON')}<input type="file" accept=".json,application/json" data-import hidden></label><button class="pill danger" data-reset ${n ? '' : 'disabled'}>${t('Clear all')}</button></div>

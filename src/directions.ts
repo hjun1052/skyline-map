@@ -88,7 +88,7 @@ export function createDirections(d: DirectionsDeps) {
       <button type="button" class="dir-add">${svg('<path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z"/>')}<span data-i18n="Add stop">Add stop</span></button>
       <div class="dir-suggest" hidden></div>
     </div>
-    <div class="dir-options"><label><input type="checkbox" id="dirAvoidTolls" /> <span data-i18n="Avoid tolls">Avoid tolls</span></label><label id="dirRulesRow" hidden title="One-way directions, TM:PE speed limits, car restrictions, U-turn bans and lane-arrow turns from your save" data-i18n-title="One-way directions, TM:PE speed limits, car restrictions, U-turn bans and lane-arrow turns from your save"><input type="checkbox" id="dirRules" checked /> <span data-i18n="Traffic rules from my save">Traffic rules from my save</span></label><label id="dirTrafficRow" hidden title="Slows each road by how busy it was in your saved city" data-i18n-title="Slows each road by how busy it was in your saved city"><input type="checkbox" id="dirTraffic" /> <span data-i18n="Traffic-aware routing">Traffic-aware routing</span></label><label id="dirTrafficDirRow" class="dir-sub" hidden title="Uses each direction's estimated traffic where the save's vehicles show it, instead of each road's own value both ways" data-i18n-title="Uses each direction's estimated traffic where the save's vehicles show it, instead of each road's own value both ways"><input type="checkbox" id="dirTrafficDir" /> <span><span data-i18n="Traffic by direction">Traffic by direction</span> <span class="exp-tag" data-i18n="Experimental">Experimental</span></span></label><p class="dir-traffic-note" hidden data-i18n="Traffic as it was in your saved city, not live GPS. Times with traffic are estimates.">Traffic as it was in your saved city, not live GPS. Times with traffic are estimates.</p></div>
+    <div class="dir-options"><label><input type="checkbox" id="dirAvoidTolls" /> <span data-i18n="Avoid tolls">Avoid tolls</span></label><label id="dirRulesRow" hidden title="One-way directions, TM:PE speed limits, car restrictions, U-turn bans and lane-arrow turns from your save" data-i18n-title="One-way directions, TM:PE speed limits, car restrictions, U-turn bans and lane-arrow turns from your save"><input type="checkbox" id="dirRules" checked /> <span data-i18n="Traffic rules from my save">Traffic rules from my save</span></label><label id="dirTrafficRow" hidden title="Slows each road by how busy it was in your saved city" data-i18n-title="Slows each road by how busy it was in your saved city"><input type="checkbox" id="dirTraffic" /> <span data-i18n="Traffic-aware routing">Traffic-aware routing</span></label><label id="dirTrafficDirRow" class="dir-sub" hidden title="Estimated from the vehicles in your save" data-i18n-title="Estimated from the vehicles in your save"><input type="checkbox" id="dirTrafficDir" /> <span><span data-i18n="Traffic by direction">Traffic by direction</span> <span class="exp-tag" data-i18n="Experimental">Experimental</span></span></label><p class="dir-traffic-note" hidden data-i18n="Times estimated from the traffic in your save.">Times estimated from the traffic in your save.</p></div>
     </div>
     <div class="dir-sheet"><div class="dir-body"></div></div>`;
   document.body.appendChild(el);
@@ -186,7 +186,7 @@ export function createDirections(d: DirectionsDeps) {
   // ---------------------------------------------------------- the trip's fields: start, stops, destination
   const MAX_POINTS = 10;
   const inputAt = (k: number) => fields.querySelector<HTMLInputElement>(`input[data-k="${k}"]`);
-  const placeholder = (k: number) => (k === 0 ? t('Choose starting point, or click the map') : k === st.pts.length - 1 ? t('Choose destination…') : t('Choose stop…'));
+  const placeholder = (k: number) => (k === 0 ? t('Choose starting point') : k === st.pts.length - 1 ? t('Choose destination…') : t('Choose stop…'));
   /** what is typed in each field now (a field still being typed in has no place yet, but its text must survive the rows
    *  being made again when a stop is added, removed or moved) */
   const typed = () => st.pts.map((_, k) => inputAt(k)?.value ?? '');
@@ -327,7 +327,7 @@ export function createDirections(d: DirectionsDeps) {
       b.classList.toggle('on', m === st.mode);
       b.querySelector('.t')!.textContent = !complete() ? '' : rs === undefined ? '…' : rs.length ? fmtTime(rs[0].time) : '—';
     });
-    if (!complete()) { body.innerHTML = `<div class="dir-hint">${svg('<path d="M21.7 11.3l-9-9a1 1 0 0 0-1.4 0l-9 9a1 1 0 0 0 0 1.4l9 9a1 1 0 0 0 1.4 0l9-9a1 1 0 0 0 0-1.4zM14 14.5V12h-4v3H8v-4a1 1 0 0 1 1-1h5V7.5l3.5 3.5-3.5 3.5z"/>')}<p>${t('Search for places above, click the map, or right-click anywhere to set a start or destination.')}</p></div>`; return; }
+    if (!complete()) { body.innerHTML = `<div class="dir-hint"><p>${matchMedia('(pointer: coarse)').matches ? t('You can also tap the map.') : t('You can also click the map, or right-click a place.')}</p></div>`; return; }
     const rs = st.results[st.mode];
     if (rs === undefined) { body.innerHTML = '<div class="dir-loading"><span></span></div>'; return; }
     if (!rs.length) {
@@ -379,17 +379,17 @@ export function createDirections(d: DirectionsDeps) {
       }
     });
     rows.push(`<li class="tr-place"><i class="dot d"></i><b>${esc(last()!.label)}</b></li>`);
-    return head + `<ol class="transit-steps">${rows.join('')}</ol>${fareBox(P.fareCost(r))}<div class="dd-schem"><button class="pill" data-schem>${svg('<path d="M4 6h5v2H6v3h3v2H6v3h3v2H4V6zm11 0h5v12h-5v-2h3v-3h-3v-2h3V8h-3V6zM10 11h4v2h-4z"/>')}${t('Show on transit map')}</button></div><p class="muted small dd-note">${d.approx() ? t('Ride times are estimated from each road and track\'s type, with acceleration, stops and traffic. Waiting times are estimates: the file has no timetable.') : t('Ride times come from the real road and track speed limits, with acceleration, stops and traffic. Waiting times are estimates: the export has no timetable.')}</p>`;
+    return head + `<ol class="transit-steps">${rows.join('')}</ol>${fareBox(P.fareCost(r))}<div class="dd-schem"><button class="pill" data-schem>${svg('<path d="M4 6h5v2H6v3h3v2H6v3h3v2H4V6zm11 0h5v12h-5v-2h3v-3h-3v-2h3V8h-3V6zM10 11h4v2h-4z"/>')}${t('Show on transit map')}</button></div><p class="muted small dd-note">${d.approx() ? t('Ride and waiting times are estimates. Ride times include stops and traffic.') : t('Ride times follow speed limits, stops and traffic. Waiting times are estimates.')}</p>`;
   }
 
   /** Maps without lane data: every route is worked out on estimated lanes. */
   function approxNote(): string {
     const saved = d.approx() ? d.savedLanes() : null;
-    if (saved !== null) return `<div class="toll-note approx-note">${esc(t('Approximate route'))}<div class="small">${esc(saved >= 1 ? t('Lanes and one-way streets come from your save. Times may still differ a little from the game.') : t('Lanes and one-way streets come from your save on {pct}% of the road network (by length); the rest are estimated from road types, so times may be a little off.', { pct: Math.floor(100 * saved) }))}</div></div>`;
+    if (saved !== null) return `<div class="toll-note approx-note">${esc(t('Approximate route'))}<div class="small">${esc(saved >= 1 ? t('Lanes and one-way streets come from your save. Times may still differ a little from the game.') : t('Lanes and one-way streets come from your save on {pct}% of the roads. The rest are estimated, so times may be a little off.', { pct: Math.floor(100 * saved) }))}</div></div>`;
     if (!d.approx()) return '';
     const why = st.mode === 'drive'
       ? t('Speeds and one-way streets on this map are estimated from road types, so times may be off. For more accurate directions, add the save (.crp) the export was made from, or open a .cslmap export.')
-      : t('This map has no lane data, so which streets and paths can be used, and how fast, is estimated from each road\'s type. Times may be off.');
+      : t('Streets, paths and speeds are estimated: this map has no lane data.');
     return `<div class="toll-note approx-note">${esc(t('Approximate route'))}<div class="small">${esc(why)}</div></div>`;
   }
   /** How many locals go this way in the loaded save, and which of the suggested routes most of them take. */
@@ -398,7 +398,7 @@ export function createDirections(d: DirectionsDeps) {
     if (!r.locals || Math.max(...all) < 10) return ''; // a handful of trips says nothing about which way people go
     const n = r.locals.toLocaleString(locale());
     const most = all.length > 1 && all.filter((x) => x >= r.locals!).length === 1;
-    return `<div class="locals-note" title="${esc(t('Counted from the trips under way when the game was saved, in this direction. A trip already past half of this route is left out, because the save keeps only what is left of it.'))}">${most ? `<b>${t('Most used by locals')}</b> · ` : ''}${esc(r.mode === 'transit' ? tn(r.locals, '{n} resident rides at least half of this route', '{n} residents ride at least half of this route', { n }) : tn(r.locals, '{n} vehicle drives at least half of this route', '{n} vehicles drive at least half of this route', { n }))}</div>`;
+    return `<div class="locals-note" title="${esc(t('People and vehicles heading this way when the game was saved. Trips more than halfway along are left out.'))}">${most ? `<b>${t('Most used by locals')}</b> · ` : ''}${esc(r.mode === 'transit' ? tn(r.locals, '{n} resident rides at least half of this route', '{n} residents ride at least half of this route', { n }) : tn(r.locals, '{n} vehicle drives at least half of this route', '{n} vehicles drive at least half of this route', { n }))}</div>`;
   }
   /** Traffic-aware driving: what traffic adds, against the same route without it, and how much of it has data. */
   function trafficNote(r: Route): string {

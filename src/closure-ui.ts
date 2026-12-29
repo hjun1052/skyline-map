@@ -1,4 +1,4 @@
-// "What if it closes?": pick a road, bridge, tunnel, railway or station; the worker closes it in the router
+// "Close a road or station": pick a road, bridge, tunnel, railway or station; the worker closes it in the router
 // and compares trips across it, the lines it cuts, places cut off, and what's reachable from a point before
 // and after. The map shows the closure, the detour against the old route, and the change in reach.
 import * as maplibregl from 'maplibre-gl';
@@ -33,11 +33,11 @@ const STATION_VERDICT: Record<string, string> = {
 const MODE_LABELS: Record<RMode, string> = { drive: 'Drive', transit: 'Transit', walk: 'Walk', bike: 'Cycle' };
 // i18n-keys
 void ['Cars can go round, but on foot there is no other way across.', 'You can still cross on foot, but cars have no other way.', 'No way around', 'Some trips across it become impossible: nothing else connects the two sides.', 'Long detour', 'Everything still connects, but the way round takes much longer.', 'Noticeable detour', 'There is another way, and it costs a few minutes.', 'Barely matters', 'Good alternatives nearby: trips take about as long as before.', 'No trips affected', 'Nothing in the network depends on it: no route or line uses it.', 'No other station can be reached on foot.', 'The next open station is a long walk away.', 'The next open station is a few minutes further on foot.', 'Another station is close by.', 'Drive', 'Transit', 'Walk', 'Cycle'];
-void ['What if it closes?', 'Close', 'Tap a road, bridge, tunnel, railway or station on the map to close it.', 'Roads and bridges', 'Railways and tunnels', 'Stations', 'Pick another', 'This stretch', 'All of {name}',
+void ['Close a road or station', 'Close', 'Tap a road, bridge, tunnel, railway or station on the map to close it.', 'Roads and bridges', 'Railways and tunnels', 'Stations', 'Pick another', 'This stretch', 'All of {name}',
   'Trips across it', 'Before', 'After', 'no route', '{n} min', '+{n} min', 'Trains run through without stopping', 'Cut here', 'Nearest open station', 'was {label}, {time}', '{time} walk', 'Cut off',
-  '{len} of road can no longer be reached by car.', '{len} of path can no longer be reached on foot.', 'What can you reach in 30 minutes?', 'Reachable area', 'Drag the pin to start somewhere else.', 'Working it out…',
+  '{len} of road can no longer be reached by car.', '{len} of path can no longer be reached on foot.', '30 minutes from here', 'Reachable area', 'Drag the pin to start somewhere else.', 'Working it out…',
   'Change', 'Lost', 'No change', 'Closing it…', 'Nothing here can be closed. Try a road, railway or station.', 'by transit', 'on foot', 'via {via}', '{what} · {len}', '{what} · {len} · {n} tracks', '{what} · {len} · {n} carriageways',
-  'Uses the export\'s network and the same routing as Directions. Lines through the closure are cut there; nothing reroutes them. No traffic or passenger numbers are involved: the export has none.',
+  'Routed the same way as Directions, without traffic or passenger numbers. Lines are cut at the closure, not rerouted.',
   'No line runs here, so closing it changes no trip.', 'Station', 'Bus stop'];
 // end i18n-keys
 void VERDICT; void STATION_VERDICT;
@@ -53,20 +53,20 @@ const ICON: Record<string, string> = {
 const svg = (d: string) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="${d}"/></svg>`;
 
 // i18n-keys: closure notes
-void ['Uses the export\'s network and the same routing as Directions. Lines through the closure are cut there; nothing reroutes them. No traffic or passenger numbers are involved: the export has none.', 'Uses the export\'s network and the same routing as Directions, with the traffic from your save as an estimate. Lines through the closure are cut there; nothing reroutes them.'];
+void ['Routed the same way as Directions, without traffic or passenger numbers. Lines are cut at the closure, not rerouted.', 'Routed the same way as Directions, with traffic estimated from your save. Lines are cut at the closure, not rerouted.'];
 // end i18n-keys
 export function createClosure(map: MLMap, deps: { worker: Worker; land: () => DistrictField | null; night: () => boolean; onOpen: () => void; toast: (m: string) => void; traffic: () => boolean; approx: () => boolean; savedLanes: () => number | null }) {
   /** traffic-aware routing (switched in Directions) changes the drive times shown here */
-  const note = () => (deps.approx() ? (deps.savedLanes() !== null ? (deps.savedLanes()! >= 1 ? t('Lanes and one-way streets come from your save.') : t('Approximate: lanes and one-way streets come from your save on {pct}% of the road network (by length); the rest are estimated from road types.', { pct: Math.floor(100 * deps.savedLanes()!) })) : t('Approximate: this map has no lane data, so speeds and one-way streets are estimated from road types.')) + ' ' : '') + (deps.traffic()
-    ? t('Uses the export\'s network and the same routing as Directions, with the traffic from your save as an estimate. Lines through the closure are cut there; nothing reroutes them.')
-    : t('Uses the export\'s network and the same routing as Directions. Lines through the closure are cut there; nothing reroutes them. No traffic or passenger numbers are involved: the export has none.'));
+  const note = () => (deps.approx() ? (deps.savedLanes() !== null ? (deps.savedLanes()! >= 1 ? t('Lanes and one-way streets come from your save.') : t('Lanes and one-way streets come from your save on {pct}% of the roads. The rest are estimated.', { pct: Math.floor(100 * deps.savedLanes()!) })) : t('Speeds and one-way streets are estimated: this map has no lane data.')) + ' ' : '') + (deps.traffic()
+    ? t('Routed the same way as Directions, with traffic estimated from your save. Lines are cut at the closure, not rerouted.')
+    : t('Routed the same way as Directions, without traffic or passenger numbers. Lines are cut at the closure, not rerouted.'));
   const st = {
     active: false, pick: null as ClosurePick | null, res: null as ClosureResult | null, busy: false, id: 0, sel: 0,
     rmode: 'drive' as RMode, view: 'change' as View, pin: null as LL | null, grids: null as { before: ReachGrid | null; after: ReachGrid | null } | null, rbusy: false, rid: 0, fit: false,
   };
   const el = document.createElement('div');
   el.id = 'closure'; el.className = 'card'; el.hidden = true;
-  el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', t('What if it closes?'));
+  el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', t('Close a road or station'));
   document.body.appendChild(el);
   const sheet = bottomSheet(el, {
     scroll: () => el.querySelector<HTMLElement>('.cl-scroll') ?? el, snaps: ['peek', 'half', 'full'], publish: true,
@@ -97,7 +97,7 @@ export function createClosure(map: MLMap, deps: { worker: Worker; land: () => Di
 
   function render() {
     void ['Drive', 'Transit', 'Walk', 'Cycle'];
-    const head = `<div class="cl-head"><span class="cl-mark">${svg(BARRIER)}</span><b>${t('What if it closes?')}</b>
+    const head = `<div class="cl-head"><span class="cl-mark">${svg(BARRIER)}</span><b>${t('Close a road or station')}</b>
       <button class="icon-btn" data-a="close" aria-label="${t('Close')}"><svg viewBox="0 0 24 24"><path d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6z"/></svg></button></div>`;
     const r = st.res;
     if (!r) {
@@ -141,7 +141,7 @@ export function createClosure(map: MLMap, deps: { worker: Worker; land: () => Di
       ${r.cutLines.length ? `<div class="cl-lines"><span>${t('Cut here')}</span>${lineChips(r.cutLines)}</div>` : ''}
       ${r.trips.length ? `<h4>${t('Trips across it')}<span><i class="b"></i>${t('Before')}<i class="a"></i>${t('After')}</span></h4><ol class="cl-trips">${r.trips.map((x, i) => tripRow(x, i, scale)).join('')}</ol>` : ''}
       ${sd.drive > 20 || sd.walk > 20 ? `<div class="cl-cut"><b>${t('Cut off')}</b>${sd.drive > 20 ? `<p>${esc(t('{len} of road can no longer be reached by car.', { len: fmtLen(sd.drive) }))}</p>` : ''}${sd.walk > 20 ? `<p>${esc(t('{len} of path can no longer be reached on foot.', { len: fmtLen(sd.walk) }))}</p>` : ''}</div>` : ''}
-      <h4>${t('What can you reach in 30 minutes?')}</h4>
+      <h4>${t('30 minutes from here')}</h4>
       <div class="cl-seg modes" role="radiogroup">${(Object.keys(MODE_LABELS) as RMode[]).map((m) => `<button role="radio" aria-checked="${st.rmode === m}" data-mode="${m}">${svg(ICON[m])}<span>${t(MODE_LABELS[m])}</span></button>`).join('')}</div>
       <div class="cl-seg view" role="radiogroup">${(['before', 'after', 'change'] as View[]).map((v) => `<button role="radio" aria-checked="${st.view === v}" data-view="${v}">${t(v === 'change' ? 'Change' : v === 'before' ? 'Before' : 'After')}</button>`).join('')}</div>
       ${legend}${reachStats}

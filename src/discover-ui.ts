@@ -33,7 +33,7 @@ function inUnits(value: string, unit: string): [string, string] {
 // i18n-keys
 void ['{v} ft', '{v} mi', '{v} ft²', '{v} acres', '{v} ft below ground', '{v} ft above sea', '{v} ft below sea', '{v} ft deep', 'mi of road', 'mi of rail'];
 void ['All', 'Transit', 'Roads & bridges', 'Land & water', 'Buildings', 'Oddities', '{v} m', '{v} km', '{v}%', '{v} m²', '{v} ha', '{v} lines', '{v} roads', '{v} lanes', '{v} parts', '{v} copies', '{v} place', '{v} places', '{v} island', '{v} islands', '{v} station', '{v} stations', '{v} characters', '{v} m below ground', '{v} m above sea', '{v} m below sea', '{v} m deep'];
-void ['Play tour', 'Pause tour', 'City discoveries', 'Close', '{n} records found in {city}', 'Previous', 'Next', '{i} of {n}', 'Surprise me', 'near {place}', 'km of road', 'km of rail', 'lines', 'buildings',
+void ['Play tour', 'Pause tour', 'City records', 'Close', '{n} records found in {city}', 'Previous', 'Next', '{i} of {n}', 'Surprise me', 'near {place}', 'km of road', 'km of rail', 'lines', 'buildings',
   'Every record is measured from your export: lengths, heights and counts. Nothing is guessed.', 'No records stand out in this city yet. Build some more and export again.', 'Finding discoveries'];
 // end i18n-keys
 
@@ -79,7 +79,7 @@ export function createDiscoveries(map: MLMap, deps: { onOpen: () => void }) {
   let savedBounds: maplibregl.LngLatBounds | null = null;
   const el = document.createElement('div');
   el.id = 'discover'; el.className = 'card'; el.hidden = true; el.tabIndex = -1;
-  el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', t('City discoveries'));
+  el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', t('City records'));
   document.body.appendChild(el);
   const sheet = bottomSheet(el, {
     scroll: () => el.querySelector<HTMLElement>('.dc-scroll') ?? el, snaps: ['peek', 'half', 'full'], publish: true,
@@ -120,11 +120,12 @@ export function createDiscoveries(map: MLMap, deps: { onOpen: () => void }) {
     </button></li>`;
   }
 
+  const playBtn = () => `<button class="icon-btn dc-play" data-a="tour" aria-pressed="${!!st.tour}" aria-label="${st.tour ? t('Pause tour') : t('Play tour')}" title="${st.tour ? t('Pause tour') : t('Play tour')}">${st.tour ? '<svg viewBox="0 0 24 24"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>' : '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>'}</button>`;
   function spotlight(d: Discovery) {
     const list = ordered(), i = list.findIndex((x) => x.id === d.id);
     return `<section class="dc-spot" data-cat="${d.cat}" aria-live="polite">
       <div class="dc-spot-top"><span class="dc-ico">${svg(d.icon)}</span><span class="dc-spot-t">${esc(t(d.title))}</span>
-        <span class="dc-nav"><button class="icon-btn dc-play" data-a="tour" aria-pressed="${!!st.tour}" aria-label="${st.tour ? t('Pause tour') : t('Play tour')}" title="${st.tour ? t('Pause tour') : t('Play tour')}">${st.tour ? '<svg viewBox="0 0 24 24"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>' : '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>'}</button><button class="icon-btn" data-step="-1" aria-label="${t('Previous')}"><svg viewBox="0 0 24 24"><path d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z"/></svg></button><span>${esc(t('{i} of {n}', { i: i + 1, n: list.length }))}</span><button class="icon-btn" data-step="1" aria-label="${t('Next')}"><svg viewBox="0 0 24 24"><path d="M8.6 16.6 10 18l6-6-6-6-1.4 1.4 4.6 4.6z"/></svg></button></span></div>
+        <span class="dc-nav"><button class="icon-btn" data-step="-1" aria-label="${t('Previous')}"><svg viewBox="0 0 24 24"><path d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z"/></svg></button><span>${esc(t('{i} of {n}', { i: i + 1, n: list.length }))}</span><button class="icon-btn" data-step="1" aria-label="${t('Next')}"><svg viewBox="0 0 24 24"><path d="M8.6 16.6 10 18l6-6-6-6-1.4 1.4 4.6 4.6z"/></svg></button></span></div>
       <div class="dc-spot-v">${valueHTML(d)}</div>
       <div class="dc-spot-s">${d.color ? `<i style="background:${esc(d.color)}"></i>` : ''}${esc(subjectOf(d))}${d.place ? ` <em>${esc(t('near {place}', { place: d.place }))}</em>` : ''}</div>
       <p class="dc-spot-n">${esc(noteOf(d))}</p>
@@ -137,20 +138,19 @@ export function createDiscoveries(map: MLMap, deps: { onOpen: () => void }) {
     const inside = el.contains(document.activeElement);
     const sel = r.items.find((d) => d.id === st.sel) ?? null;
     const counts = Object.fromEntries(CATS.map((c) => [c, r.items.filter((d) => d.cat === c).length]));
-    const s = r.summary, n = (v: number) => v.toLocaleString(locale());
     const tabs = (['all', ...CATS] as const).filter((c) => c === 'all' || counts[c]);
     const list = st.cat === 'all'
       ? CATS.filter((c) => counts[c]).map((c) => `<li class="dc-group"><h4>${esc(t(CAT_NAMES[c]))}</h4><ol>${r.items.filter((d) => d.cat === c).map(card).join('')}</ol></li>`).join('')
       : items().map(card).join('');
     const scroll = el.querySelector<HTMLElement>('.dc-scroll')?.scrollTop ?? 0;
     el.innerHTML = `
-      <div class="dc-head"><div><b>${t('City discoveries')}</b><span>${esc(t('{n} records found in {city}', { n: r.items.length, city: r.city }))}</span></div>
+      <div class="dc-head"><div><b>${t('City records')}</b></div>
+        ${playBtn()}
         <button class="icon-btn" data-a="random" title="${t('Surprise me')}" aria-label="${t('Surprise me')}"><svg viewBox="0 0 24 24"><path d="M10.6 9.2 5.4 4 4 5.4l5.2 5.2zM14.5 4l2 2L4 18.6 5.4 20 18 7.5l2 2V4zm.3 9.4-1.4 1.4 3.1 3.1-2 2H20v-5.5l-2 2z"/></svg></button>
         <button class="icon-btn" data-a="close" aria-label="${t('Close')}"><svg viewBox="0 0 24 24"><path d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6z"/></svg></button></div>
-      ${sel ? spotlight(sel) : `<div class="dc-sum"><span><b>${n(imperial() ? Math.round(s.roadKm * CONVERT.mi) : s.roadKm)}</b> ${imperial() ? t('mi of road') : t('km of road')}</span>${s.railKm ? `<span><b>${n(imperial() ? Math.round(s.railKm * CONVERT.mi) : s.railKm)}</b> ${imperial() ? t('mi of rail') : t('km of rail')}</span>` : ''}${s.lines ? `<span><b>${n(s.lines)}</b> ${t('lines')}</span>` : ''}<span><b>${n(s.buildings)}</b> ${t('buildings')}</span></div><div class="dc-cta"><button class="pill primary" data-a="tour"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>${t('Play tour')}</button></div>`}
+      ${sel ? spotlight(sel) : ''}
       <div class="dc-tabs" role="tablist">${tabs.map((c) => `<button role="tab" aria-selected="${st.cat === c}" data-cat="${c}">${esc(t(CAT_NAMES[c]))}<span>${c === 'all' ? r.items.length : counts[c]}</span></button>`).join('')}</div>
-      <div class="dc-scroll">${r.items.length ? `<ol class="dc-list">${list}</ol>` : `<p class="dc-empty">${t('No records stand out in this city yet. Build some more and export again.')}</p>`}
-        <p class="dc-foot">${t('Every record is measured from your export: lengths, heights and counts. Nothing is guessed.')}</p></div>`;
+      <div class="dc-scroll">${r.items.length ? `<ol class="dc-list">${list}</ol>` : `<p class="dc-empty">${t('No records stand out in this city yet. Build some more and export again.')}</p>`}</div>`;
     const sc = el.querySelector<HTMLElement>('.dc-scroll');
     if (sc) sc.scrollTop = scroll;
     if (inside) el.focus({ preventScroll: true }); // the button that was pressed is a new one now: the arrow keys and Esc go on working

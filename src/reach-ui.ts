@@ -1,4 +1,4 @@
-// "How far can I get?": pick a point and a way of travelling, and the map shades everywhere reachable within a
+// "Travel range": pick a point and a way of travelling, and the map shades everywhere reachable within a
 // time limit in four bands. Times come from the worker (same costs as Directions); see reach.ts.
 import * as maplibregl from 'maplibre-gl';
 import type { Map as MLMap } from 'maplibre-gl';
@@ -78,17 +78,17 @@ export function createReach(map: MLMap, deps: { worker: Worker; land: () => Dist
   }
 
   function render() {
-    void ['How far can I get?', 'Close', 'Minutes', 'Reachable area', 'Click the map or drag the pin to move the start.', 'Working out travel times…', 'Nothing reachable from here by this mode.', 'Estimated from the road and transit network; transit includes average waits.', 'Driving times include the traffic from your save, as an estimate.'];
-    const ar = areas(), total = ar.reduce((s, x) => s + x, 0), q = st.limit / 4;
+    void ['Travel range', 'Close', 'Minutes', 'Reachable area', 'Click the map to move the start.', 'Working out travel times…', 'Nothing in reach from here.', 'Estimated times. Transit includes average waits.', 'Driving times include the traffic from your save, as an estimate.'];
+    const ar = areas(), total = ar.reduce((s, x) => s + x, 0);
     el.innerHTML = `
-      <div class="m-head"><b>${t('How far can I get?')}</b>
+      <div class="m-head"><b>${t('Travel range')}</b>
         <button class="icon-btn r-close" aria-label="${t('Close')}"><svg viewBox="0 0 24 24"><path d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6z"/></svg></button></div>
       <div class="r-modes" role="radiogroup">${MODES.map((m) => `<button role="radio" aria-checked="${m.id === st.mode}" data-mode="${m.id}" title="${t(m.label)}"><svg viewBox="0 0 24 24">${m.icon}</svg><span>${t(m.label)}</span></button>`).join('')}</div>
       <div class="r-limits" role="radiogroup" aria-label="${t('Minutes')}">${LIMITS.map((n) => `<button role="radio" aria-checked="${n === st.limit}" data-limit="${n}">${t('{n} min', { n })}</button>`).join('')}</div>
-      <div class="r-legend">${BANDS.map((c, i) => `<span><i style="background:${c}"></i>${Math.round(i * q)}–${Math.round((i + 1) * q)}</span>`).join('')}<em>${t('{n} min', { n: '' }).trim()}</em></div>
-      <p class="r-stat">${st.busy ? t('Working out travel times…') : st.grid && total ? `${t('Reachable area')}: <b>${fmtArea(total)}</b>` : st.at ? t('Nothing reachable from here by this mode.') : ''}</p>
-      <p class="r-hint">${t('Click the map or drag the pin to move the start.')}</p>
-      <p class="r-note">${t('Estimated from the road and transit network; transit includes average waits.')}${st.mode === 'drive' && deps.traffic() ? ' ' + t('Driving times include the traffic from your save, as an estimate.') : ''}${deps.approx() ? ' ' + (deps.savedLanes() !== null ? (deps.savedLanes()! >= 1 ? t('Lanes and one-way streets come from your save.') : t('Approximate: lanes and one-way streets come from your save on {pct}% of the road network (by length); the rest are estimated from road types.', { pct: Math.floor(100 * deps.savedLanes()!) })) : t('Approximate: this map has no lane data, so speeds and one-way streets are estimated from road types.')) : ''}</p>`;
+      ${total && !st.busy ? `<div class="r-legend"><span>0</span><i style="background:linear-gradient(90deg,${BANDS.map((c, i) => `${c} ${i * 25}% ${i * 25 + 25}%`).join(',')})"></i><span>${t('{n} min', { n: st.limit })}</span></div>` : ''}
+      <p class="r-stat">${st.busy ? t('Working out travel times…') : st.grid && total ? `${t('Reachable area')}: <b>${fmtArea(total)}</b>` : st.at ? t('Nothing in reach from here.') : ''}</p>
+      <p class="r-hint">${t('Click the map to move the start.')}</p>
+      <p class="r-note">${t('Estimated times. Transit includes average waits.')}${st.mode === 'drive' && deps.traffic() ? ' ' + t('Driving times include the traffic from your save, as an estimate.') : ''}${deps.approx() ? ' ' + (deps.savedLanes() !== null ? (deps.savedLanes()! >= 1 ? t('Lanes and one-way streets come from your save.') : t('Lanes and one-way streets come from your save on {pct}% of the roads. The rest are estimated.', { pct: Math.floor(100 * deps.savedLanes()!) })) : t('Speeds and one-way streets are estimated: this map has no lane data.')) : ''}</p>`;
   }
 
   function request() {

@@ -215,9 +215,9 @@ export function discover(city: CityData, built: BuiltCity): DiscoveryResult {
       const modes = [...new Set(names.map((nm) => built.meta.lines.find((l) => l.name === nm)?.type).filter(Boolean))] as string[];
       const p = fromLngLat(...((top.geometry as any).coordinates as XY));
       // i18n-keys
-      void ['Busiest interchange', '{n} lines stop here: {lines}.', '{n} lines stop here: {lines}. {others} other stations tie with it.'];
+      void ['Station with the most lines', '{n} lines stop here: {lines}.', '{n} lines stop here: {lines}. {others} other stations tie with it.'];
       // end i18n-keys
-      push({ id: 'interchange', cat: 'transit', icon: modes[0] ?? 'metro', title: 'Busiest interchange', value: String(n), unit: 'lines', subject: String(top.properties.name), color: String(top.properties.color),
+      push({ id: 'interchange', cat: 'transit', icon: modes[0] ?? 'metro', title: 'Station with the most lines', value: String(n), unit: 'lines', subject: String(top.properties.name), color: String(top.properties.color),
         note: ties.length > 1 ? '{n} lines stop here: {lines}. {others} other stations tie with it.' : '{n} lines stop here: {lines}.',
         params: { n: String(n), lines: names.join(', '), others: String(ties.length - 1) }, geom: [pinF(p)], bbox: bboxOf([p], 500) });
     }
@@ -315,9 +315,9 @@ export function discover(city: CityData, built: BuiltCity): DiscoveryResult {
       const lineSet = [...users.get(run.c[0].s.id)!].map((id) => lineById.get(id)!.name);
       const nm = run.c.map((x) => roadName(x.s)).find(Boolean) ?? '';
       // i18n-keys
-      void ['Busiest corridor', '{n} lines share this {len} stretch: {lines}.', 'Shared track and road'];
+      void ['Stretch with the most lines', '{n} lines share this {len} stretch: {lines}.', 'Shared track and road'];
       // end i18n-keys
-      push({ id: 'corridor', cat: 'transit', icon: 'corridor', title: 'Busiest corridor', value: String(max), unit: 'lines', subject: nm || 'Shared track and road', subjectKey: !nm,
+      push({ id: 'corridor', cat: 'transit', icon: 'corridor', title: 'Stretch with the most lines', value: String(max), unit: 'lines', subject: nm || 'Shared track and road', subjectKey: !nm,
         note: '{n} lines share this {len} stretch: {lines}.', params: { n: String(max), len: lenText(run.len), lines: lineSet.join(', ') }, geom: run.c.map((x) => lineF(segXY(x.s))), bbox: bboxOf(chainPts(run.c), 200) });
     }
   }

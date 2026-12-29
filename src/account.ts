@@ -134,9 +134,9 @@ export function openAccount(changed: (me: Me, entered?: boolean) => void, closed
     shown = me;
     changed(me);
     if (!me.signedIn) {
-      return show(t('Sign in'), `<p>${esc(t('Everything on the map works without an account.'))}</p>
+      return show(t('Sign in'), `<p>${esc(t('You need an account to share a city, like or comment.'))}</p>
         <button type="button" class="google" data-ac="google">${G}<span>${esc(t('Sign in with Google'))}</span></button>
-        <p class="rp-note">${esc(t('We don\'t get your name or email address from Google. We keep only an ID number that Google gives us and the nickname you choose.'))} <a href="/privacy" target="_blank" rel="noopener">${esc(t('Privacy'))}</a> <a href="/terms" target="_blank" rel="noopener">${esc(t('Terms of use'))}</a></p>`);
+        <p class="rp-note">${esc(t('We don\'t get your name or email address from Google.'))}<br><a href="/privacy" target="_blank" rel="noopener">${esc(t('Privacy'))}</a> · <a href="/terms" target="_blank" rel="noopener">${esc(t('Terms of use'))}</a></p>`);
     }
     if (!me.name) return join(me);
     show(t('Your account'), `<form><label for="acName">${esc(t('Nickname'))}</label>

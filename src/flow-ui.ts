@@ -34,10 +34,10 @@ const ICON: Record<FlowSet, string> = {
 /** what each animation shows; colours and labels by FLOW_KINDS, FREIGHT and SERVICES */
 const SETS: Record<FlowSet, SetInfo> = {
   people: { title: 'City flow', sub: 'Everyone on the move, all at once', left: '{n} still on the way', video: 'Where people were going when the game was saved, at an estimated pace',
-    note: 'Each dot is a person, from where they were when the game was saved along the way the game had planned for them. How fast they move is an estimate, and nobody waits at stops: the save doesn\'t say how long they will. Where this map lacks the lane of a ship or plane, they go straight.',
+    note: 'Each dot is a person, moving from where they were when the game was saved to where they were going. Speeds are estimates, and waiting at stops is left out. Ships and planes go straight where the map has no lane for them.',
     label: ['Walk', 'Cycling', 'Drive', 'Bus', 'Rail or cable car', 'Ferry or ship', 'Aircraft'] },
   freight: { title: 'Freight on the move', sub: 'Loads on lorries, trains, ships and planes', left: '{n} vehicles and loads still on the way', video: 'Where freight was going when the game was saved, at an estimated pace',
-    note: 'Each dot is a lorry, or one load aboard a train, ship or plane, from where it was when the game was saved along the way the game had planned for it. Loads aboard are followed on to where they are unloaded and delivered. How fast they move is an estimate, and where a road on the way has been demolished they go straight.',
+    note: 'Each dot is a lorry, or one load aboard a train, ship or plane, moving from where it was when the game was saved to where it is delivered. Speeds are estimates, and demolished roads are crossed in a straight line.',
     label: ['Goods', 'Farm products and fish', 'Forest products', 'Ore and metals', 'Oil products', 'Mail', 'Returning empty'] },
   service: { title: 'City services on duty', sub: 'Police, fire, medical, garbage trucks and more', left: '{n} vehicles still on the way', video: 'Where service vehicles were going when the game was saved, at an estimated pace',
     note: 'Each dot is a service vehicle, from where it was when the game was saved along the way the game had planned for it. How fast they move is an estimate, and where a road on the way has been demolished they go straight.',
@@ -221,7 +221,7 @@ export function createFlow(map: MLMap, deps: {
     return t('{shown} of {all} can be shown; the others had no planned way when the game was saved, or this map lacks part of it.', { shown: num(shown), all: num(all) }) +
       (waiting ? ' ' + t('{n} more hadn\'t set out yet, such as lorries waiting for room to enter the city. They aren\'t counted here.', { n: num(waiting) }) : '');
   };
-  const crowd = (n: { shown: number; moving: number }) => t('{moving} people were on the move when the game was saved. The way ahead of {shown} of them can be shown; for the others, this map or the save lacks part of it.', { moving: num(n.moving), shown: num(n.shown) });
+  const crowd = (n: { shown: number; moving: number }) => t('{moving} people were on the move when the game was saved, and {shown} of them can be shown. Part of the way is missing for the others.', { moving: num(n.moving), shown: num(n.shown) });
 
   document.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>('[data-flow]');

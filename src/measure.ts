@@ -1,7 +1,7 @@
 // Ruler tool, after Google Earth's: click to add points, drag them, click the
 // first point to close a shape (area + perimeter). Distances are exact: the map
 // projection keeps one game metre equal to one metre of map scale.
-import { imperial, setUnits } from './units';
+import { imperial } from './units';
 import type { Map as MLMap, GeoJSONSource, MapMouseEvent, MapTouchEvent } from 'maplibre-gl';
 import { fromLngLat, type XY } from './geo';
 import { elevationAt } from './dem';
@@ -86,24 +86,21 @@ export function createMeasure(map: MLMap, hooks: { onOpen: () => void }) {
     const hint = t(!st.pts.length ? 'Click on the map to add a point' : st.closed ? 'Drag points to adjust' : st.pts.length < 3 ? 'Click to add points' : 'Click to add points · click the first point to close');
     el.innerHTML = `
       <div class="m-head"><b>${t('Measure')}</b>
-        <div class="m-units" role="group" aria-label="${t('Units')}"><button data-u="m" class="${imperial() ? '' : 'on'}">${t('Metric')}</button><button data-u="i" class="${imperial() ? 'on' : ''}">${t('Imperial')}</button></div>
         <button class="icon-btn m-close" aria-label="${t('Close measure')}"><svg viewBox="0 0 24 24"><path d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6z"/></svg></button></div>
-      <div class="m-stats">
+      ${st.pts.length ? `<div class="m-stats">
         <div><span>${st.closed ? t('Perimeter') : t('Total distance')}</span><b>${fmtLen(total())}</b></div>
         ${st.closed ? `<div><span>${t('Area')}</span><b>${fmtArea(area())}</b></div>` : ''}
         ${prof ? `<div><span>${t('Elevation {min}–{max}', { min: fmtH(prof.min), max: fmtH(prof.max) })}</span><b class="m-small">↑ ${fmtH(prof.up)} · ↓ ${fmtH(prof.down)}</b></div>` : ''}
-      </div>
+      </div>` : ''}
       ${prof && !st.closed ? chart(prof) : ''}
       <div class="m-foot"><span class="muted small">${esc(hint)}</span>
-        <span><button class="pill" data-a="undo" ${st.pts.length ? '' : 'disabled'}>${t('Undo')}</button> <button class="pill" data-a="clear" ${st.pts.length ? '' : 'disabled'}>${t('Clear')}</button></span></div>`;
+        ${st.pts.length ? `<span><button class="pill" data-a="undo">${t('Undo')}</button> <button class="pill" data-a="clear">${t('Clear')}</button></span>` : ''}</div>`;
     el.hidden = false;
   }
 
   el.addEventListener('click', (e) => {
     const t = e.target as HTMLElement;
     if (t.closest('.m-close')) return close();
-    const u = (t.closest('[data-u]') as HTMLElement | null)?.dataset.u;
-    if (u) { setUnits(u === 'i' ? 'imperial' : 'metric'); return; } // main refreshes the tool
     const a = (t.closest('[data-a]') as HTMLElement | null)?.dataset.a;
     if (a === 'undo') undo();
     if (a === 'clear') { st.pts = []; st.closed = false; render(); }

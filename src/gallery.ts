@@ -82,7 +82,7 @@ export function gallery(d: GalleryDeps) {
   const mine = (c: SharedCity) => c.id === own || c.by === d.me();
   const empty = () => (out ? t('Sign in to see the cities you like.') : trouble ? t('Couldn\'t reach the server. Check your connection and try again.') : find.q ? t('No city or mayor matches “{q}”.', { q: find.q }) : find.by ? t('{name} has no cities here.', { name: find.by }) : find.liked ? t('Press “Like” beside a city\'s map, and you find it here again.') : t('Nobody has put a city here yet. When you share yours, you can be the first.'));
   const count = (icon: string, v: number, text: string) => (v ? `<span class="g-count" role="img" aria-label="${esc(text)}">${icon}${n(v)}</span>` : '');
-  const sharer = (c: SharedCity) => `<span class="g-with"><a class="g-by" href="${esc(mayorLink(c.by))}">${esc(t('Shared by {name}', { name: c.by }))}</a>${mayorBadges(c)}</span>`;
+  const sharer = (c: SharedCity) => `<a class="g-by" href="${esc(mayorLink(c.by))}">${esc(c.by)}</a>`;
   /** the top of a mayor's page */
   const head = () => {
     if (find.liked) return `<div class="g-mayor"><div><h2 class="p-title" tabindex="-1">${esc(t('Cities you like'))}</h2><div class="g-facts">${esc(t('Only you see this list.'))}</div></div></div>`;

@@ -23,6 +23,7 @@ import { iconDataUrl } from './icons';
 type Feature = FC['features'][number];
 type TmSeg = NonNullable<SimData['tmpe']>['segs'][number];
 import { toLngLat, COMPASS } from './geo';
+import { SAVE_DIRS, detectOS } from './findfile-os';
 import { AREA_CELL, AREA_LAYERS, AREA_MIN, AREA_RES, areaAverage, areaValue, type AreaLayer, type Areas } from './sim/areas';
 import { roadWidth } from './style';
 import { t, tn, locale } from './i18n';
@@ -77,14 +78,14 @@ const AREA_RANGE: Record<Exclude<AreaLayer, 'population'>, [number, number]> = {
 const AREA_NAMES: Record<AreaLayer, string> = { population: 'Where people live', young: 'Children and teens', senior: 'Seniors', graduates: 'Highly educated', wealthy: 'High wealth', happy: 'Happiness', day: 'Day and night' };
 const isArea = (l: Layer): l is AreaLayer => (AREA_LAYERS as Layer[]).includes(l);
 // i18n-keys
-void ['Low-density housing', 'Medium-density housing', 'High-density housing', 'Low-density shops', 'High-density shops', 'Industry', 'Offices', 'Zones', 'Passengers aboard', 'Vehicles'];
+void ['Low-density housing', 'Medium-density housing', 'High-density housing', 'Low-density shops', 'High-density shops', 'Industry', 'Offices', 'Zones', 'Aboard', 'Vehicles'];
 void ['Burned down or collapsed', 'Abandoned', 'On fire', 'No electricity', 'No water', 'Sewage backing up', 'No heating', 'Garbage piling up', 'Crime', 'Dead waiting to be collected', 'Pollution, dirty water or noise', 'Flooded', 'Can\'t be reached', 'Not enough workers', 'Not enough educated workers', 'Not enough customers', 'Not enough goods to sell', 'Not enough raw materials', 'No room for products', 'No fuel', 'Storage full', 'Taxes too high', 'Low land value or too few services', 'Other', 'Problem', 'Serious problem', 'Visitors now, whole place'];
-void ['City data', 'Close', 'Enhance your map with real traffic, population, transit, and other data from your Cities: Skylines save.',
-  'Choose a save (.crp)', 'Tip: in the CSLMapView mod options, turn on “Auto export on saving game”. Every time you save, the mod writes a map export of the same moment, so the save and the export always match.',
-  'Saves are in the game\'s Saves folder:', 'Your files are read on this computer. Nothing is uploaded unless you share the city.',
+void ['City data', 'Close', 'Add your save to see traffic, population and transit riders on the map.',
+  'Choose a save (.crp)', 'Turn on “Auto export on saving game” in the CSLMapView mod options to get a matching map file with every save.',
+  'Saves are in the game\'s Saves folder:', 'Uploaded only if you share the city.',
   'Reading save file', 'Checking it matches this map', 'Reading city data', 'Reading {file}…',
   'Matches this map', 'Every road, junction and building on the map was found in the save, unchanged.',
-  'Close match', 'Some objects differ between the two files: they were built, removed or changed in between. Simulation values appear only where the two match exactly.',
+  'Close match', 'The map and the save differ a little. Places that changed in between show no city data.',
   '{roads} of {nroads} roads and {blds} of {nblds} buildings match.',
   'This save is from a different city', 'None of this map\'s roads or junctions appear in it. Open this save\'s own map export, or choose the save that belongs to this map.',
   'This save is too far apart in time', 'It is the same city, but only {pct}% of the map\'s roads and buildings are unchanged in the save. Choose the save made at the same time as this export.',
@@ -99,20 +100,20 @@ void ['City data', 'Close', 'Enhance your map with real traffic, population, tra
   'This .skysave couldn\'t be read', 'It may be damaged or incomplete. Make it again from the save (.crp).', 'This .skysave is from a newer version of Skyline Map', 'Reload the page to update Skyline Map, then open it again.',
   'Export .skysave', 'Exported {file}', 'A .skysave keeps what Skyline Map uses from this save (and your fares and toll prices) in a small file that opens with this map export.',
   'Choose another save', 'Remove city data', 'Save: {city}', 'In game {date}', 'Saved {date}',
-  'Off', 'Traffic', 'Land value', 'Noise', 'Ground pollution', 'Crime',
+  'Traffic', 'Land value', 'Noise', 'Ground pollution', 'Crime',
   'Free-flowing', 'Jammed', 'Low', 'High', 'None', 'Matched roads only. The game\'s traffic view shows the same value.',
   'The game records this only for the central 25 tiles.', 'Whole map.',
   'Whole city, from the save', 'Population', 'Workers', 'Jobs', 'Unemployment', 'Education', 'Uneducated', 'Educated', 'Well educated', 'Highly educated',
   'Tourists', 'Happiness', 'Crime rate', 'Average land value', 'Taxes', 'Residential', 'Commercial', 'Industrial', 'Office', 'low', 'high',
   'Transit ridership', 'Passengers per week, as the game\'s line panel shows them.',
   'Some data couldn\'t be read from this save: {list}.', 'building occupancy', 'transit ridership', 'traffic rules', 'city statistics', 'map layers', 'traffic by direction',
-  'From your save', 'This object doesn\'t match the save, so no city data is shown for it.',
+  'Save data', 'This object doesn\'t match the save, so no city data is shown for it.',
   'Residents', 'Households', 'Workers now', 'Students', 'Visitors now', 'Happiness', 'Traffic', 'Speed limit (TM:PE)', 'Default speed for this road type (TM:PE)', 'Parking', 'Not allowed', 'One side only', 'No limit',
   'Passengers per week', '{res} residents · {tour} tourists', 'Last full week', 'Car trips saved', 'as the game shows it',
   'City data loaded', 'City data removed', 'Used for directions',
   'General', 'Sightseeing', 'Shopping', 'Business', 'Nature', 'Park', 'Amusement park', 'Zoo', 'Nature reserve',
   'Where people live', 'Children and teens', 'Seniors', 'High wealth', 'Day and night', 'Vehicles now', 'Passengers aboard now', 'Tourists now', 'Tourists now, whole place', 'Level', 'Visitors last week', 'Entrance fee, average last week', 'Visitors since it opened', 'Attractiveness', 'Ticket',
-  'Directions, reach and closures now follow the traffic rules in your save: {list}.', 'Left-hand traffic: one-way directions and per-direction rules aren\'t applied yet.', 'Traffic density changes travel times only when you switch on traffic-aware routing in Directions, and then only as an estimate.'];
+  'Directions, reach and closures now follow the traffic rules in your save: {list}.', 'Left-hand traffic: one-way directions and per-direction rules aren\'t applied yet.', 'Traffic changes travel times only when it is switched on in Directions. Those times are estimates.'];
 // end i18n-keys
 
 /** compass octants from east, counter-clockwise (same keys as the closure tool) */
@@ -421,7 +422,7 @@ export function createSim(map: MLMap, deps: {
     const p = k * (r.length - 1), i = Math.min(r.length - 2, Math.floor(p)), f = p - i;
     return [0, 1, 2].map((j) => Math.round(r[i][j] + (r[i + 1][j] - r[i][j]) * f)) as [number, number, number];
   }
-  function layerName(l: Layer) { return t(isArea(l) ? AREA_NAMES[l] : l === 'none' ? 'Off' : l === 'traffic' ? 'Traffic' : l === 'zones' ? 'Zones' : l === 'landValue' ? 'Land value' : l === 'noise' ? 'Noise' : l === 'pollution' ? 'Ground pollution' : 'Crime'); }
+  function layerName(l: Layer) { return t(isArea(l) ? AREA_NAMES[l] : l === 'traffic' ? 'Traffic' : l === 'zones' ? 'Zones' : l === 'landValue' ? 'Land value' : l === 'noise' ? 'Noise' : l === 'pollution' ? 'Ground pollution' : 'Crime'); }
   function syncChip() {
     const chip = document.getElementById('simChip')!; chip.classList.toggle('on', st.open); chip.setAttribute('aria-expanded', String(st.open));
     legendChip.hidden = st.open || !st.data || st.layer === 'none';
@@ -441,7 +442,7 @@ export function createSim(map: MLMap, deps: {
       return `<div class="sim-legend sim-zones">${ZONES.map((name, i) => (cells[i] ? `<div class="p-row"><span><i class="swatch" style="background:${ZONE_COLORS[i]}"></i>${esc(t(name))}</span><span>${esc(fmtAreaLarge(cells[i] * 64))}</span></div>` : '')).join('')}<p class="sim-note">${esc(t('Zoned land, built on or not.'))}</p></div>`;
     }
     const [lo, hi] = l === 'traffic' ? [t('Free-flowing'), t('Jammed')] : [l === 'landValue' ? t('Low') : t('None'), t('High')];
-    const note = l === 'traffic' ? (st.style === 'simple' ? t('Roads without slowdowns keep their usual colour.') + ' ' : '') + (st.now ? t('How much slower cars drove than on an empty road, waiting at junctions included. Roads no car used have no colour.') : t('Matched roads only. The game\'s traffic view shows the same value.')) + (st.now ? (hasTimes() ? ' ' + t('Times are when the game took them: around midnight, 6:00, noon and 18:00.') : '') : st.dir.size && st.mode === 'directional' ? ' ' + t('Zoomed in, two-way roads with enough vehicles show one estimated line per direction; other roads keep the game\'s combined value.') : '') : l === 'pollution' ? t('Whole map.') : t('The game records this only for the central 25 tiles.');
+    const note = l === 'traffic' ? (st.style === 'simple' ? t('Roads without slowdowns keep their usual colour.') + ' ' : '') + (st.now ? t('How much slower cars drove than on an empty road, waiting at junctions included. Roads no car used have no colour.') : t('Matched roads only. The game\'s traffic view shows the same value.')) + (st.now ? (hasTimes() ? ' ' + t('Times are when the game took them: around midnight, 6:00, noon and 18:00.') : '') : st.dir.size && st.mode === 'directional' ? ' ' + t('Zoomed in, busy two-way roads show each direction (estimated). Others show the game\'s combined value.') : '') : l === 'pollution' ? t('Whole map.') : t('The game records this only for the central 25 tiles.');
     const simple = l === 'traffic' ? `<label class="switch-row sim-simple"><input type="checkbox" data-tstyle ${st.style === 'simple' ? 'checked' : ''}> <span><span>${esc(t('Simple view'))}</span><span class="switch-hint">${esc(t('Only slow and jammed roads are coloured.'))}</span></span></label>` : '';
     const times = l === 'traffic' && hasTimes() ? `<div class="sim-layers sim-times" role="radiogroup" aria-label="${esc(t('Time of day'))}">${(['day', 0, 1, 2, 3] as const).map((v) => `<button role="radio" aria-checked="${st.time === v}" data-time="${v}">${esc(v === 'day' ? t('Whole day') : TIMES[v])}</button>`).join('')}</div>` : '';
     const ways = l === 'traffic' && st.now && st.data?.trafficDir ? `<label class="switch-row sim-simple"><input type="checkbox" data-tdir ${st.mode === 'directional' ? 'checked' : ''}> <span><span>${esc(t('By direction'))}</span><span class="switch-hint">${esc(t('Zoomed in, each side of a two-way road has its own colour.'))}</span></span></label>` : '';
@@ -482,16 +483,17 @@ export function createSim(map: MLMap, deps: {
     const format = deps.city()?.meta.source?.format;
     return format === 'save' ? '' : format === 'cmm' ? t('Tip: export the city with CSLModernMap right after you save the game (or save right after exporting), so the save and the export show the same moment.')
       : format ? t('Tip: export the city with Vellum Bridge right after you save the game (or save right after exporting), so the save and the export show the same moment.')
-      : t('Tip: in the CSLMapView mod options, turn on “Auto export on saving game”. Every time you save, the mod writes a map export of the same moment, so the save and the export always match.');
+      : t('Turn on “Auto export on saving game” in the CSLMapView mod options to get a matching map file with every save.');
   }
   const secondGame = () => deps.city()?.meta.source?.format === 'cs2';
   function intro() {
+    const os = detectOS();
     if (secondGame()) return `<p class="sim-lede">${t('This map has no city data. Open the save (.cok) again to add traffic, zones, residents and passengers.')}</p>`;
-    return `<p class="sim-lede">${t('Enhance your map with real traffic, population, transit, and other data from your Cities: Skylines save.')}</p>
+    return `<p class="sim-lede">${t('Add your save to see traffic, population and transit riders on the map.')}</p>
       <div class="tl-actions"><button class="pill primary" data-a="pick">${t('Choose a save (.crp)')}</button></div>
       <p class="sim-tip">${tip()}</p>
-      <p class="sim-note">${t('Saves are in the game\'s Saves folder:')}<br><code>~/Library/Application Support/Colossal Order/Cities_Skylines/Saves</code><br><code>%LOCALAPPDATA%\\Colossal Order\\Cities_Skylines\\Saves</code></p>
-      <p class="sim-note">${t('Your files are read on this computer. Nothing is uploaded unless you share the city.')}</p>`;
+      <p class="sim-note">${t('Saves are in the game\'s Saves folder:')}${(os ? [os] : ['mac', 'windows'] as const).map((o) => `<br><code>${esc(SAVE_DIRS[o])}</code>`).join('')}</p>
+      <p class="sim-note">${t('Uploaded only if you share the city.')}</p>`;
   }
   function failure(f: SimFailure) {
     const v = f.v;
@@ -519,9 +521,9 @@ export function createSim(map: MLMap, deps: {
     const v = d.v;
     const near = v.verdict === 'near';
     return `<div class="sim-status ${near ? 'near' : 'ok'}"><b>${t(near ? 'Close match' : 'Matches this map')}</b>
-      <p>${esc(near ? t('Some objects differ between the two files: they were built, removed or changed in between. Simulation values appear only where the two match exactly.') : t('Every road, junction and building on the map was found in the save, unchanged.'))}</p>
+      <p>${esc(near ? t('The map and the save differ a little. Places that changed in between show no city data.') : t('Every road, junction and building on the map was found in the save, unchanged.'))}</p>
       ${near ? `<p class="sim-note">${esc(t('{roads} of {nroads} roads and {blds} of {nblds} buildings match.', { roads: num(v.segments.verified), nroads: num(v.segments.exported), blds: num(v.buildings.verified), nblds: num(v.buildings.exported) }))}</p><div class="tl-actions">${asMap()}</div>` : ''}
-      ${d.savedLanes?.roads ? `<p class="sim-note">${esc(d.savedLanes.exact >= d.savedLanes.roads ? t('Directions now use this save\'s lanes and one-way streets.') : t('Directions now use this save\'s lanes and one-way streets on {pct}% of the road network (by length). The rest are still estimated from road types.', { pct: Math.floor(100 * d.savedLanes.lenShare) }))}</p>` : ''}
+      ${d.savedLanes?.roads ? `<p class="sim-note">${esc(d.savedLanes.exact >= d.savedLanes.roads ? t('Directions now use this save\'s lanes and one-way streets.') : t('Directions now use this save\'s lanes and one-way streets on {pct}% of the roads. The rest are estimated.', { pct: Math.floor(100 * d.savedLanes.lenShare) }))}</p>` : ''}
       <p class="sim-note">${[d.save.city ? esc(t('Save: {city}', { city: d.save.city })) : '', d.save.gameDate ? esc(t('In game {date}', { date: fmtDate(d.save.gameDate) })) : '', d.save.savedAt ? esc(t('Saved {date}', { date: fmtDate(d.save.savedAt, true) })) : ''].filter(Boolean).join(' · ')}</p></div>`;
   }
   function rulesInfo(d: SimData) {
@@ -535,7 +537,7 @@ export function createSim(map: MLMap, deps: {
       r.track ? tn(r.track, '{n} track or road with a TM:PE limit for transit', '{n} tracks or roads with TM:PE limits for transit') : '',
     ].filter(Boolean) : [];
     // traffic densities are used (as an opt-in estimate) even when the save has no rules
-    const traffic = d.traffic?.ids.length ? esc(t('Traffic density changes travel times only when you switch on traffic-aware routing in Directions, and then only as an estimate.')) : '';
+    const traffic = d.traffic?.ids.length ? esc(t('Traffic changes travel times only when it is switched on in Directions. Those times are estimates.')) : '';
     if (!parts.length && !traffic) return '';
     const rules = parts.length ? esc(t('Directions, reach and closures now follow the traffic rules in your save: {list}.', { list: parts.join(', ') })) + (r!.leftHand ? ' ' + esc(t('Left-hand traffic: one-way directions and per-direction rules aren\'t applied yet.')) : '') : '';
     return `<h4>${t('Used for directions')}</h4><p class="sim-note sim-rules">${[rules, traffic].filter(Boolean).join(' ')}</p>`;
@@ -543,8 +545,8 @@ export function createSim(map: MLMap, deps: {
   /** what this save can show (an older .skysave has no resident layers, a Cities: Skylines II save not all of them) */
   function hasLayer(d: SimData, l: Layer) { return l === 'none' || (l === 'traffic' ? !!d.traffic : l === 'zones' ? !!st.now?.zones.length : isArea(l) ? !!d.areas?.[l === 'population' ? 'residents' : l].some(Boolean) : !!d.grids); }
   function layerPicker(d: SimData) {
-    const chips = (ls: Layer[]) => ls.filter((l) => hasLayer(d, l)).map((l) => `<button role="radio" aria-checked="${st.layer === l}" data-layer="${l}">${esc(layerName(l))}</button>`).join('');
-    return `<div role="radiogroup" aria-label="${esc(t('Map layers'))}"><div class="sim-layers">${chips(LAYERS)}</div>${hasLayer(d, 'population') ? `<h5>${t('Residents')}</h5><div class="sim-layers">${chips(AREA_LAYERS)}</div>` : ''}</div>${legend(st.layer)}`;
+    const chips = (ls: Layer[]) => ls.filter((l) => l !== 'none' && hasLayer(d, l)).map((l) => `<button aria-pressed="${st.layer === l}" data-layer="${l}">${esc(layerName(l))}</button>`).join('');
+    return `<div role="group" aria-label="${esc(t('Map layers'))}"><div class="sim-layers">${chips(LAYERS)}</div>${hasLayer(d, 'population') ? `<h5>${t('Residents')}</h5><div class="sim-layers">${chips(AREA_LAYERS)}</div>` : ''}</div>${legend(st.layer)}`;
   }
   function cityStats(d: SimData) {
     const c = d.city;
@@ -664,9 +666,9 @@ export function createSim(map: MLMap, deps: {
   function ridersNow(now: CityNow) {
     const lines = deps.city()?.meta.lines ?? [], rows = now.lines.flatMap((l) => { const m = lines.find((x) => x.id === l.id); return m ? [{ l, m }] : []; }).sort((a, b) => b.l.riders - a.l.riders);
     if (!rows.length) return `<p class="sim-note">${esc(t('This city has no transit lines.'))}</p>`;
-    const max = Math.max(1, ...rows.map((r) => r.l.riders)), sum = (k: 'riders' | 'waiting' | 'vehicles') => num(rows.reduce((n, r) => n + r.l[k], 0));
-    return `<h4>${t('Transit ridership')}</h4>${row('Passengers aboard', sum('riders'))}${row('Waiting at stops', sum('waiting'))}${row('Vehicles', sum('vehicles'))}<p class="sim-note">${esc(t('Passengers aboard each line when the game was saved.'))}</p>
-      <div class="sim-lines">${rows.map(({ l, m }) => `<button class="sim-line" data-line="${l.id}"><i class="dot" style="background:${m.color}"></i><span class="nm">${esc(m.name)}</span><span class="bar"><i style="width:${(l.riders / max) * 100}%;background:${m.color}"></i></span><b>${num(l.riders)}</b></button>`).join('')}</div>`;
+    const sum = (k: 'riders' | 'waiting' | 'vehicles') => num(rows.reduce((n, r) => n + r.l[k], 0));
+    return `<h4>${t('Transit ridership')}</h4>${row('Aboard', sum('riders'))}${row('Waiting at stops', sum('waiting'))}${row('Vehicles', sum('vehicles'))}
+      <div class="sim-lines">${rows.map(({ l, m }) => `<button class="sim-line" data-line="${l.id}"><i class="dot" style="background:${m.color}"></i><span class="nm">${esc(m.name)}</span><b>${num(l.riders)}</b></button>`).join('')}</div>`;
   }
   /** the animations and following a citizen; vehicles may have a way to show when no citizen does */
   const moving = (d: SimData) => flow.rowsHtml(d.follow, d.hauls) + (d.follow ? follow.rowHtml(d.follow) : '');
@@ -696,7 +698,7 @@ export function createSim(map: MLMap, deps: {
       const views = (Object.keys(has) as View[]).filter((v) => has[v]), places = views.filter(listed);
       if (!has[st.view]) st.view = views[0];
       const name: Record<View, string> = { moves: t('On the move'), layers: t('Map layers'), stats: t('Statistics'), visit: t('Places to visit'), problems: t('Building problems') };
-      body = (st.now ? `<p class="sim-note">${esc([t('From the save itself, at the moment it was made.'), st.now.year ? t('In-game year {year}', { year: String(st.now.year) }) : ''].filter(Boolean).join(' '))}</p>` : manage(d, !!el.querySelector<HTMLDetailsElement>('.sim-save')?.open))
+      body = (st.now ? `<p class="sim-note">${esc(st.now.year ? t('In-game year {year}', { year: String(st.now.year) }) : t('When the game was saved'))}</p>` : manage(d, !!el.querySelector<HTMLDetailsElement>('.sim-save')?.open))
         + radios('sim-tabs', t('City data'), views.filter((v) => v !== places[1]).map((v) => [v, listed(v) ? t('Places') : name[v]]), (v) => v === st.view || (listed(v) && listed(st.view)))
         + radios('sim-layers sim-views', t('Places'), listed(st.view) ? places.map((v) => [v, name[v]]) : [], (v) => v === st.view)
         + (st.view === 'moves' ? moving(d) : st.view === 'layers' ? layerPicker(d) : st.view === 'stats' ? st.now ? peopleNow(st.now) + ridersNow(st.now) : saves.rowHtml() + cityStats(d) + ridership(d) : st.view === 'visit' ? visit(d) : problems(d))
@@ -730,7 +732,7 @@ export function createSim(map: MLMap, deps: {
     }
     if (a === 'remove') { clear(); st.fail = null; st.layer = 'none'; render(); deps.toast(t('City data removed')); return; }
     const l = (tg.closest('[data-layer]') as HTMLElement | null)?.dataset.layer as Layer | undefined;
-    if (l) { st.layer = l; draw(); render(); return; }
+    if (l) { st.layer = st.layer === l ? 'none' : l; draw(); render(); return; }
     const v = (tg.closest('[data-view]') as HTMLElement | null)?.dataset.view as View | undefined;
     if (v) { if (v !== st.view && !(tg.closest('.sim-tabs') && tg.closest('[aria-checked="true"]'))) { st.view = v; render(); fitPins(); } raise(); return; }
     const rank = (tg.closest('[data-rank]') as HTMLElement | null)?.dataset.rank as 'all' | 'tourists' | undefined;
@@ -812,7 +814,7 @@ export function createSim(map: MLMap, deps: {
     const head = c.kind === 'workers' ? t('{n} employees from {m} homes', v) : c.kind === 'students' ? t('{n} students from {m} homes', v)
       : c.kind === 'jobs' ? t('{n} residents work at {m} places', v) : t('{n} residents study at {m} schools', v);
     box.querySelector('.p-commute-out')!.innerHTML = c.total
-      ? `<p><b>${esc(head)}</b><br>${esc(t('Half are within {d} in a straight line (an estimate of distance, not of travel time).', { d: fmtDist(c.median) }))}${rest > 0 ? `<br>${esc(t('{n} more have no home in the city.', { n: num(rest) }))}` : ''}</p><button class="link-btn" data-commute-hide>${esc(t('Hide from map'))}</button>`
+      ? `<p><b>${esc(head)}</b><br>${esc(t('Half are within {d} in a straight line.', { d: fmtDist(c.median) }))}${rest > 0 ? `<br>${esc(t('{n} more have no home in the city.', { n: num(rest) }))}` : ''}</p>`
       : `<p>${esc(t('Nobody on the map is linked to this building in the save.'))}</p>`;
     deps.onPanelResize?.();
   }
@@ -855,16 +857,18 @@ export function createSim(map: MLMap, deps: {
       r.outside ? t('{n} are coming from or going to places outside the city, which aren\'t on the map.', { n: num(r.outside) }) : '',
       r.unknown ? t('For {n}, the map doesn\'t have the place they set off from or are going to.', { n: num(r.unknown) }) : '',
       t('From the trip each rider was on when the game was saved.')].filter(Boolean).join(' ');
-    box.querySelector('.p-commute-out')!.innerHTML = r.total ? `${legend}${offs}${nexts}<p>${esc(notes)}</p><button class="link-btn" data-commute-hide>${esc(t('Hide from map'))}</button>` : `<p>${esc(t('Nobody was on this line.'))}</p>`;
+    box.querySelector('.p-commute-out')!.innerHTML = r.total ? `${legend}${offs}${nexts}<p>${esc(notes)}</p>` : `<p>${esc(t('Nobody was on this line.'))}</p>`;
     deps.onPanelResize?.();
   }
   // the buttons live in the place panel (main.ts), not in this card
   document.addEventListener('click', (e) => {
     const tg = e.target as HTMLElement;
-    if (tg.closest('[data-commute-hide]')) {
+    if (tg.closest('#panel .p-commute button[aria-pressed="true"]')) { // pressed again: off the map
       hideCommute();
-      const box = document.querySelector('#panel .p-commute');
-      if (box) { box.querySelector('.p-commute-out')!.innerHTML = ''; box.querySelectorAll('button[aria-pressed]').forEach((x) => x.setAttribute('aria-pressed', 'false')); }
+      const box = tg.closest<HTMLElement>('.p-commute')!;
+      box.querySelector('.p-commute-out')!.innerHTML = '';
+      box.querySelectorAll('button[aria-pressed]').forEach((x) => x.setAttribute('aria-pressed', 'false'));
+      deps.onPanelResize?.();
       return;
     }
     const rb = tg.closest<HTMLElement>('button[data-riders]');
@@ -888,8 +892,8 @@ export function createSim(map: MLMap, deps: {
 
   // ---------------------------------------------------------------- info panel rows
   const row = (k: string, v: string) => `<div class="p-row"><span>${esc(t(k))}</span><span>${esc(v)}</span></div>`;
-  const section = (rows: string) => rows ? `<div class="p-sim"><div class="p-sim-h">${t('From your save')}${st.data?.save.gameDate ? ` · ${esc(t('In game {date}', { date: fmtDate(st.data.save.gameDate) }))}` : ''}</div>${rows}</div>` : '';
-  const unmatched = () => `<div class="p-sim muted"><div class="p-sim-h">${t('From your save')}</div><p>${t('This object doesn\'t match the save, so no city data is shown for it.')}</p></div>`;
+  const section = (rows: string) => rows ? `<div class="p-sim"><div class="p-sim-h">${t('Save data')}${st.data?.save.gameDate ? ` · ${esc(t('In game {date}', { date: fmtDate(st.data.save.gameDate) }))}` : ''}</div>${rows}</div>` : '';
+  const unmatched = () => `<div class="p-sim muted"><div class="p-sim-h">${t('Save data')}</div><p>${t('This object doesn\'t match the save, so no city data is shown for it.')}</p></div>`;
 
   const ofPlaces = (n: number, places = 0) => (places >= CAP_MIN ? `${num(n)} / ${num(places)}` : num(n));
   const lotOf = (id: number) => deps.city()?.sources.lots.features.find((f) => f.properties.id === id)?.properties;
@@ -934,9 +938,9 @@ export function createSim(map: MLMap, deps: {
     if (ZONED.has(String(lotOf(id)?.srv)) && (has(b.residents) || has(b.workers))) rows += row('Happiness', pct(b.happiness[i]));
     // commute view: whom this building links to across the city (worker: sim/people.ts)
     const kinds: [CommuteKind, string][] = [];
-    if (has(b.workers)) kinds.push(['workers', t('Where employees live')]);
-    if (has(b.students)) kinds.push(['students', t('Where students live')]);
-    if (b.homes[i] > 0) kinds.push(['jobs', t('Where residents work')], ['schools', t('Where residents study')]);
+    if (has(b.workers)) kinds.push(['workers', t('Employees\' homes')]);
+    if (has(b.students)) kinds.push(['students', t('Students\' homes')]);
+    if (b.homes[i] > 0) kinds.push(['jobs', t('Workplaces')], ['schools', t('Schools')]);
     rows += commuteBox(id, kinds, d);
     return section(rows);
   }
@@ -952,9 +956,9 @@ export function createSim(map: MLMap, deps: {
     if (b.residents) rows += row('Residents', num(b.residents)) + (b.young ? row('Children and teens', num(b.young)) : '') + (b.senior ? row('Seniors', num(b.senior)) : '') + row('Happiness', pct(b.happy));
     if (b.workers || b.jobs) rows += row('Workers', b.jobs ? `${num(b.workers)} / ${num(b.jobs)}` : num(b.workers));
     if (b.students) rows += row('Students', num(b.students));
-    if (b.workers) kinds.push(['workers', t('Where employees live')]);
-    if (b.students) kinds.push(['students', t('Where students live')]);
-    if (b.away) kinds.push(['jobs', t('Where residents work')], ['schools', t('Where residents study')]);
+    if (b.workers) kinds.push(['workers', t('Employees\' homes')]);
+    if (b.students) kinds.push(['students', t('Students\' homes')]);
+    if (b.away) kinds.push(['jobs', t('Workplaces')], ['schools', t('Schools')]);
     return section(rows + commuteBox(id, kinds, d));
   }
   function nowRoad(id: number, oneWay: boolean) {

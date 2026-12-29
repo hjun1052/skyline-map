@@ -97,7 +97,7 @@ cells mirrored north–south.
 
 ## Routing with the save's traffic rules
 
-A matched save also changes how Directions, "How far can I get?" and "What if it closes?" route. Rules apply to
+A matched save also changes how Directions, "Travel range" and "Close a road or station" route. Rules apply to
 matched segments only (`src/sim/rules.ts`, `Router.applyRules`). A TM:PE rule applies only while the save's TM:PE
 options have that feature switched on (`TMPE_Options`, `readTmpeOptions`). If the options are missing or unknown,
 no TM:PE rule is used.
@@ -156,7 +156,7 @@ is loaded.
 Directions shows a "Traffic-aware routing" switch (교통 상황 반영) while a matched save is loaded. It is off by
 default and independent of "Traffic rules from my save". Once switched on, it stays on for the rest of the visit when a
 save is removed and loaded again. It is one setting in the worker's router, so reach and
-"What if it closes?" follow it too and say so.
+"Close a road or station" follow it too and say so.
 
 - **Model:** each matched road's driving time × a multiplier for its `m_trafficDensity` at the moment of saving.
   The multiplier is 1.00 up to 5 %, 1.16 at 45 %, 1.56 at 55 %, 2.09 at 75 % and 3.57 at 95 % or more.

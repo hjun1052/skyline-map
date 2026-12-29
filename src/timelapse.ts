@@ -42,14 +42,14 @@ export function createTimelapse(map: MLMap, deps: { worker: Worker; city: () => 
   }
 
   function render() {
-    void ['City time-lapse', 'Close', 'Watch {city} grow. Pick older exports of this city: the more saves, the smoother the time-lapse.', 'Choose older exports', 'Tip: turn on timestamps in the CSLMapView settings so every export is kept.', 'Reading {i} of {n}…', 'Play', 'Pause', 'Buildings', 'Road length', 'Export {i} of {n}', 'Shows when today\'s roads, buildings and lines first appeared; things demolished since aren\'t shown.', 'Load other exports'];
+    void ['City time-lapse', 'Close', 'Choose older map files of {city} to see it grow.', 'Choose files', 'Turn on timestamps in the CSLMapView settings to keep every map file.', 'Reading {i} of {n}…', 'Play', 'Pause', 'Buildings', 'Road length', 'Export {i} of {n}', 'Shows when today\'s roads, buildings and lines first appeared; things demolished since aren\'t shown.', 'Load other exports'];
     const city = deps.city()?.meta.name ?? '';
     const head = `<div class="m-head"><b>${t('City time-lapse')}</b><button class="icon-btn tl-close" aria-label="${t('Close')}"><svg viewBox="0 0 24 24"><path d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6z"/></svg></button></div>`;
     if (st.times.length < 2) {
       el.innerHTML = `${head}
-        <p class="tl-lede">${esc(t('Watch {city} grow. Pick older exports of this city: the more saves, the smoother the time-lapse.', { city }))}</p>
-        ${st.loading ? `<p class="tl-msg">${esc(st.msg)}</p>` : `<div class="tl-actions"><button class="pill primary" data-a="pick">${t('Choose older exports')}</button></div>
-        ${st.msg ? `<p class="tl-msg">${esc(st.msg)}</p>` : ''}<p class="tl-note">${deps.city()?.meta.source && deps.city()!.meta.source!.format !== 'save' ? t('Vellum Bridge keeps every export as its own file in the city\'s folder.') : t('Tip: turn on timestamps in the CSLMapView settings so every export is kept.')}</p>`}`;
+        <p class="tl-lede">${esc(t('Choose older map files of {city} to see it grow.', { city }))}</p>
+        ${st.loading ? `<p class="tl-msg">${esc(st.msg)}</p>` : `<div class="tl-actions"><button class="pill primary" data-a="pick">${t('Choose files')}</button></div>
+        ${st.msg ? `<p class="tl-msg">${esc(st.msg)}</p>` : ''}<p class="tl-note">${deps.city()?.meta.source && deps.city()!.meta.source!.format !== 'save' ? t('Vellum Bridge keeps every export as its own file in the city\'s folder.') : t('Turn on timestamps in the CSLMapView settings to keep every map file.')}</p>`}`;
       return;
     }
     const T = st.times[st.i], s = stats(T), n = st.times.length;
