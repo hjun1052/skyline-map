@@ -125,9 +125,9 @@ no TM:PE rule is used.
   TM:PE's highway rules on (they rewrite arrows on highways at run time).
 - **Priority signs, timed lights, turn-on-red:** they carry no timing data in the save.
 
-**Toggle:** Directions shows a "Traffic rules from my save" switch while rules are loaded. Switching it off, or
-removing the save, gives exactly the export-only routes; reach and closures always use the rules while a save
-is loaded.
+**No switch:** directions, reach and closures always use the rules while a save is loaded; removing the save gives
+exactly the export-only routes. (Directions had a switch for it until issue 169; `route(..., { rules: false })` is
+still there for the checks.)
 
 **Effect in the test city** (TM:PE 11.9.4; speed limits, restrictions and junction restrictions on; U-turns off; aggression High):
 - 1,416 exact one-ways;
@@ -154,7 +154,7 @@ is loaded.
 ## Traffic-aware routing (optional estimate)
 
 Directions shows a "Traffic-aware routing" switch (교통 상황 반영) while a matched save is loaded. It is off by
-default and independent of "Traffic rules from my save". Once switched on, it stays on for the rest of the visit when a
+default. Once switched on, it stays on for the rest of the visit when a
 save is removed and loaded again. It is one setting in the worker's router, so reach and
 "Close a road or station" follow it too and say so.
 

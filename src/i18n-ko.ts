@@ -804,8 +804,6 @@ export const KO: Record<string, string> = {
   "map layers": "지도 레이어",
   "This save file is damaged": "세이브 파일이 손상됐어요",
   "Its contents don't match the checksum the game wrote into it. Try the original file, or save again in the game.": "파일 내용이 저장할 때와 달라졌어요. 원본 파일을 열거나 게임에서 다시 저장해 주세요.",
-  "One-way directions, TM:PE speed limits, car restrictions, U-turn bans and lane-arrow turns from your save": "세이브의 일방통행 방향, TM:PE 제한 속도, 차량 통행 제한, 유턴 금지, 차선 화살표 회전 제한",
-  "Traffic rules from my save": "내 세이브의 교통 규칙 적용",
   "Used for directions": "길찾기에 적용됨",
   "Directions, reach and closures now follow the traffic rules in your save: {list}.": "경로를 계산할 때 세이브의 교통 규칙을 따라요. {list}.",
   "Left-hand traffic: one-way directions and per-direction rules aren't applied yet.": "좌측통행 도시는 아직 일방통행 방향과 방향별 규칙을 적용하지 않아요.",
@@ -1677,4 +1675,6 @@ export const KO: Record<string, string> = {
   "{n} stations": "역 {n}개",
   "When the game was saved": "저장할 때 기준",
   "Save data": "세이브 기준",
+  "Avoid highways": "고속도로 회피",
+  "{dist} of highway can’t be avoided": "고속도로 {dist}는 피할 수 없어요",
 };

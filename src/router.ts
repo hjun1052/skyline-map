@@ -18,6 +18,7 @@ export type Mode = 'drive' | 'transit' | 'walk' | 'bike';
 
 /** Road classes with no access part-way along (the game's highway-flagged networks). */
 const HIGHWAY = new Set(['motorway', 'motorway_link', 'trunk']);
+const highwayMetres = (es: { cls: string; len: number }[]) => es.reduce((m, e) => m + (HIGHWAY.has(e.cls) ? e.len : 0), 0);
 
 /**
  * Joining the network: a graph node to start/end the search at, the seconds it takes to get there, and the
@@ -110,6 +111,8 @@ export interface Route {
   againstLikelyOneWay?: { at: XY; road: string }[];
   /** tolls were to be avoided but no toll-free route exists */
   tollsUnavoidable?: boolean;
+  /** highways were to be avoided: the metres of them this way still has */
+  highwayLeft?: number;
   /** locals going the same way for at least half of it when the save was made: citizens on transit, vehicles when driving (sim/locals.ts) */
   locals?: number;
   /** traffic-aware driving: the same route's time without traffic, and the share of its driven length that has
@@ -200,6 +203,7 @@ export class Router {
 
   private booths = new Map<number, { name: string; unconfirmed: boolean; road: string }>();
   private avoidTolls = false;
+  private avoidHighways = false;
   /** multi-part assets (stations, stadiums, malls…): their footprints, so a trip to one ends at its edge */
   private assets: { rings: XY[][]; box: [number, number, number, number] }[] = [];
   /** the asset footprints a route endpoint stands in, for the current search (walk/bike/transit only) */
@@ -522,7 +526,7 @@ export class Router {
 
   /** `fromSeg` / `toSeg`: the road segment drawn on top where the user set that end (a click on a road); used for
    *  driving when it is a motorway, ramp or highway (see highwayEnd), ignored otherwise */
-  route(from: XY, to: XY, mode: Mode, opts: { avoidTolls?: boolean; rules?: boolean; fromSeg?: number; toSeg?: number; heading?: XY } = {}): Route[] {
+  route(from: XY, to: XY, mode: Mode, opts: { avoidTolls?: boolean; avoidHighways?: boolean; rules?: boolean; fromSeg?: number; toSeg?: number; heading?: XY } = {}): Route[] {
     // driving on from a stop: leave in the direction the car arrived. Only if no route does (a dead end that can't be
     // left that way is handled by the U-turn rules at its end, so this is rare) does the stop allow any direction
     if (opts.heading && mode === 'drive' && !this.heading) {
@@ -541,8 +545,8 @@ export class Router {
     try {
       return this.withEnds(mode, [from, to], () => {
         if (mode === 'transit') return this.transit(from, to);
-        this.avoidTolls = mode === 'drive' && !!opts.avoidTolls;
-        try { return this.roadRoutes(from, to, mode); } finally { this.avoidTolls = false; }
+        this.avoidTolls = mode === 'drive' && !!opts.avoidTolls; this.avoidHighways = mode === 'drive' && !!opts.avoidHighways;
+        try { return this.roadRoutes(from, to, mode); } finally { this.avoidTolls = this.avoidHighways = false; }
       });
     } finally { this.picked.clear(); }
   }
@@ -585,16 +589,19 @@ export class Router {
       if ('bent' in found && found.bent) this.flagAgainst(r, path);
       // with the toll-free ways made dearer and dearer, a gate wins in the end: that is not what was asked for
       if (this.avoidTolls && r.tolls?.length && out.length && !out[0].tolls?.length) break;
+      // (the same for highways, and for more of them where the best way can't do without)
+      const highway = this.avoidHighways ? highwayMetres(driven) : 0;
+      if (out.length && highway > (out[0] as any)._highway * 1.1) break;
       const used = new Set(path.map((p) => p.e));
       // a different set of graph edges can still draw the very same line (joins part-way along a road): that is a copy too
       const line = r.legs.map((l) => l.coords.map((c) => Math.round(c[0]) + ',' + Math.round(c[1])).join(' ')).join('|'); // to the metre
       const overlap = out.some((o) => { if ((o as any)._line === line) return true; const prev = (o as any)._edges as Set<number>; let sh = 0; for (const e of used) if (prev.has(e)) sh += this.edges[e].len; return sh / r.dist > 0.7; });
       if (!out.length) this.arrivalLanes = ('endLanes' in found && found.endLanes) || null;
-      if (!overlap && (!out.length || r.time <= out[0].time * 1.5)) { (r as any)._edges = used; (r as any)._line = line; out.push(r); }
+      if (!overlap && (!out.length || r.time <= out[0].time * 1.5)) { (r as any)._edges = used; (r as any)._line = line; (r as any)._highway = highway; out.push(r); }
       // a near-copy means the penalty is too weak to leave a fast road (e.g. an expressway): escalate faster
       for (const e of used) penalty.set(e, (penalty.get(e) ?? 1) * (overlap ? 1.8 : 1.3));
     }
-    for (const r of out) { delete (r as any)._edges; delete (r as any)._line; }
+    for (const r of out) { delete (r as any)._edges; delete (r as any)._line; delete (r as any)._highway; }
     // both ends on one edge: walking straight along it beats going out to a junction and back
     if (mode !== 'drive') {
       let direct: Route | null = null;
@@ -694,13 +701,15 @@ export class Router {
     // TM:PE vehicle restrictions below Strict: the restricted direction costs TM:PE's own factor while searching,
     // never in the reported time (see driveTime)
     if (!this.restrictBan && !this.timing && e.noCar?.[fwd ? 0 : 1]) base *= this.restrictFactor;
+    // 'Avoid highways': an hour per kilometre while searching, so only the highways that can't be done without remain
+    const shun = this.avoidHighways && !this.timing && HIGHWAY.has(e.cls) ? e.len * 3.6 : 0;
     if (this.timing !== 'trip' && e.ow !== 0 && (fwd ? 1 : -1) !== e.ow) {
       // the wrong-way penalty scales with the time without traffic, so traffic doesn't multiply it
       const tf = this.tfOf(e, fwd);
       const raw = this.trafficOn && tf ? base / tf : base;
-      return base + (e.sure ? raw * 29 + 600 : raw * 5 + 90); // `sure` only reachable when relaxed
+      return base + shun + (e.sure ? raw * 29 + 600 : raw * 5 + 90); // `sure` only reachable when relaxed
     }
-    return base;
+    return base + shun;
   }
   private degree = new Map<number, number>();
   private driveDegree(v: number) {
@@ -801,11 +810,13 @@ export class Router {
     };
     const SR = ends(from, true), TR = ends(to, true);
     const onRoads = SR.length && TR.length ? this.driveSearchOn(SR, TR, penalty) : null;
-    const gated = (x: { path: { e: number }[] }) => x.path.some((q) => this.edges[q.e].gate);
+    /** how much of what is to be avoided a way has: any gate first, then metres of highway */
+    const unwanted = (x: { path: { e: number }[] }) => { const on = x.path.map((q) => this.edges[q.e]); return (this.avoidTolls && on.some((e) => e.gate) ? 1e9 : 0) + (this.avoidHighways ? highwayMetres(on) : 0); };
     const SH = ends(from, false), TH = ends(to, false);
     if (onRoads) {
-      // avoiding tolls: if the road joins only lead through a gate, a nearby junction may not
-      if (this.avoidTolls && gated(onRoads)) { const [S, T] = this.stopOkEnds(from, to, SH, TH); const alt = S.length && T.length ? this.driveSearchOn(S, T, penalty) : null; if (alt && !gated(alt)) return alt; }
+      // avoiding tolls or highways: if the road joins only lead through one, a nearby junction may not
+      const bad = unwanted(onRoads);
+      if (bad) { const [S, T] = this.stopOkEnds(from, to, SH, TH); const alt = S.length && T.length ? this.driveSearchOn(S, T, penalty) : null; if (alt && unwanted(alt) < bad) return alt; }
       return onRoads;
     }
     if (!SH.length || !TH.length) return null;
@@ -979,10 +990,10 @@ export class Router {
    * simulation, tolls, traffic) works unchanged; an "Arrive at stop n" step marks each stop. Alternatives are only
    * offered without stops, and transit has no stops: both return what route() does for two points, or nothing.
    */
-  routeVia(points: XY[], mode: Mode, opts: { avoidTolls?: boolean; rules?: boolean; segs?: (number | undefined)[]; labels?: string[] } = {}): Route[] {
+  routeVia(points: XY[], mode: Mode, opts: { avoidTolls?: boolean; avoidHighways?: boolean; rules?: boolean; segs?: (number | undefined)[]; labels?: string[] } = {}): Route[] {
     const segs = opts.segs ?? [];
     if (points.length < 2 || points.length > 10) return [];
-    if (points.length === 2) return this.route(points[0], points[1], mode, { avoidTolls: opts.avoidTolls, rules: opts.rules, fromSeg: segs[0], toSeg: segs[1] });
+    if (points.length === 2) return this.route(points[0], points[1], mode, { avoidTolls: opts.avoidTolls, avoidHighways: opts.avoidHighways, rules: opts.rules, fromSeg: segs[0], toSeg: segs[1] });
     if (mode === 'transit') return [];
     const parts: Route[] = [];
     let heading: XY | undefined, lanes: Router['departLanes'] = null;
@@ -990,7 +1001,7 @@ export class Router {
       // driving on from a stop also keeps the lanes the car arrived in (TM:PE lane connections)
       this.departLanes = lanes;
       let r: Route | undefined;
-      try { r = this.route(points[i], points[i + 1], mode, { avoidTolls: opts.avoidTolls, rules: opts.rules, fromSeg: segs[i], toSeg: segs[i + 1], heading })[0]; } finally { this.departLanes = null; }
+      try { r = this.route(points[i], points[i + 1], mode, { avoidTolls: opts.avoidTolls, avoidHighways: opts.avoidHighways, rules: opts.rules, fromSeg: segs[i], toSeg: segs[i + 1], heading })[0]; } finally { this.departLanes = null; }
       if (!r) return [];
       parts.push(r);
       heading = mode === 'drive' ? arrivalHeading(r) : undefined;
@@ -1164,7 +1175,7 @@ export class Router {
     const named = new Map<string, number>();
     for (const p of parts) if (p.ed.name) named.set(p.ed.name, (named.get(p.ed.name) ?? 0) + p.ed.len);
     const via = [...named].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
-    return { mode, dist, time, via, legs: [{ kind, dist, time, coords: coords.map((p) => toLngLat(p[0], p[1])), steps, roads: parts.map((p) => ({ seg: p.ed.id, len: p.ed.len })), ...(spans.length ? { spans } : {}), ...(traffic.length ? { traffic } : {}), ...(controls.length ? { controls } : {}) }], ...(tolls.length ? { tolls } : {}), ...(tolls.length && this.avoidTolls ? { tollsUnavoidable: true } : {}) };
+    return { mode, dist, time, via, legs: [{ kind, dist, time, coords: coords.map((p) => toLngLat(p[0], p[1])), steps, roads: parts.map((p) => ({ seg: p.ed.id, len: p.ed.len })), ...(spans.length ? { spans } : {}), ...(traffic.length ? { traffic } : {}), ...(controls.length ? { controls } : {}) }], ...(tolls.length ? { tolls } : {}), ...(tolls.length && this.avoidTolls ? { tollsUnavoidable: true } : {}), ...(this.avoidHighways && highwayMetres(parts.map((p) => p.ed)) ? { highwayLeft: highwayMetres(parts.map((p) => p.ed)) } : {}) };
   }
 
   // ------------------------------------------------------------ transit
@@ -1898,6 +1909,7 @@ export function joinRoutes(parts: Route[], labels: string[]): Route {
   const against = parts.flatMap((r) => r.againstLikelyOneWay ?? []);
   if (against.length) out.againstLikelyOneWay = against;
   if (parts.some((r) => r.tollsUnavoidable)) out.tollsUnavoidable = true;
+  if (parts.some((r) => r.highwayLeft)) out.highwayLeft = parts.reduce((a, r) => a + (r.highwayLeft ?? 0), 0);
   if (parts.every((r) => r.baseTime !== undefined)) out.baseTime = parts.reduce((a, r) => a + r.baseTime!, 0);
   if (parts.every((r) => r.trafficShare !== undefined) && dist > 0) out.trafficShare = parts.reduce((a, r) => a + r.trafficShare! * r.dist, 0) / dist;
   return out;

@@ -794,8 +794,6 @@ export const ZH: Record<string, string> = {
   "map layers": "地图图层",
   "This save file is damaged": "此存档文件已损坏",
   "Its contents don't match the checksum the game wrote into it. Try the original file, or save again in the game.": "文件内容与游戏写入的校验值不符。请尝试使用原始文件，或在游戏中重新存档。",
-  "One-way directions, TM:PE speed limits, car restrictions, U-turn bans and lane-arrow turns from your save": "存档中的单行方向、TM:PE 限速、小汽车限行、禁止掉头和车道箭头转向规则",
-  "Traffic rules from my save": "存档中的交通规则",
   "Used for directions": "用于路线规划",
   "Directions, reach and closures now follow the traffic rules in your save: {list}.": "路线规划、可达范围和封路分析现已采用存档中的交通规则：{list}。",
   "Left-hand traffic: one-way directions and per-direction rules aren't applied yet.": "左侧通行：暂未应用单行方向和分方向的交通规则。",
@@ -1685,4 +1683,6 @@ export const ZH: Record<string, string> = {
   "{n} stations": "{n} 个车站",
   "When the game was saved": "存档时的数据",
   "Save data": "存档数据",
+  "Avoid highways": "避开高速公路",
+  "{dist} of highway can’t be avoided": "有 {dist} 高速公路无法避开",
 };

@@ -1077,8 +1077,6 @@ export function createSim(map: MLMap, deps: {
     saveDate: () => (st.data && !st.now ? st.data.save.gameDate ? t('In game {date}', { date: fmtDate(st.data.save.gameDate) }) : '' : null),
     /** the language changed */
     relang: () => render(),
-    /** the worker's router follows this save's traffic rules */
-    hasRules: () => !!st.data?.rulesSummary,
     /** the traffic map layer is shown */
     trafficShown: () => !!st.data?.traffic && st.layer === 'traffic',
     /** the save's vehicles gave traffic by direction (format 121034, right-hand traffic, directions confirmed) */

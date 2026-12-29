@@ -56,7 +56,6 @@ export interface DirectionsDeps {
   /** draw a transit route on the schematic transit map */
   showOnSchematic: (r: Route) => void;
   /** a matched save's traffic rules are loaded in the worker's router (see sim/rules.ts) */
-  simRules: () => boolean;
   /** a matched save's traffic densities are loaded in the worker's router (see sim/traffic.ts) */
   simTraffic: () => boolean;
   /** the save also gave traffic by direction (sim/directional.ts) */
@@ -88,7 +87,7 @@ export function createDirections(d: DirectionsDeps) {
       <button type="button" class="dir-add">${svg('<path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z"/>')}<span data-i18n="Add stop">Add stop</span></button>
       <div class="dir-suggest" hidden></div>
     </div>
-    <div class="dir-options"><label><input type="checkbox" id="dirAvoidTolls" /> <span data-i18n="Avoid tolls">Avoid tolls</span></label><label id="dirRulesRow" hidden title="One-way directions, TM:PE speed limits, car restrictions, U-turn bans and lane-arrow turns from your save" data-i18n-title="One-way directions, TM:PE speed limits, car restrictions, U-turn bans and lane-arrow turns from your save"><input type="checkbox" id="dirRules" checked /> <span data-i18n="Traffic rules from my save">Traffic rules from my save</span></label><label id="dirTrafficRow" hidden title="Slows each road by how busy it was in your saved city" data-i18n-title="Slows each road by how busy it was in your saved city"><input type="checkbox" id="dirTraffic" /> <span data-i18n="Traffic-aware routing">Traffic-aware routing</span></label><label id="dirTrafficDirRow" class="dir-sub" hidden title="Estimated from the vehicles in your save" data-i18n-title="Estimated from the vehicles in your save"><input type="checkbox" id="dirTrafficDir" /> <span><span data-i18n="Traffic by direction">Traffic by direction</span> <span class="exp-tag" data-i18n="Experimental">Experimental</span></span></label><p class="dir-traffic-note" hidden data-i18n="Times estimated from the traffic in your save.">Times estimated from the traffic in your save.</p></div>
+    <div class="dir-options"><label><input type="checkbox" id="dirAvoidTolls" /> <span data-i18n="Avoid tolls">Avoid tolls</span></label><label><input type="checkbox" id="dirAvoidHighways" /> <span data-i18n="Avoid highways">Avoid highways</span></label><label id="dirTrafficRow" hidden title="Slows each road by how busy it was in your saved city" data-i18n-title="Slows each road by how busy it was in your saved city"><input type="checkbox" id="dirTraffic" /> <span data-i18n="Traffic-aware routing">Traffic-aware routing</span></label><label id="dirTrafficDirRow" class="dir-sub" hidden title="Estimated from the vehicles in your save" data-i18n-title="Estimated from the vehicles in your save"><input type="checkbox" id="dirTrafficDir" /> <span><span data-i18n="Traffic by direction">Traffic by direction</span> <span class="exp-tag" data-i18n="Experimental">Experimental</span></span></label><p class="dir-traffic-note" hidden data-i18n="Times estimated from the traffic in your save.">Times estimated from the traffic in your save.</p></div>
     </div>
     <div class="dir-sheet"><div class="dir-body"></div></div>`;
   document.body.appendChild(el);
@@ -105,7 +104,7 @@ export function createDirections(d: DirectionsDeps) {
 
   const st = {
     /** the trip: start, stops, destination (null: not chosen yet); at most MAX_POINTS */
-    pts: [null, null] as (Place | null)[], mode: 'drive' as Mode, avoidTolls: false, rules: true, traffic: false, trafficDir: false,
+    pts: [null, null] as (Place | null)[], mode: 'drive' as Mode, avoidTolls: false, avoidHighways: false, traffic: false, trafficDir: false,
     results: {} as Partial<Record<Mode, Route[]>>, sel: 0, req: 0, active: 1, expanded: false,
   };
   const first = () => st.pts[0], last = () => st.pts[st.pts.length - 1];
@@ -265,7 +264,7 @@ export function createDirections(d: DirectionsDeps) {
     const pts = st.pts as Place[], from = fromLngLat(...pts[0].ll), to = fromLngLat(...pts[pts.length - 1].ll);
     // with stops the worker routes leg by leg (Router.routeVia); two points ask exactly as before
     const via = pts.length > 2 ? { points: pts.map((p) => fromLngLat(...p.ll)), segs: pts.map((p) => p.seg), labels: pts.map((p) => p.label) } : {};
-    for (const m of MODES) worker.postMessage({ type: 'route', id, mode: m.id, from, to, avoidTolls: st.avoidTolls, rules: st.rules, fromSeg: pts[0].seg, toSeg: pts[pts.length - 1].seg, ...via });
+    for (const m of MODES) worker.postMessage({ type: 'route', id, mode: m.id, from, to, avoidTolls: st.avoidTolls, avoidHighways: st.avoidHighways, fromSeg: pts[0].seg, toSeg: pts[pts.length - 1].seg, ...via });
     render();
   }
   function onResult(msg: { id: number; mode: Mode; routes: Route[] }) {
@@ -348,6 +347,7 @@ export function createDirections(d: DirectionsDeps) {
       ? `${transfers > 0 ? tn(transfers, '{n} transfer', '{n} transfers') + ' · ' : ''}${t('{dist} walk', { dist: fmtDist(r.legs.filter((l) => l.kind === 'walk').reduce((a, l) => a + l.dist, 0)) })} · ${t('incl. ~{time} est. wait', { time: fmtTime(r.legs.reduce((a, l) => a + (l.wait ?? 0), 0)) })}`
       : (r.via ? esc(t('via {road}', { road: r.via })) : i === 0 ? t('Fastest route') : t('Alternative route'))
         + (r.tolls?.length ? `<div class="toll-note${r.tollsUnavoidable ? ' warn' : ''}">${r.tollsUnavoidable ? t('Tolls can’t be avoided on this trip') : t('This route has tolls')} · ${tollSummary(P.tollCost(r)!)}</div>` : '')
+        + (r.highwayLeft ? `<div class="toll-note">${t('{dist} of highway can’t be avoided', { dist: fmtDist(r.highwayLeft) })}</div>` : '')
         + onewayNote(r) + trafficNote(r);
     const locals = localsNote(r);
     return `<div class="dir-card${on ? ' on' : ''}" data-idx="${i}">
@@ -452,8 +452,8 @@ export function createDirections(d: DirectionsDeps) {
 
   const avoid = $<HTMLInputElement>('#dirAvoidTolls');
   avoid.addEventListener('change', () => { st.avoidTolls = avoid.checked; compute(); });
-  const rulesBox = $<HTMLInputElement>('#dirRules');
-  rulesBox.addEventListener('change', () => { st.rules = rulesBox.checked; compute(); });
+  const local = $<HTMLInputElement>('#dirAvoidHighways');
+  local.addEventListener('change', () => { st.avoidHighways = local.checked; compute(); });
   const trafficBox = $<HTMLInputElement>('#dirTraffic');
   /** the worker's router holds one traffic switch: Directions, reach and closures all follow it */
   // st.traffic is the user's choice and outlives a removed or reloaded save; it applies while traffic data is loaded
@@ -468,11 +468,8 @@ export function createDirections(d: DirectionsDeps) {
   const trafficDirBox = $<HTMLInputElement>('#dirTrafficDir');
   trafficDirBox.addEventListener('change', () => { st.trafficDir = trafficDirBox.checked; sendTraffic(); compute(); });
   trafficBox.addEventListener('change', () => { st.traffic = trafficBox.checked; sendTraffic(); compute(); });
-  /** the save's rules or traffic were loaded or removed: show each switch while its data exists, and re-route */
+  /** the save's rules or traffic were loaded or removed: show the traffic switch while its data exists, and re-route */
   function rulesChanged() {
-    const on = d.simRules();
-    $<HTMLElement>('#dirRulesRow').hidden = !on;
-    if (!on) { st.rules = true; rulesBox.checked = true; }
     const tr = d.simTraffic();
     $<HTMLElement>('#dirTrafficRow').hidden = !tr;
     trafficBox.checked = st.traffic;

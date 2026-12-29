@@ -804,8 +804,6 @@ export const RU: Record<string, string> = {
   "map layers": "слои карты",
   "This save file is damaged": "Этот файл сохранения поврежден",
   "Its contents don't match the checksum the game wrote into it. Try the original file, or save again in the game.": "Содержимое не совпадает с контрольной суммой, которая была записана игрой. Попробуйте исходный файл или сохраните игру повторно.",
-  "One-way directions, TM:PE speed limits, car restrictions, U-turn bans and lane-arrow turns from your save": "Односторонние маршруты, ограничения скорости TM:PE, ограничения транспорта, запреты разворотов и стрелки поворотов из вашего сохранения.",
-  "Traffic rules from my save": "Правила дорожного движения из моего сохранения",
   "Used for directions": "Используется для построения маршрутов",
   "Directions, reach and closures now follow the traffic rules in your save: {list}.": "Теперь указания по направлению движения, доступу к участкам и перекрытиям соответствуют правилам дорожного движения в вашем файле сохраненения: {list}.",
   "Left-hand traffic: one-way directions and per-direction rules aren't applied yet.": "Левостороннее движения: односторонние направления и правила по направлениям еще не применены.",
@@ -1677,4 +1675,6 @@ export const RU: Record<string, string> = {
   "{n} stations": "Станций: {n}",
   "When the game was saved": "На момент сохранения",
   "Save data": "Данные сохранения",
+  "Avoid highways": "Избегать автомагистралей",
+  "{dist} of highway can’t be avoided": "Без автомагистралей не обойтись: {dist}",
 };

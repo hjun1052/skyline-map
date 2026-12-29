@@ -150,8 +150,8 @@ self.onmessage = async (e: MessageEvent) => {
     } else if (msg.type === 'route') {
       // a trip through stops (points: start, stops…, destination) or, as before, just from and to
       const routes = !router ? [] : Array.isArray(msg.points) && msg.points.length > 2
-        ? router.routeVia(msg.points, msg.mode, { avoidTolls: !!msg.avoidTolls, rules: msg.rules, segs: msg.segs, labels: msg.labels })
-        : router.route(msg.from, msg.to, msg.mode, { avoidTolls: !!msg.avoidTolls, rules: msg.rules, fromSeg: msg.fromSeg, toSeg: msg.toSeg });
+        ? router.routeVia(msg.points, msg.mode, { avoidTolls: !!msg.avoidTolls, avoidHighways: !!msg.avoidHighways, segs: msg.segs, labels: msg.labels })
+        : router.route(msg.from, msg.to, msg.mode, { avoidTolls: !!msg.avoidTolls, avoidHighways: !!msg.avoidHighways, fromSeg: msg.fromSeg, toSeg: msg.toSeg });
       const lp = lastPeople && lastPeople.city === lastCity ? lastPeople : null;
       if (lp?.people.locals) {
         lp.hops ??= new Map(lp.city.segs.filter((s) => s.path).map((s) => [s.sn + ',' + s.en, s.id]));

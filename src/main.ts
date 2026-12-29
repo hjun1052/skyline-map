@@ -1473,7 +1473,6 @@ const dir = createDirections({
   map, worker, city: () => state.city, kindOf: (s) => kindOf(s),
   pricing, editPricing: (tab, focus) => pricingEd.open(tab, focus),
   showOnSchematic: (route) => schem.open({ route }),
-  simRules: () => sim.hasRules(),
   simTraffic: () => sim.hasTraffic(),
   simTrafficDir: () => sim.hasTrafficDir(),
   simulate: (r, to) => { if (!nav.start(r, to)) toast(t('This route is too short to simulate')); },
