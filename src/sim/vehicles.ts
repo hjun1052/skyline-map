@@ -3,7 +3,11 @@
 // records out differently: they throw, and traffic stays per segment as before.
 import { SaveError, section, endSection, type SaveData } from './reader';
 
-const NV = 16384, NPARKED = 32768, NPATH = 262144;
+const NPATH = 262144;
+/** slots for driving and for parked vehicles: the game's own, and those of the More Vehicles mod, which writes its longer
+ *  arrays into the same section. The save names the mod, but a renamed copy of it would be missed: the size that reads up to
+ *  the section's very end is the right one */
+const SLOTS = [[16384, 32768], [65536, 65536]] as const;
 const SPAWNED = 0x4, WAITING_PATH = 0x100, UNDERGROUND = 0x10000000;
 
 export interface SaveVehicles {
@@ -70,6 +74,10 @@ export interface Cars { names: (string | null)[]; prefab: Uint16Array; x: Float3
 const lengthOf = (info: string) => (/bus|coach|tram/i.test(info) ? 12 : /truck|lorry|cargo|garbage|fire|semi|tanker|hearse|post/i.test(info) ? 9 : 5);
 
 export function readVehicles(sd: SaveData): SaveVehicles {
+  try { return vehiclesOf(sd, ...SLOTS[0]); } catch (err) { try { return vehiclesOf(sd, ...SLOTS[1]); } catch { throw err; } }
+}
+
+function vehiclesOf(sd: SaveData, NV: number, NPARKED: number): SaveVehicles {
   if (sd.version !== 121034) throw new SaveError('unsupported-version', 'vehicle records of this save format are not read');
   const sm = section(sd, 'SimulationManager');
   if (!sm) throw new SaveError('corrupt', 'no SimulationManager section');

@@ -15,8 +15,9 @@
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { isDeepStrictEqual } from 'node:util';
 import { parseCity, type CityData } from '../src/parse';
-import { readCrp, openSaveData, ASSET_DATA } from '../src/sim/reader';
+import { readCrp, openSaveData, section, ASSET_DATA, type SaveData } from '../src/sim/reader';
 import { readNet } from '../src/sim/net';
 import { readBuildings } from '../src/sim/buildings';
 import { validate, M } from '../src/sim/validate';
@@ -55,6 +56,24 @@ const halfOf = (v: SaveVehicles, k: number): SaveVehicles => {
 };
 const share = (x: DirFeatures) => { const r = splitDensity(50, x); return x.f.lanes && x.b.lanes ? r.f / (r.f + r.b) : 0.5; };
 
+/** the save as the More Vehicles mod writes it: 65,536 slots for driving and for parked vehicles, the later half of them in slots
+ *  the game itself doesn't have */
+function moreVehicles(sd: SaveData): SaveData {
+  const { s } = section(sd, 'VehicleManager')!, from = s.p, flags = s.eaU32(2 * 16383), parked = s.eaU16(32767), rest = s.p, UP = 40000, HALF = 8000, FAR = 16000, RECORD = 133;
+  const wide = new Uint32Array(2 * 65535), parkedWide = new Uint16Array(65535), to = (k: number) => (k < HALF ? k : k + UP);
+  for (let k = 0; k < 16383; k++) { wide[to(k)] = flags[k]; wide[65535 + to(k)] = flags[16383 + k]; }
+  for (let k = 0; k < 32767; k++) parkedWide[k < FAR ? k : k + 32768] = parked[k];
+  // EncodedArray, whole values only: a count (1-64) less one, then the values
+  const plain = (a: Uint32Array | Uint16Array) => { const w = a.BYTES_PER_ELEMENT, out = new Uint8Array(a.length * w + Math.ceil(a.length / 64)), dv = new DataView(out.buffer); let at = 0;
+    for (let i = 0; i < a.length; i++) { if (i % 64 === 0) out[at++] = Math.min(64, a.length - i) - 1; if (w === 4) dv.setUint32(at, a[i]); else dv.setUint16(at, a[i]); at += w; } return out; };
+  const tail = sd.bytes.slice(rest), dv = new DataView(tail.buffer), n = flags.subarray(0, 16383).filter(Boolean).length, nParked = parked.filter(Boolean).length;
+  // ids inside the records: the trailer behind and the vehicle that carries this one
+  s.eaU16(n + nParked); for (let k = s.u16(); k > 0; k--) s.ustr(); s.eaU8(n); s.eaU16(n); s.eaU8(n); s.eaU8(n); s.eaU16(n);
+  for (let k = 0; k < n; k++) for (const at of [127, 129]) { const p = s.p - rest + k * RECORD + at, id = dv.getUint16(p); if (id) dv.setUint16(p, to(id - 1) + 1); }
+  return openSaveData(Uint8Array.from(Buffer.concat([sd.bytes.subarray(0, from), plain(wide), plain(parkedWide), tail])));
+}
+let modSaves = 0;
+
 for (const p of pairs) {
   const b = new Uint8Array(readFileSync(p.save)); const de = readCrp(b).entries.find((e) => e.type === ASSET_DATA);
   if (!de) continue;
@@ -65,6 +84,7 @@ for (const p of pairs) {
   if (m.filter((x) => x === M.Verified).length < 100) continue; // not this save's export after all
   const t0 = performance.now();
   const veh = readVehicles(sd), paths = readPaths(sd);
+  if (modSaves < 2) { const wide = moreVehicles(sd), t = performance.now(), same = isDeepStrictEqual(readVehicles(wide), veh); ok(same, `the same vehicles from a save with the More Vehicles mod's longer arrays (${path.basename(p.save)})`, { vehicles: veh.fleet.n, ms: Math.round(performance.now() - t) }); modSaves++; }
   // every vehicle that can be seen, parked ones too: on the map or flying in, turned by a proper quaternion, of a known kind
   { const { cars: c } = veh, n = c.prefab.length; if (n <= veh.n) throw new Error(`${n} vehicles to see, ${veh.n} on the road`);
     for (let i = 0; i < n; i++) if (Math.abs(Math.hypot(...c.turn.subarray(4 * i, 4 * i + 4)) - 1) > 0.01 || Math.abs(c.x[i]) > 15000 || Math.abs(c.z[i]) > 15000 || !(c.y[i] > -100 && c.y[i] < 3000) || c.prefab[i] >= c.names.length) throw new Error(`vehicle ${i} of ${n} is nowhere`); }

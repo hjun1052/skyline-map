@@ -122,8 +122,8 @@ async function unit() {
   const withFleet = async (lineVehicles: unknown) => await loadSkysave(await encodeSkysave({ ...file, sim: { ...sim, lineVehicles } as any }), city, step) as any;
   ok((await withFleet(fleet)).lineVehicles?.riders[0] === 40, 'vehicles on transit lines load');
   ok((await withFleet({ ...fleet, x: new Float32Array(2) })).lineVehicles === null && (await withFleet({ ...fleet, x: Float32Array.from([NaN]) })).lineVehicles === null, 'vehicles with missing or broken positions are dropped');
-  const many = { line: new Uint16Array(16385), stop: new Uint16Array(16385), x: new Float32Array(16385), z: new Float32Array(16385), riders: new Uint16Array(16385) };
-  ok((await withFleet(many)).lineVehicles === null, 'more vehicles than the game allows are dropped');
+  const many = { line: new Uint16Array(65537), stop: new Uint16Array(65537), x: new Float32Array(65537), z: new Float32Array(65537), riders: new Uint16Array(65537) };
+  ok((await withFleet(many)).lineVehicles === null, 'more vehicles than there can be, even with the More Vehicles mod, are dropped');
   const areas = Object.fromEntries(AREA_KEYS.map((k) => [k, Uint32Array.from([k === 'young' ? 0 : 30])])) as any;
   const withAreas = async (x: unknown) => (await loadSkysave(await encodeSkysave({ ...file, sim: { ...sim, areas: x } as any }), city, step) as any).areas;
   ok((await withAreas({ ...areas, happy: Uint32Array.from([3001]) })) === null && (await withAreas(Object.fromEntries(AREA_KEYS.map((k) => [k, Uint32Array.from([areas[k][0], areas[k][0]])])))) === null, 'resident squares that cannot be (happier than 100%, the same square twice) are dropped');
