@@ -17,6 +17,8 @@ import { hasCityData, packMap, unpackMap } from '../src/skycity';
 import { FormatError } from '../src/vellummap';
 import type { CityData } from '../src/parse';
 import { zip } from './zip';
+import { inWords } from '../src/savemap';
+import { setLang } from '../src/i18n';
 
 let failures = 0;
 const ok = (name: string, good: boolean, more: unknown = '') => { console.log(`${good ? '  ok ' : 'FAIL '} ${name}${more === '' ? '' : ` (${more})`}`); if (!good) failures++; };
@@ -38,7 +40,7 @@ type Group = { count: number; parts: Record<string, Buffer | null> };
 const PREFABS = ['Small Road', 'Highway Oneway - 2 lanes', 'Car Drive Lane 3', 'Highway Drive Lane 4', 'Pedestrian Lane 3', 'EU_ResidentialLow01_L5_2x4', 'Wieża 水塔 🗼', 'District Area', 'Bus Line', 'EU_BusStop02', 'Bicycle Lane 2', 'EU Residential High', 'Industrial Manufacturing', 'Bus01', 'PopulationCount', 'Money', 'Wellbeing', 'Health', 'EducationCount', 'PassengerCountBus', 'PassengerCountTaxi'];
 const P = (n: string) => PREFABS.indexOf(n); // the prefab entities come first, so this is also their id
 
-async function save(change: { size?: number; cut?: number; /** no world map */ lone?: boolean; /** the game counts people on their way in, too */ all?: boolean; /** no list of tags and no ids after the asset names, as before 2025 */ old?: boolean; /** format number of the save */ format?: number; /** noise cells of an unknown size */ odd?: boolean } = {}): Promise<Uint8Array> {
+async function save(change: { /** the player named nothing */ nameless?: boolean; size?: number; cut?: number; /** no world map */ lone?: boolean; /** the game counts people on their way in, too */ all?: boolean; /** no list of tags and no ids after the asset names, as before 2025 */ old?: boolean; /** format number of the save */ format?: number; /** noise cells of an unknown size */ odd?: boolean } = {}): Promise<Uint8Array> {
   const line = (a: number[], b: number[]) => f32(...[0, 1 / 3, 2 / 3, 1].flatMap((s) => a.map((v, k) => v + (b[k] - v) * s))), Y = 100, HALF = Math.SQRT1_2;
   const np = PREFABS.length, N = np, E = N + 3, L = E + 2, H = L + 6, D = H + 1, S = D + 1, B = S + 2, W = B + 1, V = W + 2 + 2 + 3, X = V + 2 + 3 + 2 + 1;
   const person = (age: number, well: number, health: number) => Buffer.concat([Buffer.from([age, 0, well, health]), Buffer.alloc(10)]);
@@ -109,7 +111,7 @@ async function save(change: { size?: number; cut?: number; /** no world map */ l
     'Simulation.SimulationSystem': u32(0, 1000 + 262144), // one day of the game, a month of its calendar, after it began
     'Prefabs.PrefabSystem': Buffer.concat([u32(0, PREFABS.length, 0), ...PREFABS.map((n) => Buffer.concat([text(/Road|Highway Oneway/.test(n) ? 'Game.Prefabs.RoadPrefab' : 'Game.Prefabs.OtherPrefab'), text(n), Buffer.alloc(change.old ? 0 : 16)]))]),
     'Simulation.TerrainSystem': terrain, 'Simulation.WaterSystem': Buffer.concat([map(2048, 0), pack(lake, 16)]),
-    'UI.NameSystem': Buffer.concat([u32(0, 2, H), u32(5), Buffer.from('Zażół'), u32(D, 6), Buffer.from('강남 A동')]),
+    'UI.NameSystem': change.nameless ? u32(0, 0) : Buffer.concat([u32(0, 2, H), u32(5), Buffer.from('Zażół'), u32(D, 6), Buffer.from('강남 A동')]),
   };
   const blocks = [table(types.map((t) => Buffer.concat([Buffer.from([flag(t)]), text(`Game.${t}, Game`)]))), table(Object.keys(systems).map((n) => text(`Game.${n}, Game`))),
     Buffer.concat([u32(groups.length), ...groups.map((g) => { const ks = Object.keys(g.parts); return u32(0, g.count, ks.length, ...ks.map((k) => types.indexOf(k))); })]),
@@ -177,8 +179,10 @@ async function made() {
   const back = await unpackMap(await packMap(c));
   const near = (a: any, b: any): boolean => (typeof a === 'number' ? Math.abs(a - b) < 0.06 : Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((k) => near(a[k], b[k])));
   ok('and its city data', near(now, back.extras!.now));
-  for (const [what, bad] of [['more children than residents', { people: [{ ...home, young: 9 }] }], ['a happiness over 100', { people: [{ ...home, happy: 101 }] }], ['a way of nobody', { trips: [{ ...now.trips[0], n: 0 }] }], ['a zone far off the map', { zones: [{ ...now.zones[0], x: 1e6 }] }], ['months out of order', { past: [...now.past].reverse() }], ['fewer than no people', { past: [{ ...now.past[0], population: -1 }] }], ['a huge zone', { zones: [{ ...now.zones[0], w: 5000 }] }], ['an unknown zone', { zones: [{ ...now.zones[0], kind: 9 }] }], ['a road slowed by 900 %', { roads: [{ ...now.roads[0], slow: 900 }] }], ['a direction slowed by 900 %', { roads: [{ ...now.roads[0], b3: 900 }] }]] as [string, object][])
+  for (const [what, bad] of [['more children than residents', { people: [{ ...home, young: 9 }] }], ['a happiness over 100', { people: [{ ...home, happy: 101 }] }], ['a way of nobody', { trips: [{ ...now.trips[0], n: 0 }] }], ['a zone far off the map', { zones: [{ ...now.zones[0], x: 1e6 }] }], ['months out of order', { past: [...now.past].reverse() }], ['a thousand years and more of months', { past: Array.from({ length: 12_001 }, (_, i) => ({ ...now.past[0], month: i })) }], ['more lines than a city can have', { lines: Array.from({ length: 1025 }, () => now.lines[0]) }], ['fewer than no people', { past: [{ ...now.past[0], population: -1 }] }], ['a huge zone', { zones: [{ ...now.zones[0], w: 5000 }] }], ['an unknown zone', { zones: [{ ...now.zones[0], kind: 9 }] }], ['a road slowed by 900 %', { roads: [{ ...now.roads[0], slow: 900 }] }], ['a direction slowed by 900 %', { roads: [{ ...now.roads[0], b3: 900 }] }]] as [string, object][])
     ok('refused in a shared city: ' + what, await unpackMap(await packMap({ ...c, extras: { ...c.extras!, now: { ...now, ...(bad as Partial<typeof now>) } } })).then(() => false, () => true));
+  setLang('ko', false); const ko = inWords(await unpackMap(await packMap(await readCok(await save({ nameless: true }))))); setLang('en', false);
+  ok('what the player gave no name is called by its number in the language of the page', ko.transports[0].name === '버스 7호선' && ko.districts[0].name === '지구 1', `${ko.transports[0].name}, ${ko.districts[0].name}`);
   ok('the same after sharing', back.extras!.source === 'cs2' && back.buildings[0].height === 9 && back.segs.length === c.segs.length && back.extras!.oneway!.dir.get(one.id) === -1);
   ok('a shared city says whether it brings city data, and keeps the side of the road without it', await hasCityData(await packMap(c)) && !(await hasCityData(await packMap({ ...c, extras: { ...c.extras!, now: undefined } }))) && c.extras!.left === false
     && (await unpackMap(await packMap({ ...c, extras: { ...c.extras!, now: undefined, left: true } }))).extras!.left === true);
@@ -189,6 +193,8 @@ async function made() {
   await bad('a part that is not the size it says', await save({ size: 77 }));
   await bad('a part that says it unpacks to 2 GB', await save({ size: 2 ** 31 - 1 }));
   await bad('a zip cut off', b.subarray(0, b.length - 100));
+  await bad('a file of nothing but empty parts', await zip([{ name: 'x.SaveGameData', data: new Uint8Array(1 << 20) }]));
+  await bad('a zip that says it unpacks to 3 GB', await zip([{ name: 'x.SaveGameData', data: new Uint8Array(1000), fakeSize: 3 * 2 ** 30 }]));
   const said = await readCok(await save({ size: 77 })).catch((e) => e.params.cs2);
   ok('what the player can report: the format and the part', said === 'format 0: a part has the wrong size', said);
 }

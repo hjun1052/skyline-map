@@ -559,6 +559,7 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
     const p = await (await send(`/gallery?by=${q}`)).text(), none2 = await (await send('/gallery?by=%3Cb%3EFree%20money')).text();
     ok(p.includes(`<title>${name} · Skyline Map</title>`) && p.includes('noindex') && !p.includes('rel="canonical"') && !none2.includes('Free money') && none2.includes('noindex'), 'a mayor\'s page has their name, and only of somebody with a city there'); }
   { const g = await send('/gallery'), html2 = await g.text();
+    ok((await send('/gallery', undefined, { method: 'HEAD' })).status === 200 && (await send(`/c/${id}`, undefined, { method: 'HEAD' })).status === 200, 'link checkers, which only ask for the head, find both');
     ok(g.status === 200 && html2.includes('<title>Gallery of Cities: Skylines cities · Skyline Map</title>') && html2.includes(`rel="canonical" href="${base}/gallery"`) && !html2.includes('noindex') && scripts(html2) === scripts(html), 'the gallery has a page of its own');
     ok(['Content-Security-Policy', 'Referrer-Policy', 'X-Content-Type-Options'].every((h) => g.headers.get(h) === page.headers.get(h)), 'cities open in it, so it has the rules of their pages');
     ok(await (await send('/gallery', undefined, {}, { CITIES: undefined })).text() === 'no such page', 'none where cities can\'t be shared'); }

@@ -59,6 +59,10 @@ console.log('\n1. Always');
   ok('a list that can\'t be there is not waited for', meta('System.Boolean[]', 'mods', int(2e9)) === 'corrupt');
   ok('a name that isn\'t text is no name', JSON.stringify(meta('System.Boolean', 'cityName', Buffer.from([1]))) === '{}');
 
+  const turnedDown = (xml: string) => { try { parseCity(xml); return false; } catch { return true; } }, t = Date.now();
+  ok('a forest with a side of 30,000 is refused', turnedDown(`<CSLExportXML><City>x</City><Forests>${'<Forest>1</Forest>'.repeat(30_000)}</Forests></CSLExportXML>`));
+  parseCity(`<CSLExportXML><City>x</City><Nodes><Node ${'a'.repeat(400_000)}><Pos x="1"/></Node></Nodes></CSLExportXML>`);
+  ok('a word of 400,000 letters doesn\'t take minutes', Date.now() - t < 2000, `${Date.now() - t} ms`);
   const sample = parseCity(gunzipSync(readFileSync('public/samples/seorang.cslmap.gz')).toString('utf8')), one = sample.segs[0].id;
   const map: CityData = { ...sample, extras: { source: 'save', caps: { lanes: true, buildingParts: true }, producer: 'Cities: Skylines', districtStats: new Map(), stopInfo: new Map(), guessed: { roads: 3, buildings: 4 }, unnamed: { districts: [sample.districts[1].id], parks: [], lines: [{ id: sample.transports[0].id, kind: 'Metro', n: 7 }, { id: sample.transports[1].id, kind: 'constructor', n: 1 }] }, oneway: { dir: new Map([[one, -1]]), source: new Map([[one, 'exact']]), truth: new Map(), stats: { oneway: 1, groups: 1, conflicts: 0, bySource: { transit: 0, keepright: 0, prior: 0, exact: 1 } } } } };
   const again = await unpackMap(await packMap(map)), back = again.extras!;

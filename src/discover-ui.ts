@@ -161,8 +161,8 @@ export function createDiscoveries(map: MLMap, deps: { onOpen: () => void }) {
   function ensureLayers() {
     if (!map.getSource(SRC)) map.addSource(SRC, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     const GOLD = '#f5a300', INK = '#7a4b00';
-    // under the labels, so station and street names stay readable on top of the gold
-    const before = map.getLayersOrder().find((id) => map.getLayer(id)?.type === 'symbol');
+    // over the transit lines, under the labels, so station and street names stay readable on top of the gold
+    const order = map.getLayersOrder(), before = order.slice(order.indexOf('transit-line') + 1).find((id) => map.getLayer(id)?.type === 'symbol');
     const add = (spec: any) => { if (!map.getLayer(spec.id)) map.addLayer(spec, before); };
     add({ id: 'dc-fill', type: 'fill', source: SRC, filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'fill-color': GOLD, 'fill-opacity': 0.42 } });
     add({ id: 'dc-outline', type: 'line', source: SRC, filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'line-color': INK, 'line-width': 1.6 } });
@@ -174,8 +174,8 @@ export function createDiscoveries(map: MLMap, deps: { onOpen: () => void }) {
   }
   function draw() {
     const d = st.active ? st.data?.items.find((x) => x.id === st.sel) : null;
+    if (!d) { (map.getSource(SRC) as GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: [] }); badge?.remove(); badge = null; return; } // at once, also while tiles still load
     if (!map.isStyleLoaded()) { map.once('idle', draw); return; }
-    if (!d) { (map.getSource(SRC) as GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: [] }); badge?.remove(); badge = null; return; }
     ensureLayers();
     (map.getSource(SRC) as GeoJSONSource).setData({ type: 'FeatureCollection', features: d.geom as any });
     badge?.remove();
@@ -207,7 +207,7 @@ export function createDiscoveries(map: MLMap, deps: { onOpen: () => void }) {
   }
   function frame(d: Discovery) {
     const phone = isPhone();
-    const bottom = phone ? Math.min(innerHeight * 0.6, innerHeight - el.getBoundingClientRect().top) + 40 : 60;
+    const bottom = phone ? Math.min(innerHeight * 0.6, sheet.height('peek')) + 40 : 60;
     map.fitBounds([[d.bbox[0], d.bbox[1]], [d.bbox[2], d.bbox[3]]], { padding: { top: phone ? 90 : 90, bottom, left: phone ? 30 : 430, right: phone ? 30 : 70 }, maxZoom: 16.5, duration: 1200, essential: true, bearing: map.getBearing(), pitch: map.getPitch() });
   }
 

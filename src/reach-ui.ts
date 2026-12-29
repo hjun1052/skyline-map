@@ -14,7 +14,7 @@ type LL = [number, number];
 const SRC = 'reach', LAYER = 'reach';
 const LIMITS = [15, 30, 45, 60];
 // light to deep: the nearest band is the strongest (YlGnBu, readable on both map styles)
-const BANDS = ['#253494', '#2c7fb8', '#41b6c4', '#a1dab4'];
+const BANDS = ['#253494', '#2c7fb8', '#41b6c4', '#5fc4a0'];
 
 export function createReach(map: MLMap, deps: { worker: Worker; land: () => DistrictField | null; night: () => boolean; onOpen: () => void; traffic: () => boolean; approx: () => boolean; savedLanes: () => number | null }) {
   const st = { active: false, at: null as LL | null, mode: 'transit' as Mode, limit: 30, id: 0, grid: null as ReachGrid | null, busy: false };
@@ -34,6 +34,7 @@ export function createReach(map: MLMap, deps: { worker: Worker; land: () => Dist
     return i < 0 || j < 0 || i >= f.n || j >= f.n ? false : !!f.land[j * f.n + i];
   }
 
+  const ALPHA = () => (deps.night() ? 0.5 : 0.6);
   function draw() {
     if (!map.isStyleLoaded()) { map.once('idle', draw); return; }
     if (map.getLayer(LAYER)) map.removeLayer(LAYER);
@@ -44,7 +45,7 @@ export function createReach(map: MLMap, deps: { worker: Worker; land: () => Dist
     const rgb = BANDS.map((c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)));
     const small = document.createElement('canvas'); small.width = g.w; small.height = g.h;
     const sc = small.getContext('2d')!, img = sc.createImageData(g.w, g.h);
-    const alpha = deps.night() ? 0.42 : 0.5;
+    const alpha = ALPHA();
     for (let j = 0; j < g.h; j++) for (let i = 0; i < g.w; i++) {
       const v = g.t[j * g.w + i];
       if (!(v <= max)) continue;
@@ -85,7 +86,7 @@ export function createReach(map: MLMap, deps: { worker: Worker; land: () => Dist
         <button class="icon-btn r-close" aria-label="${t('Close')}"><svg viewBox="0 0 24 24"><path d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6z"/></svg></button></div>
       <div class="r-modes" role="radiogroup">${MODES.map((m) => `<button role="radio" aria-checked="${m.id === st.mode}" data-mode="${m.id}" title="${t(m.label)}"><svg viewBox="0 0 24 24">${m.icon}</svg><span>${t(m.label)}</span></button>`).join('')}</div>
       <div class="r-limits" role="radiogroup" aria-label="${t('Minutes')}">${LIMITS.map((n) => `<button role="radio" aria-checked="${n === st.limit}" data-limit="${n}">${t('{n} min', { n })}</button>`).join('')}</div>
-      ${total && !st.busy ? `<div class="r-legend"><span>0</span><i style="background:linear-gradient(90deg,${BANDS.map((c, i) => `${c} ${i * 25}% ${i * 25 + 25}%`).join(',')})"></i><span>${t('{n} min', { n: st.limit })}</span></div>` : ''}
+      ${total && !st.busy ? `<div class="r-legend"><span>0</span><i style="opacity:${ALPHA()};background:linear-gradient(90deg,${BANDS.map((c, i) => `${c} ${i * 25}% ${i * 25 + 25}%`).join(',')})"></i><span>${t('{n} min', { n: st.limit })}</span></div>` : ''}
       <p class="r-stat">${st.busy ? t('Working out travel times…') : st.grid && total ? `${t('Reachable area')}: <b>${fmtArea(total)}</b>` : st.at ? t('Nothing in reach from here.') : ''}</p>
       <p class="r-hint">${t('Click the map to move the start.')}</p>
       <p class="r-note">${t('Estimated times. Transit includes average waits.')}${st.mode === 'drive' && deps.traffic() ? ' ' + t('Driving times include the traffic from your save, as an estimate.') : ''}${deps.approx() ? ' ' + (deps.savedLanes() !== null ? (deps.savedLanes()! >= 1 ? t('Lanes and one-way streets come from your save.') : t('Lanes and one-way streets come from your save on {pct}% of the roads. The rest are estimated.', { pct: Math.floor(100 * deps.savedLanes()!) })) : t('Speeds and one-way streets are estimated: this map has no lane data.')) : ''}</p>`;

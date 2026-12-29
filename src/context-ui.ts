@@ -359,7 +359,7 @@ export function createContextEditor(store: ContextStore, hooks: { flyTo: (x: num
     const tab = (tg.closest('[data-tab]') as HTMLElement | null)?.dataset.tab as Tab | undefined;
     if (tab) { st.tab = tab; st.editing = ''; return render(); }
     const fly = (tg.closest('[data-fly]') as HTMLElement | null)?.dataset.fly;
-    if (fly) { const [x, z] = fly.split(',').map(Number); return hooks.flyTo(x, z); }
+    if (fly) { const [x, z] = fly.split(',').map(Number); sheet.to('half'); return hooks.flyTo(x, z); }
     const preset = (tg.closest('[data-preset]') as HTMLElement | null)?.dataset.preset;
     if (preset) { const p = CURRENCIES.find((x) => x.code === preset); await store.setCurrency(p ? { ...p } : { ...cur(), code: 'CUSTOM' }, 'ed'); render(); if (!p) (el.querySelector('[data-cur="symbol"]') as HTMLInputElement)?.select(); return; }
     const tm = (tg.closest('[data-tmode]') as HTMLElement | null)?.dataset.tmode as TransferRule['mode'] | undefined;

@@ -73,7 +73,10 @@ export function createMeasure(map: MLMap, hooks: { onOpen: () => void }) {
     // leg lengths at segment midpoints
     for (let i = 1; i < r.length; i++) {
       const a = r[i - 1], b = r[i];
-      feats.push({ type: 'Feature', properties: { kind: 'label', text: fmtLen(segLen(a, b)) }, geometry: { type: 'Point', coordinates: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] } });
+      // beside the line, whichever way it runs on the screen
+      const p = map.project(a), q = map.project(b), slope = ((Math.atan2(q.y - p.y, q.x - p.x) * 180) / Math.PI + 180) % 180; // 45: down to the right
+      const at = slope < 15 || slope > 165 ? 'bottom' : slope < 70 ? 'bottom-left' : slope < 110 ? 'left' : 'bottom-right';
+      feats.push({ type: 'Feature', properties: { kind: 'label', at, text: fmtLen(segLen(a, b)) }, geometry: { type: 'Point', coordinates: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] } });
     }
     st.pts.forEach((p, i) => feats.push({ type: 'Feature', properties: { kind: 'vertex', i, first: i === 0 ? 1 : 0 }, geometry: { type: 'Point', coordinates: p } }));
     src?.setData({ type: 'FeatureCollection', features: feats });

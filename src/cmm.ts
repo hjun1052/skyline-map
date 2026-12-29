@@ -21,7 +21,7 @@
 //  - the game's own district and park grids give exact district boundaries;
 //  - automatic street names (the game's generated names) are used where the player gave none; a .cslmap has only the
 //    player's names.
-import { waterDepth, type CityData, type CNode, type CSeg, type CBuilding, type CArea, type CTransport, type CSegType, type CLane, type Vec3 } from './parse';
+import { MAX_SIDE, waterDepth, type CityData, type CNode, type CSeg, type CBuilding, type CArea, type CTransport, type CSegType, type CLane, type Vec3 } from './parse';
 import type { LaneCatalog } from './lane-infer';
 import type { OneWayResult } from './oneway';
 import { FormatError, LIMIT, areaAt, inflate, isZip, zipEntries, type Entry } from './vellummap';
@@ -520,6 +520,7 @@ export async function readCmm(bytes: Uint8Array, cat: LaneCatalog): Promise<City
   for (const i of Array.isArray(d.issues) ? d.issues : []) info.issues[str(i?.code)] = (info.issues[str(i?.code)] ?? 0) + 1;
 
   const forestRows = Array.isArray(d.forests) ? d.forests : [];
+  if (forestRows.length > MAX_SIDE) throw damaged('forests');
   const forestSize = forestRows.length || 512, forest = !forestRows.length && trees && d.trees?.version === 1 ? forestOf(trees) : new Uint8Array(forestSize * forestSize);
   forestRows.forEach((r: any, y: number) => { const v = Array.isArray(r?.data) ? r.data : []; for (let x = 0; x < forestSize && x < v.length; x++) forest[y * forestSize + x] = Number(v[x]) & 255; });
 

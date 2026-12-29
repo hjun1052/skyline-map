@@ -210,9 +210,10 @@ export function cityPage(html: string, origin: string, c: City | null): string {
   return withPicture(html, origin, c);
 }
 
+const READ = new Set(['GET', 'HEAD']); // link checkers ask with HEAD
 /** The link's address is for whoever was given it: other pages, the site's own included, are told only the site it came from. */
 export async function cityLink(req: Request, env: CityEnv, url: URL): Promise<Response> {
-  if (!open(env) || req.method !== 'GET') return env.ASSETS.fetch(req); // the usual "not found" page
+  if (!open(env) || !READ.has(req.method)) return env.ASSETS.fetch(req); // the usual "not found" page
   const id = url.pathname.slice('/c/'.length);
   let c: City | null = null, status = 404;
   if (CITY.id.test(id)) {
@@ -227,7 +228,7 @@ const guarded = (html: string, status: number) => new Response(html, { status, h
 
 /** The gallery on a page of its own. From here cities open in place, so it comes with the same rules as they do. */
 export async function galleryPage(req: Request, env: CityEnv, url: URL): Promise<Response> {
-  if (!open(env) || req.method !== 'GET') return env.ASSETS.fetch(req);
+  if (!open(env) || !READ.has(req.method)) return env.ASSETS.fetch(req);
   const at = `${url.origin}/gallery`, by = findOf(url)?.by;
   if (by) {
     // a mayor's cities: named in the preview of the link, and left out of search engines, as the cities are

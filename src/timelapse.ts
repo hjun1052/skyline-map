@@ -43,13 +43,13 @@ export function createTimelapse(map: MLMap, deps: { worker: Worker; city: () => 
 
   function render() {
     void ['City time-lapse', 'Close', 'Choose older map files of {city} to see it grow.', 'Choose files', 'Turn on timestamps in the CSLMapView settings to keep every map file.', 'Reading {i} of {n}…', 'Play', 'Pause', 'Buildings', 'Road length', 'Export {i} of {n}', 'Shows when today\'s roads, buildings and lines first appeared; things demolished since aren\'t shown.', 'Load other exports'];
-    const city = deps.city()?.meta.name ?? '';
+    const city = deps.city()?.meta.name ?? '', from = deps.city()?.meta.source?.format;
     const head = `<div class="m-head"><b>${t('City time-lapse')}</b><button class="icon-btn tl-close" aria-label="${t('Close')}"><svg viewBox="0 0 24 24"><path d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6z"/></svg></button></div>`;
     if (st.times.length < 2) {
       el.innerHTML = `${head}
         <p class="tl-lede">${esc(t('Choose older map files of {city} to see it grow.', { city }))}</p>
         ${st.loading ? `<p class="tl-msg">${esc(st.msg)}</p>` : `<div class="tl-actions"><button class="pill primary" data-a="pick">${t('Choose files')}</button></div>
-        ${st.msg ? `<p class="tl-msg">${esc(st.msg)}</p>` : ''}<p class="tl-note">${deps.city()?.meta.source && deps.city()!.meta.source!.format !== 'save' ? t('Vellum Bridge keeps every export as its own file in the city\'s folder.') : t('Turn on timestamps in the CSLMapView settings to keep every map file.')}</p>`}`;
+        ${st.msg ? `<p class="tl-msg">${esc(st.msg)}</p>` : ''}${from === 'cmm' ? '' : `<p class="tl-note">${from === 'vellummap' ? t('Vellum Bridge keeps every export as its own file in the city\'s folder.') : t('Turn on timestamps in the CSLMapView settings to keep every map file.')}</p>`}`}`;
       return;
     }
     const T = st.times[st.i], s = stats(T), n = st.times.length;
@@ -188,6 +188,6 @@ export function createTimelapse(map: MLMap, deps: { worker: Worker; city: () => 
     reset() { close(); turn++; st.loading = false; st.times = []; st.msg = ''; waiters = new Map(); },
     /** around a style change: it is made on the map's own filters, then those of the time-lapse go back on top */
     pause() { if (st.active) restore(); },
-    refresh() { if (st.active) apply(); },
+    refresh() { if (st.active) { apply(); render(); } },
   };
 }

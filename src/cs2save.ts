@@ -30,7 +30,7 @@ export function isCok(b: Uint8Array): boolean {
 // ------------------------------------------------------------------ the save's tables
 
 /** most bytes one block, and the blocks a map needs together, may unpack to */
-const LIMIT = { block: 256 << 20, all: 1024 << 20 };
+const LIMIT = { block: 256 << 20, all: 1024 << 20, blocks: 100_000 }; // (a large city has 1,200 blocks)
 const COMPONENT = { tag: 1, enableable: 16, packed: 32 };
 interface Archetype { index: number; count: number; /** id of its first entity */ base: number; types: number[]; names: Set<string> }
 interface Table { count: number; base: number; has(name: string): boolean; /** a component of `size` bytes, packed `unit` bytes at a time */ col(name: string, size: number, unit?: number): DataView | null; raw(name: string): Uint8Array | null }
@@ -66,7 +66,7 @@ class Save {
     while (p < data.length) {
       const size = v.getUint32(p, true), packed = v.getUint32(p + 4, true);
       if (p + 8 + packed > data.length) throw damaged('it ends too early');
-      this.blocks.push({ at: p + 8, packed, size });
+      if (this.blocks.push({ at: p + 8, packed, size }) > LIMIT.blocks) throw damaged('it has too many parts');
       p += 8 + packed;
     }
     const names = (b: Uint8Array, flagged: boolean) => {
@@ -256,6 +256,7 @@ export async function readCok(bytes: Uint8Array): Promise<CityData> {
   const entry = (end: string) => entries.find((e) => e.name.endsWith(end));
   const main = entry('.SaveGameData');
   if (!main) throw damaged('no city in it');
+  if (main.usize > LIMIT.all) throw damaged('it unpacks to too much');
   const { ZSTDDecoder } = await import('three/examples/jsm/libs/zstddec.module.js'), zstd = new ZSTDDecoder();
   await zstd.init();
   let format = 'unknown';
@@ -285,7 +286,7 @@ function build(save: Save, { name, saved }: { name: string; saved: string }): Ci
   const owners = new Map<number, number>();
 
   // districts: numbered 1, 2, … for our grid (entity ids don't fit it)
-  const districts: CArea[] = [];
+  const districts: CArea[] = [], unnamed = { districts: [] as number[], parks: [], lines: [] as { id: number; kind: string; n: number }[] }; // (`inWords` in savemap.ts)
   let districtGrid: Uint8Array | undefined;
   for (const t of save.with('Areas.District', 'Areas.Node')) {
     const raw = t.raw('Areas.Node')!, all = save.packed('Areas.Node') ? null : raw;
@@ -311,6 +312,7 @@ function build(save: Save, { name, saved }: { name: string; saved: string }): Ci
           if (cells) { const o = (r * A + c) * 8; cells[o] = id; cells[o + 4] = 255; }
         }
       }
+      if (!names.get(t.base + j)) unnamed.districts.push(id);
       districts.push({ id, name: names.get(t.base + j) || `District ${id}`, x: in_ ? sx / in_ : ring[0].x, y: ring[0].y, z: in_ ? sz / in_ : ring[0].z });
     }
   }
@@ -456,7 +458,9 @@ function build(save: Save, { name, saved }: { name: string; saved: string }): Ci
         segs.push({ id: leg--, sn: a.stop, en: b.stop, icls: type, width: 0, name: type, customName: '', pts: [a.p, b.p], path: path.length ? path : null });
       });
       const c = color ? [0, 1, 2].map((k) => color[j * 4 + k]) : [90, 90, 90];
-      transports.push({ id, name: names.get(id) || `${type.replace(/^Passenger | Line$/g, '')} ${number?.getInt32(j * 4, true) ?? ''}`.trim(), type, color: c as [number, number, number], stops: at.map((s) => s.stop) });
+      const kind = type.replace(/^Passenger | Line$/g, ''), no = number?.getInt32(j * 4, true);
+      if (!names.get(id) && no !== undefined) unnamed.lines.push({ id, kind, n: no });
+      transports.push({ id, name: names.get(id) || `${kind} ${no ?? ''}`.trim(), type, color: c as [number, number, number], stops: at.map((s) => s.stop) });
     }
   }
 
@@ -474,7 +478,7 @@ function build(save: Save, { name, saved }: { name: string; saved: string }): Ci
 
   return {
     name: name || 'Untitled city', generated: saved, seaLevel: sea, nodes, segs, buildings, segTypes, districts, parks: [], transports, height, water, terrainSize: T, forest, forestSize: F,
-    extras: { source: 'cs2', caps: { lanes: true, buildingParts: true }, producer: 'Cities: Skylines II', districtGrid, districtStats: new Map(), stopInfo, oneway, carSpeed, inferredLegs: new Set(), factsOnly: new Set(), left, ...(now && { now }) },
+    extras: { source: 'cs2', caps: { lanes: true, buildingParts: true }, producer: 'Cities: Skylines II', districtGrid, districtStats: new Map(), stopInfo, oneway, carSpeed, inferredLegs: new Set(), factsOnly: new Set(), left, unnamed, ...(now && { now }) },
   };
 }
 

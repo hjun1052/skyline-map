@@ -24,6 +24,8 @@ export function bottomSheet(el: HTMLElement, o: SheetOpts) {
   const handle = document.createElement('div');
   handle.className = 'sheet-handle'; handle.setAttribute('aria-hidden', 'true');
   el.prepend(handle);
+  // a panel that writes its whole content anew takes the handle with it
+  new MutationObserver(() => { if (handle.parentNode !== el) el.prepend(handle); }).observe(el, { childList: true });
 
   let snap: Snap = o.snaps[0], y = 0, active = false;
   const sc = () => (typeof o.scroll === 'function' ? o.scroll() : o.scroll);
@@ -57,8 +59,9 @@ export function bottomSheet(el: HTMLElement, o: SheetOpts) {
     if (o.publish) document.documentElement.style.setProperty('--sheet-h', '0px');
   }
   function show(s: Snap = o.snaps.includes('half') ? 'half' : o.snaps[0]) {
-    active = true;
+    const rise = !active; active = true;
     if (!isPhone()) return clear();
+    if (rise) { el.style.transition = 'none'; el.style.transform = 'translateY(100%)'; } // up from the edge, not down from full height
     snap = s; requestAnimationFrame(() => place(visible(snap), true));
   }
   function hide() { active = false; clear(); }
@@ -112,5 +115,5 @@ export function bottomSheet(el: HTMLElement, o: SheetOpts) {
   handle.addEventListener('click', () => { const i = o.snaps.indexOf(snap); to(o.snaps[(i + 1) % o.snaps.length]); });
 
   addEventListener('resize', () => { if (!active) return; if (isPhone()) refresh(); else clear(); });
-  return { show, hide, refresh, to, get snap() { return snap; } };
+  return { show, hide, refresh, to, height: visible, get snap() { return snap; } };
 }

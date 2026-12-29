@@ -101,9 +101,9 @@ void ['City data', 'Close', 'Add your save to see traffic, population and transi
   'This .skysave couldn\'t be read', 'It may be damaged or incomplete. Make it again from the save (.crp).', 'This .skysave is from a newer version of Skyline Map', 'Reload the page to update Skyline Map, then open it again.',
   'Export .skysave', 'Exported {file}', 'A .skysave keeps what Skyline Map uses from this save (and your fares and toll prices) in a small file that opens with this map export.',
   'Choose another save', 'Remove city data', 'Save: {city}', 'In game {date}', 'Saved {date}',
-  'Traffic', 'Land value', 'Noise', 'Ground pollution', 'Air pollution', 'Crime',
+  'Traffic', 'Traffic conditions', 'Land value', 'Noise', 'Ground pollution', 'Air pollution', 'Crime',
   'Free-flowing', 'Jammed', 'Low', 'High', 'None', 'Matched roads only. The game\'s traffic view shows the same value.',
-  'The game records this only for the central 25 tiles.', 'Whole map.',
+  'The game records this only for the central 25 tiles.', 'The game measures this only where you can build.', 'Whole map.',
   'Whole city, from the save', 'Population', 'Workers', 'Jobs', 'Unemployment', 'Education', 'Uneducated', 'Educated', 'Well educated', 'Highly educated',
   'Tourists', 'Happiness', 'Crime rate', 'Average land value', 'Taxes', 'Residential', 'Commercial', 'Industrial', 'Office', 'low', 'high',
   'Transit ridership', 'Passengers per week, as the game\'s line panel shows them.',
@@ -425,7 +425,7 @@ export function createSim(map: MLMap, deps: {
   }
   /** the second game's pollution of a layer */
   function dirt(l: Layer): Uint8Array | undefined { return l === 'pollution' ? st.now?.pollution?.ground : l === 'air' || l === 'noise' ? st.now?.pollution?.[l] : undefined; }
-  function layerName(l: Layer) { return t(isArea(l) ? AREA_NAMES[l] : l === 'traffic' ? 'Traffic' : l === 'zones' ? 'Zones' : l === 'landValue' ? 'Land value' : l === 'noise' ? 'Noise' : l === 'pollution' ? 'Ground pollution' : l === 'air' ? 'Air pollution' : 'Crime'); }
+  function layerName(l: Layer) { return t(isArea(l) ? AREA_NAMES[l] : l === 'traffic' ? st.now ? 'Traffic conditions' : 'Traffic' : l === 'zones' ? 'Zones' : l === 'landValue' ? 'Land value' : l === 'noise' ? 'Noise' : l === 'pollution' ? 'Ground pollution' : l === 'air' ? 'Air pollution' : 'Crime'); }
   function syncChip() {
     const chip = document.getElementById('simChip')!; chip.classList.toggle('on', st.open); chip.setAttribute('aria-expanded', String(st.open));
     legendChip.hidden = st.open || !st.data || st.layer === 'none';
@@ -445,7 +445,7 @@ export function createSim(map: MLMap, deps: {
       return `<div class="sim-legend sim-zones">${ZONES.map((name, i) => (cells[i] ? `<div class="p-row"><span><i class="swatch" style="background:${ZONE_COLORS[i]}"></i>${esc(t(name))}</span><span>${esc(fmtAreaLarge(cells[i] * 64))}</span></div>` : '')).join('')}<p class="sim-note">${esc(t('Zoned land, built on or not.'))}</p></div>`;
     }
     const [lo, hi] = l === 'traffic' ? [t('Free-flowing'), t('Jammed')] : [l === 'landValue' ? t('Low') : t('None'), t('High')];
-    const note = l === 'traffic' ? (st.style === 'simple' ? t('Roads without slowdowns keep their usual colour.') + ' ' : '') + (st.now ? t('How much slower cars drove than on an empty road, waiting at junctions included. Roads no car used have no colour.') : t('Matched roads only. The game\'s traffic view shows the same value.')) + (st.now ? (hasTimes() ? ' ' + t('Times are when the game took them: around midnight, 6:00, noon and 18:00.') : '') : st.dir.size && st.mode === 'directional' ? ' ' + t('Zoomed in, busy two-way roads show each direction (estimated). Others show the game\'s combined value.') : '') : st.now || l === 'pollution' ? t('Whole map.') : t('The game records this only for the central 25 tiles.');
+    const note = l === 'traffic' ? (st.style === 'simple' ? t('Roads without slowdowns keep their usual colour.') + ' ' : '') + (st.now ? t('How much slower cars drove than on an empty road, waiting at junctions included. Roads no car used have no colour.') : t('Matched roads only. The game\'s traffic view shows the same value.')) + (st.now ? (hasTimes() ? ' ' + t('Times are when the game took them: around midnight, 6:00, noon and 18:00.') : '') : st.dir.size && st.mode === 'directional' ? ' ' + t('Zoomed in, busy two-way roads show each direction (estimated). Others show the game\'s combined value.') : '') : st.now ? t('The game measures this only where you can build.') : l === 'pollution' ? t('Whole map.') : t('The game records this only for the central 25 tiles.');
     const simple = l === 'traffic' ? `<label class="switch-row sim-simple"><input type="checkbox" data-tstyle ${st.style === 'simple' ? 'checked' : ''}> <span><span>${esc(t('Simple view'))}</span><span class="switch-hint">${esc(t('Only slow and jammed roads are coloured.'))}</span></span></label>` : '';
     const times = l === 'traffic' && hasTimes() ? `<div class="sim-layers sim-times" role="radiogroup" aria-label="${esc(t('Time of day'))}">${(['day', 0, 1, 2, 3] as const).map((v) => `<button role="radio" aria-checked="${st.time === v}" data-time="${v}">${esc(v === 'day' ? t('Whole day') : TIMES[v])}</button>`).join('')}</div>` : '';
     const ways = l === 'traffic' && st.now && st.data?.trafficDir ? `<label class="switch-row sim-simple"><input type="checkbox" data-tdir ${st.mode === 'directional' ? 'checked' : ''}> <span><span>${esc(t('By direction'))}</span><span class="switch-hint">${esc(t('Zoomed in, each side of a two-way road has its own colour.'))}</span></span></label>` : '';
@@ -660,11 +660,11 @@ export function createSim(map: MLMap, deps: {
       <div class="sim-lines">${rows.map(({ l, m }) => { const tot = l.residents + l.tourists; return `<button class="sim-line" data-line="${l.id}"><i class="dot" style="background:${m!.color}"></i><span class="nm">${esc(m!.name)}</span><span class="bar"><i style="width:${(tot / max) * 100}%;background:${m!.color}"></i></span><b>${num(tot)}</b></button>`; }).join('')}</div>`;
   }
   /** a Cities: Skylines II map: who is on the lines at that moment (the save has no weekly figures) */
-  function peopleNow({ people }: CityNow) {
+  function peopleNow({ people, past }: CityNow) {
     const sum = (k: 'residents' | 'workers' | 'jobs' | 'students') => people.reduce((n, b) => n + b[k], 0), all = sum('residents');
     if (!all) return '';
     const stat = (k: string, v: string) => `<div><span>${esc(t(k))}</span><b>${esc(v)}</b></div>`;
-    return `<h4>${t('Residents')}</h4><div class="m-stats sim-stats">${stat('Population', num(all))}${stat('Happiness', pct(Math.round(people.reduce((n, b) => n + b.residents * Math.max(0, b.happy), 0) / all)))}${stat('Workers', num(sum('workers')))}${stat('Jobs', num(sum('jobs')))}${stat('Students', num(sum('students')))}</div>`;
+    return `<h4>${t('Residents')}</h4><div class="m-stats sim-stats">${stat('Population', num(past.at(-1)?.population || all))}${stat('Happiness', pct(Math.round(people.reduce((n, b) => n + b.residents * Math.max(0, b.happy), 0) / all)))}${stat('Workers', num(sum('workers')))}${stat('Jobs', num(sum('jobs')))}${stat('Students', num(sum('students')))}</div>`;
   }
   function ridersNow(now: CityNow) {
     const lines = deps.city()?.meta.lines ?? [], rows = now.lines.flatMap((l) => { const m = lines.find((x) => x.id === l.id); return m ? [{ l, m }] : []; }).sort((a, b) => b.l.riders - a.l.riders);
@@ -1109,7 +1109,7 @@ export function createSim(map: MLMap, deps: {
     pick: () => { open(); if (!secondGame()) input.click(); },
     /** a save is loaded over the open map */
     hasSave: () => !!st.data,
-    population: () => st.data?.city?.population ?? ((st.now?.people.reduce((n, b) => n + b.residents, 0) || st.now?.past.at(-1)?.population) || null),
+    population: () => st.data?.city?.population ?? ((st.now?.past.at(-1)?.population || st.now?.people.reduce((n, b) => n + b.residents, 0)) || null),
     /** a save is being read */
     busy: () => st.busy,
     /** resolves once no save is being read */

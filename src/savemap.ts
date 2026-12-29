@@ -577,7 +577,7 @@ export function inWords(city: CityData): CityData {
   const u = city.extras?.unnamed;
   if (!u) return city;
   // i18n-keys: kinds of line, as the save names them
-  const kinds = ['Bus', 'Metro', 'Tram', 'Ferry', 'Train', 'Monorail', 'Trolleybus', 'Sightseeing Bus', 'Intercity Bus', 'Cable Car', 'Blimp', 'Helicopter', 'Pedestrian'];
+  const kinds = ['Bus', 'Metro', 'Tram', 'Ferry', 'Train', 'Monorail', 'Trolleybus', 'Sightseeing Bus', 'Intercity Bus', 'Cable Car', 'Blimp', 'Helicopter', 'Pedestrian', 'Subway', 'Airplane', 'Ship'];
   // end i18n-keys
   const named = <T extends { id: number; name: string }>(l: T[], of: Map<number, string>) => l.map((x) => (of.has(x.id) ? { ...x, name: of.get(x.id)! } : x));
   return {

@@ -406,6 +406,7 @@ function showCity(city: BuiltCity) {
   if (city.now) sim.give(city.now, city.arrivals, city.areas);
   renderDrawer(city);
   void pricing.attach(city, shared?.groups);
+  if (schem.isOpen()) schem.close(); // it shows the city that was open
   schem.reset();
   shareLabel();
   setPins([]); setPhotoPins([]);
@@ -720,7 +721,8 @@ window.addEventListener('drop', (e) => {
   if (street.dropped(e.dataTransfer)) return;
   const f = e.dataTransfer?.files?.[0];
   // a save (or .skysave) dropped on an open map loads over it; anything else opens as a map
-  if (f && state.city && (/\.skysave$/i.test(f.name) || ($('welcome').hidden && /\.crp$/i.test(f.name)))) { sim.open(); void sim.load(f); }
+  if (f && secondGame() && /\.skysave$/i.test(f.name)) toast(t('A .skysave only goes with a map of the first game.'));
+  else if (f && state.city && !secondGame() && (/\.skysave$/i.test(f.name) || ($('welcome').hidden && /\.crp$/i.test(f.name)))) { sim.open(); void sim.load(f); }
   else if (f) openFile(f);
 });
 
@@ -1129,6 +1131,7 @@ function setTransitSelection(ids: number[]) {
   state.selectedTransitLines = selected;
   if (!map.getLayer('transit-line') || !map.getLayer('transit-casing')) return;
   const next = buildStyle(styleOpts(), fontBase);
+  timelapse.pause();
   for (const layerId of ['transit-casing', 'transit-line']) {
     const layer = next.layers.find(l => l.id === layerId) as any;
     const before = currentStyle.layers.findIndex(l => l.id === layerId);
@@ -1138,6 +1141,7 @@ function setTransitSelection(ids: number[]) {
     map.setFilter(layerId, layer.filter);
     currentStyle.layers[before] = layer;
   }
+  timelapse.refresh();
 }
 
 function setSelection(features: { type: 'Feature'; geometry: any; properties: any }[], transitLines: number[] = []) {
@@ -1441,7 +1445,8 @@ map.on('mousemove', (e) => {
 // ------------------------------------------------------------------ pricing (user-supplied context)
 const pricing = createContextStore();
 const pricingEd = createContextEditor(pricing, {
-  flyTo: (x, z) => map.flyTo({ center: toLngLat(x, z), zoom: Math.max(map.getZoom(), 16.5), speed: 1.4 }),
+  // on a phone the lower half is under the sheet
+  flyTo: (x, z) => map.flyTo({ center: toLngLat(x, z), zoom: Math.max(map.getZoom(), 16.5), speed: 1.4, offset: [0, isPhone() ? -innerHeight / 4 : 0] }),
   toast,
   onOpen: () => { closeDrawer(); if (measure.isActive()) measure.close(); if (reach.isActive()) reach.close(); if (timelapse.isActive()) timelapse.close(); },
 });
@@ -1477,7 +1482,7 @@ const dir = createDirections({
   simTrafficDir: () => sim.hasTrafficDir(),
   simulate: (r, to) => { if (!nav.start(r, to)) toast(t('This route is too short to simulate')); },
   simulating: () => nav.isActive(),
-  onOpen: () => { closePanel(); sim.close(); if (reach.isActive()) reach.close(); discoveries.close(); closure.close(); $('topbar').hidden = true; document.body.classList.add('dir-open'); },
+  onOpen: () => { closePanel(); sim.close(); if (measure.isActive()) measure.close(); if (reach.isActive()) reach.close(); discoveries.close(); closure.close(); $('topbar').hidden = true; document.body.classList.add('dir-open'); },
   onClose: () => { $('topbar').hidden = false; document.body.classList.remove('dir-open'); },
 });
 $('dirBtn').onclick = $('dirFab').onclick = needRouting(() => dir.open());
@@ -1675,7 +1680,7 @@ function runSearch() {
   const q = searchInput.value.trim().toLowerCase();
   $('searchClear').hidden = !q;
   const box = $('results');
-  if (!q || !state.city) { $('searchbox').classList.remove('open'); return; }
+  if (!q || !state.city) { results = []; active = -1; $('searchbox').classList.remove('open'); return; }
   const scored: [number, SearchEntry][] = [];
   const seen = new Set<string>();
   for (const s of [...groupRows().map((g, i): SearchEntry => ({ name: g.name, kind: 'line', sub: g.type, center: [0, 0], zoom: 15, group: i })), ...state.city.search]) {
@@ -1981,7 +1986,7 @@ onUnits(() => {
   renderUnitSwitches(); scaleBar.setUnit(imperial() ? 'imperial' : 'metric'); applyStyle();
   if (state.city) renderDrawer(state.city);
   if (!$('panel').hidden) { if (panelRefresh) panelRefresh(); else closePanel(); }
-  measure.refresh(); discoveries.refresh(); nav.relang(); schem.relang();
+  measure.refresh(); discoveries.refresh(); nav.relang(); schem.relang(); sim.relang();
 });
 renderUnitSwitches();
 

@@ -123,13 +123,15 @@ export interface CityExtras {
   cmm?: import('./cmm').CmmInfo;
 }
 
-const ATTR = /([\w:]+)="([^"]*)"/g;
+/** squares along a side of the ground, water and forest: no game map has more */
+export const MAX_SIDE = 2048;
+const ATTR = /([\w:]+)(?:="([^"]*)")?/g; // the value left open: a long word without one is passed over once, not once a letter
 
 function attrs(s: string): Record<string, string> {
   const o: Record<string, string> = {};
   ATTR.lastIndex = 0;
   let m: RegExpExecArray | null;
-  while ((m = ATTR.exec(s))) o[m[1]] = m[2];
+  while ((m = ATTR.exec(s))) if (m[2] !== undefined) o[m[1]] = m[2];
   return o;
 }
 
@@ -317,6 +319,7 @@ export function parseCity(xml: string, progress: (msg: string) => void = () => {
   }
 
   const rows = section(xml, 'Forests').match(/<Forest>([^<]*)<\/Forest>/g) ?? [];
+  if (rows.length > MAX_SIDE) throw new FormatError('This .cslmap is incomplete. Copy or export it again.');
   const forestSize = rows.length || 512;
   const forest = new Uint8Array(forestSize * forestSize);
   rows.forEach((row, y) => {

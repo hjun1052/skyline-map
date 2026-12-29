@@ -1592,7 +1592,7 @@ export const ZH: Record<string, string> = {
   "This .cslmap is incomplete. Copy or export it again.": "此 .cslmap 文件不完整，请重新复制或导出。",
   "Chat on Discord": "在 Discord 上交流",
   "No line stops here": "没有线路在此停靠",
-  "Yes, as an experiment. Open your save, the .cok file in the game's Saves folder; you need no mod. Satellite view, street view and traffic data work with the first game only.": "支持，目前是实验性功能。打开游戏 Saves 文件夹中的存档（.cok 文件）即可，无需模组。卫星视图、街景和交通数据仅支持一代。",
+  "Yes, as an experiment. Open your save, the .cok file in the game's Saves folder; you need no mod. Satellite view and street view work with the first game only.": "支持，目前是实验性功能。打开游戏 Saves 文件夹中的存档（.cok 文件）即可，无需模组。卫星视图和街景仅支持一代。",
   "This is a Cities: Skylines II city. Open its save (.cok) from the game's Saves folder instead.": "这是《城市：天际线 2》的城市。请改为打开游戏 Saves 文件夹中的存档（.cok）。",
   "This Cities: Skylines II save couldn't be read ({detail}). It may be damaged, or from a newer version of the game.": "无法读取该《城市：天际线 2》存档（{detail}）。它可能已损坏，或来自更新版本的游戏。",
   "Opened from a Cities: Skylines II save": "已从《城市：天际线 2》存档打开",
@@ -1692,4 +1692,9 @@ export const ZH: Record<string, string> = {
   "Money": "资金",
   "Month not over yet": "本月尚未结束",
   "Air pollution": "空气污染",
+  "A .skysave only goes with a map of the first game.": ".skysave 文件只能用于一代的地图。",
+  "Traffic conditions": "路况",
+  "The game measures this only where you can build.": "游戏只记录可建造区域。",
+  "Subway": "地铁",
+  "Airplane": "航空",
 };

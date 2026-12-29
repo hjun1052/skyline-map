@@ -837,7 +837,7 @@ body.dir-open #simLegend { left: 508px; }
 .r-limits button[aria-checked="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .r-modes button:focus-visible, .r-limits button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .r-legend { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 12px; color: var(--muted); }
-.r-legend i { flex: 1; height: 8px; border-radius: 4px; opacity: .8; }
+.r-legend i { flex: 1; height: 8px; border-radius: 4px; }
 .r-stat { margin: 8px 0 0; font-size: 13.5px; min-height: 1.4em; }
 .r-hint, .r-note { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
 .r-note { font-size: 11.5px; }
@@ -860,7 +860,7 @@ body.dir-open #simLegend { left: 508px; }
 /* ---- City discoveries: a collection of records found in the export */
 :root { --dc-transit: #1a6fd6; --dc-roads: #d2690a; --dc-land: #1b8a4b; --dc-buildings: #8a4fd8; --dc-quirks: #c9384b; --dc-gold: #f5a300; --dc-gold-ink: #6b4200; --dc-gold-soft: #fff4d6; }
 :root[data-theme='dark'] { --dc-transit: #7cb0ff; --dc-roads: #ffad66; --dc-land: #6fd49a; --dc-buildings: #c3a0ff; --dc-quirks: #ff8a99; --dc-gold: #ffbf3c; --dc-gold-ink: #2b1d00; --dc-gold-soft: #3b3020; }
-#discover { position: absolute; left: 12px; top: 72px; width: 392px; max-width: calc(100vw - 24px); max-height: calc(100vh - 96px); z-index: 6; display: flex; flex-direction: column; overflow: hidden; animation: slide .15s; }
+#discover { position: absolute; left: 12px; top: 72px; width: 392px; max-width: calc(100vw - 24px); max-height: calc(100vh - 188px); z-index: 6; display: flex; flex-direction: column; overflow: hidden; animation: slide .15s; }
 #discover [data-cat='transit'] { --c: var(--dc-transit); } #discover [data-cat='roads'] { --c: var(--dc-roads); } #discover [data-cat='land'] { --c: var(--dc-land); }
 #discover [data-cat='buildings'] { --c: var(--dc-buildings); } #discover [data-cat='quirks'] { --c: var(--dc-quirks); }
 .dc-head { display: flex; align-items: center; gap: 2px; padding: 12px 6px 6px 18px; }
@@ -900,7 +900,7 @@ body.dir-open #simLegend { left: 508px; }
 .dc-spot-v b { font-size: 30px; line-height: 1.1; }
 .dc-spot-v small { font-size: 15px; }
 .dc-spot-s { margin-top: 6px; font-size: 15px; font-weight: 600; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; overflow-wrap: anywhere; }
-.dc-spot-s i { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.dc-spot-s i { width: 10px; height: 10px; border-radius: 3px; flex: none; box-shadow: inset 0 0 0 1px rgba(127,127,127,.5); }
 .dc-spot-s em { font-style: normal; font-weight: 400; font-size: 13px; color: var(--muted); }
 .dc-spot-n { margin: 6px 0 0; font-size: 13.5px; line-height: 1.5; overflow-wrap: anywhere; }
 .dc-empty { margin: 16px 18px; font-size: 13.5px; color: var(--muted); line-height: 1.5; }
@@ -910,7 +910,7 @@ body.dir-open #simLegend { left: 508px; }
 .dc-badge span { display: inline-flex; align-items: baseline; gap: 3px; }
 .dc-badge b { font-size: 15px; }
 .dc-badge small { font-size: 11px; color: var(--muted); }
-@keyframes dc-pop { from { transform: scale(.8); opacity: 0; } }
+@keyframes dc-pop { from { scale: .8; opacity: 0; } } /* (transform holds its place on the map) */
 @media (prefers-reduced-motion: reduce) { #discover, .dc-badge { animation: none; } }
 @media (max-width: 640px) {
   #discover.sheet { height: calc(100vh - 56px); max-height: none; z-index: 6; }
@@ -921,7 +921,7 @@ body.dir-open #simLegend { left: 508px; }
 /* ---- What if it closes? (network criticality) */
 :root { --cl-red: #d93025; --cl-violet: #6a3df0; --cl-cut: #7b1e5b; --cl-long: #c5221f; --cl-detour: #e37400; --cl-minor: #188038; --cl-none: #5f6368; --cl-tint: 10%; }
 :root[data-theme='dark'] { --cl-red: #f28b82; --cl-violet: #b39dff; --cl-cut: #f48fb1; --cl-long: #f28b82; --cl-detour: #fdd663; --cl-minor: #81c995; --cl-none: #9aa0a6; --cl-tint: 18%; }
-#closure { position: absolute; left: 12px; top: 72px; width: 400px; max-width: calc(100vw - 24px); max-height: calc(100vh - 96px); z-index: 6; display: flex; flex-direction: column; overflow: hidden; animation: slide .15s; }
+#closure { position: absolute; left: 12px; top: 72px; width: 392px; max-width: calc(100vw - 24px); max-height: calc(100vh - 188px); z-index: 6; display: flex; flex-direction: column; overflow: hidden; animation: slide .15s; }
 .cl-head { display: flex; align-items: center; gap: 10px; padding: 12px 6px 8px 16px; flex: none; }
 .cl-head b { flex: 1; font-size: 17px; font-weight: 700; }
 .cl-scroll { overflow: auto; flex: 1; min-height: 0; padding: 0 16px 14px; overscroll-behavior: contain; }
@@ -1088,7 +1088,7 @@ button.arr-row:hover { background: var(--hover); }
 .ctx-sub { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 20px 4px; font-size: 12px; color: var(--muted); }
 .ctx-search { height: 30px; border: 1px solid var(--line); border-radius: 15px; padding: 0 12px; background: var(--bg); color: var(--fg); font: inherit; font-size: 13px; width: 150px; }
 .ctx-list .ctx-row:hover { background: var(--hover); }
-.ctx-name { display: flex; align-items: center; gap: 10px; text-align: left; min-width: 0; }
+.ctx-name { padding: 0; display: flex; align-items: center; gap: 10px; text-align: left; min-width: 0; }
 .ctx-name img { width: 22px; height: 22px; flex: none; }
 .ctx-name > span { display: flex; flex-direction: column; min-width: 0; }
 .ctx-name > span > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1276,7 +1276,7 @@ button.arr-row:hover { background: var(--hover); }
 .lang-credit a { color: var(--accent); text-decoration: none; }
 .lang-credit a:hover { text-decoration: underline; }
 .lang-credit a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
-:lang(ko) .start-lede, :lang(ko) .start-title, :lang(ko) .guide, :lang(ko) .tile-add, :lang(ko) .ctx-intro, :lang(ko) .dd-note, :lang(ko) .dir-hint, :lang(ko) .dir-empty, :lang(ko) .sim-lede, :lang(ko) .sim-tip, :lang(ko) .sim-note, :lang(ko) .tl-lede, :lang(ko) .tl-note, :lang(ko) .r-hint, :lang(ko) .r-note, :lang(ko) .rp-note, :lang(ko) .dc-spot-n, :lang(ko) .p-sim p { word-break: keep-all; }
+:lang(ko) .start-lede, :lang(ko) .start-title, :lang(ko) .guide, :lang(ko) .tile-add, :lang(ko) .ctx-intro, :lang(ko) .dd-note, :lang(ko) .dir-hint, :lang(ko) .dir-empty, :lang(ko) .sim-lede, :lang(ko) .sim-tip, :lang(ko) .sim-note, :lang(ko) .tl-lede, :lang(ko) .tl-note, :lang(ko) .r-hint, :lang(ko) .r-note, :lang(ko) .rp-note, :lang(ko) .cl-lede, :lang(ko) .cl-note, :lang(ko) .cl-verdict p, :lang(ko) .dc-spot-n, :lang(ko) .p-sim p { word-break: keep-all; }
 :lang(ko) .p-title, :lang(ko) .st-text { word-break: keep-all; overflow-wrap: anywhere; }
 
 /* ---------- schematic transit map ---------- */
@@ -1380,7 +1380,7 @@ button.arr-row:hover { background: var(--hover); }
 /* ------------------------------------------------------------------ simulation data (.crp) */
 :root { --sim-ok: #188038; --sim-near: #b06000; --sim-bad: #c5221f; --sim-tint: 10%; }
 :root[data-theme='dark'] { --sim-ok: #81c995; --sim-near: #fdd663; --sim-bad: #f28b82; --sim-tint: 18%; }
-#sim { position: absolute; left: 12px; top: 72px; width: 400px; max-width: calc(100vw - 24px); max-height: calc(100vh - 96px); z-index: 6; display: flex; flex-direction: column; overflow: hidden; animation: slide .15s; }
+#sim { position: absolute; left: 12px; top: 72px; width: 392px; max-width: calc(100vw - 24px); max-height: calc(100vh - 188px); z-index: 6; display: flex; flex-direction: column; overflow: hidden; animation: slide .15s; }
 #sim > .m-head { padding: 12px 6px 6px 16px; flex: none; }
 #sim > .m-head b { font-size: 17px; font-weight: 700; }
 .sim-scroll { overflow: auto; flex: 1; min-height: 0; padding: 0 16px 14px; overscroll-behavior: contain; }

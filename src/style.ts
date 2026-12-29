@@ -274,7 +274,7 @@ export function buildStyle(o: StyleOptions, fontBase: string): StyleSpecificatio
     { id: 'measure-vertex', type: 'circle', source: 'measure', filter: ['==', ['get', 'kind'], 'vertex'], paint: { 'circle-radius': ['case', ['==', ['get', 'first'], 1], 6.5, 5], 'circle-color': '#ffffff', 'circle-stroke-color': '#202124', 'circle-stroke-width': 2.5 } } as LayerSpecification,
     {
       id: 'measure-label', type: 'symbol', source: 'measure', filter: ['==', ['get', 'kind'], 'label'],
-      layout: { 'text-field': ['get', 'text'], 'text-font': font('SemiBold'), 'text-size': 12, 'text-allow-overlap': true, 'text-ignore-placement': true, 'text-offset': [0, -0.9] },
+      layout: { 'text-field': ['get', 'text'], 'text-font': font('SemiBold'), 'text-size': 12, 'text-allow-overlap': true, 'text-ignore-placement': true, 'text-anchor': ['get', 'at'], 'text-offset': ['match', ['get', 'at'], 'left', ['literal', [0.8, 0]], 'bottom-left', ['literal', [0.5, -0.3]], 'bottom-right', ['literal', [-0.5, -0.3]], ['literal', [0, -0.5]]] },
       paint: { 'text-color': '#202124', 'text-halo-color': '#ffffff', 'text-halo-width': 2.2 },
     } as LayerSpecification,
 

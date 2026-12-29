@@ -317,6 +317,7 @@ export function districtGrid(nodes: DistrictSample[], reach = 600, noneBias = 20
 
 /** a save's areas that go by their number, and one of them */
 function unnamed(city: CityData) {
+  if (city.extras?.source === 'cs2') return undefined; // the game gives such areas a number itself, and nothing else would know better
   const u = city.extras?.unnamed, onMap = (a: { x: number; z: number }) => Math.abs(a.x) < HALF - 1 || Math.abs(a.z) < HALF - 1;
   // (a line's own name and its number are the same thing, near enough)
   const l = u ? [...city.districts.filter((d) => u.districts.includes(d.id) && onMap(d)), ...city.parks.filter((p) => u.parks.includes(p.id) && p.type !== 'None' && onMap(p))] : [];

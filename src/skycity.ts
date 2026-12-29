@@ -10,7 +10,7 @@
 // to be text; a file that doesn't add up is refused as a whole.
 import { sanitizeContext, type CityContext } from './context';
 import type { OneWaySource } from './oneway';
-import { DIRT, ZONES, type CArea, type CBuilding, type CityData, type CityExtras, type CityNow, type CLane, type CNode, type CSeg, type CSegType, type CTransport, type Vec3 } from './parse';
+import { DIRT, MAX_SIDE, ZONES, type CArea, type CBuilding, type CityData, type CityExtras, type CityNow, type CLane, type CNode, type CSeg, type CSegType, type CTransport, type Vec3 } from './parse';
 import { gunzip } from './gunzip';
 import { gzip, isSkysave, pack, unpack } from './skysave';
 
@@ -104,7 +104,6 @@ export async function packMap(c: CityData): Promise<Uint8Array> {
 }
 
 /** the largest grids a game's map can have are 1081² (terrain) and 512² (trees) */
-const MAX_SIDE = 2048;
 
 /** whether a packed map brings a Cities: Skylines II save's city data; the rest of it isn't read */
 export const hasCityData = async (file: Uint8Array) => !!(await unwrap(file, MAP, 64 * MiB, 16 * MiB)).extras?.now;
@@ -116,7 +115,7 @@ export const hasCityData = async (file: Uint8Array) => !!(await unwrap(file, MAP
  *  Neighbours are looked for all over the app, so thousands of things on one spot would take minutes: what is limited is the
  *  number of pairs in the same square of 64 m, over the whole map. A large city has under 1 million.
  *  Every line is followed from stop to stop along the roads it takes: a large city has 440 stops and 5,400 such roads. */
-const FAR = 12_000, LOW = -1200, HIGH = 5000, ROADS = 20_000_000, AT_NODE = 64, THINGS = 262_144, NAMED = 20_000, LANES = 128, LISTED = 1024, CORNERS = 16, CELL = 64, PAIRS = 4_000_000, STOPS = 20_000, RIDES = 2_000_000;
+const FAR = 12_000, LOW = -1200, HIGH = 5000, ROADS = 20_000_000, AT_NODE = 64, THINGS = 262_144, NAMED = 20_000, LANES = 128, LISTED = 1024, MONTHS = 12_000, CORNERS = 16, CELL = 64, PAIRS = 4_000_000, STOPS = 20_000, RIDES = 2_000_000;
 function plausible(c: CityData): CityData {
   const at = (p: Vec3) => { if (!(Math.abs(p.x) <= FAR && Math.abs(p.z) <= FAR && p.y >= LOW && p.y <= HIGH)) throw new Error('off the map'); };
   if (Math.max(c.nodes.size, c.segs.length, c.buildings.length, c.segTypes.size) > THINGS || Math.max(c.transports.length, c.districts.length, c.parks.length) > LISTED || [...c.segTypes.values()].some((s) => s.lanes.length > LANES)) throw new Error('too many');
@@ -234,6 +233,7 @@ function readNow(x: any): CityNow {
     if (n > (k === 'trips' ? PAIRS : THINGS) || cols.some(([, , v]) => v.length !== n)) throw new Error('bad city data');
     return Array.from({ length: n }, (_, i) => Object.fromEntries(cols.map(([c, by, v]) => [c, v[i] / by]))) as any[];
   };
+  if ((x.lines?.id && summed(x.lines.id).length > LISTED) || (x.past?.month && summed(x.past.month).length > MONTHS)) throw new Error('bad city data');
   const now: CityNow = { year: Number.isInteger(x.year) ? x.year : 0, left: x.left === true, roads: table('roads'), lines: table('lines'), waiting: table('waiting'), vehicles: table('vehicles'), zones: table('zones'), people: table('people'), trips: table('trips'), past: table('past'), ...(x.pollution && { pollution: Object.fromEntries(DIRTS.map((k) => [k, Uint8Array.from(ungrid(x.pollution[k], DIRT.side))])) as NonNullable<CityNow['pollution']> }) };
   const near = (p: { x: number; z: number }) => Math.abs(p.x) <= FAR && Math.abs(p.z) <= FAR, share = (v: number) => v >= 0 && v <= 100;
   if (!now.roads.every(({ id: _, slow, busy, head, ...at }) => share(slow) && share(busy) && head >= -1 && head < 8 && Object.values(at).every((v) => v === -1 || share(v))) || !now.vehicles.every((v) => near(v) && v.riders >= 0) || !now.waiting.every((w) => w.n >= 0) || !now.lines.every((l) => Math.min(l.riders, l.room, l.vehicles, l.waiting, l.every) >= 0)
