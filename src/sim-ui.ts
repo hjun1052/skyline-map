@@ -13,7 +13,7 @@ import type { Commute, CommuteKind } from './sim/people';
 import type { LineRiders } from './sim/riders';
 import type { Flow, Follow } from './sim/follow';
 import { createFollow } from './follow-ui';
-import { createSaves } from './saves-ui';
+import { createSaves, pastHtml, wirePast } from './saves-ui';
 import type { Brief } from './sim/brief';
 import { createFlow } from './flow-ui';
 import { busyPlaces, touristPlaces, parkFee, VISIT_PARKS, type BusyPlace, type TouristPlace } from './sim/visit';
@@ -701,7 +701,7 @@ export function createSim(map: MLMap, deps: {
       body = (st.now ? `<p class="sim-note">${esc(st.now.year ? t('In-game year {year}', { year: String(st.now.year) }) : t('When the game was saved'))}</p>` : manage(d, !!el.querySelector<HTMLDetailsElement>('.sim-save')?.open))
         + radios('sim-tabs', t('City data'), views.filter((v) => v !== places[1]).map((v) => [v, listed(v) ? t('Places') : name[v]]), (v) => v === st.view || (listed(v) && listed(st.view)))
         + radios('sim-layers sim-views', t('Places'), listed(st.view) ? places.map((v) => [v, name[v]]) : [], (v) => v === st.view)
-        + (st.view === 'moves' ? moving(d) : st.view === 'layers' ? layerPicker(d) : st.view === 'stats' ? st.now ? peopleNow(st.now) + ridersNow(st.now) : saves.rowHtml() + cityStats(d) + ridership(d) : st.view === 'visit' ? visit(d) : problems(d))
+        + (st.view === 'moves' ? moving(d) : st.view === 'layers' ? layerPicker(d) : st.view === 'stats' ? st.now ? peopleNow(st.now) + pastHtml(st.now.past) + ridersNow(st.now) : saves.rowHtml() + cityStats(d) + ridership(d) : st.view === 'visit' ? visit(d) : problems(d))
         + (un.length ? `<p class="sim-note">${esc(t('Some data couldn\'t be read from this save: {list}.', { list: un.join(', ') }))}</p>` : '');
     }
     // a choice in the list keeps its place; another tab starts at the top
@@ -709,6 +709,7 @@ export function createSim(map: MLMap, deps: {
     st.shown = st.view;
     el.setAttribute('aria-label', t('City data'));
     el.innerHTML = `${head()}<div class="sim-scroll">${body}</div>`;
+    if (st.now) wirePast(el, st.now.past);
     el.querySelector('.sim-scroll')!.scrollTop = top;
     sheet.refresh();
   }

@@ -1685,4 +1685,9 @@ export const ZH: Record<string, string> = {
   "Save data": "存档数据",
   "Avoid highways": "避开高速公路",
   "{dist} of highway can’t be avoided": "有 {dist} 高速公路无法避开",
+  "City history": "城市历史",
+  "Month shown": "显示的月份",
+  "No figure for this month": "本月无数据",
+  "Transit passengers a month": "每月公共交通乘客",
+  "Money": "资金",
 };

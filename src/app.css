@@ -1766,6 +1766,7 @@ body.nav-on .dir-pin-b { pointer-events: none; }
 .saves-plot path { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .saves-plot i { position: absolute; width: 10px; height: 10px; margin: -5px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg); pointer-events: none; }
 .saves-plot u { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--muted); opacity: .5; pointer-events: none; }
+.sim-scroll .saves-head { position: static; }
 .saves details { margin-top: 8px; font-size: 13px; }
 .saves summary { padding: 8px 0; cursor: pointer; color: var(--accent); }
 .saves-table { overflow-x: auto; }

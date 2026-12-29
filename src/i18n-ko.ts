@@ -1677,4 +1677,9 @@ export const KO: Record<string, string> = {
   "Save data": "세이브 기준",
   "Avoid highways": "고속도로 회피",
   "{dist} of highway can’t be avoided": "고속도로 {dist}는 피할 수 없어요",
+  "City history": "도시 역사",
+  "Month shown": "표시할 달",
+  "No figure for this month": "이 달은 수치 없음",
+  "Transit passengers a month": "월간 대중교통 승객",
+  "Money": "자금",
 };

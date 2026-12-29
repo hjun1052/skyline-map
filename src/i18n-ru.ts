@@ -1677,4 +1677,9 @@ export const RU: Record<string, string> = {
   "Save data": "Данные сохранения",
   "Avoid highways": "Избегать автомагистралей",
   "{dist} of highway can’t be avoided": "Без автомагистралей не обойтись: {dist}",
+  "City history": "История города",
+  "Month shown": "Показанный месяц",
+  "No figure for this month": "Нет данных за этот месяц",
+  "Transit passengers a month": "Пассажиров транспорта в месяц",
+  "Money": "Деньги",
 };

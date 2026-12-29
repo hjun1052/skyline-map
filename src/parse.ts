@@ -77,6 +77,9 @@ export interface CityNow {
   people: { id: number; residents: number; young: number; senior: number; away: number; happy: number; workers: number; jobs: number; students: number }[];
   /** residents by home and by the workplace or school (`school` 1) they go to, both on the map */
   trips: { home: number; to: number; school: number; n: number }[];
+  /** the city month by month, oldest first; empty when the save's record can't be read. `month`: year × 12 + month (0-11);
+   *  happiness and highly educated residents in %, -1 where unknown; passengers of public transport that month */
+  past: { month: number; population: number; money: number; happy: number; educated: number; passengers: number }[];
 }
 /** zoned land by use, low to high density */
 export const ZONES = ['Low-density housing', 'Medium-density housing', 'High-density housing', 'Low-density shops', 'High-density shops', 'Industry', 'Offices'] as const;

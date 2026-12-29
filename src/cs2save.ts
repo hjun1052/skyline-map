@@ -53,10 +53,13 @@ class Save {
   private types: string[] = [];
   private systems: string[] = [];
   archetypes: Archetype[] = [];
+  /** number of the save format, which grew with the game's versions */
+  readonly format: number;
   private spent = 0;
 
   constructor(private data: Uint8Array, private unzip: (b: Uint8Array, size: number) => Uint8Array) {
     const v = view(data);
+    this.format = v.getUint32(0, true);
     // before 2025 there is no list of tags: the first block follows at once, known by the mark of its Zstandard frame
     let p = 18;
     if (v.getUint32(26, true) !== 0xfd2fb528) { p = 20; for (let tags = v.getUint16(18, true); tags--;) p += 4 + v.getUint32(p, true); }
@@ -478,13 +481,14 @@ function build(save: Save, { name, saved }: { name: string; saved: string }): Ci
 
 /** the city at the moment of the save. A part whose layout is another stays empty: the map doesn't need it */
 function nowOf(save: Save, prefabs: Map<number, { kind: string; name: string }>, transports: CTransport[], segs: CSeg[], buildings: CBuilding[]): CityNow {
-  const now: CityNow = { year: 0, left: false, roads: [], lines: [], waiting: [], vehicles: [], zones: [], people: [], trips: [] };
+  const now: CityNow = { year: 0, left: false, roads: [], lines: [], waiting: [], vehicles: [], zones: [], people: [], trips: [], past: [] };
+  let month = -1; // year × 12 + month
   const part = (what: string, f: () => void) => { try { f(); } catch (e) { console.warn('[atlas] ' + what, e); } };
 
   part('date', () => {
     const s = save.system('Simulation.SimulationSystem');
     // a day of the game is a month of its calendar
-    for (const t of save.with('Common.TimeData')) { const c = maybe(t, 'Common.TimeData', 11); if (c && s && s.length >= 8) now.year = Math.floor((c.getInt32(4, true) * 12 + c.getUint8(8) + Math.floor((view(s).getUint32(4, true) - c.getUint32(0, true)) / 262144 + (c.getUint8(9) + c.getUint8(10) / 60) / 24)) / 12); }
+    for (const t of save.with('Common.TimeData')) { const c = maybe(t, 'Common.TimeData', 11); if (c && s && s.length >= 8) { month = c.getInt32(4, true) * 12 + c.getUint8(8) + Math.floor((view(s).getUint32(4, true) - c.getUint32(0, true)) / 262144 + (c.getUint8(9) + c.getUint8(10) / 60) / 24); now.year = Math.floor(month / 12); } }
   });
 
   // traffic: eight sums of time, then eight of way, around 0:00, 6:00, 12:00 and 18:00 (and twice, not once per
@@ -646,6 +650,36 @@ function nowOf(save: Save, prefabs: Map<number, { kind: string; name: string }>,
     }
     now.people = [...on.values()].filter((b) => b.residents || b.workers || b.jobs || b.students).map((b) => ({ ...b, happy: b.residents ? Math.round(b.happy / b.residents) : -1 }));
     now.trips = [...trips].sort((a, b) => a[0] - b[0]).map(([k, n]) => { const p = Math.floor(k / 2); return { home: Math.floor(p / size), to: p % size, school: k % 2, n }; });
+  });
+  // the game's own record: 32 values a month for every statistic, each with a running total. A statistic that came with a
+  // later version of the game is shorter: all end at the same moment. The last value is still being filled
+  part('history', () => {
+    save.afresh();
+    const PER = 32, SIZE = 16, stats = new Map<string, (back: number) => number>(), rides: ((back: number) => number)[] = [];
+    let long = 0;
+    for (const t of save.with('City.CityStatistic', 'Prefabs.PrefabRef')) {
+      const b = t.raw('City.CityStatistic')!, v = view(b), of = t.col('Prefabs.PrefabRef', 4)!, sub = maybe(t, 'City.StatisticParameter', 4);
+      for (let j = 0, p = 0; j < t.count; j++) {
+        const n = v.getInt32(p, true), at = p + 4, name = prefabs.get(ref(of, j * 4))?.name ?? '';
+        p = at + n * SIZE;
+        if (n < 0 || p > b.length) throw new Error('unknown layout');
+        const value = (back: number) => { const i = n - 2 - back; return i < 0 ? NaN : save.format < 80 ? Number(v.getBigInt64(at + i * SIZE, true)) : v.getFloat64(at + i * SIZE, true); };
+        if (n > 1) stats.set(name + (sub ? sub.getInt32(j * 4, true) : ''), value);
+        if (name === 'PopulationCount') long = n - 1;
+        if (/^PassengerCount(?!Taxi)/.test(name)) rides.push(value);
+      }
+    }
+    const people = stats.get('PopulationCount'), money = stats.get('Money'), well = stats.get('Wellbeing'), health = stats.get('Health'), schooled = [0, 1, 2, 3, 4].map((k) => stats.get('EducationCount' + k));
+    if (month < 0 || !people || !money) return;
+    const share = (part: number, all: number) => (all > 0 && part >= 0 ? Math.min(100, (part / all) * 100) : -1);
+    for (let back = 0; back + PER <= long; back += PER) { // whole months only
+      const all = people(back), learned = schooled.map((s) => s?.(back) ?? NaN);
+      let passengers = 0;
+      for (const r of rides) for (let k = back; k < back + PER; k++) passengers += Math.max(0, r(k) || 0);
+      const row = { month: month - back / PER, population: Math.max(0, all), money: Math.max(-(2 ** 31), Math.min(2 ** 31 - 1, money(back))), happy: share(((well?.(back) || NaN) + (health?.(back) || NaN)) / 200, all), educated: share(learned[4], learned.reduce((a, n) => a + n, 0)), passengers };
+      if (!Number.isFinite(row.money) || !Number.isFinite(all)) break;
+      now.past.unshift(row);
+    }
   });
   return now;
 }
