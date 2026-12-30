@@ -53,7 +53,7 @@ const textOf = (c: Comment, pin: (p: Place) => Pin | undefined, names: string[])
 
 const trouble = (e: unknown): string => {
   const { status, code } = e instanceof Refused ? e : { status: 0, code: '' };
-  if (code === 'today') return t('You have written a lot today. Try again tomorrow.');
+  if (code === 'today') return t('That was a lot for one day. Try again tomorrow.');
   if (code === 'busy' && status === 429) return t('Comments have reached their limit for today. Try again tomorrow.');
   if (code === 'blocked') return t('This account can\'t like or comment any more.');
   if (code === 'off') return t('Comments are off for this city.');

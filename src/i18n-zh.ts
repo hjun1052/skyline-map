@@ -1481,7 +1481,7 @@ export const ZH: Record<string, string> = {
   "Comments are off for this city.": "此城市已关闭评论。",
   "Try again": "重试",
   "Really delete?": "确定删除？",
-  "You have written a lot today. Try again tomorrow.": "您今天写了很多评论，请明天再试。",
+  "That was a lot for one day. Try again tomorrow.": "今天的次数已用完，请明天再试。",
   "Comments have reached their limit for today. Try again tomorrow.": "今天的评论数已达上限，请明天再试。",
   "This account can't like or comment any more.": "此账号无法再点赞或评论。",
   "That can't be posted.": "无法发布此内容。",

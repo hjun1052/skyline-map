@@ -42,6 +42,9 @@ const findOf = (url: URL): Find | null => {
 };
 const METHOD = new Map([['of', 'GET'], ['file', 'GET'], ['picture', 'GET'], ['photo', 'GET'], ['snap', 'POST'], ['caption', 'POST'], ['gallery', 'GET'], ['mine', 'GET'], ['liked', 'GET'], ['news', 'POST'], ['talk', 'GET'], ['like', 'POST'], ['say', 'POST'], ['comments', 'POST'], ['poll', 'POST'], ['unpoll', 'POST'], ['vote', 'POST'], ['save', 'POST'], ['list', 'POST'], ['rename', 'POST'], ['delete', 'POST'], ['settle', 'POST'], ['block', 'POST'], ['report', 'POST'], ['helper', 'POST']]);
 
+/** what `WRITES_OFF` stops */
+const WRITES = new Set(['save', 'snap', 'caption', 'rename', 'say', 'like', 'poll', 'vote']);
+
 export async function city(req: Request, env: CityEnv, url: URL): Promise<Response> {
   try { return await answer(req, env, url); } catch (e) { console.error('city', e); return fail(503, 'busy'); }
 }
@@ -53,6 +56,7 @@ async function answer(req: Request, env: CityEnv, url: URL): Promise<Response> {
   if (!open(env)) return fail(503, 'off');
   if (post && req.headers.get('Origin') !== url.origin) return fail(403, 'origin');
 
+  if (env.WRITES_OFF && WRITES.has(what)) return fail(503, 'busy');
   if (!(await allowed(req, env, post ? 'city:' : what === 'file' || what === 'picture' || what === 'photo' || what === 'talk' ? `${what}:` : 'view:'))) return fail(429, 'slow-down');
   if (what === 'file' || what === 'picture' || what === 'photo') {
     // browsers get these only for the map's own page, so that this is no place to host files or pictures for other sites.
@@ -113,7 +117,7 @@ async function answer(req: Request, env: CityEnv, url: URL): Promise<Response> {
     return said(r);
   }
   if (typeof about === 'number') {
-    if (what === 'like' && typeof b?.on === 'boolean') return said(await s.like(key, about, on));
+    if (what === 'like' && typeof b?.on === 'boolean') return said(await s.like(key, about, on, await client(req, env)));
     if (what !== 'delete' && what !== 'block' && what !== 'settle') return fail(400, 'invalid');
     const r = await (what === 'delete' ? s.unsay(key, about) : what === 'block' ? s.block(key, about) : s.settle(key, about));
     if (r === 'ok' && what === 'block') await emptyShelf(req); // their cities go too
@@ -122,10 +126,10 @@ async function answer(req: Request, env: CityEnv, url: URL): Promise<Response> {
   if (about === null || (what === 'rename' && !name) || ((what === 'list' || what === 'like' || what === 'comments') && typeof b?.on !== 'boolean') || (what === 'say' && (typeof b?.text !== 'string' || (b.to !== undefined && !Number.isSafeInteger(b.to))))) return fail(400, 'invalid');
   const id = about;
   if (what === 'say') return said(await s.say(key, id, b!.text as string, b!.places as Place[] | undefined, b!.note === true, await client(req, env), (b!.to as number | undefined) ?? null));
-  if (what === 'like') return said(await s.like(key, id, on));
+  if (what === 'like') return said(await s.like(key, id, on, await client(req, env)));
   if (what === 'poll' || what === 'vote') {
     if (what === 'vote' && !(Number.isSafeInteger(b!.poll) && Number.isSafeInteger(b!.option))) return fail(400, 'invalid');
-    const r = await (what === 'poll' ? s.ask(key, id, b!.question, b!.options, await client(req, env)) : s.vote(key, id, b!.poll as number, b!.option as number));
+    const r = await (what === 'poll' ? s.ask(key, id, b!.question, b!.options, await client(req, env)) : s.vote(key, id, b!.poll as number, b!.option as number, await client(req, env)));
     if (typeof r === 'string') return said(r);
     if (what === 'poll') await emptyShelf(req);
     return json({ poll: r });
