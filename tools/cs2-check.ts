@@ -8,7 +8,7 @@ import { areasOfNow } from '../src/sim/areas';
 import { buildingCentres, commuteOfNow } from '../src/sim/people';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { zstdCompressSync } from 'node:zlib';
-import { isCok, readCok, serviceOf, tidy, unpackColumn } from '../src/cs2save';
+import { isCok, levelled, readCok, serviceOf, tidy, unpackColumn } from '../src/cs2save';
 import { isCmm } from '../src/cmm';
 import { buildCity, laneInfo, makeTerrainSampler } from '../src/build';
 import { Router } from '../src/router';
@@ -37,7 +37,7 @@ function pack(b: Uint8Array, size: number): Buffer {
 const FLAG: Record<string, number> = { 'Net.Curve': 34, 'Net.Node': 34, 'Net.Lane': 34, 'Prefabs.PrefabRef': 34, 'Areas.Node': 36, 'Zones.Cell': 36, 'Net.CarLane': 2, 'Routes.Waypoint': 2 };
 /** groups of entities: per component one Buffer for all of them, or null for a tag */
 type Group = { count: number; parts: Record<string, Buffer | null> };
-const PREFABS = ['Small Road', 'Highway Oneway - 2 lanes', 'Car Drive Lane 3', 'Highway Drive Lane 4', 'Pedestrian Lane 3', 'EU_ResidentialLow01_L5_2x4', 'Wieża 水塔 🗼', 'District Area', 'Bus Line', 'EU_BusStop02', 'Bicycle Lane 2', 'EU Residential High', 'Industrial Manufacturing', 'Bus01', 'PopulationCount', 'Money', 'Wellbeing', 'Health', 'EducationCount', 'PassengerCountBus', 'PassengerCountTaxi'];
+const PREFABS = ['Small Road', 'Highway Oneway - 2 lanes', 'Car Drive Lane 3', 'Highway Drive Lane 4', 'Pedestrian Lane 3', 'EU_ResidentialLow01_L5_2x4', 'Wieża 水塔 🗼', 'District Area', 'Bus Line', 'EU_BusStop02', 'Bicycle Lane 2', 'EU Residential High', 'Industrial Manufacturing', 'Bus01', 'PopulationCount', 'Money', 'Wellbeing', 'Health', 'EducationCount', 'PassengerCountBus', 'PassengerCountTaxi', 'Grass Surface 01', 'Clip Surface'];
 const P = (n: string) => PREFABS.indexOf(n); // the prefab entities come first, so this is also their id
 
 async function save(change: { /** the player named nothing */ nameless?: boolean; size?: number; cut?: number; /** no world map */ lone?: boolean; /** the game counts people on their way in, too */ all?: boolean; /** no list of tags and no ids after the asset names, as before 2025 */ old?: boolean; /** format number of the save */ format?: number; /** noise cells of an unknown size */ odd?: boolean } = {}): Promise<Uint8Array> {
@@ -46,7 +46,7 @@ async function save(change: { /** the player named nothing */ nameless?: boolean
   const person = (age: number, well: number, health: number) => Buffer.concat([Buffer.from([age, 0, well, health]), Buffer.alloc(10)]);
   const record = (n: number, f: (i: number) => number) => { const b = Buffer.alloc(4 + (n + 1) * 16); b.writeInt32LE(n + 1); for (let i = 0; i < n; i++) { if (change.format) b.writeDoubleLE(f(i), 4 + i * 16); else b.writeBigInt64LE(BigInt(f(i)), 4 + i * 16); } return b; };
   const groups: Group[] = [
-    { count: np, parts: { 'Prefabs.PrefabData': u32(...PREFABS.map((_, i) => i)), 'Prefabs.ObjectGeometryData': Buffer.concat(PREFABS.map(() => f32(-7.8, 0, -15.8, 7.8, 9, 15.8))), 'Prefabs.BuildingData': Buffer.concat(PREFABS.map(() => u32(2, 4, 0))),
+    { count: np, parts: { 'Prefabs.PrefabData': u32(...PREFABS.map((_, i) => i)), 'Prefabs.ObjectGeometryData': Buffer.concat(PREFABS.map(() => f32(-7.8, 0, -15.8, 7.8, 9, 15.8))), 'Prefabs.BuildingTerraformData': Buffer.concat(PREFABS.map(() => f32(-4.8, -7.8, -7.8, -9.8, -14.8, -14.8, 7.8, 7.8, 7.8, 14.8, 14.8, 14.8))), 'Prefabs.BuildingData': Buffer.concat(PREFABS.map(() => u32(2, 4, 0))),
       'Prefabs.ZoneData': Buffer.concat(PREFABS.map((n, i) => Buffer.from([i, 0, n === 'EU Residential High' ? 1 : n === 'Industrial Manufacturing' ? 3 : 0, 0]))), 'Prefabs.PublicTransportVehicleData': Buffer.concat(PREFABS.map(() => Buffer.concat([Buffer.alloc(5), u32(40), Buffer.alloc(4)]))),
       'Prefabs.SpawnableBuildingData': Buffer.concat(PREFABS.map((n) => Buffer.concat([u32(-1), Buffer.from([n.includes('_L5_') ? 4 : 0])]))) } },
     { count: 3, parts: { 'Net.Node': Buffer.concat([[0, 0], [100, 0], [100, 200]].map(([x, z]) => f32(x, Y, z, 0, 0, 0, 1))) } },
@@ -87,6 +87,7 @@ async function save(change: { /** the player named nothing */ nameless?: boolean
     ...[['PopulationCount', 100, (i: number) => 70 + i], ['Money', 100, (i: number) => -8000 + i * 100], ['Wellbeing', 40, () => 90 * 160], ['Health', 40, () => 70 * 160], ['PassengerCountBus', 100, (i: number) => (i < 92 ? 2 : 9)], ['PassengerCountTaxi', 100, () => 50]].map(([n, len, f]) => ({ count: 1, parts: { 'City.CityStatistic': record(len as number, f as (i: number) => number), 'Prefabs.PrefabRef': u32(P(n as string)) } })),
     { count: 5, parts: { 'City.CityStatistic': Buffer.concat([10, 20, 30, 0, 20].map((v) => record(100, () => v))), 'City.StatisticParameter': u32(0, 1, 2, 3, 4), 'Prefabs.PrefabRef': u32(...Array(5).fill(P('EducationCount'))) } },
     { count: 1, parts: { 'City.Population': u32(change.all ? 3 : 2, 9, 80, 80) } },
+    { count: 2, parts: { 'Areas.Surface': null, 'Areas.Node': Buffer.concat([u32(3, 3), ...[[0, 0], [40, 10]].flatMap(([x, z]) => [f32(x, Y, z, 0), f32(x + 8, Y, z, 0), f32(x, Y, z + 8.04, 0)])]), 'Prefabs.PrefabRef': u32(P('Grass Surface 01'), P('Clip Surface')) } },
   ];
   const types = [...new Set(groups.flatMap((g) => Object.keys(g.parts)))], flag = (t: string) => FLAG[t] ?? (groups.some((g) => g.parts[t]) ? 2 : 1);
   const table = (rows: Buffer[]) => Buffer.concat([u32(rows.length), ...rows.map((r) => Buffer.concat([u32(r.length), r]))]);
@@ -95,7 +96,7 @@ async function save(change: { /** the player named nothing */ nameless?: boolean
     if (t === 'Zones.Cell') { const head = pack(b.subarray(0, 8), 4), rest = pack(b.subarray(8), 6); rest[0] -= b[7]; return Buffer.concat([head, rest]); }
     if (t !== 'Areas.Node') return pack(b, t === 'Net.Curve' ? 12 : b.length / count);
     // counts and corners share one running sum
-    const head = pack(b.subarray(0, 4), 4), rest = pack(b.subarray(4), 16); rest[0] -= b[3]; return Buffer.concat([head, rest]);
+    const n = count * 4, head = pack(b.subarray(0, n), 4), rest = pack(b.subarray(n), 16); rest[0] -= b[n - 1]; return Buffer.concat([head, rest]);
   };
   const map = (n: number, bytes: number) => Buffer.concat([u32(0), Buffer.alloc(16), u32(n, n), Buffer.alloc(bytes)]);
   // ground 100 m (1600/65535 of 4096 m), a lake 5 m deep in the north-east corner of the playable map
@@ -131,6 +132,12 @@ async function made() {
   ok('a bend like an S keeps its shape', one.pts.length > 4 && Math.max(...one.pts.map((p) => p.x)) > 108 && Math.min(...one.pts.map((p) => p.x)) < 92 && street.pts.length === 2, `${one.pts.length} points`);
   const h = c.buildings[0], w = Math.max(...h.pts.map((p) => p.x)) - Math.min(...h.pts.map((p) => p.x)), d = Math.max(...h.pts.map((p) => p.z)) - Math.min(...h.pts.map((p) => p.z));
   ok('a turned lot', Math.abs(w - 32) < 0.01 && Math.abs(d - 16) < 0.01 && h.height === 9 && h.srv === 'Residential' && h.name === 'Residential Low', `${w.toFixed(1)} × ${d.toFixed(1)}, ${h.name}`);
+  ok('its walls, a corner cut out, and the ground beside it; no holes', JSON.stringify(h.shape) === JSON.stringify([4, 9, [[[-34, -49, 10, 0, 0, -20, 58, 0, 0, 138, -68, 0]]]]) && JSON.stringify(c.extras!.ground!.map((g) => [g.kind, g.ring.map((p) => p.map((v) => +v.toFixed(2)))])) === '[[0,[[0,0],[8,0],[0,8.04]]]]', JSON.stringify([h.shape, c.extras!.ground]));
+  { // four corners cut, one cut too small to count, and nonsense
+    const lot = { w: 40, d: 40, h: 20 }, of = (...e: number[]) => levelled(e, lot)?.[2][0][0].length ?? null;
+    ok('cut corners', of(-10, -19, -10, -10, -19, -10, 10, 19, 10, 10, 19, 10) === 24 && of(-18, -19, -18, -18, -19, -18, 18, 19, 18, 18, 19, 18) === 8 && of(-17.8, -19, -18, -17.8, -19, -18, 18, 19, 18, 18, 19, 18) === 8);
+    ok('nothing where there is no sensible one', of(19, 19, 19, -19, -19, -19, -19, -19, -19, 19, 19, 19) === null && of(NaN, -19, -19, -19, -19, -19, 19, 19, 19, 19, 19, 19) === null && of(-19, -90, -19, -19, -19, -19, 19, 19, 19, 19, 19, 19) === null && of(12, -19, -19, 12, -19, -19, -12, 19, 19, 19, 19, 19) === null);
+  }
   ok('names the player gave', h.myname === 'Zażół' && c.districts[0].name === '강남 A동', h.myname + ', ' + c.districts[0].name);
   ok('district on the grid', c.nodes.get(street.sn)!.dist === 1 && Math.abs(c.districts[0].x) < 20);
   const t = c.transports[0], legs = c.segs.filter((s) => s.icls === 'Bus Line');
@@ -178,6 +185,9 @@ async function made() {
   ok('the older save’s wider cells', spots(other) === spots(c), spots(other));
   const back = await unpackMap(await packMap(c));
   const near = (a: any, b: any): boolean => (typeof a === 'number' ? Math.abs(a - b) < 0.06 : Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((k) => near(a[k], b[k])));
+  ok('and its walls and ground', JSON.stringify(back.buildings.map((b) => b.shape)) === JSON.stringify(c.buildings.map((b) => b.shape)) && back.extras!.ground!.length === 1 && back.extras!.ground![0].ring[2][1] === 8);
+  for (const [what, bad] of [['ground of an unknown kind', { extras: { ...c.extras!, ground: [{ kind: 7, ring: [[0, 0], [1, 0], [0, 1]] }] } }], ['ground of two corners', { extras: { ...c.extras!, ground: [{ kind: 0, ring: [[0, 0], [1, 0]] }] } }], ['ground far off the map', { extras: { ...c.extras!, ground: [{ kind: 0, ring: [[0, 0], [9e5, 0], [0, 1]] }] } }], ['walls of a thousand corners', { buildings: [{ ...h, shape: [4, 9, [[Array.from({ length: 2000 }, (_, i) => i % 3 - 1)]]] }] }]] as [string, any][])
+    ok('refused in a shared city: ' + what, await unpackMap(await packMap({ ...c, ...bad })).then(() => false, () => true));
   ok('and its city data', near(now, back.extras!.now));
   for (const [what, bad] of [['more children than residents', { people: [{ ...home, young: 9 }] }], ['a happiness over 100', { people: [{ ...home, happy: 101 }] }], ['a way of nobody', { trips: [{ ...now.trips[0], n: 0 }] }], ['a zone far off the map', { zones: [{ ...now.zones[0], x: 1e6 }] }], ['months out of order', { past: [...now.past].reverse() }], ['a thousand years and more of months', { past: Array.from({ length: 12_001 }, (_, i) => ({ ...now.past[0], month: i })) }], ['more lines than a city can have', { lines: Array.from({ length: 1025 }, () => now.lines[0]) }], ['fewer than no people', { past: [{ ...now.past[0], population: -1 }] }], ['a huge zone', { zones: [{ ...now.zones[0], w: 5000 }] }], ['an unknown zone', { zones: [{ ...now.zones[0], kind: 9 }] }], ['a road slowed by 900 %', { roads: [{ ...now.roads[0], slow: 900 }] }], ['a direction slowed by 900 %', { roads: [{ ...now.roads[0], b3: 900 }] }]] as [string, object][])
     ok('refused in a shared city: ' + what, await unpackMap(await packMap({ ...c, extras: { ...c.extras!, now: { ...now, ...(bad as Partial<typeof now>) } } })).then(() => false, () => true));

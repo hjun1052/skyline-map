@@ -2,12 +2,12 @@ import { parseShield } from './shields';
 import { swappedSides } from './sides';
 import { tone } from './schematic-render';
 import type { SchemInput } from './schematic';
-import type { CityData, CSeg, CSegType, CBuilding, Vec3 } from './parse';
+import { GROUNDS, type CityData, type CSeg, type CSegType, type CBuilding, type Vec3 } from './parse';
 import type { OneWayResult } from './oneway';
 import { blocksOf, type ShapeOf } from './shapes';
 import { boothLabel, type TollData } from './tolls';
 import { areaAt } from './vellummap';
-import { HALF, MAP_SIZE, XY, pointInRing, distToRing, toLngLat, isolines, assemblePolygons, chaikin, simplify, blur, mergeChains, polylineLength } from './geo';
+import { HALF, MAP_SIZE, XY, pointInRing, distToRing, ringArea, toLngLat, isolines, assemblePolygons, chaikin, simplify, blur, mergeChains, polylineLength } from './geo';
 
 type Props = Record<string, string | number | boolean | null>;
 interface Feature { type: 'Feature'; id?: number; properties: Props; geometry: { type: string; coordinates: unknown } }
@@ -529,16 +529,16 @@ export function buildCity(city: CityData, progress: (msg: string) => void = () =
     const gid = headId ?? b.id;
     const base = { id: b.id, cat: cat.cat, name: nm, asset, named: b.myname || head?.myname ? 1 : 0, srv: b.srv, icls: b.icls, area: Math.round(area), district: districtAt(cx, cz), part: head ? 1 : 0, grp: gid, nparts: groupSize.get(gid) ?? 1 };
     lots.push({ type: 'Feature', id: b.id, properties: base, geometry: { type: 'Polygon', coordinates: [ordered.map(llxy)] } });
-    const real = shapeOf && cat.inset < 1 && cat.height > 0 ? blocksOf(b, shapeOf(b.name)) : null;
+    const real = cat.inset < 1 && cat.height > 0 ? blocksOf(b, b.shape ?? shapeOf?.(b.name)) : null;
+    const r = rnd(gid); // one height factor per asset, so its parts read as one building
+    // a model's own height; a service building's may be its chimney or mast, so it is only taken when lower than the estimate
+    const guess = Math.round(cat.height * (0.75 + r * 0.5) * (cat.cat === 'residential_high' || cat.cat === 'office' || cat.cat === 'commercial' ? Math.min(1.6, Math.max(0.8, Math.sqrt(area) / 26)) : 1)), tall = Math.max(1, Math.round(b.height ?? guess)), high = /^(residential|commercial|office)/.test(cat.cat) ? tall : Math.min(tall, guess);
     // its own outline and height, a tower on a wide base as two blocks; the flat map shows the first
-    real?.forEach(({ h, coordinates }, up) => blds.push({ type: 'Feature', id: b.id, properties: { ...base, h, ...(up ? { up } : {}) }, geometry: { type: 'MultiPolygon', coordinates } }));
+    real?.forEach(({ h, coordinates }, up) => blds.push({ type: 'Feature', id: b.id, properties: { ...base, h: b.shape ? high : h, ...(up ? { up } : {}) }, geometry: { type: 'MultiPolygon', coordinates } }));
     if (!real && cat.inset < 1 && cat.height > 0) {
-      const r = rnd(gid); // one height factor per asset, so its parts read as one building
       const f = Math.min(0.95, cat.inset * (0.92 + rnd(b.id) * 0.14));
       const inner = ordered.map(([x, z]) => llxy([cx + (x - cx) * f, cz + (z - cz) * f]));
-      // a model's own height; a service building's may be its chimney or mast, so it is only taken when lower than the estimate
-      const guess = Math.round(cat.height * (0.75 + r * 0.5) * (cat.cat === 'residential_high' || cat.cat === 'office' || cat.cat === 'commercial' ? Math.min(1.6, Math.max(0.8, Math.sqrt(area) / 26)) : 1)), tall = Math.max(1, Math.round(b.height ?? guess)), h = /^(residential|commercial|office)/.test(cat.cat) ? tall : Math.min(tall, guess);
-      blds.push({ type: 'Feature', id: b.id, properties: { ...base, h }, geometry: { type: 'Polygon', coordinates: [inner] } });
+      blds.push({ type: 'Feature', id: b.id, properties: { ...base, h: high }, geometry: { type: 'Polygon', coordinates: [inner] } });
     }
     // stations the player named are attached to the transit markers below
     if (b.myname && stMode && !head) continue;
@@ -841,6 +841,7 @@ export function buildCity(city: CityData, progress: (msg: string) => void = () =
   }
   const aeroPolys = aeroMarks.length ? polysFromGrid(blur(blur(aero, un, un, 3), un, un, 2), un, un, 0.12, (p) => [(p[0] + 0.5) * UC - HALF, (p[1] + 0.5) * UC - HALF], 20, 2, 0.15) : [];
 
+  const ground = (city.extras?.ground ?? []).map(({ kind, ring }): Feature => ({ type: 'Feature', properties: { kind: GROUNDS[kind] }, geometry: { type: 'Polygon', coordinates: [[...(ringArea(ring) > 0 ? ring : [...ring].reverse())].map(llxy)].map((r) => [...r, r[0]]) } }));
   const land: Feature[] = [
     { type: 'Feature', properties: { kind: 'outside' }, geometry: { type: 'Polygon', coordinates: [
       [[-W, -W], [W, -W], [W, W], [-W, W], [-W, -W]].map((p) => llxy(p as XY)),
@@ -890,7 +891,7 @@ export function buildCity(city: CityData, progress: (msg: string) => void = () =
   return {
     meta: { name: city.name, generated: city.generated, bounds: [toLngLat(-HALF, -HALF), toLngLat(HALF, HALF)], stats, elevation: { min: emin - city.seaLevel, max: emax - city.seaLevel }, lines,
       ...(city.extras ? { source: { format: city.extras.source, producer: city.extras.producer, lanes: city.extras.caps.lanes, exactDistricts: !!city.extras.districtGrid, guessed: city.extras.guessed, unnamed: unnamed(city) } } : {}) },
-    sources: { land: fc(land), water: fc(water), lots: fc(lots), buildings: fc(blds), roads: fc(roads), rails: fc(rails), transit: fc(transit), places: fc(places), roadLabels: fc(roadLabels), grid: fc(grid), districts: fc(districtFeats) },
+    sources: { land: fc(land), water: fc(water), lots: fc(lots), ground: fc(ground), buildings: fc(blds), roads: fc(roads), rails: fc(rails), transit: fc(transit), places: fc(places), roadLabels: fc(roadLabels), grid: fc(grid), districts: fc(districtFeats) },
     dem: { surface: T.surface, size: n, sea: city.seaLevel },
     districtField: (() => {
       // land mask on the same grid: the regions fade out at the shore (no samples on open water)

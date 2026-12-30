@@ -10,10 +10,11 @@
 // to be text; a file that doesn't add up is refused as a whole.
 import { sanitizeContext, type CityContext } from './context';
 import type { OneWaySource } from './oneway';
-import { DIRT, MAX_SIDE, ZONES, type CArea, type CBuilding, type CityData, type CityExtras, type CityNow, type CLane, type CNode, type CSeg, type CSegType, type CTransport, type Vec3 } from './parse';
+import { HALF } from './geo';
+import { DIRT, GROUNDS, MAX_SIDE, ZONES, type CGround, type CArea, type CBuilding, type CityData, type CityExtras, type CityNow, type CLane, type CNode, type CSeg, type CSegType, type CTransport, type Vec3 } from './parse';
 import { gunzip } from './gunzip';
 import { gzip, isSkysave, pack, unpack } from './skysave';
-import { OUTLINES_SIZE, readOutlines, sendable, type Outlines } from './shapes';
+import { cornersOf, isShape, MAX_OUTLINES, OUTLINES_SIZE, readOutlines, sendable, type Outlines, type Shape } from './shapes';
 
 export const SKYCITY_VERSION = 1;
 const MAP = [0x53, 0x4b, 0x59, 0x4d, 0x41, 0x50, 0x21]; // "SKYMAP!", a packed map
@@ -92,7 +93,7 @@ export async function packMap(c: CityData): Promise<Uint8Array> {
     v: SKYCITY_VERSION, name: c.name, generated: c.generated, seaLevel: planes([Math.round(c.seaLevel * FINE)]),
     nodes: { id: col(nodes, (n) => n.id), ...at(nodes), flags: planes(nodes.map((n) => (n.ug ? 1 : 0) | (n.og === null ? 0 : n.og ? 4 : 2))), srv: ref(nodes, (n) => n.srv), sub: ref(nodes, (n) => n.subsrv), dist: col(nodes, (n) => n.dist), elev: planes(nodes.map((n) => n.elev)) },
     segs: { id: col(c.segs, (s) => s.id), sn: col(c.segs, (s) => s.sn), en: planes(c.segs.map((s) => s.en - s.sn)), cls: ref(c.segs, (s) => s.icls), width: planes(c.segs.map((s) => Math.round(s.width * FINE))), name: ref(c.segs, (s) => s.name), custom: ref(c.segs, (s) => s.customName), pts: points(c.segs.map((s) => s.pts), (i) => c.nodes.get(c.segs[i].sn)), pathN: planes(c.segs.map((s) => (s.path ? s.path.length : -1))), path: deltas(paths.flat()) },
-    buildings: { id: col(c.buildings, (b) => b.id), name: ref(c.buildings, (b) => b.name), my: ref(c.buildings, (b) => b.myname), srv: ref(c.buildings, (b) => b.srv), sub: ref(c.buildings, (b) => b.subsrv), cls: ref(c.buildings, (b) => b.icls), parent: planes(c.buildings.map((b) => b.parent)), part: planes(c.buildings.map((b) => b.sub)), pts: points(c.buildings.map((b) => b.pts), (i) => c.buildings[i - 1]?.pts[0]), ...(c.buildings.some((b) => b.height) && { tall: planes(c.buildings.map((b) => Math.round((b.height ?? 0) * 10))) }) },
+    buildings: { id: col(c.buildings, (b) => b.id), name: ref(c.buildings, (b) => b.name), my: ref(c.buildings, (b) => b.myname), srv: ref(c.buildings, (b) => b.srv), sub: ref(c.buildings, (b) => b.subsrv), cls: ref(c.buildings, (b) => b.icls), parent: planes(c.buildings.map((b) => b.parent)), part: planes(c.buildings.map((b) => b.sub)), pts: points(c.buildings.map((b) => b.pts), (i) => c.buildings[i - 1]?.pts[0]), ...(c.buildings.some((b) => b.height) && { tall: planes(c.buildings.map((b) => Math.round((b.height ?? 0) * 10))) }), ...packShapes(c.buildings) },
     types: { name: ref(types, (t) => t.name), highway: planes(types.map((t) => +t.highway)), lanes: planes(types.map((t) => t.lanes.length)) },
     lanes: { type: ref(lanes, (l) => l.type), vType: ref(lanes, (l) => l.vType), dir: ref(lanes, (l) => l.dir), pos: planes(lanes.map((l) => Math.round(l.pos * FINE))), width: planes(lanes.map((l) => Math.round(l.width * FINE))), speed: planes(lanes.map((l) => Math.round(l.speed * FINE))) },
     districts: areas(c.districts), parks: areas(c.parks),
@@ -179,8 +180,8 @@ export async function unpackMap(file: Uint8Array): Promise<CityData> {
   const G = f.segs, gid = summed(G.id), g = gid.length, sn = summed(G.sn, g), en = whole(G.en, g), gc = whole(G.cls, g), gw = whole(G.width, g), gn = whole(G.name, g), gm = whole(G.custom, g), gp = points(G.pts, g, (i) => nodes.get(sn[i])), paths = pieces(whole(G.pathN, g), summed(G.path));
   const segs: CSeg[] = list(gid, (i) => ({ id: gid[i], sn: sn[i], en: sn[i] + en[i], icls: text(gc[i]), width: gw[i] / FINE, name: text(gn[i]), customName: text(gm[i]), pts: gp[i], path: paths[i] }));
 
-  const B = f.buildings, bid = summed(B.id), b = bid.length, bn = whole(B.name, b), bm = whole(B.my, b), bs = whole(B.srv, b), bu = whole(B.sub, b), bc = whole(B.cls, b), pa = whole(B.parent, b), pt = whole(B.part, b), bp = points(B.pts, b, (i, done) => done[i - 1]?.[0]), tall = B.tall && whole(B.tall, b);
-  const buildings: CBuilding[] = list(bid, (i) => ({ id: bid[i], name: text(bn[i]), myname: text(bm[i]), srv: text(bs[i]), subsrv: text(bu[i]), icls: text(bc[i]), parent: pa[i], sub: pt[i], pts: bp[i], ...(tall?.[i] > 0 && tall[i] < 15000 && { height: tall[i] / 10 }) }));
+  const B = f.buildings, bid = summed(B.id), b = bid.length, bn = whole(B.name, b), bm = whole(B.my, b), bs = whole(B.srv, b), bu = whole(B.sub, b), bc = whole(B.cls, b), pa = whole(B.parent, b), pt = whole(B.part, b), bp = points(B.pts, b, (i, done) => done[i - 1]?.[0]), tall = B.tall && whole(B.tall, b), shaped = B.shaped && whole(B.shaped, b), shapes = B.shapes && readShapes(B.shapes);
+  const buildings: CBuilding[] = list(bid, (i) => ({ id: bid[i], name: text(bn[i]), myname: text(bm[i]), srv: text(bs[i]), subsrv: text(bu[i]), icls: text(bc[i]), parent: pa[i], sub: pt[i], pts: bp[i], ...(tall?.[i] > 0 && tall[i] < 15000 && { height: tall[i] / 10 }), ...(shapes?.[shaped?.[i]] && { shape: shapes[shaped[i]] }) }));
 
   const L = f.lanes, lt = whole(L.type), l = lt.length, lv = whole(L.vType, l), ld = whole(L.dir, l), lp = whole(L.pos, l), lw = whole(L.width, l), ls = whole(L.speed, l);
   const T = f.types, tn = whole(T.name), th = whole(T.highway, tn.length), tl = pieces(whole(T.lanes, tn.length), Int32Array.from({ length: l }, (_, i) => i));
@@ -215,8 +216,31 @@ function packExtras(x: CityExtras) {
     ...(o && { oneway: { id: deltas(ids!), dir: planes(ids!.map((i) => o.dir.get(i)!)), source: planes(ids!.map((i) => SOURCES.indexOf(o.source.get(i)!))), truth: planes(ids!.map((i) => o.truth.get(i) ?? 0)) } }),
     ...(speeds && { speed: { id: deltas(speeds.map(([i]) => i)), v: planes(speeds.flatMap(([, v]) => v.map((k) => (k === null ? -1 : Math.round(k * FINE))))) } }),
     ...(x.inferredLegs && { inferred: deltas([...x.inferredLegs]) }), ...(x.factsOnly && { facts: deltas([...x.factsOnly]) }), ...(x.guessed && { guessed: x.guessed }), ...(x.unnamed && { unnamed: x.unnamed }), ...(x.left && { left: true }), ...(x.now && { now: packNow(x.now) }),
+    ...(x.ground && { ground: { kind: planes(x.ground.map((g) => g.kind)), n: planes(x.ground.map((g) => g.ring.length)), x: deltas(x.ground.flatMap((g) => g.ring.map((p) => Math.round(p[0] * 10)))), z: deltas(x.ground.flatMap((g) => g.ring.map((p) => Math.round(p[1] * 10)))) } }),
   };
 }
+/** the buildings' own shapes: each once, and which one a building has (-1 = none) */
+function packShapes(l: CBuilding[]) {
+  const at = new Map<Shape, number>();
+  const shaped = l.map(({ shape: s }) => { if (!s) return -1; if (!at.has(s)) at.set(s, at.size); return at.get(s)!; });
+  return at.size ? { shaped: planes(shaped), shapes: new TextEncoder().encode(JSON.stringify([...at.keys()])) } : {};
+}
+function readShapes(b: unknown): Shape[] {
+  const l = b instanceof Uint8Array && b.length <= OUTLINES_SIZE && JSON.parse(new TextDecoder().decode(b));
+  // these have twelve corners at most; a small file must not ask for a billion
+  if (!Array.isArray(l) || l.length > MAX_OUTLINES || !l.every((s) => isShape(s) && s !== 0 && cornersOf(s) <= 12)) throw new Error('bad shapes');
+  return l;
+}
+function readGround(g: any): CGround[] {
+  const kind = whole(g.kind), n = whole(g.n, kind.length), x = summed(g.x), z = summed(g.z, x.length), edge = HALF * 10;
+  let k = 0;
+  const out = Array.from(kind, (kind, i): CGround => {
+    if (!GROUNDS[kind] || n[i] < 3 || k + n[i] > x.length) throw new Error('bad ground');
+    return { kind, ring: Array.from({ length: n[i] }, () => { if (Math.abs(x[k]) > edge || Math.abs(z[k]) > edge) throw new Error('bad ground'); return [x[k] / 10, z[k++] / 10]; }) };
+  });
+  return out;
+}
+
 /** the columns of each table of CityNow, and what a value is multiplied by to be whole */
 const NOW: { [K in Exclude<keyof CityNow, 'year' | 'left' | 'pollution'>]: Record<keyof CityNow[K][number], number> } = {
   roads: { id: 1, slow: 1, busy: 1, head: 1, f: 1, b: 1, t0: 1, t1: 1, t2: 1, t3: 1, f0: 1, f1: 1, f2: 1, f3: 1, b0: 1, b1: 1, b2: 1, b3: 1 }, lines: { id: 1, riders: 1, room: 1, vehicles: 1, waiting: 1, every: 10 }, waiting: { stop: 1, line: 1, n: 1 },
@@ -266,7 +290,7 @@ function readExtras(x: any): CityExtras {
       return { oneway: { dir: new Map(Array.from(id, (k, i) => [k, dir(d[i])])), source: new Map(Array.from(id, (k, i) => [k, SOURCES[s[i]]])), truth: new Map(Array.from(id, (k, i) => [k, dir(t[i])] as [number, 1 | -1]).filter((_, i) => t[i])), stats: { oneway: id.length, groups: 0, conflicts: 0, bySource } } };
     })()),
     ...(x.speed && (() => { const id = summed(x.speed.id), v = whole(x.speed.v, id.length * 2), k = (i: number) => (v[i] < 0 ? null : v[i] / FINE); return { carSpeed: new Map(Array.from(id, (s, i) => [s, [k(2 * i), k(2 * i + 1)] as [number | null, number | null]])) }; })()),
-    ...((x.left === true || x.now?.left === true) && { left: true }), ...(x.now && { now: readNow(x.now) }), ...(x.inferred && { inferredLegs: new Set(summed(x.inferred)) }), ...(x.facts && { factsOnly: new Set(summed(x.facts)) }),
+    ...((x.left === true || x.now?.left === true) && { left: true }), ...(x.now && { now: readNow(x.now) }), ...(x.ground && { ground: readGround(x.ground) }), ...(x.inferred && { inferredLegs: new Set(summed(x.inferred)) }), ...(x.facts && { factsOnly: new Set(summed(x.facts)) }),
   };
 }
 
