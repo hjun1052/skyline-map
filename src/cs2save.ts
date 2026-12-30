@@ -10,8 +10,9 @@
 // heights; terrain, water and trees; districts; bus, tram, train and subway lines with the way they drive; and the city at that
 // moment (`now`): traffic, zoned land, passengers. Not in a save, so
 // not on the map: the game's own (translated) names of streets, districts and buildings the player didn't name.
-import { DIRT, type CArea, type CBuilding, type CityData, type CityNow, type CLane, type CNode, type CSeg, type CSegType, type CTransport, type RoadNow, type Vec3 } from './parse';
+import { DIRT, type CGround, type CArea, type CBuilding, type CityData, type CityNow, type CLane, type CNode, type CSeg, type CSegType, type CTransport, type RoadNow, type Vec3 } from './parse';
 import type { OneWayResult } from './oneway';
+import { STEP, type Shape } from './shapes';
 import { FormatError, inflate, isZip, zipEntries, areaAt, type Entry, type StopInfo } from './vellummap';
 
 // i18n-keys: reading errors, shown translated by the page
@@ -214,6 +215,29 @@ function ground(save: Save): { height: Float32Array; water: Float32Array; sea: n
 /** "EU_CommercialLow01_L5_2x6" → "Commercial Low"; names made of words stay as they are */
 export const tidy = (n: string) => n.replace(/^(EU|NA|USNE|USSW|UK|FR|DE|JP|CN|KR|SC|[A-Z]{2,4}\d?)_/, '').replace(/_?L\d_\d+x\d+$/, '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/([A-Za-z])\d+(?=\s|_|$)/g, '$1').replace(/_/g, ' ').trim() || n;
 
+/** which of GROUNDS a surface is, by its asset's name; -1 = none that is drawn (holes, road markings) */
+export const groundOf = (n: string) => (/Marking|Clip/i.test(n) ? -1 : /Grass/i.test(n) ? 0 : /Pavement|Concrete|Tiles|Asphalt/i.test(n) ? 1 : /Sand|Agriculture|Forestry|Landfill|Ore |Oil /i.test(n) ? 2 : -1);
+
+/** The walls of a building type from the ground levelled for it (BuildingTerraformData): a rectangle whose corners may be cut out.
+ *  `e` holds the left, front, right and back sides, three numbers each: the middle one is the side, a metre
+ *  outside the wall, the outer two are where the wall ends at its corners (exactly a metre inside the side where nothing is cut), in
+ *  the building's own axes. null = nothing sensible */
+export function levelled(e: number[], lot: { w: number; d: number; h: number }): Shape | null {
+  const [l0, l, l1, f0, f, f1, r0, r, r1, b0, b, b1] = e.map((v, i) => (i % 3 === 1 ? v + (i < 6 ? 1 : -1) : v));
+  if (!e.every(Number.isFinite) || !(r - l >= 2 && b - f >= 2) || l < -lot.w || r > lot.w || f < -lot.d || b > lot.d) return null;
+  // cut corners smaller than half a metre are none
+  const cut = (x: number, side: number, far: number) => (Math.abs(x - side) < 0.5 || (x - side) * (x - far) > 0 ? side : x);
+  const X = [cut(l0, l, r), cut(l1, l, r), cut(r0, r, l), cut(r1, r, l)], Z = [cut(f0, f, b), cut(f1, f, b), cut(b0, b, f), cut(b1, b, f)];
+  if (X[0] >= X[2] || X[1] >= X[3] || Z[0] >= Z[2] || Z[1] >= Z[3]) return null;
+  const ring: number[] = []; let x = 0, z = 0;
+  for (const [u, v] of [[l, Z[0]], [X[0], Z[0]], [X[0], f], [X[2], f], [X[2], Z[1]], [r, Z[1]], [r, Z[3]], [X[3], Z[3]], [X[3], b], [X[1], b], [X[1], Z[2]], [l, Z[2]]]) {
+    const a = Math.round(u / STEP), c = Math.round(v / STEP);
+    if (!ring.length || a !== x || c !== z) ring.push(a - x, c - z);
+    x = a; z = c;
+  }
+  return [Math.round(lot.d / 8), Math.min(1500, Math.max(1, Math.round(lot.h))), [[ring]]];
+}
+
 /** service, sub-service and class as the drawing code (build.ts) knows them from the first game */
 export function serviceOf(has: (n: string) => boolean, name: string, grown?: number): [string, string, string] {
   const b = (n: string) => has('Buildings.' + n), level = ` - Level${grown ?? /_L(\d)/.exec(name)?.[1] ?? 1}`;
@@ -285,20 +309,26 @@ function build(save: Save, { name, saved }: { name: string; saved: string }): Ci
   const vec = (c: DataView, o: number): Vec3 => { const p = { x: c.getFloat32(o, true), y: c.getFloat32(o + 4, true), z: c.getFloat32(o + 8, true) }; if (!Number.isFinite(p.x + p.y + p.z)) throw damaged('a place is not a number'); return p; };
   const owners = new Map<number, number>();
 
+  /** the corners of each area of a table, in its order */
+  function* outlinesIn(t: Table) {
+    const raw = t.raw('Areas.Node')!, all = save.packed('Areas.Node') ? null : raw;
+    if (!all && raw.length < t.count * 4) throw damaged('areas have an unknown layout');
+    const head = raw.subarray(0, t.count * 4), counts = view(unpackColumn(head, 4)), pts = view(all ?? unpackColumn(raw.subarray(t.count * 4), 16, head.reduce((a, b) => (a + b) & 255, 0)));
+    for (let j = 0, p = 0; j < t.count; j++) {
+      let n: number;
+      if (all) { n = pts.getInt32(p, true); p += 4; } else n = counts.getInt32(j * 4, true);
+      if (n < 0 || p + n * 16 > pts.byteLength) throw damaged('areas have an unknown layout');
+      yield [j, Array.from({ length: n }, (_, k) => vec(pts, p + k * 16))] as const;
+      p += n * 16;
+    }
+  }
+
   // districts: numbered 1, 2, … for our grid (entity ids don't fit it)
   const districts: CArea[] = [], unnamed = { districts: [] as number[], parks: [], lines: [] as { id: number; kind: string; n: number }[] }; // (`inWords` in savemap.ts)
   let districtGrid: Uint8Array | undefined;
   for (const t of save.with('Areas.District', 'Areas.Node')) {
-    const raw = t.raw('Areas.Node')!, all = save.packed('Areas.Node') ? null : raw;
-    if (!all && raw.length < t.count * 4) throw damaged('districts have an unknown layout');
-    const counts = view(unpackColumn(raw.subarray(0, t.count * 4), 4)), sum = raw.subarray(0, t.count * 4).reduce((a, b) => (a + b) & 255, 0);
-    const pts = all ? view(all) : view(unpackColumn(raw.subarray(t.count * 4), 16, sum));
-    for (let j = 0, p = 0; j < t.count; j++) {
-      let n: number;
-      if (all) { n = pts.getInt32(p, true); p += 4; } else n = counts.getInt32(j * 4, true);
-      if (n < 0 || p + n * 16 > pts.byteLength) throw damaged('districts have an unknown layout');
-      const ring = Array.from({ length: n }, (_, k) => vec(pts, p + k * 16)), id = districts.length + 1;
-      p += n * 16;
+    for (const [j, ring] of outlinesIn(t)) {
+      const n = ring.length, id = districts.length + 1;
       if (n < 3) continue;
       // cells inside, row by row: crossings of the outline with the row's middle
       const cells = id < 256 ? (districtGrid ??= new Uint8Array(A * A * 8)) : null;
@@ -403,6 +433,11 @@ function build(save: Save, { name, saved }: { name: string; saved: string }): Ci
   for (const t of save.with('Prefabs.BuildingData')) { const g = t.raw('Prefabs.BuildingData')!, z = g.length / t.count, v = view(g); for (let j = 0; j < t.count; j++) { const s = size.get(t.base + j); if (s) { s.w = v.getInt32(j * z, true) * 8; s.d = v.getInt32(j * z + 4, true) * 8; } } }
   const levels = new Map<number, number>(); // of the assets that grow on zoned land
   for (const t of save.with('Prefabs.SpawnableBuildingData')) { const c = maybe(t, 'Prefabs.SpawnableBuildingData', 5); if (c) for (let j = 0; j < t.count; j++) { const l = c.getUint8(j * 5 + 4); if (l >= 1 && l <= 5) levels.set(t.base + j, l); } }
+  // the ground the game levels under a type is the shape of its walls
+  const shapes = new Map<number, Shape>();
+  try {
+    for (const t of save.with('Prefabs.BuildingTerraformData')) { const g = t.raw('Prefabs.BuildingTerraformData')!, z = g.length / t.count, v = view(g); if (z < 48) continue; for (let j = 0; j < t.count; j++) { const s = size.get(t.base + j), l = s && levelled(Array.from({ length: 12 }, (_, k) => v.getFloat32(j * z + k * 4, true)), s); if (l) shapes.set(t.base + j, l); } }
+  } catch (e) { console.warn('[atlas] outlines of the save', e); }
   const buildings: CBuilding[] = [];
   for (const t of save.with('Buildings.Building', 'Objects.Transform', 'Prefabs.PrefabRef')) {
     const c = t.col('Objects.Transform', 28)!, asset = t.col('Prefabs.PrefabRef', 4)!, own = t.col('Common.Owner', 4), prefab = prefabOf(t);
@@ -411,13 +446,22 @@ function build(save: Save, { name, saved }: { name: string; saved: string }): Ci
       if (!s || !(s.w > 0 && s.d > 0 && s.w < 4000 && s.d < 4000) || Math.abs(p.x) > HALF || Math.abs(p.z) > HALF) continue; // (a mod may leave things far off the map)
       const [qx, qy, qz, qw] = [12, 16, 20, 24].map((k) => c.getFloat32(j * 28 + k, true)), cos = 1 - 2 * (qy * qy + qx * qx), sin = 2 * (qw * qy + qx * qz);
       const pts = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => { const x = a * s.w / 2, z = b * s.d / 2; return { x: p.x + x * cos + z * sin, y: p.y, z: p.z - x * sin + z * cos }; });
-      const [srv, subsrv, icls] = serviceOf(t.has, n, levels.get(ref(asset, j * 4))), parent = own ? ref(own, j * 4) : 0;
+      const shape = shapes.get(ref(asset, j * 4)), [srv, subsrv, icls] = serviceOf(t.has, n, levels.get(ref(asset, j * 4))), parent = own ? ref(own, j * 4) : 0;
       if (parent) owners.set(id, parent);
-      buildings.push({ id, name: tidy(n), myname: names.get(id) ?? '', srv, subsrv, icls, parent, sub: 0, pts, ...(s.h > 0 && s.h < 1500 ? { height: s.h } : {}) });
+      buildings.push({ id, name: tidy(n), myname: names.get(id) ?? '', srv, subsrv, icls, parent, sub: 0, pts, ...(s.h > 0 && s.h < 1500 ? { height: s.h } : {}), ...(shape && { shape }) });
     }
   }
   const isBuilding = new Set(buildings.map((b) => b.id));
   for (const b of buildings) if (!isBuilding.has(b.parent)) b.parent = 0;
+
+  // grass, paving and soil around them
+  const cover: CGround[] = [];
+  try {
+    for (const t of save.with('Areas.Surface', 'Areas.Node', 'Prefabs.PrefabRef')) {
+      const prefab = prefabOf(t);
+      for (const [j, ring] of outlinesIn(t)) { const kind = groundOf(prefab(j).name); if (kind >= 0 && ring.length > 2 && ring.every((p) => Math.abs(p.x) <= HALF && Math.abs(p.z) <= HALF)) cover.push({ kind, ring: ring.map((p) => [p.x, p.z]) }); }
+    }
+  } catch (e) { console.warn('[atlas] ground of the save', e); cover.length = 0; }
 
   // stops: where they stand, and the station they belong to
   const stops = new Map<number, { p: Vec3; station?: number }>(), stopInfo = new Map<number, StopInfo>();
@@ -478,7 +522,7 @@ function build(save: Save, { name, saved }: { name: string; saved: string }): Ci
 
   return {
     name: name || 'Untitled city', generated: saved, seaLevel: sea, nodes, segs, buildings, segTypes, districts, parks: [], transports, height, water, terrainSize: T, forest, forestSize: F,
-    extras: { source: 'cs2', caps: { lanes: true, buildingParts: true }, producer: 'Cities: Skylines II', districtGrid, districtStats: new Map(), stopInfo, oneway, carSpeed, inferredLegs: new Set(), factsOnly: new Set(), left, unnamed, ...(now && { now }) },
+    extras: { source: 'cs2', caps: { lanes: true, buildingParts: true }, producer: 'Cities: Skylines II', districtGrid, districtStats: new Map(), stopInfo, oneway, carSpeed, inferredLegs: new Set(), factsOnly: new Set(), left, unnamed, ...(now && { now }), ...(cover.length && { ground: cover }) },
   };
 }
 

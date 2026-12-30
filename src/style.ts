@@ -16,7 +16,7 @@ type E = ExpressionSpecification;
 
 const PAL = {
   light: {
-    outside: '#e4e2dd', land: '#eceee4', urban: '#f4f3f0', forest: '#d3e8c9', forestDense: '#c6e1ba', park: '#c8e7cc',
+    outside: '#e4e2dd', land: '#eceee4', urban: '#f4f3f0', forest: '#d3e8c9', forestDense: '#c6e1ba', paving: '#ebe9e4', soil: '#eee3c8', park: '#c8e7cc',
     water: '#a2cdf3', waterLine: '#8fc0ec', waterText: '#4d7fb3',
     lot: { residential: '#efeeea', residential_high: '#eceae6', commercial: '#fbf1e7', office: '#eef0f6', industrial: '#ebe9f1', education: '#efebf8', health: '#fde9e8', civic: '#ecedf1', landmark: '#f4ecdc', transport: '#e9eaef', park_building: '#cfe9d2', plaza: '#e3efdf', cemetery: '#d6e8d3', sports: '#cfe9d2', utility: '#e9e8e4', utility_open: '#e4e6e9', apron: '#d9dbe0', other: '#ecebe8' } as Record<string, string>,
     bld: '#e2e2e5', bldLine: '#d2d3d8', bldCommercial: '#f2e6da', bldEdu: '#e6e0f2', bldHealth: '#f6dcdc', bldLandmark: '#eadfc8',
@@ -35,7 +35,7 @@ const PAL = {
     sel: '#1a73e8',
   },
   dark: {
-    outside: '#15171a', land: '#1f2326', urban: '#25282c', forest: '#1d2b22', forestDense: '#1b2a20', park: '#1f3527',
+    outside: '#15171a', land: '#1f2326', urban: '#25282c', forest: '#1d2b22', forestDense: '#1b2a20', paving: '#2b2e32', soil: '#38342a', park: '#1f3527',
     water: '#122436', waterLine: '#17304a', waterText: '#6d93bf',
     lot: { residential: '#26292d', residential_high: '#282b30', commercial: '#2e2a27', office: '#262a31', industrial: '#29282f', education: '#2a2832', health: '#302628', civic: '#272a2f', landmark: '#2f2b24', transport: '#272930', park_building: '#203427', plaza: '#24302a', cemetery: '#223027', sports: '#203427', utility: '#28292b', utility_open: '#26282b', apron: '#3a3d43', other: '#27292c' } as Record<string, string>,
     bld: '#33363b', bldLine: '#3d4046', bldCommercial: '#3b3530', bldEdu: '#36333e', bldHealth: '#3c3234', bldLandmark: '#3d382d',
@@ -179,6 +179,8 @@ export function buildStyle(o: StyleOptions, fontBase: string): StyleSpecificatio
     { id: 'airport', type: 'fill', source: 'land', filter: ['==', ['get', 'kind'], 'airport'], minzoom: 10, paint: { 'fill-color': p.airport, 'fill-opacity': 0.9 } },
     { id: 'outside-mask', type: 'fill', source: 'land', filter: ['==', ['get', 'kind'], 'outside'], paint: { 'fill-color': p.outside } },
     { id: 'lots', type: 'fill', source: 'lots', minzoom: 12, paint: { 'fill-color': lotFill, 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 12, 0, 13.5, 1] } },
+    // of a Cities: Skylines II save: what lies around the buildings, on top of their lots
+    { id: 'ground', type: 'fill', source: 'ground', minzoom: 14, layout: { visibility: vis(!o.satellite) }, paint: { 'fill-color': ['match', ['get', 'kind'], 'grass', p.park, 'soil', p.soil, p.paving], 'fill-antialias': false, 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 14, 0, 15, 1] } },
     { id: 'contours', type: 'line', source: 'contours', minzoom: 11, layout: { visibility: vis(o.contours), 'line-join': 'round' }, paint: { 'line-color': ['case', ['==', ['get', 'major'], 1], p.contourMajor, p.contour], 'line-width': ['interpolate', ['linear'], ['zoom'], 11, ['case', ['==', ['get', 'major'], 1], 0.7, 0.4], 16, ['case', ['==', ['get', 'major'], 1], 1.5, 0.8]], 'line-opacity': ['interpolate', ['linear'], ['zoom'], 12, ['case', ['==', ['get', 'major'], 1], 1, 0], 13.5, 1] } } as LayerSpecification,
     { id: 'water', type: 'fill', source: 'water', filter: ['==', ['get', 'kind'], 'water'], paint: { 'fill-color': p.water } },
     { id: 'water-canal', type: 'line', source: 'water', filter: ['==', ['get', 'cls'], 'canal'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': p.water, 'line-width': ['interpolate', ['exponential', 2], ['zoom'], 12, ['*', ['get', 'w'], K(12)], 22, ['*', ['get', 'w'], K(22)]] } },
@@ -395,7 +397,7 @@ export function buildStyle(o: StyleOptions, fontBase: string): StyleSpecificatio
       'Pretendard SemiBold': fontFile('SemiBold'), 'Pretendard Bold': fontFile('Bold'),
     },
     sources: {
-      land: empty, water: empty, lots: empty, buildings: empty, roads: { ...empty, promoteId: 'id' } as any, rails: empty, transit: empty, places: empty, roadLabels: empty, grid: empty, contours: empty, selection: empty, districts: empty, route: empty, measure: empty,
+      land: empty, water: empty, lots: empty, ground: empty, buildings: empty, roads: { ...empty, promoteId: 'id' } as any, rails: empty, transit: empty, places: empty, roadLabels: empty, grid: empty, contours: empty, selection: empty, districts: empty, route: empty, measure: empty,
       // 512 px tiles stopping at z13 (≈9.5 m/px, finer than the 16 m heightmap): few tiles, one detail level, no seams
       dem: { type: 'raster-dem', tiles: ['csldem://{z}/{x}/{y}'], tileSize: 512, encoding: 'terrarium', minzoom: 7, maxzoom: 13, bounds: [-0.078, -0.078, 0.078, 0.078] },
       // taken on this computer (street/satellite.ts), with the hour they show; zooms as in there
@@ -409,4 +411,4 @@ export function buildStyle(o: StyleOptions, fontBase: string): StyleSpecificatio
   } as StyleSpecification;
 }
 
-export const SOURCE_KEYS = ['land', 'water', 'lots', 'buildings', 'roads', 'rails', 'transit', 'places', 'roadLabels', 'grid', 'districts'] as const;
+export const SOURCE_KEYS = ['land', 'water', 'lots', 'ground', 'buildings', 'roads', 'rails', 'transit', 'places', 'roadLabels', 'grid', 'districts'] as const;

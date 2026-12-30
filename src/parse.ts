@@ -20,7 +20,8 @@ export interface CSeg {
 export interface CBuilding { id: number; name: string; /** name the player gave in game */ myname: string; srv: string; subsrv: string; icls: string;
   /** `prntb`: previous building in the asset's sub-building chain (0 = none); see buildingGroups */ parent: number;
   /** `subb`: next building in that chain (0 = none) */ sub: number; pts: Vec3[];
-  /** the model's height in metres, where the file has it (Cities: Skylines II); others are estimated from the kind of building */ height?: number }
+  /** the model's height in metres, where the file has it (Cities: Skylines II); others are estimated from the kind of building */ height?: number;
+  /** what it looks like from above, where the file has it (Cities: Skylines II); others are looked up by their name (shapes.ts) */ shape?: import('./shapes').Shape }
 
 export interface CLane { type: string; vType: string; dir: string; pos: number; width: number; speed: number }
 export interface CSegType { name: string; highway: boolean; lanes: CLane[] }
@@ -90,6 +91,11 @@ export const DIRT = { side: 256, cell: 56 };
 /** zoned land by use, low to high density */
 export const ZONES = ['Low-density housing', 'Medium-density housing', 'High-density housing', 'Low-density shops', 'High-density shops', 'Industry', 'Offices'] as const;
 
+/** what the ground around buildings is covered with */
+export const GROUNDS = ['grass', 'paving', 'soil'] as const;
+/** a piece of ground: which of GROUNDS, and its corners */
+export interface CGround { kind: number; ring: [x: number, z: number][] }
+
 export interface Unnamed { districts: number[]; parks: number[]; lines: { id: number; kind: string; n: number }[] }
 export interface CityExtras {
   source: 'vellummap' | 'cmm' | 'cs2' | 'save';
@@ -102,6 +108,8 @@ export interface CityExtras {
   left?: boolean;
   /** a Cities: Skylines II save's city data, when it could be read */
   now?: CityNow;
+  /** a Cities: Skylines II save's ground around buildings; what lies on top comes later */
+  ground?: CGround[];
   /** 900² cells x (4 area ids + 4 alphas), the game's own district grid */
   districtGrid?: Uint8Array;
   districtStats: Map<number, import('./vellummap').DistrictStats>;
