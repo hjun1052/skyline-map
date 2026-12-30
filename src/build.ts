@@ -7,7 +7,7 @@ import type { OneWayResult } from './oneway';
 import { blocksOf, type ShapeOf } from './shapes';
 import { boothLabel, type TollData } from './tolls';
 import { areaAt } from './vellummap';
-import { HALF, MAP_SIZE, XY, pointInRing, distToRing, ringArea, toLngLat, isolines, assemblePolygons, chaikin, simplify, blur, mergeChains, polylineLength } from './geo';
+import { HALF, MAP_SIZE, USUAL_HALF, XY, pointInRing, distToRing, ringArea, toLngLat, isolines, assemblePolygons, chaikin, simplify, blur, mergeChains, polylineLength } from './geo';
 
 type Props = Record<string, string | number | boolean | null>;
 interface Feature { type: 'Feature'; id?: number; properties: Props; geometry: { type: string; coordinates: unknown } }
@@ -26,7 +26,7 @@ export interface BuiltCity {
     lines: { id: number; name: string; type: string; color: string; stops: number; bbox: [number, number, number, number] | null; stopNames?: string[]; shape?: 'both' | 'loop'; /** part of the path is rebuilt from the network, not exported (.cmm) */ estimated?: true }[];
   };
   sources: Record<string, FC>;
-  dem: { surface: Float32Array; size: number; sea: number };
+  dem: { surface: Float32Array; size: number; sea: number; half: number };
   search: SearchEntry[];
   /** the building types whose outline isn't known */
   unshaped?: string[];
@@ -259,7 +259,7 @@ export function districtSamples(city: CityData) {
  * below them about half the time and the cell is then skipped, never growing (patchy, broken-up districts).
  */
 export function districtField(nodes: DistrictSample[], reach = 600, noneBias = 20) {
-  const cell = MAP_SIZE / 512, n = 512, N = n * n;
+  const n = HALF > USUAL_HALF ? 1024 : 512, cell = MAP_SIZE / n, N = n * n;
   const l1 = new Int32Array(N), l2 = new Int32Array(N).fill(-1), d1 = new Float64Array(N).fill(Infinity), d2 = new Float64Array(N).fill(Infinity);
   const h: [number, number, number][] = []; // binary heap of [distance, cell, district]
   const push = (d: number, k: number, id: number) => { h.push([d, k, id]); let i = h.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (h[p][0] <= h[i][0]) break; [h[p], h[i]] = [h[i], h[p]]; i = p; } };
@@ -300,10 +300,10 @@ export function districtField(nodes: DistrictSample[], reach = 600, noneBias = 2
  * district, at distance 0, with no runner-up. Drawn the same way, the regions are the real districts.
  */
 export function districtFieldFromGrid(grid: Uint8Array) {
-  const cell = MAP_SIZE / 512, n = 512, N = n * n;
+  const n = HALF > USUAL_HALF ? 1024 : 512, cell = MAP_SIZE / n, N = n * n;
   const l1 = new Int32Array(N), l2 = new Int32Array(N).fill(-1), d1 = new Float64Array(N).fill(Infinity), d2 = new Float64Array(N).fill(Infinity);
   for (let k = 0; k < N; k++) {
-    const id = areaAt(grid, ((k % n) + 0.5) * cell - HALF, (Math.floor(k / n) + 0.5) * cell - HALF);
+    const id = areaAt(grid, ((k % n) + 0.5) * cell - HALF, (Math.floor(k / n) + 0.5) * cell - HALF, HALF);
     if (id) { l1[k] = id; d1[k] = 0; }
   }
   return { n, cell, l1, d1, l2, d2 };
@@ -824,7 +824,7 @@ export function buildCity(city: CityData, progress: (msg: string) => void = () =
   const forestDense = polysFromGrid(forestGrid, fs, fs, 170, (p) => [(p[0] + 0.5) * fcell - HALF, (p[1] + 0.5) * fcell - HALF], 2, 2, 0.08);
 
   progress('Mapping built-up areas');
-  const UC = 24, un = Math.ceil(MAP_SIZE / UC);
+  const UC = 24 * Math.ceil(HALF / 16384), un = Math.ceil(MAP_SIZE / UC);
   const urban = new Float32Array(un * un);
   for (const [x, z] of urbanMarks) {
     const i = Math.floor((x + HALF) / UC), j = Math.floor((z + HALF) / UC);
@@ -899,7 +899,7 @@ export function buildCity(city: CityData, progress: (msg: string) => void = () =
     meta: { name: city.name, generated: city.generated, bounds: [toLngLat(-HALF, -HALF), toLngLat(HALF, HALF)], stats, elevation: { min: emin - city.seaLevel, max: emax - city.seaLevel }, lines,
       ...(city.extras ? { source: { format: city.extras.source, producer: city.extras.producer, lanes: city.extras.caps.lanes, exactDistricts: !!city.extras.districtGrid, guessed: city.extras.guessed, unnamed: unnamed(city) } } : {}) },
     sources: { land: fc(land), water: fc(water), lots: fc(lots), ground: fc(ground), garden: fc(garden), buildings: fc(blds), roads: fc(roads), rails: fc(rails), transit: fc(transit), places: fc(places), roadLabels: fc(roadLabels), grid: fc(grid), districts: fc(districtFeats) },
-    dem: { surface: T.surface, size: n, sea: city.seaLevel },
+    dem: { surface: T.surface, size: n, sea: city.seaLevel, half: HALF },
     districtField: (() => {
       // land mask on the same grid: the regions fade out at the shore (no samples on open water)
       const land = new Uint8Array(dn * dn);

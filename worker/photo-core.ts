@@ -29,7 +29,7 @@ export function jpegSize(b: Uint8Array): { w: number; h: number } | null {
   }
   return null;
 }
-const metres = (v: unknown): v is number => Number.isInteger(v) && Math.abs(v as number) <= 10_000;
+const metres = (v: unknown): v is number => Number.isInteger(v) && Math.abs(v as number) <= 131_072;
 
 export class PhotoStore {
   constructor(private sql: Sql) {

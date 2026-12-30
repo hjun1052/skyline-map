@@ -277,10 +277,8 @@ export interface DistrictStats { population?: number; homes?: number; jobs?: { c
 export interface StopInfo { name?: string; stationId?: number }
 
 /** the strongest area id of a cell of a 900² u8x8 area grid (4 ids, then their 4 alphas); 0 = none, which is one of the four */
-export function areaAt(grid: Uint8Array, x: number, z: number): number {
-  const A = Math.round(Math.sqrt(grid.byteLength / 8));
-  const half = (A * 19.2) / 2;
-  const i = Math.floor((x + half) / 19.2), j = Math.floor((z + half) / 19.2);
+export function areaAt(grid: Uint8Array, x: number, z: number, half = 8640): number {
+  const A = Math.round(Math.sqrt(grid.length / 8)), i = Math.floor((x + half) / (2 * half) * A), j = Math.floor((z + half) / (2 * half) * A);
   if (i < 0 || j < 0 || i >= A || j >= A) return 0;
   const c = (j * A + i) * 8;
   let id = 0, a = 0;

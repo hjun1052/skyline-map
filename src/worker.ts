@@ -33,7 +33,7 @@ import { inWords, isCrp, readSaveMap, type AssetNames } from './savemap';
 import type { Found } from './street/folder';
 import { readVellummap, vellumToCity, vellumIdentities, isZip, FormatError } from './vellummap';
 import { isCmm, cmmIdentities, readCmm } from './cmm';
-import { setMapExtent } from './geo';
+import { setMapExtent, USUAL_HALF } from './geo';
 
 let router: Router | null = null;
 let closures: ReturnType<typeof createClosures> | null = null;
@@ -98,6 +98,7 @@ self.onmessage = async (e: MessageEvent) => {
       // end i18n-keys
       const p = (s: string) => progress(s, 8 + (steps.indexOf(s) + 1) * 8.5);
       let city = await readCity(msg.buffer, p, msg.found), kept: Uint8Array | null = null;
+      setMapExtent(city.half ?? USUAL_HALF);
       // a save is many times the size of the map in it: the browser keeps the map only, if it can be read back
       if (!msg.shot && (city.extras?.source === 'cs2' || city.extras?.source === 'save')) try {
         const small = await packMap(city), back = await unpackMap(small);
@@ -105,7 +106,6 @@ self.onmessage = async (e: MessageEvent) => {
         if (city.extras.source === 'save') city = back; // the same rounding now as when it is opened again: a .skysave belongs to both
       } catch (err) { console.warn('[atlas] the map can\'t be kept, only its file', err); }
       if (city.extras?.source === 'cs2') city = { ...city, segs: joinEnds(city) };
-      setMapExtent(((city.terrainSize - 1) * 16) / 2);
       vellumCtx = null;
       // a .cmm states each one-way direction exactly; other formats infer them (oneway.ts)
       const oneway = city.extras?.oneway ?? inferOneWay(city);

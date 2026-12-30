@@ -1,11 +1,10 @@
 import * as maplibregl from 'maplibre-gl';
-import { HALF, MAP_SIZE } from './geo';
 
 // Serves the game heightmap as Terrarium-encoded raster-dem tiles through a
 // custom protocol, so MapLibre's native hillshade, color-relief and 3D
 // terrain work directly on game data.
 
-type Dem = { surface: Float32Array; size: number; /** its sea level */ sea: number };
+type Dem = { surface: Float32Array; size: number; /** its sea level */ sea: number; /** metres from its middle to its edge */ half: number };
 /** the open city's, and that of the city whose picture is being taken (shot.ts; its tiles are csldem://shot/…) */
 let dem: Dem | null = null, shotDem: Dem | null = null;
 export function setShotDem(d: Dem | null) { shotDem = d; }
@@ -22,10 +21,10 @@ function cubic(p0: number, p1: number, p2: number, p3: number, t: number) {
   return p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
 }
 
-function sample(x: number, z: number, { surface, size } = dem!): number {
-  const cell = MAP_SIZE / (size - 1);
-  const gx = Math.max(0, Math.min(size - 1, (x + HALF) / cell));
-  const gz = Math.max(0, Math.min(size - 1, (z + HALF) / cell));
+function sample(x: number, z: number, { surface, size, half } = dem!): number {
+  const cell = 2 * half / (size - 1);
+  const gx = Math.max(0, Math.min(size - 1, (x + half) / cell));
+  const gz = Math.max(0, Math.min(size - 1, (z + half) / cell));
   const i = Math.floor(gx), j = Math.floor(gz), fx = gx - i, fz = gz - j;
   const at = (a: number, b: number) => surface[Math.max(0, Math.min(size - 1, b)) * size + Math.max(0, Math.min(size - 1, a))];
   const row = (b: number) => cubic(at(i - 1, b), at(i, b), at(i + 1, b), at(i + 2, b), fx);

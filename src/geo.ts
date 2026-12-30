@@ -10,7 +10,10 @@ export type XY = [number, number];
 const R = 6378137;
 const DEG = 180 / Math.PI;
 
-export let HALF = 8640; // 9x9 tiles of 1920 m (vanilla); set per loaded city
+/** the usual map: 9 x 9 tiles of 1920 m from edge to edge */
+export const USUAL_HALF = 8640;
+/** the open city's; read it when it is needed, not when a module loads */
+export let HALF = USUAL_HALF;
 export let MAP_SIZE = HALF * 2;
 /** set the world half-extent (metres) for the loaded map; affects all coordinate/grid math */
 export function setMapExtent(half: number) {

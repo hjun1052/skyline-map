@@ -9,7 +9,7 @@ import { buildStyle, SOURCE_KEYS, type StyleOptions } from './style';
 import { elevationAt, registerDemProtocol, setDem } from './dem';
 import { addIcons, iconDataUrl } from './icons';
 import type { BuiltCity, SearchEntry, FC } from './build';
-import { fromLngLat, toLngLat, setMapExtent } from './geo';
+import { fromLngLat, toLngLat, setMapExtent, HALF } from './geo';
 import { createDirections } from './directions';
 import { letter } from './letter';
 import { createNav } from './nav-ui';
@@ -215,7 +215,7 @@ worker.onmessage = (e) => {
     toast(t('Could not open map: {err}', { err: m.key ? t(m.key, m.params) : m.message }), m.params?.cs2 ? { label: t('Tell us'), href: cs2Issue(m.params.cs2) } : m.params?.save && { label: t('Tell us'), href: saveIssue(m.params.save) });
     if (more) goOn(); else if (lost || shared) stay(); else if (state.city) beside(); else startPage();
   }
-  else if (m.type === 'city') { const c = m.city as BuiltCity; setMapExtent(((c.dem.size - 1) * 16) / 2); parsing = false; if (pending && m.kept) { pending.fresh = pending.blob === pending.save?.blob; pending.blob = new Blob([m.kept]); pending.better = looked; } showCity(c); addOutlines(); goOn(); }
+  else if (m.type === 'city') { const c = m.city as BuiltCity; setMapExtent(c.dem.half); parsing = false; if (pending && m.kept) { pending.fresh = pending.blob === pending.save?.blob; pending.blob = new Blob([m.kept]); pending.better = looked; } showCity(c); addOutlines(); goOn(); }
   else if (m.type === 'route') { if (!schem.onRoute(m)) dir.onResult(m); }
   else if (m.type === 'schematic') schem.onMessage(m);
   else if (m.type === 'reach') reach.onResult(m);
@@ -410,6 +410,7 @@ function showCity(city: BuiltCity) {
     (map.getSource('selection') as GeoJSONSource).setData({ type: 'FeatureCollection', features: [] });
     // reload DEM tiles for the new heightmap
     const dem = map.getSource('dem') as any;
+    if (dem?._options) dem._options.bounds = city.meta.bounds.flat(); // tiles beyond the map aren't asked for
     dem?.setTiles?.(['csldem://{z}/{x}/{y}?v=' + Date.now()]);
     const colors = [...new Set(city.sources.places.features.filter((f) => f.properties.kind === 'station').map((f) => String(f.properties.color)))];
     addIcons(map, colors);
@@ -1474,7 +1475,7 @@ function placeAt(e: maplibregl.MapMouseEvent): import('./talk').Place | null {
   const f = featureAt(e), p = f?.properties as any, g = f?.geometry as any, layer = f?.layer.id ?? '';
   if (!f) { // bare ground gets a pin of its own, but only with "Add a place"
     const [x, z] = fromLngLat(e.lngLat.lng, e.lngLat.lat);
-    return aim()!.pointing() && Math.max(Math.abs(x), Math.abs(z)) <= 8640 ? { name: t('Pin'), x, z } : null;
+    return aim()!.pointing() && Math.max(Math.abs(x), Math.abs(z)) <= HALF ? { name: t('Pin'), x, z } : null;
   }
   const lot = lotOf(layer, p.id);
   const [x, z] = fromLngLat(...(lot ? middle(lot) : g.type === 'Point' ? g.coordinates as [number, number] : [e.lngLat.lng, e.lngLat.lat] as [number, number]));

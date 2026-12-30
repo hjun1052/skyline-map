@@ -26,6 +26,7 @@ export async function shoot(file: Blob, newWorker: () => Worker, style: StyleSpe
     worker.terminate();
     setShotDem(city.dem);
     for (const [k, data] of Object.entries(city.sources)) style.sources[k] = { ...style.sources[k], data } as GeoJSONSourceSpecification; // (the empty ones are one object)
+    (style.sources.dem as { bounds: number[] }).bounds = city.meta.bounds.flat();
     (style.sources.dem as { tiles: string[] }).tiles = [`csldem://shot/{z}/{x}/{y}?v=${Date.now()}`];
     box.style.cssText = 'position:fixed;left:-2000px;top:0;width:900px;height:900px'; box.inert = true;
     document.body.append(box);

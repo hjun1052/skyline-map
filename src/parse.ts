@@ -46,6 +46,8 @@ export interface CityData {
   /** water depth in metres */
   water: Float32Array;
   terrainSize: number;
+  /** metres from the middle to the edge, where a mod made the map larger than the game's 8640 */
+  half?: number;
   /** forest density 0-255, row-major, row = +z */
   forest: Uint8Array;
   forestSize: number;
@@ -141,7 +143,9 @@ export interface CityExtras {
 }
 
 /** squares along a side of the ground, water and forest: no game map has more */
-export const MAX_SIDE = 8192;
+export const MAX_SIDE = 2048;
+/** the farthest edge of a map made larger by a mod (`CityData.half`): 262 km from side to side */
+export const MAX_HALF = 131_072;
 const ATTR = /([\w:]+)(?:="([^"]*)")?/g; // the value left open: a long word without one is passed over once, not once a letter
 
 function attrs(s: string): Record<string, string> {

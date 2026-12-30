@@ -43,7 +43,7 @@ export function pollOptions(raw: unknown): PollOption[] | null {
   }
   return out;
 }
-const metres = (v: unknown): v is number => Number.isInteger(v) && Math.abs(v as number) <= 10_000;
+const metres = (v: unknown): v is number => Number.isInteger(v) && Math.abs(v as number) <= 131_072;
 
 /** a place a comment names: 📍 and its name stand in the text; where it is, in the game's metres from the middle of the map */
 export interface Place { name: string; x: number; z: number; /** a line that was drawn there: its corners */ line?: [number, number][]; /** the building where whoever wrote it would like to live */ home?: true }

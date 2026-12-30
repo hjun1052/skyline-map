@@ -22,6 +22,7 @@ import type { CGarden } from '../src/parse';
 import { zip } from './zip';
 import { inWords } from '../src/savemap';
 import { setLang } from '../src/i18n';
+import { setMapExtent, USUAL_HALF } from '../src/geo';
 
 let failures = 0;
 const ok = (name: string, good: boolean, more: unknown = '') => { console.log(`${good ? '  ok ' : 'FAIL '} ${name}${more === '' ? '' : ` (${more})`}`); if (!good) failures++; };
@@ -43,7 +44,7 @@ type Group = { count: number; parts: Record<string, Buffer | null> };
 const PREFABS = ['Small Road', 'Highway Oneway - 2 lanes', 'Car Drive Lane 3', 'Highway Drive Lane 4', 'Pedestrian Lane 3', 'EU_ResidentialLow01_L5_2x4', 'Wieża 水塔 🗼', 'District Area', 'Bus Line', 'EU_BusStop02', 'Bicycle Lane 2', 'EU Residential High', 'Industrial Manufacturing', 'Bus01', 'PopulationCount', 'Money', 'Wellbeing', 'Health', 'EducationCount', 'PassengerCountBus', 'PassengerCountTaxi', 'Grass Surface 01', 'Clip Surface', 'HedgeLow01', 'FenceIndustrialLow01', 'GreenBushWild01', 'OakTree01'];
 const P = (n: string) => PREFABS.indexOf(n); // the prefab entities come first, so this is also their id
 
-async function save(change: { /** the player named nothing */ nameless?: boolean; size?: number; cut?: number; /** no world map */ lone?: boolean; /** the game counts people on their way in, too */ all?: boolean; /** no list of tags and no ids after the asset names, as before 2025 */ old?: boolean; /** format number of the save */ format?: number; /** noise cells of an unknown size */ odd?: boolean } = {}): Promise<Uint8Array> {
+async function save(change: { /** the player named nothing */ nameless?: boolean; size?: number; cut?: number; /** no world map */ lone?: boolean; /** metres to the edge of the playable map */ play?: number; /** the game counts people on their way in, too */ all?: boolean; /** no list of tags and no ids after the asset names, as before 2025 */ old?: boolean; /** format number of the save */ format?: number; /** noise cells of an unknown size */ odd?: boolean } = {}): Promise<Uint8Array> {
   const line = (a: number[], b: number[]) => f32(...[0, 1 / 3, 2 / 3, 1].flatMap((s) => a.map((v, k) => v + (b[k] - v) * s))), Y = 100, HALF = Math.SQRT1_2;
   const np = PREFABS.length, N = np, E = N + 3, L = E + 2, H = L + 6, D = H + 1, S = D + 1, B = S + 2, W = B + 1, V = W + 2 + 2 + 3, X = V + 2 + 3 + 2 + 1;
   const person = (age: number, well: number, health: number) => Buffer.concat([Buffer.from([age, 0, well, health]), Buffer.alloc(10)]);
@@ -110,7 +111,7 @@ async function save(change: { /** the player named nothing */ nameless?: boolean
   // ground 100 m (1600/65535 of 4096 m), a lake 5 m deep in the north-east corner of the playable map
   const flat = Buffer.alloc(4096 * 4096 * 2); for (let i = 0; i < flat.length; i += 2) flat.writeUInt16LE(1600, i);
   const lake = Buffer.alloc(2048 * 2048 * 16); for (let j = 0; j < 2048; j++) for (let i = 0; i < 2048; i++) lake.writeFloatLE(i > 1500 && j > 1500 ? 5 : -20, (j * 2048 + i) * 16);
-  const packed = pack(flat, 2), tail = f32(4096, 0, -7168, -7168, 14336, 14336, -28672, -28672, 57344, 57344, 0, 0);
+  const EDGE = change.play ?? 7168, packed = pack(flat, 2), tail = f32(4096, 0, -EDGE, -EDGE, 2 * EDGE, 2 * EDGE, -4 * EDGE, -4 * EDGE, 8 * EDGE, 8 * EDGE, 0, 0);
   // a map without the world around it: no id, and nothing between the two sizes
   const terrain = change.lone ? Buffer.concat([u32(0, 0, 0, 4096, 4096), packed, tail.subarray(0, 24), tail.subarray(8, 24), u32(0, 0)]) : Buffer.concat([map(4096, 0), packed, u32(4096, 4096), packed, tail]);
   // 256 rows of 256 cells; the ground's took four bytes in older saves
@@ -201,12 +202,21 @@ async function made() {
   const other = await readCok(await save({ lone: true, old: true })), O = makeTerrainSampler(other);
   ok('an older save, and a map without a world around it', other.segs.length === c.segs.length && Math.abs(O.ground(0, 0) - 100) < 0.1 && Math.abs(O.ground(8000, 0) - 100) < 0.1 && Math.abs(O.surf(5000, 5000) - O.ground(5000, 5000) - 5) < 0.01);
   ok('the older save’s wider cells', spots(other) === spots(c), spots(other));
+  ok('the usual map is as it always was', c.half === undefined && c.terrainSize === 1081 && c.forestSize === 512 && c.extras!.districtGrid!.length === 900 * 900 * 8 && !!c.extras!.now!.pollution);
+  for (const [play, side] of [[28672, 1887], [57344, 1839], [114688, 1817]]) { // maps made larger by a mod
+    const big = await readCok(await save({ play })), again = await unpackMap(await packMap(big)), half = big.half!;
+    setMapExtent(half); const g = makeTerrainSampler(again), m = play * 0.75, drawn = buildCity(again), deep = (x: number) => g.surf(x, m) - g.ground(x, m), lake = [deep(m), deep(-m)]; setMapExtent(USUAL_HALF);
+    ok(`a map of ${play * 2 / 1000} km: its size survives sharing, the lake is where it was`, half >= play + 1472 && again.half === half && Math.abs(big.terrainSize - side) < 4 && big.terrainSize <= 2048 && Math.abs(lake[0] - 5) < 0.01 && lake[1] < 0.01 && drawn.dem.half === half, `${half}, ${big.terrainSize}`);
+    ok('the same roads, houses and districts; no pollution in the wrong place', big.segs.length === c.segs.length && big.buildings.length === c.buildings.length && big.nodes.values().next().value!.dist === c.nodes.values().next().value!.dist && Math.abs(big.districts[0].x - c.districts[0].x) < 80 && !big.extras!.now!.pollution);
+    ok('a road out there may be shared, one beyond the map not', await unpackMap(await packMap({ ...big, nodes: new Map([...big.nodes].map(([k, n], i) => [k, i ? n : { ...n, x: play }])) })).then(() => true) && await unpackMap(await packMap({ ...big, nodes: new Map([...big.nodes].map(([k, n], i) => [k, i ? n : { ...n, x: half + 9999 }])) })).then(() => false, () => true));
+  }
+  for (const half of [100, 8640.5, 1e9]) ok(`refused in a shared city: a map ${half} m to its edge`, await unpackMap(await packMap({ ...c, half })).then(() => false, () => true));
   const back = await unpackMap(await packMap(c));
   const near = (a: any, b: any): boolean => (typeof a === 'number' ? Math.abs(a - b) < 0.06 : Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((k) => near(a[k], b[k])));
   ok('and the order it was built in', isBuilt(back.extras!.built, back) && JSON.stringify([...back.extras!.built.segs, ...back.extras!.built.blds]) === JSON.stringify([...c.extras!.built!.segs, ...c.extras!.built!.blds]));
   ok('refused in a shared city: an order for fewer buildings', await unpackMap(await packMap({ ...c, extras: { ...c.extras!, built: { ...c.extras!.built!, blds: new Int32Array(0) } } })).then(() => false, () => true));
   ok('and its trees and hedges', plants(back.extras!.garden) === plants(c.extras!.garden));
-  ok('refused in a shared city: a tree far off the map', await unpackMap(await packMap({ ...c, extras: { ...c.extras!, garden: { ...c.extras!.garden!, trees: Int32Array.from([9_999_999, 0]) } } })).then(() => false, () => true));
+  ok('refused in a shared city: a tree far off the map', await unpackMap(await packMap({ ...c, extras: { ...c.extras!, garden: { ...c.extras!.garden!, trees: Int32Array.from([99999, 0]) } } })).then(() => false, () => true));
   ok('and its walls and ground', JSON.stringify(back.buildings.map((b) => b.shape)) === JSON.stringify(c.buildings.map((b) => b.shape)) && back.extras!.ground!.length === 1 && back.extras!.ground![0].ring[2][1] === 8);
   for (const [what, bad] of [['ground of an unknown kind', { extras: { ...c.extras!, ground: [{ kind: 7, ring: [[0, 0], [1, 0], [0, 1]] }] } }], ['ground of two corners', { extras: { ...c.extras!, ground: [{ kind: 0, ring: [[0, 0], [1, 0]] }] } }], ['ground far off the map', { extras: { ...c.extras!, ground: [{ kind: 0, ring: [[0, 0], [9e5, 0], [0, 1]] }] } }], ['walls of a thousand corners', { buildings: [{ ...h, shape: [4, 9, [[Array.from({ length: 2000 }, (_, i) => i % 3 - 1)]]] }] }]] as [string, any][])
     ok('refused in a shared city: ' + what, await unpackMap(await packMap({ ...c, ...bad })).then(() => false, () => true));
