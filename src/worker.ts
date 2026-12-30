@@ -27,6 +27,7 @@ import type { Scenery } from './sim/scenery';
 import { SaveError } from './sim/reader';
 import { loadBytes } from './gunzip';
 import { isCok, readCok } from './cs2save';
+import { joinEnds } from './ends';
 import { blocksOf, cornersOf, shapeOf, type Blocks, type Outlines, type Shapes } from './shapes';
 import { inWords, isCrp, readSaveMap, type AssetNames } from './savemap';
 import type { Found } from './street/folder';
@@ -102,6 +103,7 @@ self.onmessage = async (e: MessageEvent) => {
         kept = small;
         if (city.extras.source === 'save') city = back; // the same rounding now as when it is opened again: a .skysave belongs to both
       } catch (err) { console.warn('[atlas] the map can\'t be kept, only its file', err); }
+      if (city.extras?.source === 'cs2') city = { ...city, segs: joinEnds(city) };
       vellumCtx = null;
       // a .cmm states each one-way direction exactly; other formats infer them (oneway.ts)
       const oneway = city.extras?.oneway ?? inferOneWay(city);
