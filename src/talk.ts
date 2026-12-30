@@ -291,8 +291,8 @@ export function talk(d: TalkDeps) {
       add(unplaced, p); unplaced = warned = ''; point(false); say(''); showPins(); box.focus({ preventScroll: true });
       return;
     }
-    // another one of the same name gets a number; no two lines are the same one
-    const near = (q: Place) => !p.line && !q.line && apart(q, p) < 60, base = [...p.name.replace(/\s+/g, ' ').trim()].slice(0, 70).join('');
+    // another one of the same name gets a number; no two lines are the same one, and a home is that very building
+    const near = (q: Place) => !p.line && !q.line && apart(q, p) < (live ? 2 : 60), base = [...p.name.replace(/\s+/g, ' ').trim()].slice(0, 70).join('');
     let name = base, i = 1;
     for (let q; (q = picked.find((x) => x.name === name)) && !near(q);) name = `${base} (${++i})`;
     point(false);
