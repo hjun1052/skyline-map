@@ -37,6 +37,8 @@ export interface AccountEnv extends LookEnv {
   /** sends mail; without it nobody is offered any */
   EMAIL?: Mailer;
   ACCOUNT_LIMIT?: RateLimit;
+  /** set to anything: nobody can upload, write, like or vote; looking, reporting and deleting go on */
+  WRITES_OFF?: string;
   /** the same for a whole IPv6 network of 65,536 such addresses, which one customer can have */
   NETWORK_LIMIT?: RateLimit;
   /** test-only: a stand-in for Google (tools/account-check.ts); unset in production */
@@ -118,7 +120,11 @@ export class Accounts extends DurableObject<AccountEnv> {
     const owner = !!me && this.cities.owns(me.id, id);
     return r && { ...r, me: me && { name: me.name }, host: owner || (!!me && me.id === this.env.ADMIN), owner, ...(before === null && { photos: this.cities.photos.of(id, owner), adds: owner && !!this.env.OPENROUTER_KEY }) };
   }
-  like(session: string, id: string | number, on: boolean) { const me = this.who(session); return !me ? 'signed-out' : !me.name ? 'no-name' : this.cities.like(me.id, id, on, Date.now()); }
+  async like(session: string, id: string | number, on: boolean, client: string) {
+    const me = this.who(session), r = !me ? 'signed-out' : !me.name ? 'no-name' : this.cities.like(me.id, id, on, client, Date.now());
+    if (r === 'ok') await this.sweepSoon();
+    return r;
+  }
   news(session: string): News[] | null { const me = this.who(session); return me && this.cities.talk.look(me.id, Date.now()); }
   async say(session: string, id: string, text: string, places: Place[] | undefined, note: boolean, client: string, to: number | null): Promise<SayResult | 'signed-out'> {
     const me = this.who(session), r = me ? this.cities.say(me, id, text, places, note, client, Date.now(), to) : 'signed-out';
@@ -139,8 +145,9 @@ export class Accounts extends DurableObject<AccountEnv> {
     await this.sweepSoon();
     return this.cities.talk.poll(id, me!.id)!;
   }
-  vote(session: string, id: string, poll: number, option: number): Poll | string {
-    const me = this.who(session), r = me ? !me.name ? 'no-name' : this.cities.vote(me.id, id, poll, option, Date.now()) : 'signed-out';
+  async vote(session: string, id: string, poll: number, option: number, client: string): Promise<Poll | string> {
+    const me = this.who(session), r = me ? !me.name ? 'no-name' : this.cities.vote(me.id, id, poll, option, client, Date.now()) : 'signed-out';
+    if (r === 'ok') await this.sweepSoon();
     return r === 'ok' ? this.cities.talk.poll(id, me!.id)! : r;
   }
   unask(session: string, id: string) { const me = this.who(session); return !me ? 'signed-out' : this.cities.talk.unask(me.id === this.env.ADMIN ? null : me.id, id) ? 'ok' : 'not-found'; }
@@ -356,6 +363,7 @@ async function answer(req: Request, env: AccountEnv, url: URL): Promise<Response
     await store.push(key, to, isLang(b.lang) ? b.lang : 'en');
   }
   if (path === 'name') {
+    if (env.WRITES_OFF) return fail(503, 'busy');
     if (Number(req.headers.get('Content-Length') ?? Infinity) > 1024) return fail(400, 'invalid');
     const body = (await req.json().catch(() => null)) as { name?: unknown; agrees?: unknown } | null;
     const r = await store.rename(key, body?.name, body?.agrees === true);
