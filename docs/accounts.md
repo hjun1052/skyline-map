@@ -85,6 +85,7 @@ They stand under a shared city in the panel beside its map (`src/talk.ts`, polls
 | `src/photos.ts` | photos in the panel, and adding them |
 | `src/badges.ts` | the badges |
 | `tools/city-check.ts` | `npm run check:city` |
+| `tools/server-check.ts` | `npm run check:server`: every write, the alarm and the daily mail in Cloudflare's own runtime. A new POST request under `/city/` has to be added, or it fails |
 
 ## Mail
 

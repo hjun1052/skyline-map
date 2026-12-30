@@ -47,6 +47,8 @@ jobs:
         run: npm run check:account
       - name: Shared cities (packed file, limits, requests)
         run: npm run check:city
+      - name: Every write in Cloudflare's own runtime
+        run: npm run check:server
       - name: .skysave (format, refusals, checks)
         run: npm run check:skysave
       - name: Trips through stops
