@@ -3,7 +3,7 @@
 import type { Sql } from './account-core';
 import { placesIn } from '../src/places';
 
-export const TALK = { text: 500, places: 10, placeName: 80, notes: 30, page: 20, replies: 50, perAccountDay: 50, perClientDay: 100, perDay: 2000, /** likes and votes */ pressesPerAccountDay: 100, pressesPerClientDay: 300, reports: 20, lines: 30, news: 30, question: 120, option: 60, options: 4 };
+export const TALK = { text: 500, places: 10, placeName: 80, /** of a line drawn on the map */ corners: 30, notes: 30, page: 20, replies: 50, perAccountDay: 50, perClientDay: 100, perDay: 2000, /** likes and votes */ pressesPerAccountDay: 100, pressesPerClientDay: 300, reports: 20, lines: 30, news: 30, question: 120, option: 60, options: 4 };
 const DAY = 86_400_000;
 
 /** text of people without what shows nothing, turns the text around it or piles up marks. A joiner stays between two visible
@@ -46,7 +46,8 @@ export function pollOptions(raw: unknown): PollOption[] | null {
 const metres = (v: unknown): v is number => Number.isInteger(v) && Math.abs(v as number) <= 10_000;
 
 /** a place a comment names: 📍 and its name stand in the text; where it is, in the game's metres from the middle of the map */
-export interface Place { name: string; x: number; z: number }
+export interface Place { name: string; x: number; z: number; /** a line that was drawn there: its corners */ line?: [number, number][] }
+const drawn = (v: unknown): v is [number, number][] => Array.isArray(v) && v.length > 1 && v.length <= TALK.corners && v.every((p) => Array.isArray(p) && p.length === 2 && p.every(metres));
 /** those that the text really names; null: something that isn't a list of places */
 export function commentPlaces(raw: unknown, text: string): Place[] | null {
   if (raw === undefined) return [];
@@ -54,8 +55,8 @@ export function commentPlaces(raw: unknown, text: string): Place[] | null {
   const out: Place[] = [];
   for (const p of raw as (Partial<Place> | null)[]) {
     const name = commentText(p?.name);
-    if (!name || name.includes('\n') || [...name].length > TALK.placeName || !metres(p!.x) || !metres(p!.z)) return null;
-    if (!out.some((q) => q.name === name)) out.push({ name, x: p!.x, z: p!.z });
+    if (!name || name.includes('\n') || [...name].length > TALK.placeName || !metres(p!.x) || !metres(p!.z) || (p!.line !== undefined && !drawn(p!.line))) return null;
+    if (!out.some((q) => q.name === name)) out.push({ name, x: p!.x, z: p!.z, ...(p!.line && { line: p!.line }) });
   }
   return placesIn(text, out);
 }

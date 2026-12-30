@@ -14,6 +14,7 @@ import { createDirections } from './directions';
 import { letter } from './letter';
 import { createNav } from './nav-ui';
 import { createMeasure } from './measure';
+import { createSketch } from './sketch';
 import { createReach } from './reach-ui';
 import { createTimelapse } from './timelapse';
 import { createRealMap } from './realmap';
@@ -891,7 +892,10 @@ function cityChanged(id: string, name: string | null) {
   shared = null; closeCity(); dropSample(); shareLabel(); renderDrawer(state.city); credit(state.city); // what is left is a map that nobody else sees
 }
 /** the places that comments name, on the map as long as the panel beside it is open */
-let pins: maplibregl.Marker[] = [];
+let pins: maplibregl.Marker[] = [], lines: import('./talk').Pin[] = [];
+const sketch = createSketch(map);
+/** the lines among them; that of the pin that was pressed stands out */
+const drawLines = () => { const on = pins.find((m) => m.getElement().classList.contains('on'))?.getElement().dataset.n; sketch.show(lines.map(({ n, place }) => ({ n, line: place.line!, on: String(n) === on }))); };
 function setPins(list: import('./talk').Pin[]) {
   const on = pins.find((m) => m.getElement().classList.contains('on'))?.getLngLat().toString(); // its number may change
   for (const m of pins) m.remove();
@@ -903,6 +907,7 @@ function setPins(list: import('./talk').Pin[]) {
     return new maplibregl.Marker({ element: b, anchor: 'bottom', offset: [0, -6] }).setLngLat(toLngLat(place.x, place.z)).addTo(map);
   });
   pins.find((m) => m.getLngLat().toString() === on)?.getElement().classList.add('on');
+  lines = $('cityPanel').hidden ? [] : list.filter((p) => p.place.line); drawLines();
 }
 /** the photos of the city that have a place, as pictures on the map */
 let photoPins: maplibregl.Marker[] = [];
@@ -926,6 +931,7 @@ function markPhoto(id: number) { for (const m of photoPins) m.getElement().class
 function markPin(n: number | string) {
   markPhoto(0);
  for (const m of pins) m.getElement().classList.toggle('on', !!n && m.getElement().dataset.n === String(n));
+ if (lines.length) drawLines();
 }
 /** a pin on the map was pressed: the comments about it */
 function openPin(n: number | string) {
@@ -940,11 +946,16 @@ function bring(li: HTMLElement) {
   box.scrollTop += li.getBoundingClientRect().top - box.getBoundingClientRect().top - 90;
 }
 /** the map goes to a place that a comment or a photo names */
-function flyToPlace(p: { x: number; z: number }) {
+function flyToPlace(p: { x: number; z: number; line?: [number, number][] }) {
   citySheet.to('peek');
   if (isPhone()) $('cityPanel').scrollTop = 0; // its title is what shows there
   // into the middle of what the panel leaves free; as `padding` it would stay for every later movement
   const beside = isPhone() ? 0 : innerWidth - $('cityPanel').getBoundingClientRect().left;
+  if (p.line) { // all of it, not only its pin
+    const b = new maplibregl.LngLatBounds(); for (const c of p.line) b.extend(toLngLat(c[0], c[1]));
+    const to = map.cameraForBounds(b, { padding: { top: 110, left: 60, right: 60 + (beside && beside + 60), bottom: isPhone() ? 200 : 80 }, maxZoom: 16 });
+    if (to) { map.flyTo({ ...to, speed: 1.6 }); return; }
+  }
   map.flyTo({ center: toLngLat(p.x, p.z), zoom: Math.max(map.getZoom(), 15.5), speed: 1.6, offset: [-beside / 2, 0] });
 }
 /** "Add a place": the map's next click is for a comment, a poll or a photo. `before`: how high the sheet was */
@@ -982,6 +993,11 @@ async function talkUi() {
     pins: setPins,
     go: (p, n) => { markPin(n); flyToPlace(p); },
     point: (on) => { if (on) snaps?.stop(); pointAt(on); },
+    draw: (done) => {
+      if (!done) { sketch.stop(); return; }
+      snaps?.stop(); if (measure.isActive()) measure.close(); before = citySheet.snap; citySheet.to('peek');
+      sketch.draw((line) => { citySheet.to(before === 'peek' ? 'half' : before); done(line); });
+    },
     photos: (id, list, owner, adds) => void photoUi().then((x) => x.set(id, list, owner, adds)),
   }));
 }
@@ -1443,9 +1459,11 @@ let caret = false;
 map.getCanvasContainer().addEventListener('pointerdown', () => { caret = !isPhone() && !!talks?.typing(); }, true);
 map.on('click', (e) => {
   if (!state.city || nav.isActive()) return;
+  if (sketch.isActive()) { sketch.click(e, fromLngLat); return; }
   hideCtx(); markPin(0);
   if (street.click(e)) return;
   { const to = aim(); if (to && (caret || to.pointing())) { const p = placeAt(e); if (p) to.put(p); if (p || to.pointing()) return; } }
+  { const n = sketch.hit(e); if (n) { openPin(n); return; } }
   if (realMap.isActive()) return;
   if (measure.isActive()) { measure.click(e); return; }
   if (reach.isActive()) { reach.click([e.lngLat.lng, e.lngLat.lat]); return; }
@@ -1459,7 +1477,8 @@ map.on('click', (e) => {
 });
 let hoverRaf = 0;
 map.on('mousemove', (e) => {
-  if (!state.city || hoverRaf || measure.isActive() || reach.isActive()) return;
+  sketch.move(e, fromLngLat);
+  if (!state.city || hoverRaf || sketch.isActive() || measure.isActive() || reach.isActive()) return;
   hoverRaf = requestAnimationFrame(() => {
     hoverRaf = 0;
     const hit = map.queryRenderedFeatures(e.point, { layers: interactive().filter((l) => l !== 'lots' && l !== 'water') }).length > 0;
@@ -1518,7 +1537,7 @@ const nav = createNav({
 });
 
 const measure = createMeasure(map, {
-  onOpen: () => { closePanel(); sim.close(); pricingEd.close(); if (timelapse.isActive()) timelapse.close(); realMap.close(); if (dir.isOpen()) dir.close(); if (reach.isActive()) reach.close(); discoveries.close(); closure.close(); },
+  onOpen: () => { sketch.stop(); closePanel(); sim.close(); pricingEd.close(); if (timelapse.isActive()) timelapse.close(); realMap.close(); if (dir.isOpen()) dir.close(); if (reach.isActive()) reach.close(); discoveries.close(); closure.close(); },
 });
 $('measureBtn').onclick = () => measure.toggle();
 
@@ -1678,6 +1697,7 @@ function hideCtx() { ctx.hidden = true; }
 map.on('contextmenu', (e) => {
   if (!state.city || nav.isActive() || realMap.isActive()) return;
   e.preventDefault();
+  if (sketch.isActive()) return; // a slow tap
   ctxPlace = { label: placeLabelAt(e.point), ll: [e.lngLat.lng, e.lngLat.lat], ...roadAt(e.point) };
   const [x, z] = fromLngLat(e.lngLat.lng, e.lngLat.lat);
   ctx.innerHTML = `<div class="ctx-title">${esc(ctxPlace.label === t('Dropped pin') ? `x ${Math.round(x)}, z ${Math.round(z)}` : ctxPlace.label)}</div>
@@ -1790,6 +1810,7 @@ window.addEventListener('keydown', (e) => {
     if (closeStartMenu()) return;
     // the start screen reopened over a map: Esc goes back to it (not while a map is loading)
     if (!$('welcome').hidden && state.city && $('loading').hidden) { closeStart(); return; }
+    if (sketch.isActive()) { sketch.stop(); return; }
     if (aim()?.pointing()) { aim()!.stop(); return; }
     if ($('panel').hidden) leaveCity();
     closePanel(); closeDrawer(); hideCtx(); $('layerPop').hidden = true; showTools(false);
@@ -1994,7 +2015,7 @@ onLang(() => {
   if (state.city) { renderDrawer(state.city); cityTexts(state.city); credit(state.city); shareLabel(); }
   cities?.relang(); cityRefresh?.();
   if (!$('panel').hidden) { if (panelRefresh) panelRefresh(); else closePanel(); }
-  dir.relang(); nav.relang(); sim.relang(); measure.refresh(); pricingEd.refresh(); schem.relang(); discoveries.refresh(); closure.refresh();
+  dir.relang(); nav.relang(); sim.relang(); measure.refresh(); sketch.refresh(); pricingEd.refresh(); schem.relang(); discoveries.refresh(); closure.refresh();
   if (!$('welcome').hidden) void renderMine();
   accountLabel(me);
 });
@@ -2017,7 +2038,7 @@ onUnits(() => {
   renderUnitSwitches(); scaleBar.setUnit(imperial() ? 'imperial' : 'metric'); applyStyle();
   if (state.city) renderDrawer(state.city);
   if (!$('panel').hidden) { if (panelRefresh) panelRefresh(); else closePanel(); }
-  measure.refresh(); discoveries.refresh(); nav.relang(); schem.relang(); sim.relang();
+  measure.refresh(); sketch.refresh(); discoveries.refresh(); nav.relang(); schem.relang(); sim.relang();
 });
 renderUnitSwitches();
 

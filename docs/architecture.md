@@ -74,6 +74,7 @@ Guides at `/blog/` (exporting, opening .cslmap files, satellite and street view,
 | `src/oneway.ts` | Recovers one-way driving directions the export leaves ambiguous (junction rules + transit routes + keep-right rule) |
 | `src/transit-time.ts` | Transit travel-time model (operating speeds, acceleration, stops, junctions, estimated waits) |
 | `src/measure.ts` | Measure tool (distance, area, elevation profile) |
+| `src/sketch.ts` | Lines drawn on the map for a comment, and those of the comments that are there |
 | `src/reach.ts`, `src/reach-ui.ts` | Travel range: node times → time grid (worker), time-band layer and panel (page) |
 | `src/history.ts`, `src/timelapse.ts` | City time-lapse: the build order (`src/built.ts`), or first-seen times from older exports (worker), slider and map filters (page) |
 | `src/realmap.ts` | On the real map (Tools): a second MapLibre map with OpenFreeMap's tiles under or beside the city's, at the same scale (`stretch` makes up for Web Mercator). Nothing is asked of OpenFreeMap before it is opened. Subways are mostly in its tiles from zoom 14 only |

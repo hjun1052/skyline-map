@@ -284,6 +284,12 @@ export function buildStyle(o: StyleOptions, fontBase: string): StyleSpecificatio
       paint: { 'text-color': '#202124', 'text-halo-color': '#ffffff', 'text-halo-width': 2.2 },
     } as LayerSpecification,
 
+    // ---- lines drawn in comments (sketch.ts)
+    { id: 'sketch-casing', type: 'line', source: 'sketch', filter: ['has', 'on'], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': ['case', ['get', 'on'], 9, 6] } } as LayerSpecification,
+    { id: 'sketch-line', type: 'line', source: 'sketch', filter: ['has', 'on'], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': ['case', ['get', 'on'], '#ea4335', '#1a73e8'], 'line-width': ['case', ['get', 'on'], 5, 3] } } as LayerSpecification,
+    { id: 'sketch-next', type: 'line', source: 'sketch', filter: ['has', 'next'], paint: { 'line-color': '#ea4335', 'line-width': 3, 'line-dasharray': [2, 2] } } as LayerSpecification,
+    { id: 'sketch-corner', type: 'circle', source: 'sketch', filter: ['has', 'corner'], paint: { 'circle-radius': 5, 'circle-color': '#ffffff', 'circle-stroke-color': '#ea4335', 'circle-stroke-width': 2.5 } } as LayerSpecification,
+
     // ---- directions
     { id: 'route-link', type: 'line', source: 'route', filter: ['==', ['get', 'role'], 'link'], layout: { 'line-cap': 'round' }, paint: { 'line-color': '#7c8ba1', 'line-width': 2.5, 'line-dasharray': [0, 2] } } as LayerSpecification,
     { id: 'route-alt-casing', type: 'line', source: 'route', filter: ['==', ['get', 'role'], 'alt'], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': o.theme === 'light' ? '#8fa3c0' : '#4a5a72', 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 6, 16, 10, 19, 14] } } as LayerSpecification,
@@ -401,7 +407,7 @@ export function buildStyle(o: StyleOptions, fontBase: string): StyleSpecificatio
       'Pretendard SemiBold': fontFile('SemiBold'), 'Pretendard Bold': fontFile('Bold'),
     },
     sources: {
-      land: empty, water: empty, lots: empty, ground: empty, garden: empty, buildings: empty, roads: { ...empty, promoteId: 'id' } as any, rails: empty, transit: empty, places: empty, roadLabels: empty, grid: empty, contours: empty, selection: empty, districts: empty, route: empty, measure: empty,
+      land: empty, water: empty, lots: empty, ground: empty, garden: empty, buildings: empty, roads: { ...empty, promoteId: 'id' } as any, rails: empty, transit: empty, places: empty, roadLabels: empty, grid: empty, contours: empty, selection: empty, districts: empty, route: empty, measure: empty, sketch: empty,
       // 512 px tiles stopping at z13 (≈9.5 m/px, finer than the 16 m heightmap): few tiles, one detail level, no seams
       dem: { type: 'raster-dem', tiles: ['csldem://{z}/{x}/{y}'], tileSize: 512, encoding: 'terrarium', minzoom: 7, maxzoom: 13, bounds: [-0.078, -0.078, 0.078, 0.078] },
       // taken on this computer (street/satellite.ts), with the hour they show; zooms as in there
