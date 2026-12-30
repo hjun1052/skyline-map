@@ -141,7 +141,7 @@ export interface CityExtras {
 }
 
 /** squares along a side of the ground, water and forest: no game map has more */
-export const MAX_SIDE = 2048;
+export const MAX_SIDE = 8192;
 const ATTR = /([\w:]+)(?:="([^"]*)")?/g; // the value left open: a long word without one is passed over once, not once a letter
 
 function attrs(s: string): Record<string, string> {

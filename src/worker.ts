@@ -33,6 +33,7 @@ import { inWords, isCrp, readSaveMap, type AssetNames } from './savemap';
 import type { Found } from './street/folder';
 import { readVellummap, vellumToCity, vellumIdentities, isZip, FormatError } from './vellummap';
 import { isCmm, cmmIdentities, readCmm } from './cmm';
+import { setMapExtent } from './geo';
 
 let router: Router | null = null;
 let closures: ReturnType<typeof createClosures> | null = null;
@@ -104,6 +105,7 @@ self.onmessage = async (e: MessageEvent) => {
         if (city.extras.source === 'save') city = back; // the same rounding now as when it is opened again: a .skysave belongs to both
       } catch (err) { console.warn('[atlas] the map can\'t be kept, only its file', err); }
       if (city.extras?.source === 'cs2') city = { ...city, segs: joinEnds(city) };
+      setMapExtent(((city.terrainSize - 1) * 16) / 2);
       vellumCtx = null;
       // a .cmm states each one-way direction exactly; other formats infer them (oneway.ts)
       const oneway = city.extras?.oneway ?? inferOneWay(city);

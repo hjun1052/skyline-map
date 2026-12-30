@@ -882,7 +882,8 @@ export function buildCity(city: CityData, progress: (msg: string) => void = () =
 
   // tile grid (9x9 game tiles)
   const grid: Feature[] = [];
-  for (let k = 0; k <= 9; k++) {
+  const tiles = Math.round((HALF * 2) / 1920);
+  for (let k = 0; k <= tiles; k++) {
     const v = -HALF + k * 1920;
     grid.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [llxy([v, -HALF]), llxy([v, HALF])] } });
     grid.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [llxy([-HALF, v]), llxy([HALF, v])] } });

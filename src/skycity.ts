@@ -35,7 +35,7 @@ function planes(v: ArrayLike<number>): Uint8Array {
 function whole(b: unknown, n?: number): Int32Array {
   if (!(b instanceof Uint8Array) || b.length % 4 || (n !== undefined && b.length !== n * 4)) throw new Error('bad column');
   const m = b.length / 4, out = new Int32Array(m);
-  if (m > 4 * MiB) throw new Error('long column'); // more than any terrain has
+  if (m > 72 * MiB) throw new Error('long column'); // more than any terrain has (supports large MapExt2 maps)
   for (let i = 0; i < m; i++) { const z = b[i] | (b[m + i] << 8) | (b[2 * m + i] << 16) | (b[3 * m + i] << 24); out[i] = (z >>> 1) ^ -(z & 1); }
   return out;
 }
@@ -109,7 +109,7 @@ export async function packMap(c: CityData): Promise<Uint8Array> {
 /** the largest grids a game's map can have are 1081² (terrain) and 512² (trees) */
 
 /** whether a packed map brings a Cities: Skylines II save's city data; the rest of it isn't read */
-export const hasCityData = async (file: Uint8Array) => !!(await unwrap(file, MAP, 64 * MiB, 16 * MiB)).extras?.now;
+export const hasCityData = async (file: Uint8Array) => !!(await unwrap(file, MAP, 256 * MiB, 16 * MiB)).extras?.now;
 
 /** What the game could never make is refused: a few bytes that say "a road of 20,000 km" would fill the memory of whoever
  *  opens the link. The map is 17 km wide and up to 1 km high (4 km in the second
@@ -152,7 +152,7 @@ function plausible(c: CityData): CityData {
 }
 
 export async function unpackMap(file: Uint8Array): Promise<CityData> {
-  const f = await unwrap(file, MAP, 64 * MiB, 16 * MiB), words = f.words;
+  const f = await unwrap(file, MAP, 256 * MiB, 16 * MiB), words = f.words;
   if (!Array.isArray(words) || !words.every((s) => typeof s === 'string' && s.length <= 2000) || typeof f.name !== 'string' || typeof f.generated !== 'string') throw new Error('bad texts');
   // one long name on every building would fill the memory: a city of 10,000 buildings has 1 million letters in all
   let letters = 64_000_000;
@@ -230,7 +230,7 @@ const packPlants = (v: Int32Array, n: number) => planes(Array.from({ length: n }
 function readPlants(b: unknown, n: number): Int32Array {
   const d = whole(b), m = d.length / n, out = new Int32Array(d.length);
   if (!Number.isInteger(m)) throw new Error('bad garden');
-  for (let i = 0; i < m; i++) for (let c = 0; c < n; c++) { const v = out[i * n + c] = d[c * m + i] + (c > 1 ? out[i * n + c - 2] : i ? out[(i - 1) * n + c] : 0); if (Math.abs(v) > HALF * 10) throw new Error('bad garden'); }
+  for (let i = 0; i < m; i++) for (let c = 0; c < n; c++) { const v = out[i * n + c] = d[c * m + i] + (c > 1 ? out[i * n + c - 2] : i ? out[(i - 1) * n + c] : 0); if (Math.abs(v) > 1_500_000) throw new Error('bad garden'); }
   return out;
 }
 /** the buildings' own shapes: each once, and which one a building has (-1 = none) */
@@ -246,7 +246,7 @@ function readShapes(b: unknown): Shape[] {
   return l;
 }
 function readGround(g: any): CGround[] {
-  const kind = whole(g.kind), n = whole(g.n, kind.length), x = summed(g.x), z = summed(g.z, x.length), edge = HALF * 10;
+  const kind = whole(g.kind), n = whole(g.n, kind.length), x = summed(g.x), z = summed(g.z, x.length), edge = 1_500_000;
   let k = 0;
   const out = Array.from(kind, (kind, i): CGround => {
     if (!GROUNDS[kind] || n[i] < 3 || k + n[i] > x.length) throw new Error('bad ground');
@@ -282,15 +282,15 @@ function readNow(x: any): CityNow {
     || !now.past.every((m, i) => m.month >= 0 && m.month < 120_000 && (!i || m.month > now.past[i - 1].month) && m.population >= 0 && m.passengers >= -1 && [m.happy, m.educated].every((v) => v === -1 || share(v)))) throw new Error('bad city data');
   return now;
 }
-const GRID = 900 * 900 * 8;
 function readExtras(x: any): CityExtras {
   const text = (s: unknown) => { if (typeof s !== 'string' || s.length > 2000) throw new Error('bad text'); return s; };
   const num = (v: unknown) => { if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error('bad number'); return v; };
   const maybe = <T>(v: unknown, f: (v: any) => T) => (v === undefined || v === null ? undefined : f(v));
   const rows = (a: unknown): any[] => { if (!Array.isArray(a) || !a.every((r) => r && typeof r === 'object')) throw new Error('bad list'); return a; };
   const dir = (v: number) => (v < 0 ? -1 : 1), list = <T>(a: unknown, f: (v: unknown) => T) => { if (!Array.isArray(a)) throw new Error('bad list'); return a.map(f); };
-  if ((x.source !== 'vellummap' && x.source !== 'cmm' && x.source !== 'cs2' && x.source !== 'save') || (x.grid !== undefined && !(x.grid instanceof Uint8Array && x.grid.length === GRID))) throw new Error('bad extras');
-  const g = x.grid as Uint8Array | undefined, n = GRID / 8;
+  const gridOk = (g: unknown): g is Uint8Array => { if (!(g instanceof Uint8Array) || g.length % 8 !== 0) return false; const a = Math.round(Math.sqrt(g.length / 8)); return a >= 1 && a <= 8192 && a * a * 8 === g.length; };
+  if ((x.source !== 'vellummap' && x.source !== 'cmm' && x.source !== 'cs2' && x.source !== 'save') || (x.grid !== undefined && !gridOk(x.grid))) throw new Error('bad extras');
+  const g = x.grid as Uint8Array | undefined, n = g ? g.length / 8 : 0;
   return {
     source: x.source, caps: { lanes: x.lanes === true, buildingParts: x.parts === true }, producer: text(x.producer),
     ...(x.guessed && { guessed: { roads: num(x.guessed.roads), buildings: num(x.guessed.buildings) } }),

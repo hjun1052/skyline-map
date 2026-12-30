@@ -15,6 +15,7 @@ import type { OneWayResult } from './oneway';
 import { builtOrder } from './built';
 import { STEP, type Shape } from './shapes';
 import { FormatError, inflate, isZip, zipEntries, areaAt, type Entry, type StopInfo } from './vellummap';
+import { setMapExtent } from './geo';
 
 // i18n-keys: reading errors, shown translated by the page
 void ["This Cities: Skylines II save couldn't be read ({detail}). It may be damaged, or from a newer version of the game."];
@@ -167,12 +168,12 @@ class Save {
 
 // ------------------------------------------------------------------ the map
 
-const T = 1081, HALF = 8640, F = 512, A = 900, DISTRICT = 19.2;
+const DISTRICT = 19.2;
 /** cells a side of the height maps and of the water */
 const SIDE = 4096, WET = 2048;
 
 /** heights and water depths on our 16 m grid */
-function ground(save: Save): { height: Float32Array; water: Float32Array; sea: number } {
+function ground(save: Save): { height: Float32Array; water: Float32Array; sea: number; T: number; HALF: number; PLAY: number } {
   const t = save.system('Simulation.TerrainSystem'), w = save.system('Simulation.WaterSystem'), bytes = SIDE * SIDE * 2;
   // the world's heights, which not every map has, and the playable map's, each after its width and height. Older saves have a 16-byte id before them
   const layout = t && [20, 4].flatMap((p) => {
@@ -184,6 +185,8 @@ function ground(save: Save): { height: Float32Array; water: Float32Array; sea: n
   // then metres of the highest value, and of the lowest; where the playable map begins, how far it goes, and the same of the world
   const { wide, near, end } = layout, f = (k: number) => view(t!).getFloat32(end + k * 4, true), scale = f(0) || 4096, low = f(1), PLAY = f(4) / 2, WORLD = f(8) / 2;
   if (!(PLAY >= 1000 && PLAY < 1e5 && WORLD >= PLAY && WORLD < 1e6 && scale > 0 && Math.abs(low) < 1e5)) throw damaged('unknown terrain');
+  const HALF = Math.ceil(Math.max(WORLD, PLAY, 7168) / 16) * 16;
+  const T = (HALF / 16) * 2 + 1;
   if (!w || view(w).getUint32(20, true) !== WET || w.length < 28 + WET * WET * 16) throw damaged('unknown water');
   const wet = view(unpackColumn(w.subarray(28, 28 + WET * WET * 16), 16));
   const height = new Float32Array(T * T), water = new Float32Array(T * T), at = (o: number, size: number, n: number, v: number) => Math.max(0, Math.min(n - 1, Math.floor((v + o) / size * n)));
@@ -210,7 +213,7 @@ function ground(save: Save): { height: Float32Array; water: Float32Array; sea: n
   shore.sort((a, b) => a - b);
   const sea = shore.length > 200 ? shore[shore.length >> 1] : 0;
   for (let k = 0; sea && wide && k < T * T; k++) { const x = (k % T) * 16 - HALF, z = Math.floor(k / T) * 16 - HALF; if (Math.abs(x) > PLAY || Math.abs(z) > PLAY) water[k] = Math.max(0, sea - height[k]); }
-  return { height, water, sea };
+  return { height, water, sea, T, HALF, PLAY };
 }
 
 /** "EU_CommercialLow01_L5_2x6" → "Commercial Low"; names made of words stay as they are */
@@ -305,7 +308,10 @@ async function about(bytes: Uint8Array, meta: Entry | undefined, main: Entry): P
 }
 
 function build(save: Save, { name, saved }: { name: string; saved: string }): CityData {
-  const prefabs = save.prefabs(), names = save.names(), { height, water, sea } = ground(save);
+  const prefabs = save.prefabs(), names = save.names(), { height, water, sea, T, HALF, PLAY } = ground(save);
+  const A = Math.ceil((HALF * 2) / DISTRICT), F = Math.round((HALF * 2) / 33.75);
+  const LIMIT = PLAY + 1500; // a bit beyond the playable area (vanilla gave 8640 for PLAY 7168)
+  setMapExtent(HALF);
   const prefabOf = (t: Table) => { const c = t.col('Prefabs.PrefabRef', 4); return (j: number) => (c && prefabs.get(ref(c, j * 4))) || { kind: '', name: '' }; };
   const vec = (c: DataView, o: number): Vec3 => { const p = { x: c.getFloat32(o, true), y: c.getFloat32(o + 4, true), z: c.getFloat32(o + 8, true) }; if (!Number.isFinite(p.x + p.y + p.z)) throw damaged('a place is not a number'); return p; };
   const owners = new Map<number, number>();
@@ -444,7 +450,7 @@ function build(save: Save, { name, saved }: { name: string; saved: string }): Ci
     const c = t.col('Objects.Transform', 28)!, asset = t.col('Prefabs.PrefabRef', 4)!, own = t.col('Common.Owner', 4), prefab = prefabOf(t);
     for (let j = 0; j < t.count; j++) {
       const s = size.get(ref(asset, j * 4)), p = vec(c, j * 28), n = prefab(j).name, id = t.base + j;
-      if (!s || !(s.w > 0 && s.d > 0 && s.w < 4000 && s.d < 4000) || Math.abs(p.x) > HALF || Math.abs(p.z) > HALF) continue; // (a mod may leave things far off the map)
+      if (!s || !(s.w > 0 && s.d > 0 && s.w < 4000 && s.d < 4000) || Math.abs(p.x) > LIMIT || Math.abs(p.z) > LIMIT) continue; // (a mod may leave things far off the map)
       const [qx, qy, qz, qw] = [12, 16, 20, 24].map((k) => c.getFloat32(j * 28 + k, true)), cos = 1 - 2 * (qy * qy + qx * qx), sin = 2 * (qw * qy + qx * qz);
       const pts = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => { const x = a * s.w / 2, z = b * s.d / 2; return { x: p.x + x * cos + z * sin, y: p.y, z: p.z - x * sin + z * cos }; });
       const shape = shapes.get(ref(asset, j * 4)), [srv, subsrv, icls] = serviceOf(t.has, n, levels.get(ref(asset, j * 4))), parent = own ? ref(own, j * 4) : 0;
@@ -476,7 +482,7 @@ function build(save: Save, { name, saved }: { name: string; saved: string }): Ci
   try {
     for (const t of save.with('Areas.Surface', 'Areas.Node', 'Prefabs.PrefabRef')) {
       const prefab = prefabOf(t);
-      for (const [j, ring] of outlinesIn(t)) { const kind = groundOf(prefab(j).name); if (kind >= 0 && ring.length > 2 && ring.every((p) => Math.abs(p.x) <= HALF && Math.abs(p.z) <= HALF)) cover.push({ kind, ring: ring.map((p) => [p.x, p.z]) }); }
+      for (const [j, ring] of outlinesIn(t)) { const kind = groundOf(prefab(j).name); if (kind >= 0 && ring.length > 2 && ring.every((p) => Math.abs(p.x) <= LIMIT && Math.abs(p.z) <= LIMIT)) cover.push({ kind, ring: ring.map((p) => [p.x, p.z]) }); }
     }
   } catch (e) { console.warn('[atlas] ground of the save', e); cover.length = 0; }
 
@@ -525,19 +531,20 @@ function build(save: Save, { name, saved }: { name: string; saved: string }): Ci
     }
   }
 
-  const forest = new Uint8Array(F * F);
+  const forest = new Uint8Array(F * F), fcell = (HALF * 2) / F;
   for (const t of save.with('Objects.Tree', 'Objects.Transform')) {
     const c = t.col('Objects.Transform', 28)!;
-    for (let j = 0; j < t.count; j++) { const x = Math.floor((c.getFloat32(j * 28, true) + HALF) / 33.75), z = Math.floor((c.getFloat32(j * 28 + 8, true) + HALF) / 33.75); if (x >= 0 && z >= 0 && x < F && z < F) forest[z * F + x] = Math.min(255, forest[z * F + x] + 60); }
+    for (let j = 0; j < t.count; j++) { const x = Math.floor((c.getFloat32(j * 28, true) + HALF) / fcell), z = Math.floor((c.getFloat32(j * 28 + 8, true) + HALF) / fcell); if (x >= 0 && z >= 0 && x < F && z < F) forest[z * F + x] = Math.min(255, forest[z * F + x] + 60); }
   }
 
   // trees, bushes, fences and hedges one by one; those out in the woods are in `forest`
   let garden: CGarden | undefined;
   try {
     save.afresh();
-    const l: Record<keyof CGarden, number[][]> = { trees: [], bushes: [], fences: [], hedges: [] }, near = new Set<number>(), cell = (x: number, z: number) => Math.floor((x + HALF) / 32) * 1024 + Math.floor((z + HALF) / 32);
-    for (const b of buildings) for (const p of b.pts) for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) near.add(cell(p.x + i * 32, p.z + j * 32));
-    const put = (k: keyof CGarden, ...v: number[]) => { if (v.every((x) => Math.abs(x) <= HALF)) l[k].push(v.map((x) => Math.round(x * 10))); };
+    const gcell = 32, stride = Math.ceil((HALF * 2) / gcell) + 2;
+    const l: Record<keyof CGarden, number[][]> = { trees: [], bushes: [], fences: [], hedges: [] }, near = new Set<number>(), cell = (x: number, z: number) => Math.floor((x + HALF) / gcell) * stride + Math.floor((z + HALF) / gcell);
+    for (const b of buildings) for (const p of b.pts) for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) near.add(cell(p.x + i * gcell, p.z + j * gcell));
+    const put = (k: keyof CGarden, ...v: number[]) => { if (v.every((x) => Math.abs(x) <= LIMIT)) l[k].push(v.map((x) => Math.round(x * 10))); };
     for (const t of save.with('Objects.Tree', 'Objects.Transform', 'Prefabs.PrefabRef')) {
       if (t.has('Common.Overridden')) continue; // (something was built over them)
       const c = t.col('Objects.Transform', 28)!, prefab = prefabOf(t), owned = t.has('Common.Owner');

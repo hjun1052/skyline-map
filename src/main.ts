@@ -9,7 +9,7 @@ import { buildStyle, SOURCE_KEYS, type StyleOptions } from './style';
 import { elevationAt, registerDemProtocol, setDem } from './dem';
 import { addIcons, iconDataUrl } from './icons';
 import type { BuiltCity, SearchEntry, FC } from './build';
-import { fromLngLat, toLngLat } from './geo';
+import { fromLngLat, toLngLat, setMapExtent } from './geo';
 import { createDirections } from './directions';
 import { letter } from './letter';
 import { createNav } from './nav-ui';
@@ -215,7 +215,7 @@ worker.onmessage = (e) => {
     toast(t('Could not open map: {err}', { err: m.key ? t(m.key, m.params) : m.message }), m.params?.cs2 ? { label: t('Tell us'), href: cs2Issue(m.params.cs2) } : m.params?.save && { label: t('Tell us'), href: saveIssue(m.params.save) });
     if (more) goOn(); else if (lost || shared) stay(); else if (state.city) beside(); else startPage();
   }
-  else if (m.type === 'city') { parsing = false; if (pending && m.kept) { pending.fresh = pending.blob === pending.save?.blob; pending.blob = new Blob([m.kept]); pending.better = looked; } showCity(m.city as BuiltCity); addOutlines(); goOn(); }
+  else if (m.type === 'city') { const c = m.city as BuiltCity; setMapExtent(((c.dem.size - 1) * 16) / 2); parsing = false; if (pending && m.kept) { pending.fresh = pending.blob === pending.save?.blob; pending.blob = new Blob([m.kept]); pending.better = looked; } showCity(c); addOutlines(); goOn(); }
   else if (m.type === 'route') { if (!schem.onRoute(m)) dir.onResult(m); }
   else if (m.type === 'schematic') schem.onMessage(m);
   else if (m.type === 'reach') reach.onResult(m);
