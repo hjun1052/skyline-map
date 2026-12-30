@@ -616,7 +616,7 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
   env.ADMIN = joon.id;
   { const give = async (body: object) => (await send('/city/helper', joon, { body: J(body) })).status; ok((await give({ name: 'Nobody here', on: true })) === 404 && (await give({ name: 'Joon' })) === 400 && (await give({ on: true })) === 400 && (await give({ name: 'Joon', on: true })) === 200 && sql('SELECT helper FROM account WHERE id = ?', joon.id)[0].helper === 1, 'whoever runs the site gives a badge'); }
   ok((await mine(joon)).reports![0].city === id && (await send('/city/settle', joon, { body: J({ id }) })).status === 200 && !(await mine(joon)).reports!.length, 'whoever runs the site sees reports and settles them');
-  const log = console.error; let logged = 0; console.error = (...x) => { if (x[0] === 'city' || x[0] === 'city files') logged++; else log(...x); };
+  const log = console.error; let logged = 0; console.error = (...x) => { if (x[0] === '/city/save' || x[0] === 'city files') logged++; else log(...x); };
   r2Down = true; ok((await send('/city/save', mina, { body: form() })).status === 503 && (await mine(mina)).cities.length === 1, 'the file store is down: nothing half-shared');
   ok((await send('/city/delete', joon, { body: J({ id }) })).status === 200 && (await send(`/city/of/${id}`)).status === 404 && !(await throws(() => store.alarm())) && alarm > Date.now() + 50_000 && r2.size > 0, 'taken down at once, even then; the file is tried again in a minute');
   r2Down = false; console.error = log; ok(logged === 2, 'the trouble is logged');

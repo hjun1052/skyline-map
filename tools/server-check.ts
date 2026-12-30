@@ -12,8 +12,12 @@ const entry = `
 import site, { Accounts as Real, TransferRoom, RelayBudget } from '${root}/worker/index.ts';
 import { hash } from '${root}/worker/account-core.ts';
 export { TransferRoom, RelayBudget };
+const mailer = (sent) => ({ send: async (m) => { sent.push(m.subject + ' | ' + m.text); } }), alerts = [];
 export class Accounts extends Real {
-  clean() { return this.alarm(); }
+  constructor(ctx, env) { const own = []; super(ctx, { ...env, EMAIL: mailer(own) }); this.own = own; }
+  async run() { let failed = ''; await this.alarm().catch((e) => { failed = String(e); }); return { failed, mails: this.own.splice(0) }; }
+  /** as if a table were not what the code thinks it is */
+  hurt(table, on) { this.ctx.storage.sql.exec(on ? 'ALTER TABLE ' + table + ' RENAME TO hurt' : 'ALTER TABLE hurt RENAME TO ' + table); }
   /** as if they had asked for mail the day before */
   waited() { this.ctx.storage.sql.exec('UPDATE account SET mailed = mailed - 86400000 WHERE mail IS NOT NULL'); }
 }
@@ -21,9 +25,12 @@ export default { async fetch(req, env) {
   const url = new URL(req.url), store = env.ACCOUNTS.get(env.ACCOUNTS.idFromName('accounts')), who = url.searchParams.get('who');
   if (url.pathname === '/test/in') { const key = await hash('session', who.repeat(43)); await store.signIn(who, key); return Response.json(await store.rename(key, 'Mayor ' + who, true)); }
   if (url.pathname === '/test/mail') { await store.mail(await hash('session', who.repeat(43)), 'mayor@example.com', 'en'); await store.waited(); return Response.json('ok'); }
-  if (url.pathname === '/test/alarm') { await store.clean(); return Response.json('ok'); }
-  if (url.pathname === '/test/daily') { const sent = []; await site.scheduled(null, { ...env, EMAIL: { send: async (m) => { sent.push(m.subject); } } }); return Response.json(sent); }
-  return site.fetch(req, env);
+  if (url.pathname === '/test/alarm') return Response.json(await store.run());
+  if (url.pathname === '/test/hurt') { await store.hurt(url.searchParams.get('table'), url.searchParams.has('on')); return Response.json('ok'); }
+  if (url.pathname === '/test/alerts') return Response.json(alerts.splice(0));
+  if (url.pathname === '/test/hour') { await caches.default.delete('https://skylinemap.app/alert'); return Response.json('ok'); }
+  if (url.pathname === '/test/daily') { const sent = []; await site.scheduled(null, { ...env, EMAIL: mailer(sent) }); return Response.json(sent); }
+  return site.fetch(req, { ...env, EMAIL: mailer(alerts) });
 } };`;
 const built = await build({ configFile: false, logLevel: 'error', plugins: [{ name: 'entry', enforce: 'pre', resolveId: (id) => (id === 'server-check' ? ENTRY : null), load: (id) => (id === ENTRY ? entry : null) }],
   build: { write: false, ssr: true, target: 'es2022', minify: false, rollupOptions: { input: 'server-check', external: [/^cloudflare:/], output: { format: 'es', codeSplitting: false } } }, ssr: { noExternal: true } });
@@ -32,22 +39,22 @@ const script = ([built].flat()[0] as { output: { code: string }[] }).output[0].c
 const mf = new Miniflare(convertV4MiniflareOptions({
   modules: true, script, compatibilityDate: /"compatibility_date": "([\d-]+)"/.exec(config)![1],
   durableObjects: { ACCOUNTS: { className: 'Accounts', useSQLite: true }, ROOMS: { className: 'TransferRoom', useSQLite: true }, BUDGET: { className: 'RelayBudget', useSQLite: true } },
-  r2Buckets: ['CITIES'], bindings: { GOOGLE_CLIENT_ID: 'test', RELAY_SECRET: 'test', OPENROUTER_KEY: 'test', OPENROUTER_URL: 'https://photo.test/' },
+  r2Buckets: ['CITIES'], bindings: { GOOGLE_CLIENT_ID: 'test', RELAY_SECRET: 'test', OPENROUTER_KEY: 'test', ALERT_MAIL: 'owner@example.com', OPENROUTER_URL: 'https://photo.test/' },
   // nothing leaves this computer; the only one asked is the photo check, which finds every picture fine
   outboundService: () => new Reply(JSON.stringify({ answers: { kind: { probabilities: { city_game: 1 } }, bad: { noul: 0 } } }), { headers: { 'Content-Type': 'application/json' } }),
 }));
 
 const SITE = 'https://skylinemap.app', tried = new Set<string>();
 let bad = 0;
-/** asks as `who` and says how it went. Whatever isn't a 200 fails the check */
-async function ask(who: string, path: string, body?: object | FormData): Promise<any> {
+/** asks as `who` and says how it went. Whatever isn't a 200 (or `want`) fails the check */
+async function ask(who: string, path: string, body?: object | FormData, want = 200): Promise<any> {
   const q = body instanceof FormData ? new Response(body) : null, bytes = q ? Buffer.from(await q.arrayBuffer()) : body ? Buffer.from(JSON.stringify(body)) : undefined;
   const r = await mf.dispatchFetch(SITE + path, { method: body ? 'POST' : 'GET', body: bytes, headers: { Cookie: `__Host-session=${who.repeat(43)}`, Origin: SITE, 'CF-Connecting-IP': '192.0.2.1',
     ...(bytes && { 'Content-Type': q?.headers.get('Content-Type') ?? 'application/json', 'Content-Length': String(bytes.length) }) } });
   const text = await r.text();
   if (body) tried.add(path.split('/')[2]);
-  if (r.status !== 200) bad++;
-  console.log(r.status === 200 ? '  ✓' : '  ✗', path, r.status === 200 ? '' : `${r.status} ${text.slice(0, 300)}`);
+  if (r.status !== want) bad++;
+  console.log(r.status === want ? '  ✓' : '  ✗', path, r.status === 200 ? '' : `${r.status} ${text.slice(0, 300)}`);
   try { return JSON.parse(text); } catch { return {}; }
 }
 const must = (c: unknown, what: string) => { if (!c) { bad++; console.log('  ✗', what); } };
@@ -77,7 +84,23 @@ try {
   // and takes everything back
   await ask('a', '/city/unpoll', { id }); await ask('b', '/city/like', { id, on: false }); await ask('b', '/city/delete', { comment }); await ask('a', '/city/delete', { photo: photo?.id });
   await ask('a', '/city/comments', { id, on: false }); await ask('a', '/city/list', { id, on: true }); await ask('a', '/city/rename', { id, name: 'Other' }); await ask('a', '/city/delete', { id });
-  await ask('a', '/test/alarm');
+  must((await ask('a', '/test/alarm')).failed === '', 'the alarm runs');
+  must((await ask('a', '/test/alerts')).length === 0, 'no alert while everything works');
+  // a broken server says so by mail: once, again after an hour, and not when it works again
+  const again = (await ask('a', '/city/save', form({ name: 'Test', gallery: '1', file: map }))).id;
+  await ask('a', '/test/hurt?on&table=liked');
+  await ask('b', '/city/like', { id: again, on: true }, 503); await ask('b', '/city/like', { id: again, on: true }, 503);
+  const first = await ask('a', '/test/alerts');
+  must(first.length === 1 && /\/city\/like/.test(first[0]) && /liked/.test(first[0]), `one mail about it: ${JSON.stringify(first)}`);
+  await ask('a', '/test/hour'); await ask('b', '/city/like', { id: again, on: true }, 503);
+  must((await ask('a', '/test/alerts')).length === 1, 'another one after an hour');
+  await ask('a', '/test/hurt?table=liked'); await ask('a', '/test/hour');
+  await ask('b', '/city/like', { id: again, on: true });
+  must((await ask('a', '/test/alerts')).length === 0, 'none when it works again');
+  await ask('a', '/test/hurt?on&table=trash');
+  const clean = await ask('a', '/test/alarm');
+  must(clean.failed && clean.mails.length === 1 && /clean-up/.test(clean.mails[0]), 'and one when the clean-up fails');
+  await ask('a', '/test/hurt?table=trash');
   // only whoever runs the site may do these
   const ADMIN = ['settle', 'block', 'helper'], source = readFileSync('worker/city.ts', 'utf8'), posts = [...source.matchAll(/\['(\w+)', 'POST'\]/g)].map((m) => m[1]);
   const missing = posts.filter((p) => !tried.has(p) && !ADMIN.includes(p));

@@ -248,7 +248,7 @@ try {
   // a useless answer from Google must not be remembered: the requests after it still work
   const bad = worker({ GOOGLE_KEYS: `http://127.0.0.1:${PORT}/broken` });
   const log = console.error, expected: unknown[] = []; // the troubles below are made on purpose; the worker logs them
-  const quiet = async (f: () => Promise<void>) => { console.error = (...a) => void (a[0] === 'account' ? expected.push(a) : log(...a)); try { await f(); } finally { console.error = log; } };
+  const quiet = async (f: () => Promise<void>) => { console.error = (...a) => void (String(a[0]).startsWith('/account/') ? expected.push(a) : log(...a)); try { await f(); } finally { console.error = log; } };
   await quiet(async () => { await failed('a useless answer about Google\'s keys', await bad(base + '/account/return', await answer(bad, base, 'x')), 503); });
   await requests(base, worker());
 
