@@ -147,7 +147,11 @@ for (const f of ['tools/fixtures/seorang.vellummap', 'tools/fixtures/local/match
 
 console.log('the list');
 for (const [raw, want] of [['  Seorang \n City ', 'Seorang City'], ['서랑시 🏙️', '서랑시 🏙️'], ['a\u202eb', 'ab'], ['', null], ['   ', null], ['...', null], ['x'.repeat(61), null], [7, null], [['a'], null], ['<b>', '<b>'], ['\u3164', null], ['\u2800\u2800', null], ['A\u{e0041}\u00adB\u200b', 'AB'], ['e' + '\u0316'.repeat(59), 'e' + '\u0316'.repeat(4)]] as const) ok(cityName(raw) === want, `city name ${JSON.stringify(raw)}`);
-const sqlOf = (db: DatabaseSync) => (q: string, ...v: (string | number | null)[]) => db.prepare(q).all(...v) as Record<string, unknown>[];
+/** as strict as Cloudflare's SQLite, which refuses a sixth SELECT joined by UNION: Node's takes 500, so a check passed what failed on the site (2026-12-30) */
+const sqlOf = (db: DatabaseSync) => (q: string, ...v: (string | number | null)[]) => {
+  if ((q.match(/\b(UNION|INTERSECT|EXCEPT)\b/g)?.length ?? 0) > 4) throw new Error(`too many terms in compound SELECT: ${q.slice(0, 80)}`);
+  return db.prepare(q).all(...v) as Record<string, unknown>[];
+};
 {
   const sql = sqlOf(new DatabaseSync(':memory:'));
   sql('CREATE TABLE upload (account TEXT NOT NULL, at INTEGER NOT NULL)'); sql('CREATE INDEX upload_at ON upload (at)'); // as an earlier version left it: uploads work all the same

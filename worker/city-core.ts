@@ -287,5 +287,9 @@ export class CityStore {
   /** uploads count for a day, reports, comments and photos too */
   forget(now: number) { for (const t of ['sent', 'told']) this.sql(`DELETE FROM ${t} WHERE at <= ?`, now - DAY); this.talk.forget(now); this.photos.forget(now); }
   /** when there is something to clear away next */
-  nextDue = (): number | null => (this.sql('SELECT MIN(n) AS n FROM (SELECT MIN(due) AS n FROM trash UNION ALL SELECT MIN(at) + ? FROM sent UNION ALL SELECT MIN(at) + ? FROM said UNION ALL SELECT MIN(at) + ? FROM told UNION ALL SELECT MIN(at) + ? FROM snapped UNION ALL SELECT MIN(at) + ? FROM pressed)', DAY, DAY, DAY, DAY, DAY)[0].n as number | null);
+  nextDue(): number | null {
+    // one question each: Cloudflare's SQLite takes no more than five SELECTs joined by UNION
+    const at = (['trash', 'sent', 'said', 'told', 'snapped', 'pressed'] as const).map((t) => (t === 'trash' ? this.sql('SELECT MIN(due) AS n FROM trash') : this.sql(`SELECT MIN(at) + ? AS n FROM ${t}`, DAY))[0].n as number | null).filter((n) => n !== null);
+    return at.length ? Math.min(...at) : null;
+  }
 }
