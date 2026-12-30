@@ -11,6 +11,7 @@ import { zstdCompressSync } from 'node:zlib';
 import { builtById, builtOrder, isBuilt } from '../src/built';
 import { isCok, levelled, readCok, serviceOf, tidy, unpackColumn } from '../src/cs2save';
 import { isCmm } from '../src/cmm';
+import { joinEnds } from '../src/ends';
 import { buildCity, laneInfo, makeTerrainSampler } from '../src/build';
 import { Router } from '../src/router';
 import { detectTolls } from '../src/tolls';
@@ -212,6 +213,20 @@ async function made() {
   ok('and its city data', near(now, back.extras!.now));
   for (const [what, bad] of [['more children than residents', { people: [{ ...home, young: 9 }] }], ['a happiness over 100', { people: [{ ...home, happy: 101 }] }], ['a way of nobody', { trips: [{ ...now.trips[0], n: 0 }] }], ['a zone far off the map', { zones: [{ ...now.zones[0], x: 1e6 }] }], ['months out of order', { past: [...now.past].reverse() }], ['a thousand years and more of months', { past: Array.from({ length: 12_001 }, (_, i) => ({ ...now.past[0], month: i })) }], ['more lines than a city can have', { lines: Array.from({ length: 1025 }, () => now.lines[0]) }], ['fewer than no people', { past: [{ ...now.past[0], population: -1 }] }], ['a huge zone', { zones: [{ ...now.zones[0], w: 5000 }] }], ['an unknown zone', { zones: [{ ...now.zones[0], kind: 9 }] }], ['a road slowed by 900 %', { roads: [{ ...now.roads[0], slow: 900 }] }], ['a direction slowed by 900 %', { roads: [{ ...now.roads[0], b3: 900 }] }]] as [string, object][])
     ok('refused in a shared city: ' + what, await unpackMap(await packMap({ ...c, extras: { ...c.extras!, now: { ...now, ...(bad as Partial<typeof now>) } } })).then(() => false, () => true));
+  { // roads whose curves end before the junction (src/ends.ts)
+    const node = { y: 10, ug: false, srv: 'Road', subsrv: 'None', dist: 0, og: true, elev: 0 }, road = (id: number, sn: number, en: number, icls: string, ...xz: number[][]) => ({ id, sn, en, icls, width: 12, name: 'R', customName: '', pts: xz.map(([x, z]) => ({ x, y: 0, z })), path: null });
+    const gappy = { ...c, nodes: new Map([[1, 0], [2, 100], [3, 200], [4, 500]].map(([id, x]) => [id, { ...node, id, x, z: 0 }])), segs: [
+      road(1, 1, 2, '', [0, 0], [60, 0]), road(2, 2, 3, '', [130, 0], [200, 0]), // a hole of 70 m
+      road(3, 9, 2, '', [100, 90], [100, 20]), // from the side: to the junction
+      road(4, 9, 3, '', [190, 40], [190, 10]), // meets road 2 beside the junction
+      road(5, 3, 4, '', [200, 0], [300, 0]), // 200 m short: not a junction's hole
+      road(6, 1, 2, 'Pedestrian Path', [0, 5], [60, 5]) ] };
+    const ends = joinEnds(gappy as unknown as CityData), xz = (i: number, k: number) => { const p = ends[i].pts.at(k)!; return [p.x, p.z].map(Math.round).join(); };
+    ok('roads go on to their junction', xz(0, -1) === '100,0' && xz(1, 0) === '100,0' && xz(2, -1) === '100,0' && ends[0].pts.at(-1)!.y === 10 && xz(0, 0) === '0,0', [xz(0, -1), xz(1, 0), xz(2, -1)].join(' '));
+    ok('or until they meet another road of it', xz(3, -1) === '190,0', xz(3, -1));
+    ok('not over long distances, and no footpaths', ends[4] === gappy.segs[4] as unknown && ends[5] === gappy.segs[5] as unknown);
+    ok('done again it changes nothing', joinEnds({ ...gappy, segs: ends } as unknown as CityData).every((s, i) => s === ends[i]));
+  }
   setLang('ko', false); const ko = inWords(await unpackMap(await packMap(await readCok(await save({ nameless: true }))))); setLang('en', false);
   ok('what the player gave no name is called by its number in the language of the page', ko.transports[0].name === '버스 7호선' && ko.districts[0].name === '지구 1', `${ko.transports[0].name}, ${ko.districts[0].name}`);
   ok('the same after sharing', back.extras!.source === 'cs2' && back.buildings[0].height === 9 && back.segs.length === c.segs.length && back.extras!.oneway!.dir.get(one.id) === -1);
