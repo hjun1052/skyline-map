@@ -1,21 +1,22 @@
 // City-wide statistics: DistrictManager district 0 (the whole city) and EconomyManager tax rates.
 // Mirrors DistrictManager.Data.Serialize (acs/DistrictManager.cs:56) and EconomyManager.Data.Serialize
 // (acs/EconomyManager.cs:65), format 121034. Only values a game panel shows are exposed, computed the way it does.
+// Older formats per the Deserialize branches (checked on a 111015 save: both sections read to their last byte).
 // District "final" values are the last completed district update (every 256 simulation frames, a few game hours).
 import { SaveData, SaveError, Stream, section, endSection } from './reader';
 
 /** new Array8<District>(128u), new Array8<DistrictPark>(128u), Cell[262144] (DistrictManager.cs:2610) */
 const DISTRICTS = 128, PARKS = 128, GRID = 512 * 512;
-/** EconomyManager.Awake (EconomyManager.cs:705): 140 tax rates, 42 budgets, 3094 income/expense, 20 loan/policy/total, 3 loans */
-const TAXES = 140, BUDGETS = 42, CLASS_HIST = 3094, HIST20 = 20, LOANS = 3;
+/** EconomyManager.Awake (EconomyManager.cs:705): 140 tax rates, 42 budgets, 17 weeks of income/expense for each, 20 loan/policy/total, 3 loans */
+const TAXES = 140, BUDGETS = 42, HIST20 = 20, LOANS = 3;
 /** new Array8<Investment>(255u) (EconomyManager.cs:1939) */
 const INVESTMENTS = 255;
 
 export interface SchoolStats {
   /** District.GetEducationNRate: graduates of this level as % of the population (Education info view "graduated") */
   graduatedPct: number;
-  /** m_*EligibleData.m_finalCount (Education info view "eligible") */
-  eligible: number;
+  /** m_*EligibleData.m_finalCount (Education info view "eligible"); absent in saves from before the game counted it */
+  eligible?: number;
   /** m_productionData.m_finalEducationNCapacity (Education info view "capacity") */
   capacity: number;
 }
@@ -82,11 +83,12 @@ export interface ParkStats {
   attraction?: number;
 }
 
-/** Read fields of the given byte widths ("3344..." = u24 u24 u32 u32 ...), unsigned. */
+/** Read fields of the given byte widths ("3344..." = u24 u24 u32 u32 ...), unsigned; 0 = one the save's format doesn't have yet. */
 function fields(s: Stream, layout: string): number[] {
   const out: number[] = new Array(layout.length);
   for (let i = 0; i < layout.length; i++) {
     switch (layout.charCodeAt(i) - 48) {
+      case 0: out[i] = 0; break;
       case 1: out[i] = s.u8(); break;
       case 2: out[i] = s.u16(); break;
       case 3: out[i] = s.u24(); break;
@@ -121,9 +123,12 @@ function readDistricts(sd: SaveData, all?: { pop: Map<number, number>; grid?: Ui
   const sec = section(sd, 'DistrictManager');
   if (!sec) throw new SaveError('corrupt', 'DistrictManager section missing');
   const { s, end } = sec;
-  s.ustr(); s.bool(); // airline name, airport panel opened
+  const v = sd.version, tourists = v >= 117011 ? TOURIST : '333', resource = v >= 113013 ? RESOURCE : '4'.repeat(18);
+  // without the industry areas (116011), health care (116008) and libraries (112006)
+  const made = v >= 116011 ? PRODUCTION : PRODUCTION.slice(0, v >= 116008 ? -30 : v >= 112006 ? -38 : -40);
+  if (v >= 114007) { s.ustr(); s.bool(); } // airline name, airport panel opened
   const dflags = s.eaU32(DISTRICTS), pflags = s.eaU32(PARKS);
-  s.eaBool(12 * 32 * DISTRICTS + 4 * 32 * PARKS); // policy bit planes
+  s.eaBool(12 * 32 * DISTRICTS + (v >= 115012 ? 4 : v >= 112015 ? 3 : 2) * 32 * PARKS); // policy bit planes
   let d0: Omit<District0, 'parks' | 'parkGrid'> | null = null;
   for (let i = 0; i < DISTRICTS; i++) {
     if (!dflags[i]) continue;
@@ -131,9 +136,9 @@ function readDistricts(sd: SaveData, all?: { pop: Map<number, number>; grid?: Ui
     const pop = fields(s, POP)[1];
     const happiness = s.u8(), crime = s.u8();
     const ages: number[] = [];
-    for (let k = 0; k < 11; k++) ages.push(fields(s, AGE)[1]); // child..senior, health/sick, death stats
-    s.i8(); // last average lifespan
-    const eligible = [0, 1, 2].map(() => fields(s, AGE)[1]);
+    for (let k = 0; k < (v >= 113006 ? 11 : 5); k++) ages.push(fields(s, AGE)[1]); // child..senior, health/sick, death stats
+    if (v >= 113006) s.i8(); // last average lifespan
+    const eligible = v >= 112031 ? [0, 1, 2].map(() => fields(s, AGE)[1]) : [];
     const alive: number[] = [], homeOrWork: number[] = [];
     for (let k = 0; k < 6; k++) { const p = fields(s, PRIVATE); homeOrWork.push(p[4]); alive.push(p[29]); } // res, com, visitor, ind, office, player
     for (let k = 0; k < 9; k++) fields(s, SPEC);
@@ -141,31 +146,31 @@ function readDistricts(sd: SaveData, all?: { pop: Map<number, number>; grid?: Ui
     const educated = [0, 1, 2, 3].map(() => fields(s, EDU));
     const education = [0, 1, 2].map(() => fields(s, AGE)[1]);
     for (let k = 0; k < 3; k++) fields(s, AGE); // students per level (no panel shows them)
-    const production = fields(s, PRODUCTION);
+    const production = fields(s, made);
     for (let k = 0; k < 5; k++) fields(s, CONSUMPTION);
     fields(s, USAGE);
     const ground = fields(s, GROUND);
-    fields(s, RESOURCE); fields(s, RESOURCE); // import, export
-    const tourist = [0, 1, 2].map(() => fields(s, TOURIST));
+    fields(s, resource); fields(s, resource); // import, export
+    const tourist = [0, 1, 2].map(() => fields(s, tourists));
     for (let k = 0; k < 4; k++) fields(s, SUBCULTURE);
-    if (i === 0) { fields(s, '3333' + '1111' + '333'); s.ustr(); fields(s, '133'); } // hotel data
+    if (i === 0 && v >= 117009) { fields(s, '3333' + '1111' + '333'); s.ustr(); fields(s, '133'); } // hotel data
     if (s.bool()) s.ustr(); // style
-    const library = fields(s, AGE)[1];
-    s.i8(); // airline
+    const library = v >= 112006 ? fields(s, AGE)[1] : 0;
+    if (v >= 114003) s.i8(); // airline
     all?.pop.set(i, pop);
     if (i === 0) d0 = { pop, happiness, crime, ages, eligible, alive, homeOrWork, births, deaths, educated, education, production, ground, tourist, library };
   }
   const parks: ParkStats[] = [];
   for (let i = 0; i < PARKS; i++) {
     if (!pflags[i]) continue;
-    const h = readPark(s, i);
+    const h = readPark(s, i, v);
     // park 0 is the city-wide slot the game keeps for campus data, never an area on the map
     if (i > 0) parks.push({ id: i, type: PARK_TYPES[h[18]] ?? 'none', level: h[19], weekResidents: h[15], weekTourists: h[17], totalVisitors: h[10],
       ticketPrice: h[13], ticketIncome: h[12], capacity: h[24], attractiveness: Math.trunc((h[29] + 50) / 100), attraction: h[29] });
   }
   const grid = s.eaU8(GRID * 8), parkPlanes = s.eaU8(GRID * 8), parkGrid = parkPlanes.subarray(0, GRID); // district / park grids
   if (all) { all.grid = grid; all.parkGrid = parkPlanes; }
-  for (let i = 0; i < 19; i++) s.obj();
+  for (let i = v >= 116016 ? 19 : 6; i > 0; i--) s.obj(); // guides
   s.u32(); s.u32(); s.u32();
   endSection(s, end, 'DistrictManager');
   if (!d0) throw new SaveError('corrupt', 'city district missing');
@@ -178,11 +183,11 @@ function skipYearReport(s: Stream) {
 }
 
 /** reads one park record; returns its fixed head fields (DistrictManager.Data.Serialize:291, in order) */
-function readPark(s: Stream, i: number): number[] {
-  const head = fields(s, '8' + '2222' + '44444444' + '22222' + '11' + '2' + '11' + '2222' + '1' + '22' + '11111' + '8' + '22');
+function readPark(s: Stream, i: number, v: number): number[] {
+  const head = fields(s, '8' + '2222' + (v >= 115022 ? '4444' : '0000') + '4444' + '22222' + '11' + '2' + '11' + '2222' + '1' + '22' + '11111' + '8' + '22');
   const type = head[18], tempGates = head[21], finalGates = head[22];
   if (type >= 5 && type <= 9) for (let k = 0; k < 13; k++) fields(s, AREA_RESOURCE); // industry
-  if ((type >= 10 && type <= 13) || i === 0) { // campus (park 0 always)
+  if ((type >= 10 && type <= 13) || (i === 0 && v >= 114005)) { // campus (park 0 always)
     fields(s, '222' + '4444');
     for (let k = 0; k < 13; k++) skipYearReport(s); // current, last, second last, 10-year ledger
     fields(s, '111214'); s.eaI64(25); fields(s, '12'); s.eaU8(3); fields(s, '2222'); s.eaBool(5); s.i16();
@@ -208,15 +213,17 @@ function readTaxRates(sd: SaveData): Uint8Array {
   if (!sec) throw new SaveError('corrupt', 'EconomyManager section missing');
   const { s, end } = sec;
   // EconomyManager.Deserialize: before format 120002 there were 41 budgets, 697 (not 714) public-class history slots and 19-slot totals
-  const old = sd.version < 120002;
-  const budgets = old ? 41 : BUDGETS, hist = old ? CLASS_HIST - 17 : CLASS_HIST, h20 = old ? 19 : HIST20;
-  const tax = s.eaU8(TAXES);
+  // and in 111015 only 120 tax rates (without the newest building types) and 30 budgets, with 17 history slots each, and 17-slot totals
+  const [taxes, budgets, h20] = sd.version >= 120002 ? [TAXES, BUDGETS, HIST20] : sd.version >= 117001 ? [TAXES, 41, 19] : [120, 30, 17];
+  const hist = (taxes + budgets) * 17;
+  const tax = s.eaU8(taxes);
   s.eaU8(budgets * 2);
   s.eaI64(hist + h20); // income + total income
   s.eaI64(hist + h20 * 3); // expenses + loan, policy, total expenses
   for (let i = 0; i < LOANS; i++) fields(s, '44224');
   fields(s, '88888' + '224'); // money (not exposed: unlimited-money mods make it meaningless), tax multiplier, bailout
   s.obj(); s.obj();
+  if (sd.version < 116000) { endSection(s, end, 'EconomyManager'); return tax; } // no investments yet
   // SerializeInvestments (EconomyManager.cs:2011)
   fields(s, '242444444' + '88' + '1'); s.obj(); s.obj(); s.obj();
   const iflags = s.eaU16(INVESTMENTS - 1);
@@ -266,7 +273,7 @@ export function readCityStats(sd: SaveData, near?: { id: number; x: number; z: n
     elementary: { graduatedPct: rate(d.education[0]), eligible: d.eligible[0], capacity: P[23] },
     highSchool: { graduatedPct: rate(d.education[1]), eligible: d.eligible[1], capacity: P[24] },
     university: { graduatedPct: rate(d.education[2]), eligible: d.eligible[2], capacity: P[25] },
-    library: { capacity: P[56], visitors: d.library },
+    library: { capacity: P[56] ?? 0, visitors: d.library },
     births: d.births, deaths: d.deaths,
     touristsByWealth: tw, tourists: tw[0] + tw[1] + tw[2],
     happiness: d.happiness, crimeRatePct: d.crime,

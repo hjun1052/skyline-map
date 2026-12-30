@@ -5,6 +5,7 @@
 // 2. With a real save and the .cslmap export of the same moment (tools/fixtures/local/match.crp and match.cslmap, git-ignored,
 //    or `npm run check:save-map -- <save.crp> <map.cslmap>`): the map from the save is the map from the export, also when the
 //    names table knows nothing from the Workshop; and the save loads over it as its city data.
+// 3. With a save of format 111015 (tools/fixtures/local/old.crp, git-ignored): what the game laid out differently then is read.
 import { existsSync, readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { parseCity, type CityData, type CSeg } from '../src/parse';
@@ -15,8 +16,9 @@ import { findFolders, nodeDisk } from '../local/folders';
 import { setLang } from '../src/i18n';
 import type { SaveData } from '../src/sim/reader';
 import { readPaths } from '../src/sim/vehicles';
+import { readCityStats, readDistrictData } from '../src/sim/city';
 import { inWords, isCrp, namesOf, readSaveMap, type AssetNames } from '../src/savemap';
-import { readSaveMeta, SaveError } from '../src/sim/reader';
+import { ASSET_DATA, openSaveData, readCrp, readSaveMeta, SaveError } from '../src/sim/reader';
 import { packMap, unpackMap } from '../src/skycity';
 import { loadSim } from '../src/sim/index';
 import { buildCity } from '../src/build';
@@ -113,6 +115,21 @@ if (existsSync(save) && existsSync(exported)) {
   const built = buildCity(kept, () => {}, kept.extras!.oneway, detectTolls(kept));
   ok('and it is drawn', built.meta.source?.format === 'save' && built.sources.roads.features.length > 1000 && built.sources.districts.features.length > 0, `${built.sources.roads.features.length} roads, ${built.meta.stats.buildings} buildings`);
 } else console.log('\n2. Skipped: no real save here');
+
+const old = 'tools/fixtures/local/old.crp';
+if (existsSync(old)) { // every section checks for itself that it was read to its last byte
+  console.log('\n3. A save from 2019\'s format');
+  const crp = new Uint8Array(readFileSync(old)), e = readCrp(crp).entries.find((x) => x.type === ASSET_DATA)!, sd = openSaveData(crp.subarray(e.offset, e.offset + e.size));
+  const s = readCityStats(sd), d = readDistrictData(sd), map = readSaveMap(crp, table), rates = Object.values(s.taxRates);
+  ok('format 111015', sd.version === 111015, sd.version);
+  ok('its people by schooling add up to its population', s.population > 0 && s.educationLevels.reduce((a, b) => a + b) === s.population, s.population);
+  ok('taxes and shares are what the game allows', rates.every((x) => x >= 1 && x <= 29) && [s.happiness, s.unemploymentPct, s.crimeRatePct, s.groundPollutionPct].every((x) => x >= 0 && x <= 100), rates.join());
+  ok('what wasn\'t counted then is left out, not 0', s.elementary.eligible === undefined);
+  ok('the cells\' areas are the save\'s', [...new Set(d.grid.subarray(0, 512 * 512))].every((id) => d.pop.has(id)) && [...new Set(d.parkGrid.subarray(0, 512 * 512))].every((id) => !id || d.parks.some((p) => p.id === id)), `${d.pop.size} districts, ${d.parks.length} parks`);
+  const kept = await unpackMap(await packMap(map)), r = await loadSim(crp.slice().buffer as ArrayBuffer, kept, () => {});
+  ok('its own save loads over it, with nothing unread', r.ok && r.v.verdict === 'match' && !r.unavailable.length, r.ok ? r.unavailable.join() || `${r.v.segments.verified} roads, ${r.v.buildings.verified} buildings` : r.code);
+  ok('and it is drawn', buildCity(kept, () => {}, kept.extras!.oneway, detectTolls(kept)).sources.districts.features.length > 0);
+} else console.log('\n3. Skipped: no old save here');
 
 console.log(failures ? `\n${failures} failed` : '\nAll good');
 process.exit(failures ? 1 : 0);

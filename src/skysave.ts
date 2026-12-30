@@ -193,13 +193,13 @@ const check: { [K in keyof Skysave['sim']]?: (x: any) => boolean } = {
   prefabs: (x) => x instanceof Map && [...x].every(([k, p]) => isInt(k) && isObj(p) && str(p.name, 200) && isInt(p.lanes)),
 };
 /** every field the city figures (CityStats) have, with its shape: the panel reads them all */
-const SCHOOL = ['graduatedPct', 'eligible', 'capacity'] as const;
+const SCHOOL = ['graduatedPct', 'capacity'] as const;
 const nums = (o: any, keys: readonly string[]) => isObj(o) && keys.every((k) => isNum(o[k]));
 const numArr = (a: unknown, n: number) => Array.isArray(a) && a.length === n && a.every(isNum);
 function cityOk(c: any): boolean {
   return nums(c, ['population', 'workers', 'workplaces', 'unemployed', 'unemploymentPct', 'births', 'deaths', 'tourists', 'happiness', 'crimeRatePct', 'landValue', 'groundPollutionPct'])
     && numArr(c.educationLevels, 4) && numArr(c.educationShares, 4) && numArr(c.touristsByWealth, 3)
-    && ['elementary', 'highSchool', 'university'].every((k) => nums(c[k], SCHOOL)) && nums(c.library, ['capacity', 'visitors'])
+    && ['elementary', 'highSchool', 'university'].every((k) => nums(c[k], SCHOOL) && (c[k].eligible === undefined || isNum(c[k].eligible))) && nums(c.library, ['capacity', 'visitors'])
     && nums(c.taxRates, ['residentialLow', 'residentialHigh', 'commercialLow', 'commercialHigh', 'industrial', 'office'])
     && (c.parks === undefined || (Array.isArray(c.parks) && c.parks.every((p: any) => nums(p, ['id', 'level', 'weekResidents', 'weekTourists', 'totalVisitors', 'ticketPrice', 'ticketIncome', 'capacity', 'attractiveness'])
       && (p.attraction === undefined || isNum(p.attraction)) && (PARK_TYPES as readonly string[]).includes(p.type))));

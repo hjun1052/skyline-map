@@ -173,7 +173,7 @@ function pathsOf(sd: SaveData, NPATH: number): SavePaths {
   const seg: number[] = [], lane: number[] = [], offset: number[] = [], laneTypes = new Uint8Array(NPATH), vehicleTypes = new Uint32Array(NPATH);
   for (let u = 1; u < NPATH; u++) {
     if (!used[u - 1]) continue;
-    s.u8(); laneTypes[u] = s.u8(); vehicleTypes[u] = s.u32(); // path-find flags, lane types, vehicle types
+    s.u8(); laneTypes[u] = s.u8(); vehicleTypes[u] = sd.version >= 113001 ? s.u32() : s.u16(); // path-find flags, lane types, vehicle types
     const pc = s.u8(); next[u] = s.u24(); s.u32(); s.f32(); s.u8(); // count, next unit, build index, length, speed
     start[u] = seg.length; count[u] = pc;
     for (let k = 0; k < pc; k++) { seg.push(s.u16()); offset.push(s.u8()); lane.push(s.u8()); } // segment, offset, lane
