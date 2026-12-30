@@ -377,8 +377,8 @@ body.sat-on #tiltPop [data-view='boxes'] { display: none; }
 body.g-opening #cityPanel { z-index: 31; }
 body.g-opening #loading { padding-right: 396px; } /* in the middle of what the panel leaves free */
 @media (min-width: 901px) { /* what stands on the right makes room */
-  body:has(#cityPanel:not([hidden])) #controls { right: 396px; }
-  body:has(#cityPanel:not([hidden])) .maplibregl-ctrl-bottom-right { right: 448px; }
+  body:not(.real-on):has(#cityPanel:not([hidden])) #controls { right: 396px; }
+  body:not(.real-on):has(#cityPanel:not([hidden])) .maplibregl-ctrl-bottom-right { right: 448px; }
 }
 .g-back { display: flex; align-items: center; gap: 6px; min-height: 28px; margin: 12px 56px 0 18px; }
 .g-back svg { width: 18px; height: 18px; fill: currentColor; }
@@ -862,7 +862,7 @@ body.dir-open #simLegend { left: 508px; }
 .real-grip { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; background: var(--accent); color: #fff; box-shadow: var(--shadow-lg); cursor: grab; touch-action: none; }
 .real-grip.on { cursor: grabbing; }
 .real-grip svg { width: 24px; height: 24px; }
-body.real-on :is(#topbar, #layerSwitch, #streetBtn, #dirFab), body[data-real='side'] .real-grip, body.real-on #map .maplibregl-ctrl-attrib { display: none; }
+body.real-on :is(#topbar, #layerSwitch, #streetBtn, #dirFab, #cityPanel, .t-pin, .ph-pin), body[data-real='side'] .real-grip, body.real-on #map .maplibregl-ctrl-attrib { display: none; }
 body.real-on #map .maplibregl-ctrl-bottom-right { bottom: 24px; }
 body[data-real='side'] #realmap { right: calc((100% - 348px) / 2); cursor: grab; touch-action: none; }
 body[data-real='side'] #map { left: calc(348px + (100% - 348px) / 2); border-left: 2px solid var(--bg); }
