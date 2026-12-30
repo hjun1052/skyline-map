@@ -96,6 +96,9 @@ async function unit() {
   console.log('loading for a map');
   const step = () => {};
   const good = await loadSkysave(bytes, city, step);
+  const order = { segs: Int32Array.from(city.segs, (_, i) => i + 1), blds: new Int32Array(city.buildings.length), lines: new Int32Array(city.transports.length) }, withOrder = async (built: unknown) => (await loadSkysave(await encodeSkysave({ ...file, sim: { ...sim, built } as any }), city, step) as any).built;
+  ok(same(await withOrder(order), order), 'the order the city was built in comes along');
+  ok(await withOrder({ ...order, segs: new Int32Array(city.segs.length + 1) }) === undefined && await withOrder({ ...order, segs: order.segs.map(() => -1) }) === undefined, 'one that fits no such map is left out');
   const { ms: _m, context: ctxBack, ...gotSim } = good as any;
   ok(good.ok && same({ ...gotSim, ok: undefined }, { ...sim }), 'loads every part unchanged for the export it was made from');
   ok(same(ctxBack, context), 'brings its fares and toll prices along');

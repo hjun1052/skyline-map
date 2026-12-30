@@ -110,6 +110,8 @@ export interface CityExtras {
   now?: CityNow;
   /** a Cities: Skylines II save's ground around buildings; what lies on top comes later */
   ground?: CGround[];
+  /** the order it was built in, where the map comes from a save */
+  built?: import('./built').Built;
   /** 900² cells x (4 area ids + 4 alphas), the game's own district grid */
   districtGrid?: Uint8Array;
   districtStats: Map<number, import('./vellummap').DistrictStats>;

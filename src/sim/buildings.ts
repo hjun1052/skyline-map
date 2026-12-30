@@ -20,6 +20,8 @@ export interface SaveBuildings {
   prefabNames: (string | null)[];
   /** m_position, game metres: x/z ground plane (origin = map centre), y = height */
   posX: Float32Array; posY: Float32Array; posZ: Float32Array;
+  /** m_buildIndex, from the same counter as SaveNet.segBuilt */
+  built: Uint32Array;
   /** m_angle, radians */
   angle: Float32Array;
   /** m_width / m_length in 8 m cells */
@@ -84,7 +86,7 @@ export function readBuildings(sd: SaveData): SaveBuildings {
   for (let k = 0; k < 2; k++) { const c = s.i16(); for (let i = 0; i < c; i++) { s.u16(); s.sstr(); } } // vehicle selections
 
   const prefab = new Uint16Array(N), width = new Uint8Array(N), length = new Uint8Array(N);
-  const level = new Uint8Array(N), happiness = new Uint8Array(N), citizenUnits = new Uint32Array(N);
+  const level = new Uint8Array(N), happiness = new Uint8Array(N), citizenUnits = new Uint32Array(N), built = new Uint32Array(N);
   const posX = new Float32Array(N), posY = new Float32Array(N), posZ = new Float32Array(N), angle = new Float32Array(N);
   const problems1 = new BigUint64Array(N), problems2 = new BigUint64Array(N);
   const netNode = new Uint16Array(N), subBuilding = new Uint16Array(N);
@@ -93,7 +95,7 @@ export function readBuildings(sd: SaveData): SaveBuildings {
     netNode[id] = nets[k]; subBuilding[id] = subs[k];
     prefab[id] = pidx[k]; width[id] = wid[k]; length[id] = len[k]; level[id] = lvl[k]; happiness[id] = happ[k];
     problems1[id] = pr[2 * k]; problems2[id] = pr[2 * k + 1];
-    s.u32(); // buildIndex
+    built[id] = s.u32();
     posX[id] = s.f32(); posY[id] = s.f32(); posZ[id] = s.f32(); angle[id] = s.f32();
     s.u8(); // baseHeight
     citizenUnits[id] = s.u24();
@@ -108,7 +110,7 @@ export function readBuildings(sd: SaveData): SaveBuildings {
   }
   endSection(s, end, 'BuildingManager');
 
-  return { count: n, flags, flags2, prefab, prefabNames, posX, posY, posZ, angle, width, length, netNode, subBuilding, citizenUnits, level, happiness, problems1, problems2 };
+  return { count: n, flags, flags2, prefab, prefabNames, built, posX, posY, posZ, angle, width, length, netNode, subBuilding, citizenUnits, level, happiness, problems1, problems2 };
 }
 
 const f = Math.fround;
