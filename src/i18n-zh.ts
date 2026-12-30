@@ -1443,6 +1443,7 @@ export const ZH: Record<string, string> = {
   "Update it with this map": "用当前地图更新",
   "Make another link": "另建一个链接",
   "Uploads the map: roads, buildings, lines, terrain, and the names you gave them. You can delete it at any time.": "将上传地图：道路、建筑、线路、地形以及您起的名称。您可以随时删除。",
+  "If you added your game folder, the outlines and heights of its buildings go along, and other cities' maps can use them too.": "如果您添加了游戏文件夹，其中建筑的轮廓和高度也会一并上传，其他城市的地图也可能使用它们。",
   "Everyone can see it: shared cities are on the start page, with your nickname.": "所有人都能看到：分享的城市会连同您的昵称显示在首页。",
   "Add a place": "添加地点",
   "There are several places called “{name}”. Which one is it?": "有多个地点叫“{name}”。是哪一个？",

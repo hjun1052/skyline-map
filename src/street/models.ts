@@ -6,6 +6,7 @@ import type { CityScene } from './city';
 import { isAssetFile, type Found } from './folder';
 import { forgetGame, keepCity, keptData, keptGround, keptInfo, keptPrefabs } from './keep';
 import type { Ask } from './models.worker';
+import type { Outlines } from '../shapes';
 
 /** reading is most of the wait: several do it at once */
 const POOL = Math.max(1, Math.min(4, Math.floor(navigator.hardwareConcurrency / 2)));
@@ -21,22 +22,26 @@ function stop(why: string) { for (const p of pool) p.worker.terminate(); pool = 
 
 function start() {
   stop('other files');
-  const mine = pool = Array.from({ length: POOL }, () => {
-    const worker = new Worker(new URL('./models.worker.ts', import.meta.url), { type: 'module' });
-    worker.onmessage = ({ data: m }) => { const a = waiting.get(m.id); waiting.delete(m.id); if (m.error) a?.no(new Error(m.error)); else a?.ok(m.got as never); };
-    worker.onerror = (e) => { if (pool === mine) stop(e.message || 'the reader stopped'); };
-    return { worker, busy: 0 };
-  });
+  const mine: typeof pool = pool = Array.from({ length: POOL }, () => reader((why) => { if (pool === mine) stop(why); }));
   return mine;
 }
+function reader(broke: (why: string) => void) {
+  const worker = new Worker(new URL('./models.worker.ts', import.meta.url), { type: 'module' });
+  worker.onmessage = ({ data: m }) => { const a = waiting.get(m.id); waiting.delete(m.id); if (m.error) a?.no(new Error(m.error)); else a?.ok(m.got as never); };
+  worker.onerror = (e) => broke(e.message || 'the reader stopped');
+  return { worker, busy: 0 };
+}
 
+let opened = () => {};
+/** tells when the game's folder can be read */
+export const onFolder = (f: () => void) => { opened = f; };
 /** Adds what was found in a folder to what is there, or still is being looked for. Null while the game itself is still missing */
 export function addFiles(more: Found | Promise<Found>): Promise<Info | null> { const p = open(more); opening = p.catch(() => {}); return p; }
 async function open(more: Found | Promise<Found>): Promise<Info | null> {
   for (const [k, f] of await more) files.set(k, f);
   if (![...files.keys()].some((k) => k.startsWith('game/'))) return null;
   const mine = start();
-  try { return known = (await Promise.all(mine.map((w) => ask('open', files, w))))[0] as Info; } catch (e) { if (pool === mine) { stop('no game'); files.clear(); } throw e; }
+  try { known = (await Promise.all(mine.map((w) => ask('open', files, w))))[0] as Info; opened(); return known; } catch (e) { if (pool === mine) { stop('no game'); files.clear(); } throw e; }
 }
 
 /** the files that say what a road or building type is, for opening a save as a map; undefined without a folder */
@@ -82,3 +87,16 @@ async function split(names: string[]) {
 export const prefabsOf = async (names: string[]) => (kept ? await keptPrefabs(names) : pool.length ? await split(names) : await (await got(await fetch('/local/prefabs', { method: 'POST', body: JSON.stringify(names) }))).json()) as (Prefab | null)[];
 /** a mesh, or a texture without the levels larger than `max` pixels */
 export const dataOf = async (key: string, max?: number) => (kept ? await ask('kept', { blob: await keptData(key), max }) : pool.length ? await ask('data', { key, max }) : await (await got(await fetch(`/local/data/${key}${max ? `?max=${max}` : ''}`))).arrayBuffer()) as ArrayBuffer;
+
+/** What building types look like from above, as far as the open folder has them or this browser kept them; `ended` stops between two bundles */
+export async function outlinesOf(names: string[], ended: () => boolean): Promise<Outlines> {
+  await opening;
+  const folder = !!known, out: Outlines = [];
+  if (!names.length || (!folder && !await keptInfo())) return out;
+  let broke = () => {}; const broken = new Promise<never>((_, no) => { broke = () => no(new Error('the reader stopped')); }); broken.catch(() => {});
+  const readers = folder ? pool : [reader(broke)], left = readers.map((_, i) => names.filter((n) => (parseInt(n) || 0) % readers.length === i));
+  try {
+    await Promise.all(readers.map(async (w, i) => { while (left[i].length && !ended()) out.push(...await Promise.race([broken, ask('outlines', left[i].splice(0, 20), w) as Promise<Outlines>])); }));
+  } finally { if (!folder) readers[0].worker.terminate(); }
+  return out;
+}

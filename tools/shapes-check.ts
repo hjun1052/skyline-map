@@ -2,11 +2,15 @@
 //   npx tsx tools/shapes-check.ts
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { buildCity } from '../src/build';
 import { ringArea, type XY } from '../src/geo';
 import { parseCity, type CBuilding } from '../src/parse';
-import { shapeOf, standing, STEP, type Shapes, type Standing } from '../src/shapes';
-import { shapeOfModel } from './outline';
+import { cornersOf, isShape, readOutlines, shapeOf, standing, STEP, type Outlines, type Shapes, type Standing } from '../src/shapes';
+import { outlineOf, shapeOfModel } from '../src/outline';
+import { packCity, packMap, unpackCity } from '../src/skycity';
+import type { Building, MeshData } from '../src/street/assets';
+import { agreed } from './shared-shapes';
 
 const quad = (a: number[], b: number[], c: number[], d: number[]) => [[...a, ...b, ...c], [...a, ...c, ...d]];
 /** a box without a floor, as the game's models are */
@@ -59,6 +63,7 @@ near(areaOf(standing(lot(0, 0, 0, 5, 5), needle)![0].polygons), 36, 6, 'its stem
 const list = JSON.parse(readFileSync('src/building-shapes.json', 'utf8')) as Shapes;
 assert(Object.keys(list.at).length > 4000, 'the game has some 4,300 types');
 for (const [name, i] of Object.entries(list.at)) assert(list.shapes[i] !== undefined, name);
+for (const s of list.shapes) assert(isShape(s), 'a shared city may have it too');
 for (const s of list.shapes) if (s) {
   assert(s[1] >= 1 && s[1] < 1500 && (!s[3] || s[3] > s[1]), 'heights');
   for (const p of [s[2], s[4] ?? []]) for (const rings of p) for (const r of rings) {
@@ -72,10 +77,43 @@ assert.equal(standing(lot(0, 0, 0, 4, 4), undefined), null);
 assert.equal(standing({ ...lot(0, 0, 0, 4, 4), pts: lot(0, 0, 0, 4, 4).pts.slice(0, 3) }, L), null);
 assert.equal(standing(lot(0, 0, 0, 0, 4), L), null, 'a lot without a width');
 
+// ---- from the player's own files: parts are added, one that is shown only at times counts only where nothing else stands
+const cube = (w: number, h: number): MeshData => { const t = box(-w, -w, w, w, 0, h); return { pos: new Float32Array(t.flat()), index: new Uint32Array(t.length * 3).map((_, i) => i) } as unknown as MeshData; };
+const meshes: Record<string, MeshData> = { flat: cube(8, 1), house: cube(4, 12) }, model = (mesh: string) => ({ mesh, mat: {} });
+const type = (main: string, part?: { flags: unknown }) => ({ main: model(main), length: 4, expandFront: true, parts: part ? [{ model: model('house'), pos: [6, 0, 0], angle: 0, ...part }] : [] }) as unknown as Building;
+const own = await outlineOf(type('house'), (k) => meshes[k] ?? null);
+assert(own && own[0] === -4 && own[1] === 12, 'extra cells at the front, its height');
+assert.equal(await outlineOf(type('flat'), (k) => meshes[k] ?? null), 0);
+assert.equal(await outlineOf(type('gone'), (k) => meshes[k] ?? null), undefined, 'a model that is gone');
+assert.equal(await outlineOf(type('house'), () => { throw new Error('damaged'); }), undefined);
+
+// ---- along with a shared city; anything a stranger's file has instead is refused
+const line = (n: number, by = [4, 0]) => Array.from({ length: n }, (_, i) => (i % 2 ? by.map((v) => -v) : by)).flat();
+assert(isShape(L) && isShape(tower) && isShape(0) && cornersOf(L) >= 6);
+for (const bad of [null, 1, '', {}, [], [4, 9], [4, 0, L[2]], [4, 9.5, L[2]], [4, 9, []], [4, 9, [[]]], [4, 9, [[[1, 2, 3, 4]]]], [4, 9, [[['1', 2, 3, 4, 5, 6]]]], [4, 9, [[[NaN, 2, 3, 4, 5, 6]]]], [1e9, 9, L[2]],
+  [4, 9, [[[1e6, 0, 0, 5, 5, 0]]]], [4, 9, L[2], 5, L[2]], [4, 9, L[2], 50], [4, 9, [[line(3001)]]], [4, 1e6, L[2]], [4, 9, Array.from({ length: 1001 }, () => [[0, 0, 5, 0, 0, 5]])]]) assert(!isShape(bad), JSON.stringify(bad)?.slice(0, 80));
+for (const bad of [{}, [['a']], [[1, 0]], [['a', 5]], [['x'.repeat(301), 0]], Array.from({ length: 20_001 }, (_, i) => [String(i), 0])]) assert.throws(() => readOutlines(bad));
+const small = parseCity(gunzipSync(readFileSync('public/samples/seorang.cslmap.gz')).toString('utf8')), map = await packMap(small), along: Outlines = [['1234567.House_Data', L], ['constructor', tower], ['__proto__', 0]];
+assert.deepEqual((await unpackCity(await packCity({ map, outlines: along }))).outlines, along);
+assert.equal((await unpackCity(await packCity({ map }))).outlines, undefined);
+assert.deepEqual((await unpackCity(await packCity({ map, outlines: [...along, ['a', [4, 9, [[line(3001)]]]], ['b', [4, 9, [[[1e7, 0, 0, 1, 1, 0]]]]]] }))).outlines, along, 'one that nobody could read stays behind');
+const many: Outlines = Array.from({ length: 1500 }, (_, i) => [`건물 ${i}`, [4, 9, [[line(1000)]]]]);
+assert((await unpackCity(await packCity({ map, outlines: many }))).outlines!.length > 500, 'as many as fit');
+
+// ---- which of those go into the list
+const item = '1234567.House_Data', from = (by: string, shape: Outlines[number][1], name = item) => ({ by, outlines: [[name, shape]] as Outlines, buildings: [lot(9, 9, 1, 4, 4, name)] }), none = () => false;
+assert.deepEqual(agreed([from('a', L)], none).get(item)?.shape, L);
+assert.equal(agreed([from('a', L)], () => true).size, 0, 'the list has it');
+assert.equal(agreed([from('a', L, 'My house_Data')], none).size, 0, 'someone\'s own');
+assert.equal(agreed([{ ...from('a', L), buildings: [] }], none).size, 0, 'not in the city');
+assert.equal(agreed([from('a', L), from('b', 0)], none).size, 0, 'one says this, one that');
+assert.deepEqual(agreed([from('a', 0), from('a', 0), from('b', L), from('c', L)], none).get(item)?.shape, L, 'owners count, not cities');
+assert.equal(agreed([from('a', [4, 9, [[[1000, 0, 50, 0, 0, 50]]]])], none).size, 0, 'far from its lot');
+
 // ---- on the map
 const file = process.argv[2];
 if (file) {
-  const c = parseCity(readFileSync(file, 'utf8')), plain = buildCity(c).sources, real = buildCity(c, undefined, undefined, undefined, undefined, list).sources;
+  const c = parseCity(readFileSync(file, 'utf8')), plain = buildCity(c).sources, real = buildCity(c, undefined, undefined, undefined, undefined, (n) => shapeOf(list, n)).sources;
   assert.deepEqual(real.lots, plain.lots, 'the lots stay');
   const first = real.buildings.features.filter((f) => !f.properties.up), own = first.filter((f) => f.geometry.type === 'MultiPolygon').length;
   assert.equal(new Set(first.map((f) => f.id)).size, first.length, 'one outline each on the flat map');
