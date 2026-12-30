@@ -96,6 +96,11 @@ export const GROUNDS = ['grass', 'paving', 'soil'] as const;
 /** a piece of ground: which of GROUNDS, and its corners */
 export interface CGround { kind: number; ring: [x: number, z: number][] }
 
+/** what stands in gardens and along streets, in whole decimetres: x, z of each tree and bush; x, z of both ends of each straight piece of fence and hedge */
+export interface CGarden { trees: Int32Array; bushes: Int32Array; fences: Int32Array; hedges: Int32Array }
+/** the numbers one of each takes */
+export const GARDEN = { trees: 2, bushes: 2, fences: 4, hedges: 4 } as const;
+
 export interface Unnamed { districts: number[]; parks: number[]; lines: { id: number; kind: string; n: number }[] }
 export interface CityExtras {
   source: 'vellummap' | 'cmm' | 'cs2' | 'save';
@@ -110,6 +115,8 @@ export interface CityExtras {
   now?: CityNow;
   /** a Cities: Skylines II save's ground around buildings; what lies on top comes later */
   ground?: CGround[];
+  /** a Cities: Skylines II save's trees, fences and hedges in the built-up area */
+  garden?: CGarden;
   /** the order it was built in, where the map comes from a save */
   built?: import('./built').Built;
   /** 900² cells x (4 area ids + 4 alphas), the game's own district grid */
