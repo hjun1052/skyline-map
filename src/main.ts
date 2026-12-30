@@ -241,9 +241,11 @@ let choice = 0;
 let outlining: Promise<void> = Promise.resolve();
 const outlined = new Map<number, (drawn: [number, Blocks][]) => void>();
 function addOutlines() {
-  const city = state.city, id = performance.now();
-  if (!city?.unshaped?.length) return;
-  outlining = outlinesOf(city.unshaped, () => state.city !== city).then(async (outlines) => {
+  const city = state.city;
+  // one after the other: the folder may open while the kept models are being read, and a building must not be replaced twice
+  outlining = outlining.then(async () => {
+    if (!city?.unshaped?.length || state.city !== city) return;
+    const id = performance.now(), outlines = await outlinesOf(city.unshaped, () => state.city !== city);
     if (!outlines.length || state.city !== city) return;
     const got = new Set(outlines.map(([n]) => n)); city.unshaped = city.unshaped!.filter((n) => !got.has(n));
     const by = new Map(await new Promise<[number, Blocks][]>((done) => { outlined.set(id, done); worker.postMessage({ type: 'outlines', id, outlines }); }));
