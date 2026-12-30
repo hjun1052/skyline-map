@@ -3,7 +3,7 @@
 import type { Sql } from './account-core';
 import { placesIn } from '../src/places';
 
-export const TALK = { text: 500, places: 10, placeName: 80, /** of a line drawn on the map */ corners: 30, notes: 30, page: 20, replies: 50, perAccountDay: 50, perClientDay: 100, perDay: 2000, /** likes and votes */ pressesPerAccountDay: 100, pressesPerClientDay: 300, reports: 20, lines: 30, news: 30, question: 120, option: 60, options: 4 };
+export const TALK = { text: 500, places: 10, placeName: 80, /** of a line drawn on the map */ corners: 30, notes: 30, page: 20, replies: 50, perAccountDay: 50, perClientDay: 100, perDay: 2000, /** likes and votes */ pressesPerAccountDay: 100, pressesPerClientDay: 300, reports: 20, lines: 30, news: 30, homes: 300, question: 120, option: 60, options: 4 };
 const DAY = 86_400_000;
 
 /** text of people without what shows nothing, turns the text around it or piles up marks. A joiner stays between two visible
@@ -46,7 +46,9 @@ export function pollOptions(raw: unknown): PollOption[] | null {
 const metres = (v: unknown): v is number => Number.isInteger(v) && Math.abs(v as number) <= 10_000;
 
 /** a place a comment names: 📍 and its name stand in the text; where it is, in the game's metres from the middle of the map */
-export interface Place { name: string; x: number; z: number; /** a line that was drawn there: its corners */ line?: [number, number][] }
+export interface Place { name: string; x: number; z: number; /** a line that was drawn there: its corners */ line?: [number, number][]; /** the building where whoever wrote it would like to live */ home?: true }
+/** where somebody would like to live, by their newest comment that says so; `id`: that comment */
+export interface Home { id: number; by: string; name: string; x: number; z: number }
 const drawn = (v: unknown): v is [number, number][] => Array.isArray(v) && v.length > 1 && v.length <= TALK.corners && v.every((p) => Array.isArray(p) && p.length === 2 && p.every(metres));
 /** those that the text really names; null: something that isn't a list of places */
 export function commentPlaces(raw: unknown, text: string): Place[] | null {
@@ -55,17 +57,18 @@ export function commentPlaces(raw: unknown, text: string): Place[] | null {
   const out: Place[] = [];
   for (const p of raw as (Partial<Place> | null)[]) {
     const name = commentText(p?.name);
-    if (!name || name.includes('\n') || [...name].length > TALK.placeName || !metres(p!.x) || !metres(p!.z) || (p!.line !== undefined && !drawn(p!.line))) return null;
-    if (!out.some((q) => q.name === name)) out.push({ name, x: p!.x, z: p!.z, ...(p!.line && { line: p!.line }) });
+    if (!name || name.includes('\n') || [...name].length > TALK.placeName || !metres(p!.x) || !metres(p!.z) || (p!.line !== undefined && !drawn(p!.line)) || (p!.home !== undefined && (p!.home !== true || p!.line))) return null;
+    if (!out.some((q) => q.name === name)) out.push({ name, x: p!.x, z: p!.z, ...(p!.line && { line: p!.line }), ...(p!.home && { home: true }) });
   }
-  return placesIn(text, out);
+  const named = placesIn(text, out);
+  return named.filter((p) => p.home).length > 1 ? null : named;
 }
 
 /** `mine`: the reader wrote it; `host`: whoever shared the city did; `staff`: whoever runs the site did; `loved`: whoever shared the city likes it;
  *  `replies`: the oldest first, only at a comment that isn't one itself */
 export interface Comment { id: number; by: string; text: string; places: Place[]; at: number; mine: boolean; host: boolean; staff: boolean; likes: number; liked: boolean; loved: boolean; replies?: Comment[] }
 /** `notes`: what whoever shared the city put on its map, all of them on the first page, also with the comments off; `n` counts the comments; `poll`: also there with them off */
-export interface Talk { poll?: Poll; on: boolean; likes: number; liked: boolean; n: number; notes: Comment[]; comments: Comment[]; more: number | null }
+export interface Talk { poll?: Poll; on: boolean; likes: number; liked: boolean; n: number; notes: Comment[]; /** the newest first, whatever page was asked for */ homes: Home[]; comments: Comment[]; more: number | null }
 export interface CommentReport { comment: number; text: string; by: string; city: string; name: string; reasons: string; n: number; at: number }
 /** what others did with the reader's cities and comments, and which cities the reader likes got a newer map. Who likes something stays unsaid, but for the mayor of the city: that is shown under the comment too.
  *  `by`, `text`: of a comment or a reply, or a poll's question; `n`: how many like it, or voted; `fresh`: since the notifications were last opened */
@@ -124,9 +127,16 @@ export class TalkStore {
       on: !!c.talk, likes: this.count('SELECT COUNT(*) AS n FROM liked WHERE city = ?', city), liked: !!reader && !!this.sql('SELECT 1 FROM liked WHERE city = ? AND account = ?', city, reader).length,
       n: c.talk ? this.count('SELECT COUNT(*) AS n FROM comment WHERE city = ? AND note = 0', city) : 0,
       notes: before === null ? some(1, TALK.notes).map(out) : [],
+      homes: c.talk ? this.homes(city) : [],
       comments: r.slice(0, TALK.page).map((x) => ({ ...out(x), replies: rows('comment.parent = ? ORDER BY comment.id', x.id as number).map(out) })),
       more: r.length > TALK.page ? (r[TALK.page - 1].id as number) : null,
     };
+  }
+  /** one for each person: another one is a move, and the one before counts again when that comment is deleted. A quote in a name is escaped in the JSON, so nobody's text looks like the mark */
+  private homes(city: string): Home[] {
+    return this.sql(`SELECT MAX(comment.id) AS id, account.name AS by, comment.places FROM comment JOIN account ON account.id = comment.account
+      WHERE comment.city = ? AND comment.note = 0 AND comment.places LIKE '%"home":true%' GROUP BY comment.account ORDER BY id DESC LIMIT ?`, city, TALK.homes)
+      .map((r) => { const { name, x, z } = (JSON.parse(r.places as string) as Place[]).find((p) => p.home)!; return { id: r.id as number, by: r.by as string, name, x, z }; });
   }
   poll(city: string, reader: string | null): Poll | null {
     const p = this.sql('SELECT poll.*, city.account FROM poll JOIN city ON city.id = poll.city WHERE city = ?', city)[0];
@@ -244,6 +254,7 @@ export class TalkStore {
   say(account: string, google: string, city: string, raw: unknown, named: unknown, note: boolean, client: string, now: number, to: number | null = null): SayResult {
     const c = this.sql('SELECT account, talk FROM city WHERE id = ?', city)[0], text = commentText(raw), places = text ? commentPlaces(named, text) : null;
     if (!c) return 'not-found';
+    if (note) for (const p of places ?? []) delete p.home; // a note is about the place, not about who lives there
     if (!c.talk && !note) return 'off';
     if (!text || !places || (note && (c.account !== account || !places.length || this.count('SELECT COUNT(*) AS n FROM comment WHERE city = ? AND note = 1', city) >= TALK.notes))) return 'invalid';
     const over = to === null ? null : this.sql('SELECT COALESCE(parent, id) AS id FROM comment WHERE id = ? AND city = ? AND note = 0', to, city)[0]?.id as number | undefined;

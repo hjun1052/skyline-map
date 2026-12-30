@@ -478,6 +478,7 @@ body.street-on .ph-pin { display: none; }
 .t-name { border-radius: 4px; color: var(--accent); font-weight: 600; text-decoration: none; }
 .g-talk :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .t-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; width: 100%; }
+.t-row .primary { margin-left: auto; }
 .t-row [aria-pressed='true'] { background: var(--accent-soft); border-color: transparent; }
 .t-place { display: inline; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; text-align: start; cursor: pointer; }
 .t-place:hover { text-decoration: underline; }
@@ -490,10 +491,20 @@ body.street-on .ph-pin { display: none; }
 .t-pin.note { background: var(--accent); color: var(--bg); z-index: 1; }
 .t-pin.on, .t-pin.draft { border-color: #c5221f; background: #ea4335; color: #fff; z-index: 2; }
 .t-pin.on::after, .t-pin.draft::after { border-top-color: #c5221f; }
+/* somebody would like to live there: faces in place of a number */
+.t-pin.home { display: inline-flex; align-items: center; height: 30px; padding: 2px; border-color: #fff; border-radius: 15px; background: #fff; color: #3c4043; }
+.t-pin.home::after { border-top-color: #fff; }
+.t-pin.home .face + .face { margin-left: -5px; box-shadow: 0 0 0 1.5px #fff; }
+.t-pin.home b { padding: 0 5px; }
+.t-pin.home:is(.on, .draft) { border-color: #ea4335; }
+.t-pin.home:is(.on, .draft)::after { border-top-color: #ea4335; }
+#map.far .t-pin.home:not(.draft) { display: none; }
+.t-num.home { min-width: 0; padding: 0; border: 0; vertical-align: -3px; }
+.t-num.home svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .t-pin:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 body.street-on .t-pin { display: none; }
 /* a line is being drawn: a corner may lie under a pin */
-body.lining :is(.t-pin, .ph-pin) { pointer-events: none; }
+body.lining :is(.t-pin, .ph-pin), body.moving :is(.t-pin:not(.home), .ph-pin) { pointer-events: none; }
 #lineBar { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 7; display: flex; align-items: center; gap: 8px; padding: 10px 12px 10px 16px; max-width: calc(100vw - 24px); box-sizing: border-box; font-size: 14px; }
 #lineBar[hidden], body.street-on #lineBar { display: none; }
 #lineBar span { margin-right: 8px; }
