@@ -65,6 +65,8 @@ export class CityStore {
     sql('DROP TABLE IF EXISTS upload'); // the same by account id, before 2026-12-25: a day's counts at most
     sql('CREATE TABLE IF NOT EXISTS sent (google TEXT NOT NULL, client TEXT NOT NULL, at INTEGER NOT NULL)');
     sql('CREATE INDEX IF NOT EXISTS sent_at ON sent (at)');
+    // uploads that the site itself refused on 2026-12-30, 11:58 to 15:53 in Korea, don't count towards the day's limits; none got through then. Can go from 2026-12-31 on
+    sql('DELETE FROM sent WHERE at BETWEEN 1798599480000 AND 1798613580000');
     sql('CREATE TABLE IF NOT EXISTS blocked (google TEXT PRIMARY KEY, at INTEGER NOT NULL)');
     sql('CREATE TABLE IF NOT EXISTS report (city TEXT NOT NULL, reason TEXT NOT NULL, at INTEGER NOT NULL)');
     sql('CREATE INDEX IF NOT EXISTS report_city ON report (city)');
