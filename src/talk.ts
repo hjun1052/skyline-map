@@ -81,6 +81,8 @@ export function talk(d: TalkDeps) {
   /** what is being answered, and the form stands under: `under` is the comment at the top. `open`: those with all their answers shown */
   let to: { id: number; by: string; under: number } | null = null;
   const open = new Set<number>(), SHOWN = 3;
+  /** a place for the comment that nobody can write yet: this is still loading, or the reader has to sign in first */
+  let waiting: { place: Place; home: boolean; /** the sign-in was opened for it */ asked?: boolean } | null = null;
   /** the poll that is being written about `city`, and the option that the map's next click is for */
   let draft: Draft | null = null, spot: number | null = null;
   const all = () => [...now?.notes ?? [], ...now?.comments ?? []].flatMap((c) => [c, ...c.replies ?? []]);
@@ -227,6 +229,7 @@ export function talk(d: TalkDeps) {
     $('.t-first').hidden = !now.on || !!now.comments.length;
     $('[data-t=more]').hidden = now.more === null;
     drawPoll(); d.counted(city!.id, now.likes, now.n, !!now.owner, now.poll?.question ?? null);
+    if (waiting) about(waiting.place, waiting.home, waiting.asked);
   };
   /** one request at a time; an answer for a city that isn't shown any more is dropped */
   const during = async (f: (id: string, here: () => boolean) => Promise<void>, tells = say) => {
@@ -270,7 +273,7 @@ export function talk(d: TalkDeps) {
     if (gone) tell(t('This poll has changed. Take another look.'));
   }, tell);
   /** the place that was clicked on the map, put where the caret is */
-  const put = (p: Place) => {
+  const put = (p: Place, live = moving) => {
     const o = spot === null ? undefined : draft?.options[spot];
     if (o) {
       const at = spot; o.place = { name: p.name, x: Math.round(p.x), z: Math.round(p.z) };
@@ -281,7 +284,7 @@ export function talk(d: TalkDeps) {
     const box = el.querySelector('textarea');
     if (!box || box.readOnly) return;
     picked = written();
-    const live = moving, old = live ? picked.find((q) => q.home) : undefined;
+    const old = live ? picked.find((q) => q.home) : undefined;
     if (old) { // one home in a comment: the other one takes its place
       let i = 0;
       for (const [k, s] of cutPlaces(text, picked).entries()) { if (k % 2 && s === old.name) break; i += s.length + (k % 2 ? MARK.length : 0); }
@@ -307,6 +310,22 @@ export function talk(d: TalkDeps) {
     box.setRangeText(more, at, end, 'end'); text = box.value; showPins();
     box.focus({ preventScroll: true }); unfold();
     if (say1) box.setSelectionRange(text.length - say1.length + 1, text.length); // to be written over with a reason
+  };
+  /** a place whose panel is open, put after what is already written */
+  const about = (place: Place, home: boolean, asked = false) => {
+    const box = el.querySelector<HTMLTextAreaElement>('.t-write textarea');
+    waiting = box || (now && !now.on && !now.owner) ? null : { place, home, asked: asked || !!now };
+    if (waiting && now && !asked) d.signIn();
+    if (!box) return;
+    point(false); d.draw(null); unplaced = '';
+    box.setSelectionRange(text.length, text.length);
+    const there = written().find((q) => !q.line && apart(q, place) < 2);
+    if (!there) put(place, home);
+    else { // it is named already
+      if (home) { for (const q of picked) delete q.home; there.home = true; }
+      showPins(); unfold(); box.focus({ preventScroll: true });
+    }
+    d.bring(el.querySelector<HTMLElement>('.t-write')!);
   };
   const sketch = () => {
     const b = el.querySelector('[data-t=line]'), on = b?.getAttribute('aria-pressed') === 'true';
@@ -430,6 +449,7 @@ export function talk(d: TalkDeps) {
     /** puts them into the panel. The same city keeps what is there, also a comment half written */
     mount(host: HTMLElement, c: SharedCity) {
       const same = city?.id === c.id && lang === locale() && !stale;
+      if (city && city.id !== c.id) waiting = null;
       if (city?.id !== c.id) { picked = []; text = ''; ticked = false; warned = unplaced = ''; to = null; open.clear(); draft = null; }
       city = c; stale = false;
       if (!same) { make(); void load(); }
@@ -446,6 +466,10 @@ export function talk(d: TalkDeps) {
     /** the caret is in the comment */
     typing: () => document.activeElement === el.querySelector('textarea'),
     begun: () => !!text.trim(),
+    /** comments aren't switched off here; true until that is known */
+    open: () => !now || now.on || !!now.owner,
+    /** "Comment" or "Move in" in the panel of a place */
+    about: (place: Place, home: boolean) => about(place, home),
     stop: () => { point(false); d.draw(null); },
     /** marks the comments that name this pin's place; the first of them */
     find(n: number | string): HTMLElement | null {
