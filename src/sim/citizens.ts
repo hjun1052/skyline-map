@@ -87,7 +87,7 @@ export function readCitizens(sd: SaveData, b: SaveBuildings): { occupancy: Build
   let nc = 0;
   for (let i = 1; i < NC; i++) if (cflags[i]) nc++;
   const b8 = new Uint8Array(nc), ages = new Uint16Array(nc), tt = new Uint8Array(nc);
-  s.eaU8(nc, b8); s.eaU8(nc, b8); s.eaU16(nc, ages); s.eaU8(nc, b8); s.eaU8(nc, b8); s.eaU8(nc, tt); // health wellbeing age family jobTitle touristType
+  s.eaU8(nc, b8); s.eaU8(nc, b8); if (sd.version >= 113007) s.eaU16(nc, ages); else ages.set(s.eaU8(nc)); s.eaU8(nc, b8); if (sd.version >= 112007) s.eaU8(nc, b8); if (sd.version >= 117002) s.eaU8(nc, tt); // health wellbeing age family jobTitle touristType
   const age = new Uint16Array(NC), touristType = new Uint8Array(NC);
   for (let i = 1, k = 0; i < NC; i++) if (cflags[i]) { age[i] = ages[k]; touristType[i] = tt[k++]; }
 

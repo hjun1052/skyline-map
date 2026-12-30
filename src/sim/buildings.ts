@@ -50,7 +50,7 @@ export function readBuildings(sd: SaveData): SaveBuildings {
   const flags = new Uint32Array(N);
   s.eaU32(N - 1, flags.subarray(1));
   const flags2 = new Uint32Array(N);
-  s.eaU32(N - 1, flags2.subarray(1));
+  if (v >= 112030) s.eaU32(N - 1, flags2.subarray(1));
   const ids: number[] = [];
   for (let i = 1; i < N; i++) if (flags[i]) ids.push(i);
   const n = ids.length;
@@ -61,29 +61,29 @@ export function readBuildings(sd: SaveData): SaveBuildings {
   const prefabNames: (string | null)[] = [];
   for (let i = 0; i < psz; i++) prefabNames.push(s.ustr());
   for (let i = 0; i < numGuides + numMilestones; i++) s.obj();
-  for (let i = v >= 121033 ? 71 : 65; i > 0; i--) s.obj(); // m_buildingAbandoned1 .. m_buildingNoEventAccess (6 race guides from 121033, Deserialize:1265)
-  s.skip(32); // last/current global problems (4 x ulong)
-  const pr = new BigUint64Array(s.eaI64(2 * n).buffer);
+  for (let i = v >= 121033 ? 71 : v >= 117006 ? 65 : 37; i > 0; i--) s.obj(); // m_buildingAbandoned1 .. m_buildingNoEventAccess (6 race guides from 121033, Deserialize:1265)
+  s.skip(v >= 115000 ? 32 : 8); // last/current global problems (4 x ulong)
+  const pr = new BigUint64Array(s.eaI64((v >= 115000 ? 2 : 1) * n).buffer);
 
   const u16 = () => s.eaU16(n), u8 = () => s.eaU8(n);
   const nets = u16(), subs = u16();
   for (let k = 0; k < 11; k++) u16(); // waterSource electricity water sewage heating garbage crime mail custom1 custom2 buildWaterHeight
-  for (let k = 0; k < 9; k++) u8();   // productionRate waterPollution constructState fireIntensity fireDamage productionState health childHealth seniorHealth
+  for (let k = 0; k < (v >= 113004 ? 9 : 7); k++) u8();   // productionRate waterPollution constructState fireIntensity fireDamage productionState health childHealth seniorHealth
   const happ = u8();
   for (let k = 0; k < 5; k++) u8();   // citizenCount tempImport tempExport finalImport finalExport
   s.eaU8(11 * n);                     // 11 problem timers
   u8();                               // levelUpProgress
   const wid = u8(), len = u8();
-  for (let k = 0; k < 9; k++) u8();   // education1..3 children teens youngs adults seniors fireHazard
+  for (let k = 0; k < (v >= 113005 ? 9 : 8); k++) u8();   // education1..3 children teens youngs adults seniors fireHazard
   const lvl = u8();
-  s.eaU32(n); s.eaU32(n);             // cargoTrafficRate garbageTrafficRate
-  u16();                              // accessSegment
+  if (v >= 115022) { s.eaU32(n); s.eaU32(n); }           // cargoTrafficRate garbageTrafficRate
+  if (v >= 115013) u16();             // accessSegment
   if (v >= 121017) u16();             // eventAccessSegment (Deserialize:2313)
-  s.eaI32(n);                         // cashBuffer
-  for (let k = 0; k < 4; k++) u16();  // roomCost roomCostTarget roomMax roomUsed
+  if (v >= 116006) s.eaI32(n);        // cashBuffer
+  if (v >= 117005) for (let k = 0; k < 4; k++) u16();  // roomCost roomCostTarget roomMax roomUsed
   if (v >= 120001) for (let k = 0; k < 5; k++) u8(); // educated0..3Unemployed allUnemployed (Deserialize:2433)
   if (v >= 121005) u16();             // eventRouteIndex (Deserialize:2512)
-  for (let k = 0; k < 2; k++) { const c = s.i16(); for (let i = 0; i < c; i++) { s.u16(); s.sstr(); } } // vehicle selections
+  if (v >= 116020) for (let k = 0; k < 2; k++) { const c = s.i16(); for (let i = 0; i < c; i++) { s.u16(); s.sstr(); } } // vehicle selections
 
   const prefab = new Uint16Array(N), width = new Uint8Array(N), length = new Uint8Array(N);
   const level = new Uint8Array(N), happiness = new Uint8Array(N), citizenUnits = new Uint32Array(N), built = new Uint32Array(N);
@@ -94,13 +94,13 @@ export function readBuildings(sd: SaveData): SaveBuildings {
     const id = ids[k];
     netNode[id] = nets[k]; subBuilding[id] = subs[k];
     prefab[id] = pidx[k]; width[id] = wid[k]; length[id] = len[k]; level[id] = lvl[k]; happiness[id] = happ[k];
-    problems1[id] = pr[2 * k]; problems2[id] = pr[2 * k + 1];
+    if (v >= 115000) { problems1[id] = pr[2 * k]; problems2[id] = pr[2 * k + 1]; } else problems1[id] = pr[k];
     built[id] = s.u32();
     posX[id] = s.f32(); posY[id] = s.f32(); posZ[id] = s.f32(); angle[id] = s.f32();
     s.u8(); // baseHeight
     citizenUnits[id] = s.u24();
   }
-  s.skip(16 * 2 * 2 * 16); // temp/final monument effects + temp/final faculty bonus: 16 x 2 x (int32 + Vector3)
+  s.skip(16 * 2 * (v >= 112001 ? 2 : 1) * 16); // temp/final monument effects + temp/final faculty bonus: 16 x 2 x (int32 + Vector3)
   if (v >= 121026) { // race teams (Deserialize:2703)
     let teams = 0;
     for (let k = 0; k < n; k++) if (s.bool()) teams++;

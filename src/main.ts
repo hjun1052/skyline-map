@@ -954,6 +954,14 @@ function bring(li: HTMLElement) {
   citySheet.to('full'); // on a phone: only there it scrolls
   box.scrollTop += li.getBoundingClientRect().top - box.getBoundingClientRect().top - 90;
 }
+/** "Comment" or "Move in" in the panel of a place: the comment that is being written gets it */
+async function commentOn(to: NonNullable<typeof panelPlace>, home: boolean) {
+  const [x, z] = fromLngLat(...to.lot ?? to.ll), c = shared?.city;
+  if (!c) return;
+  if ($('cityPanel').hidden || !$('cityPanelBody').querySelector('.g-talk')) (await galleryUi()).about(c, false, 'full');
+  const ui = await talkUi();
+  if (shared?.city === c) ui.about({ name: to.label, x, z }, home);
+}
 /** the map goes to a place that a comment or a photo names */
 function flyToPlace(p: { x: number; z: number; line?: [number, number][] }) {
   citySheet.to('peek');
@@ -1201,16 +1209,20 @@ function setSelection(features: { type: 'Feature'; geometry: any; properties: an
 }
 
 // place shown in the panel, offered as a directions target
-let panelPlace: { label: string; ll: [number, number]; seg?: number } | null = null;
+let panelPlace: { label: string; ll: [number, number]; seg?: number; /** the middle of the building it is */ lot?: [number, number] } | null = null;
+const quick = (at: string, icon: string, label: string, first = false) => `<button class="q-btn${first ? ' primary' : ''}" ${at}><span><svg viewBox="0 0 24 24"><path d="${icon}"/></svg></span>${t(label)}</button>`;
 function panel(html: string, accent?: string) {
   // a new panel replaces the one whose commute lines are on the map
   sim.hideCommute();
   $('panelBody').innerHTML = (accent ? `<div class="p-hero" style="background:${accent}"></div>` : '') + html;
-  if (panelPlace && canRoute()) {
-    $('panelBody').querySelector('.p-head')?.insertAdjacentHTML('afterend', `<div class="p-quick">
-      <button class="q-btn primary" data-dir="to"><span><svg viewBox="0 0 24 24"><path d="M21.7 11.3l-9-9a1 1 0 0 0-1.4 0l-9 9a1 1 0 0 0 0 1.4l9 9a1 1 0 0 0 1.4 0l9-9a1 1 0 0 0 0-1.4zM14 14.5V12h-4v3H8v-4a1 1 0 0 1 1-1h5V7.5l3.5 3.5-3.5 3.5z"/></svg></span>${t('Directions')}</button>
-      <button class="q-btn" data-dir="from"><span><svg viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm9 3h-2.1A7 7 0 0 0 13 5.1V3h-2v2.1A7 7 0 0 0 5.1 11H3v2h2.1a7 7 0 0 0 5.9 5.9V21h2v-2.1a7 7 0 0 0 5.9-5.9H21v-2zm-9 6a5 5 0 1 1 0-10 5 5 0 0 1 0 10z"/></svg></span>${t('Start here')}</button>
-    </div>`);
+  if (panelPlace) {
+    const buttons = [
+      ...(canRoute() ? [quick('data-dir="to"', 'M21.7 11.3l-9-9a1 1 0 0 0-1.4 0l-9 9a1 1 0 0 0 0 1.4l9 9a1 1 0 0 0 1.4 0l9-9a1 1 0 0 0 0-1.4zM14 14.5V12h-4v3H8v-4a1 1 0 0 1 1-1h5V7.5l3.5 3.5-3.5 3.5z', 'Directions', true),
+        quick('data-dir="from"', 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm9 3h-2.1A7 7 0 0 0 13 5.1V3h-2v2.1A7 7 0 0 0 5.1 11H3v2h2.1a7 7 0 0 0 5.9 5.9V21h2v-2.1a7 7 0 0 0 5.9-5.9H21v-2zm-9 6a5 5 0 1 1 0-10 5 5 0 0 1 0 10z', 'Start here')] : []),
+      ...(shared && (talks?.open() ?? true) ? [quick('data-say="place"', 'M4 3h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H8l-4.3 3.4A1 1 0 0 1 2 20.6V5a2 2 0 0 1 2-2zm0 2v13.5L7.3 16H20V5z', 'Comment')] : []),
+      ...(shared && panelPlace.lot && (talks?.open() ?? true) ? [quick('data-say="home"', 'M12 3 2.5 11.3l1.3 1.5L5 11.8V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-8.2l1.2 1 1.3-1.5zm5 16h-3v-5h-4v5H7v-8.900l5-4.400 5 4.400z', 'Move in')] : []),
+    ];
+    if (buttons.length) $('panelBody').querySelector('.p-head')?.insertAdjacentHTML('afterend', `<div class="p-quick">${buttons.join('')}</div>`);
   }
   if (narrow()) closeCity();
   const wasOpen = !$('panel').hidden;
@@ -1299,7 +1311,8 @@ function describe(f: MapGeoJSONFeature, lng: number, lat: number) {
   const p = f.properties as any;
   const layer = f.layer.id;
   const geom = (f.geometry as any);
-  panelPlace = { label: labelOf(p, layer), ll: geom.type === 'Point' ? geom.coordinates : [lng, lat] };
+  const lot = lotOf(layer, p.id);
+  panelPlace = { label: labelOf(p, layer), ll: geom.type === 'Point' ? geom.coordinates : [lng, lat], ...(lot && { lot: middle(lot) }) };
   if (layer === 'transit-line') return selectLine(p.line, false);
   if (layer === 'station' || layer === 'busstop') {
     const names = String(p.lines ?? p.name).split(' · ').filter(Boolean);
@@ -1422,6 +1435,8 @@ $('panelBody').addEventListener('click', (e) => {
   if (cp) return needRouting(() => closure.open(JSON.parse(cp)))();
   const dd = (t.closest('[data-dir]') as HTMLElement | null)?.dataset.dir;
   if (dd && panelPlace) { const pl = panelPlace; return needRouting(() => { closePanel(); dd === 'to' ? dir.setTo(pl) : dir.setFrom(pl); })(); }
+  const say = t.closest<HTMLElement>('[data-say]')?.dataset.say;
+  if (say && panelPlace) return void commentOn(panelPlace, say === 'home');
   const id = (t.closest('[data-line]') as HTMLElement | null)?.dataset.line;
   if (id) return selectLine(+id, true);
   const group = t.closest<HTMLElement>('[data-group]')?.dataset.group;
@@ -1453,6 +1468,7 @@ function featureAt(e: maplibregl.MapMouseEvent): MapGeoJSONFeature | undefined {
   const pri = (f: MapGeoJSONFeature) => INTERACTIVE.indexOf(f.layer.id);
   return feats.sort((a, b) => pri(a) - pri(b))[0];
 }
+const lotOf = (layer: string, id: unknown) => (/^(building|lots)/.test(layer) ? state.city!.sources.lots.features.find((x) => x.properties.id === id) : undefined);
 /** the same for a comment: its name, and where it is; a road or line where it was clicked */
 function placeAt(e: maplibregl.MapMouseEvent): import('./talk').Place | null {
   const f = featureAt(e), p = f?.properties as any, g = f?.geometry as any, layer = f?.layer.id ?? '';
@@ -1460,7 +1476,7 @@ function placeAt(e: maplibregl.MapMouseEvent): import('./talk').Place | null {
     const [x, z] = fromLngLat(e.lngLat.lng, e.lngLat.lat);
     return aim()!.pointing() && Math.max(Math.abs(x), Math.abs(z)) <= 8640 ? { name: t('Pin'), x, z } : null;
   }
-  const lot = /^(building|lots)/.test(layer) && state.city!.sources.lots.features.find((x) => x.properties.id === p.id);
+  const lot = lotOf(layer, p.id);
   const [x, z] = fromLngLat(...(lot ? middle(lot) : g.type === 'Point' ? g.coordinates as [number, number] : [e.lngLat.lng, e.lngLat.lat] as [number, number]));
   return { name: (layer === 'transit-line' && state.city!.meta.lines.find((l) => l.id === p.line)?.name) || labelOf(p, layer), x, z };
 }
