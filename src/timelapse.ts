@@ -8,7 +8,7 @@ import { ROAD_CLASSES } from './geo';
 import { fmtLong, onUnits } from './units';
 
 const TAGGED = ['roads', 'rails', 'lots', 'buildings', 'transit'];
-const HIDDEN = ['places', 'roadLabels', 'ground']; // labels and lawns of places that may not exist yet
+const HIDDEN = ['places', 'roadLabels', 'ground', 'garden']; // labels, lawns and trees of places that may not exist yet
 /** the build order is shown in this many steps */
 const STEPS = 80;
 

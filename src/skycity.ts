@@ -12,7 +12,7 @@ import { sanitizeContext, type CityContext } from './context';
 import type { OneWaySource } from './oneway';
 import { isBuilt } from './built';
 import { HALF } from './geo';
-import { DIRT, GROUNDS, MAX_SIDE, ZONES, type CGround, type CArea, type CBuilding, type CityData, type CityExtras, type CityNow, type CLane, type CNode, type CSeg, type CSegType, type CTransport, type Vec3 } from './parse';
+import { DIRT, GARDEN, GROUNDS, MAX_SIDE, ZONES, type CGarden, type CGround, type CArea, type CBuilding, type CityData, type CityExtras, type CityNow, type CLane, type CNode, type CSeg, type CSegType, type CTransport, type Vec3 } from './parse';
 import { gunzip } from './gunzip';
 import { gzip, isSkysave, pack, unpack } from './skysave';
 import { cornersOf, isShape, MAX_OUTLINES, OUTLINES_SIZE, readOutlines, sendable, type Outlines, type Shape } from './shapes';
@@ -219,9 +219,19 @@ function packExtras(x: CityExtras) {
     ...(o && { oneway: { id: deltas(ids!), dir: planes(ids!.map((i) => o.dir.get(i)!)), source: planes(ids!.map((i) => SOURCES.indexOf(o.source.get(i)!))), truth: planes(ids!.map((i) => o.truth.get(i) ?? 0)) } }),
     ...(speeds && { speed: { id: deltas(speeds.map(([i]) => i)), v: planes(speeds.flatMap(([, v]) => v.map((k) => (k === null ? -1 : Math.round(k * FINE))))) } }),
     ...(x.inferredLegs && { inferred: deltas([...x.inferredLegs]) }), ...(x.factsOnly && { facts: deltas([...x.factsOnly]) }), ...(x.guessed && { guessed: x.guessed }), ...(x.unnamed && { unnamed: x.unnamed }), ...(x.left && { left: true }), ...(x.now && { now: packNow(x.now) }),
+    ...(x.garden && { garden: Object.fromEntries(KINDS.map((k) => [k, packPlants(x.garden![k], GARDEN[k])])) }),
     ...(x.built && { built: { segs: deltas([...x.built.segs]), blds: deltas([...x.built.blds]), lines: planes([...x.built.lines]) } }),
     ...(x.ground && { ground: { kind: planes(x.ground.map((g) => g.kind)), n: planes(x.ground.map((g) => g.ring.length)), x: deltas(x.ground.flatMap((g) => g.ring.map((p) => Math.round(p[0] * 10)))), z: deltas(x.ground.flatMap((g) => g.ring.map((p) => Math.round(p[1] * 10)))) } }),
   };
+}
+const KINDS = Object.keys(GARDEN) as (keyof CGarden)[];
+/** each number beside those of its kind, as the step from the one before (the far end of a fence: from its near end) */
+const packPlants = (v: Int32Array, n: number) => planes(Array.from({ length: n }, (_, c) => Array.from({ length: v.length / n }, (_, i) => v[i * n + c] - (c > 1 ? v[i * n + c - 2] : i ? v[(i - 1) * n + c] : 0))).flat());
+function readPlants(b: unknown, n: number): Int32Array {
+  const d = whole(b), m = d.length / n, out = new Int32Array(d.length);
+  if (!Number.isInteger(m)) throw new Error('bad garden');
+  for (let i = 0; i < m; i++) for (let c = 0; c < n; c++) { const v = out[i * n + c] = d[c * m + i] + (c > 1 ? out[i * n + c - 2] : i ? out[(i - 1) * n + c] : 0); if (Math.abs(v) > HALF * 10) throw new Error('bad garden'); }
+  return out;
 }
 /** the buildings' own shapes: each once, and which one a building has (-1 = none) */
 function packShapes(l: CBuilding[]) {
@@ -294,7 +304,7 @@ function readExtras(x: any): CityExtras {
       return { oneway: { dir: new Map(Array.from(id, (k, i) => [k, dir(d[i])])), source: new Map(Array.from(id, (k, i) => [k, SOURCES[s[i]]])), truth: new Map(Array.from(id, (k, i) => [k, dir(t[i])] as [number, 1 | -1]).filter((_, i) => t[i])), stats: { oneway: id.length, groups: 0, conflicts: 0, bySource } } };
     })()),
     ...(x.speed && (() => { const id = summed(x.speed.id), v = whole(x.speed.v, id.length * 2), k = (i: number) => (v[i] < 0 ? null : v[i] / FINE); return { carSpeed: new Map(Array.from(id, (s, i) => [s, [k(2 * i), k(2 * i + 1)] as [number | null, number | null]])) }; })()),
-    ...((x.left === true || x.now?.left === true) && { left: true }), ...(x.now && { now: readNow(x.now) }), ...(x.ground && { ground: readGround(x.ground) }), ...(x.built && { built: { segs: summed(x.built.segs), blds: summed(x.built.blds), lines: whole(x.built.lines) } }), ...(x.inferred && { inferredLegs: new Set(summed(x.inferred)) }), ...(x.facts && { factsOnly: new Set(summed(x.facts)) }),
+    ...((x.left === true || x.now?.left === true) && { left: true }), ...(x.now && { now: readNow(x.now) }), ...(x.ground && { ground: readGround(x.ground) }), ...(x.garden && { garden: Object.fromEntries(KINDS.map((k) => [k, readPlants(x.garden[k], GARDEN[k])])) as unknown as CGarden }), ...(x.built && { built: { segs: summed(x.built.segs), blds: summed(x.built.blds), lines: whole(x.built.lines) } }), ...(x.inferred && { inferredLegs: new Set(summed(x.inferred)) }), ...(x.facts && { factsOnly: new Set(summed(x.facts)) }),
   };
 }
 

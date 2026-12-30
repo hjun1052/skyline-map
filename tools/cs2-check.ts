@@ -17,6 +17,7 @@ import { detectTolls } from '../src/tolls';
 import { hasCityData, packMap, unpackMap } from '../src/skycity';
 import { FormatError } from '../src/vellummap';
 import type { CityData } from '../src/parse';
+import type { CGarden } from '../src/parse';
 import { zip } from './zip';
 import { inWords } from '../src/savemap';
 import { setLang } from '../src/i18n';
@@ -38,7 +39,7 @@ function pack(b: Uint8Array, size: number): Buffer {
 const FLAG: Record<string, number> = { 'Net.Curve': 34, 'Net.Node': 34, 'Net.Lane': 34, 'Prefabs.PrefabRef': 34, 'Areas.Node': 36, 'Zones.Cell': 36, 'Net.CarLane': 2, 'Routes.Waypoint': 2 };
 /** groups of entities: per component one Buffer for all of them, or null for a tag */
 type Group = { count: number; parts: Record<string, Buffer | null> };
-const PREFABS = ['Small Road', 'Highway Oneway - 2 lanes', 'Car Drive Lane 3', 'Highway Drive Lane 4', 'Pedestrian Lane 3', 'EU_ResidentialLow01_L5_2x4', 'Wieża 水塔 🗼', 'District Area', 'Bus Line', 'EU_BusStop02', 'Bicycle Lane 2', 'EU Residential High', 'Industrial Manufacturing', 'Bus01', 'PopulationCount', 'Money', 'Wellbeing', 'Health', 'EducationCount', 'PassengerCountBus', 'PassengerCountTaxi', 'Grass Surface 01', 'Clip Surface'];
+const PREFABS = ['Small Road', 'Highway Oneway - 2 lanes', 'Car Drive Lane 3', 'Highway Drive Lane 4', 'Pedestrian Lane 3', 'EU_ResidentialLow01_L5_2x4', 'Wieża 水塔 🗼', 'District Area', 'Bus Line', 'EU_BusStop02', 'Bicycle Lane 2', 'EU Residential High', 'Industrial Manufacturing', 'Bus01', 'PopulationCount', 'Money', 'Wellbeing', 'Health', 'EducationCount', 'PassengerCountBus', 'PassengerCountTaxi', 'Grass Surface 01', 'Clip Surface', 'HedgeLow01', 'FenceIndustrialLow01', 'GreenBushWild01', 'OakTree01'];
 const P = (n: string) => PREFABS.indexOf(n); // the prefab entities come first, so this is also their id
 
 async function save(change: { /** the player named nothing */ nameless?: boolean; size?: number; cut?: number; /** no world map */ lone?: boolean; /** the game counts people on their way in, too */ all?: boolean; /** no list of tags and no ids after the asset names, as before 2025 */ old?: boolean; /** format number of the save */ format?: number; /** noise cells of an unknown size */ odd?: boolean } = {}): Promise<Uint8Array> {
@@ -89,6 +90,11 @@ async function save(change: { /** the player named nothing */ nameless?: boolean
     { count: 5, parts: { 'City.CityStatistic': Buffer.concat([10, 20, 30, 0, 20].map((v) => record(100, () => v))), 'City.StatisticParameter': u32(0, 1, 2, 3, 4), 'Prefabs.PrefabRef': u32(...Array(5).fill(P('EducationCount'))) } },
     { count: 1, parts: { 'City.Population': u32(change.all ? 3 : 2, 9, 80, 80) } },
     { count: 2, parts: { 'Areas.Surface': null, 'Areas.Node': Buffer.concat([u32(3, 3), ...[[0, 0], [40, 10]].flatMap(([x, z]) => [f32(x, Y, z, 0), f32(x + 8, Y, z, 0), f32(x, Y, z + 8.04, 0)])]), 'Prefabs.PrefabRef': u32(P('Grass Surface 01'), P('Clip Surface')) } },
+    // beside the house an oak and a hedge; a bush of someone's far out; an oak in the woods and one that was built over; a fence off the map
+    { count: 2, parts: { 'Objects.Tree': Buffer.alloc(4), 'Objects.Transform': f32(60, Y, 62.04, 0, 0, 0, 1, 3000, Y, 3000, 0, 0, 0, 1), 'Prefabs.PrefabRef': u32(P('OakTree01'), P('OakTree01')) } },
+    { count: 1, parts: { 'Objects.Tree': Buffer.alloc(2), 'Objects.Transform': f32(2000, Y, -2000, 0, 0, 0, 1), 'Common.Owner': u32(H), 'Prefabs.PrefabRef': u32(P('GreenBushWild01')) } },
+    { count: 1, parts: { 'Objects.Tree': Buffer.alloc(2), 'Objects.Transform': f32(61, Y, 61, 0, 0, 0, 1), 'Common.Overridden': null, 'Prefabs.PrefabRef': u32(P('OakTree01')) } },
+    { count: 2, parts: { 'Net.Lane': Buffer.alloc(48), 'Net.Curve': Buffer.concat([line([30, Y, 20], [30, Y, 60.5]), line([9000, Y, 0], [9010, Y, 0])]), 'Prefabs.PrefabRef': u32(P('HedgeLow01'), P('FenceIndustrialLow01')) } },
   ];
   const types = [...new Set(groups.flatMap((g) => Object.keys(g.parts)))], flag = (t: string) => FLAG[t] ?? (groups.some((g) => g.parts[t]) ? 2 : 1);
   const table = (rows: Buffer[]) => Buffer.concat([u32(rows.length), ...rows.map((r) => Buffer.concat([u32(r.length), r]))]);
@@ -134,6 +140,8 @@ async function made() {
   const h = c.buildings[0], w = Math.max(...h.pts.map((p) => p.x)) - Math.min(...h.pts.map((p) => p.x)), d = Math.max(...h.pts.map((p) => p.z)) - Math.min(...h.pts.map((p) => p.z));
   ok('a turned lot', Math.abs(w - 32) < 0.01 && Math.abs(d - 16) < 0.01 && h.height === 9 && h.srv === 'Residential' && h.name === 'Residential Low', `${w.toFixed(1)} × ${d.toFixed(1)}, ${h.name}`);
   ok('its walls, a corner cut out, and the ground beside it; no holes', JSON.stringify(h.shape) === JSON.stringify([4, 9, [[[-34, -49, 10, 0, 0, -20, 58, 0, 0, 138, -68, 0]]]]) && JSON.stringify(c.extras!.ground!.map((g) => [g.kind, g.ring.map((p) => p.map((v) => +v.toFixed(2)))])) === '[[0,[[0,0],[8,0],[0,8.04]]]]', JSON.stringify([h.shape, c.extras!.ground]));
+  const plants = (g?: CGarden) => JSON.stringify(g && [g.trees, g.bushes, g.hedges, g.fences].map((v) => [...v]));
+  ok('trees near buildings, a planted bush, a hedge; not the woods, what was built over or off the map', plants(c.extras!.garden) === '[[600,620],[20000,-20000],[300,200,300,605],[]]', plants(c.extras!.garden));
   { // the roads are numbered 400 and (beyond 31 bits) later
     const o = c.extras!.built!, at = (n: number) => o.segs[c.segs.findIndex((s) => s.id === n)], roads = c.segs.filter((s) => !s.path);
     ok('the order the roads were built in', at(roads[0].id) === 1 && at(roads[1].id) === 2, [...o.segs].join());
@@ -153,7 +161,7 @@ async function made() {
   ok('bus line, its stops in order and its way', t.name === 'Bus 7' && t.stops.length === 2 && c.nodes.get(t.stops[0])!.x === 10 && legs[0].path?.join() === `${street.id},${one.id}` && legs[1].path === null, legs.map((l) => String(l.path)).join(' | '));
   const T = makeTerrainSampler(c);
   ok('ground and lake', Math.abs(T.ground(0, 0) - 100) < 0.1 && T.surf(0, 0) === T.ground(0, 0) && Math.abs(T.surf(5000, 5000) - T.ground(5000, 5000) - 5) < 0.01 && Math.abs(c.seaLevel - 105) < 0.1);
-  ok('trees', c.forest.reduce((a, v) => a + v, 0) === 180);
+  ok('trees', c.forest.reduce((a, v) => a + v, 0) === 420);
   const now = c.extras!.now!, line = now.lines[0];
   ok('traffic: how much cars were slowed; a road without any has no value', now.roads.length === 1 && now.roads[0].id === street.id && now.roads[0].slow === 75, JSON.stringify(now.roads));
   const jam = now.roads[0];
@@ -196,6 +204,8 @@ async function made() {
   const near = (a: any, b: any): boolean => (typeof a === 'number' ? Math.abs(a - b) < 0.06 : Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((k) => near(a[k], b[k])));
   ok('and the order it was built in', isBuilt(back.extras!.built, back) && JSON.stringify([...back.extras!.built.segs, ...back.extras!.built.blds]) === JSON.stringify([...c.extras!.built!.segs, ...c.extras!.built!.blds]));
   ok('refused in a shared city: an order for fewer buildings', await unpackMap(await packMap({ ...c, extras: { ...c.extras!, built: { ...c.extras!.built!, blds: new Int32Array(0) } } })).then(() => false, () => true));
+  ok('and its trees and hedges', plants(back.extras!.garden) === plants(c.extras!.garden));
+  ok('refused in a shared city: a tree far off the map', await unpackMap(await packMap({ ...c, extras: { ...c.extras!, garden: { ...c.extras!.garden!, trees: Int32Array.from([99999, 0]) } } })).then(() => false, () => true));
   ok('and its walls and ground', JSON.stringify(back.buildings.map((b) => b.shape)) === JSON.stringify(c.buildings.map((b) => b.shape)) && back.extras!.ground!.length === 1 && back.extras!.ground![0].ring[2][1] === 8);
   for (const [what, bad] of [['ground of an unknown kind', { extras: { ...c.extras!, ground: [{ kind: 7, ring: [[0, 0], [1, 0], [0, 1]] }] } }], ['ground of two corners', { extras: { ...c.extras!, ground: [{ kind: 0, ring: [[0, 0], [1, 0]] }] } }], ['ground far off the map', { extras: { ...c.extras!, ground: [{ kind: 0, ring: [[0, 0], [9e5, 0], [0, 1]] }] } }], ['walls of a thousand corners', { buildings: [{ ...h, shape: [4, 9, [[Array.from({ length: 2000 }, (_, i) => i % 3 - 1)]]] }] }]] as [string, any][])
     ok('refused in a shared city: ' + what, await unpackMap(await packMap({ ...c, ...bad })).then(() => false, () => true));

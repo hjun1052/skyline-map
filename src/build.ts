@@ -2,7 +2,7 @@ import { parseShield } from './shields';
 import { swappedSides } from './sides';
 import { tone } from './schematic-render';
 import type { SchemInput } from './schematic';
-import { GROUNDS, type CityData, type CSeg, type CSegType, type CBuilding, type Vec3 } from './parse';
+import { GARDEN, GROUNDS, type CGarden, type CityData, type CSeg, type CSegType, type CBuilding, type Vec3 } from './parse';
 import type { OneWayResult } from './oneway';
 import { blocksOf, type ShapeOf } from './shapes';
 import { boothLabel, type TollData } from './tolls';
@@ -842,6 +842,12 @@ export function buildCity(city: CityData, progress: (msg: string) => void = () =
   const aeroPolys = aeroMarks.length ? polysFromGrid(blur(blur(aero, un, un, 3), un, un, 2), un, un, 0.12, (p) => [(p[0] + 0.5) * UC - HALF, (p[1] + 0.5) * UC - HALF], 20, 2, 0.15) : [];
 
   const ground = (city.extras?.ground ?? []).map(({ kind, ring }): Feature => ({ type: 'Feature', properties: { kind: GROUNDS[kind] }, geometry: { type: 'Polygon', coordinates: [[...(ringArea(ring) > 0 ? ring : [...ring].reverse())].map(llxy)].map((r) => [...r, r[0]]) } }));
+  // a feature for each kind of thing in each 400 m square: a map tile only looks through its own
+  const garden: Feature[] = Object.entries(city.extras?.garden ?? {}).flatMap(([kind, v]: [string, Int32Array]) => {
+    const n = GARDEN[kind as keyof CGarden], squares = new Map<string, unknown[]>(), at = (i: number) => llxy([v[i] / 10, v[i + 1] / 10]);
+    for (let i = 0; i < v.length; i += n) { const k = `${Math.floor(v[i] / 4000)},${Math.floor(v[i + 1] / 4000)}`; let l = squares.get(k); if (!l) squares.set(k, (l = [])); l.push(n === 4 ? [at(i), at(i + 2)] : at(i)); }
+    return [...squares.values()].map((coordinates) => ({ type: 'Feature', properties: { kind }, geometry: { type: n === 4 ? 'MultiLineString' : 'MultiPoint', coordinates } }) as Feature);
+  });
   const land: Feature[] = [
     { type: 'Feature', properties: { kind: 'outside' }, geometry: { type: 'Polygon', coordinates: [
       [[-W, -W], [W, -W], [W, W], [-W, W], [-W, -W]].map((p) => llxy(p as XY)),
@@ -891,7 +897,7 @@ export function buildCity(city: CityData, progress: (msg: string) => void = () =
   return {
     meta: { name: city.name, generated: city.generated, bounds: [toLngLat(-HALF, -HALF), toLngLat(HALF, HALF)], stats, elevation: { min: emin - city.seaLevel, max: emax - city.seaLevel }, lines,
       ...(city.extras ? { source: { format: city.extras.source, producer: city.extras.producer, lanes: city.extras.caps.lanes, exactDistricts: !!city.extras.districtGrid, guessed: city.extras.guessed, unnamed: unnamed(city) } } : {}) },
-    sources: { land: fc(land), water: fc(water), lots: fc(lots), ground: fc(ground), buildings: fc(blds), roads: fc(roads), rails: fc(rails), transit: fc(transit), places: fc(places), roadLabels: fc(roadLabels), grid: fc(grid), districts: fc(districtFeats) },
+    sources: { land: fc(land), water: fc(water), lots: fc(lots), ground: fc(ground), garden: fc(garden), buildings: fc(blds), roads: fc(roads), rails: fc(rails), transit: fc(transit), places: fc(places), roadLabels: fc(roadLabels), grid: fc(grid), districts: fc(districtFeats) },
     dem: { surface: T.surface, size: n, sea: city.seaLevel },
     districtField: (() => {
       // land mask on the same grid: the regions fade out at the shore (no samples on open water)

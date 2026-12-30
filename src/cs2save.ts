@@ -10,7 +10,7 @@
 // heights; terrain, water and trees; districts; bus, tram, train and subway lines with the way they drive; and the city at that
 // moment (`now`): traffic, zoned land, passengers. Not in a save, so
 // not on the map: the game's own (translated) names of streets, districts and buildings the player didn't name.
-import { DIRT, type CGround, type CArea, type CBuilding, type CityData, type CityNow, type CLane, type CNode, type CSeg, type CSegType, type CTransport, type RoadNow, type Vec3 } from './parse';
+import { DIRT, type CGarden, type CGround, type CArea, type CBuilding, type CityData, type CityNow, type CLane, type CNode, type CSeg, type CSegType, type CTransport, type RoadNow, type Vec3 } from './parse';
 import type { OneWayResult } from './oneway';
 import { builtOrder } from './built';
 import { STEP, type Shape } from './shapes';
@@ -531,6 +531,32 @@ function build(save: Save, { name, saved }: { name: string; saved: string }): Ci
     for (let j = 0; j < t.count; j++) { const x = Math.floor((c.getFloat32(j * 28, true) + HALF) / 33.75), z = Math.floor((c.getFloat32(j * 28 + 8, true) + HALF) / 33.75); if (x >= 0 && z >= 0 && x < F && z < F) forest[z * F + x] = Math.min(255, forest[z * F + x] + 60); }
   }
 
+  // trees, bushes, fences and hedges one by one; those out in the woods are in `forest`
+  let garden: CGarden | undefined;
+  try {
+    save.afresh();
+    const l: Record<keyof CGarden, number[][]> = { trees: [], bushes: [], fences: [], hedges: [] }, near = new Set<number>(), cell = (x: number, z: number) => Math.floor((x + HALF) / 32) * 1024 + Math.floor((z + HALF) / 32);
+    for (const b of buildings) for (const p of b.pts) for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) near.add(cell(p.x + i * 32, p.z + j * 32));
+    const put = (k: keyof CGarden, ...v: number[]) => { if (v.every((x) => Math.abs(x) <= HALF)) l[k].push(v.map((x) => Math.round(x * 10))); };
+    for (const t of save.with('Objects.Tree', 'Objects.Transform', 'Prefabs.PrefabRef')) {
+      if (t.has('Common.Overridden')) continue; // (something was built over them)
+      const c = t.col('Objects.Transform', 28)!, prefab = prefabOf(t), owned = t.has('Common.Owner');
+      for (let j = 0; j < t.count; j++) { const p = vec(c, j * 28); if (owned || near.has(cell(p.x, p.z))) put(/Bush|Flower|Shrub/i.test(prefab(j).name) ? 'bushes' : 'trees', p.x, p.z); }
+    }
+    for (const t of save.with('Net.Lane', 'Net.Curve', 'Prefabs.PrefabRef')) {
+      if (t.has('Common.Overridden')) continue;
+      const c = curves(t), prefab = prefabOf(t);
+      for (let j = 0; j < t.count; j++) {
+        const n = prefab(j).name, k = /Hedge/i.test(n) ? 'hedges' : /Fence/i.test(n) ? 'fences' : null; if (!k) continue;
+        const o = j * 48, a = vec(c, o), b = vec(c, o + 36), m = curveAt(c, o, 0.5), bends = Math.hypot(m.x - (a.x + b.x) / 2, m.z - (a.z + b.z) / 2) > 0.3, steps = bends ? 6 : 1;
+        for (let i = 0; i < steps; i++) { const p = i ? curveAt(c, o, i / steps) : a, q = i + 1 < steps ? curveAt(c, o, (i + 1) / steps) : b; put(k, p.x, p.z, q.x, q.z); }
+      }
+    }
+    // neighbours after each other: a shared city's file stays smaller
+    const flat = (v: number[][]) => Int32Array.from(v.sort((a, b) => cell(a[0] / 10, a[1] / 10) - cell(b[0] / 10, b[1] / 10) || a[0] - b[0]).flat());
+    garden = { trees: flat(l.trees), bushes: flat(l.bushes), fences: flat(l.fences), hedges: flat(l.hedges) };
+  } catch (e) { console.warn('[atlas] gardens of the save', e); }
+
   let right = 0; // cars that go the way the road was drawn are on its right
   for (const e of edges.values()) for (const l of e.lanes) if (l.car && l.dir !== 'Both') right += Math.sign(l.pos) * (l.dir === 'Forward' ? 1 : -1);
   const left = right < 0;
@@ -539,7 +565,7 @@ function build(save: Save, { name, saved }: { name: string; saved: string }): Ci
 
   return {
     name: name || 'Untitled city', generated: saved, seaLevel: sea, nodes, segs, buildings, segTypes, districts, parks: [], transports, height, water, terrainSize: T, forest, forestSize: F,
-    extras: { source: 'cs2', caps: { lanes: true, buildingParts: true }, producer: 'Cities: Skylines II', districtGrid, districtStats: new Map(), stopInfo, oneway, carSpeed, inferredLegs: new Set(), factsOnly: new Set(), left, unnamed, ...(now && { now }), ...(cover.length && { ground: cover }), ...(numbered.size && { built: builtOrder({ segs, buildings, transports }, (i) => numbered.get(segs[i].id) ?? NaN, (i) => numberOf(buildings[i])) }) },
+    extras: { source: 'cs2', caps: { lanes: true, buildingParts: true }, producer: 'Cities: Skylines II', districtGrid, districtStats: new Map(), stopInfo, oneway, carSpeed, inferredLegs: new Set(), factsOnly: new Set(), left, unnamed, ...(now && { now }), ...(cover.length && { ground: cover }), ...(garden && { garden }), ...(numbered.size && { built: builtOrder({ segs, buildings, transports }, (i) => numbered.get(segs[i].id) ?? NaN, (i) => numberOf(buildings[i])) }) },
   };
 }
 
