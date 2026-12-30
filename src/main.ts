@@ -157,6 +157,11 @@ function creditExporter(exporter: 'CSLMapView' | 'Vellum Bridge' | 'CSLModernMap
 creditExporter('CSLMapView');
 const credit = (city: BuiltCity) => creditExporter(city.meta.source?.format === 'cs2' ? null : city.meta.source?.format === 'save' ? 'save' : city.meta.source?.format === 'cmm' ? 'CSLModernMap' : city.meta.source ? 'Vellum Bridge' : 'CSLMapView', shared?.city.by);
 map.touchZoomRotate.enableRotation();
+// Shift+drag turns and tilts, as in Cities: Skylines II and Google Earth; Alt (Option)+drag zooms to a box.
+// MapLibre has Ctrl and Shift for these and no setting for the keys, so it is shown the keys it knows.
+map.getContainer().addEventListener('mousedown', (e) => {
+  if (e.button === 0 && !e.ctrlKey && (e.shiftKey || e.altKey)) Object.defineProperties(e, { ctrlKey: { value: e.shiftKey }, shiftKey: { value: !e.shiftKey } });
+}, true);
 document.documentElement.dataset.theme = state.mode === 'night' ? 'dark' : 'light';
 
 /** Apply option changes as targeted property updates (setStyle would deep-clone all data). */

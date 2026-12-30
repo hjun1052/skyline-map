@@ -15,7 +15,7 @@ You can also drag a file onto the window or pick one with the file browser. Both
 
 ## Features
 
-- WebGL vector rendering with MapLibre GL: smooth zoom, rotation (right-drag) and tilt
+- WebGL vector rendering with MapLibre GL: smooth zoom, rotation and tilt (right-drag, Shift+drag or Ctrl+drag), zoom to a box (Alt+drag)
 - Roads drawn at their real width at high zoom, with casings and clean junctions. Highways, arterials, local streets, paths, bridges and tunnels each have their own style
 - Zoned lots tinted by use, with smaller buildings drawn inside each lot. Buildings extrude in 3D when the camera tilts
 - Buildings of the first game in their own shape and height (`src/shapes.ts`): `src/building-shapes.json` has the outline from above and the height of each building type of the game and of the Workshop items on the maintainer's computer (`npm run building-shapes`, needs the game; no models or textures go in), and is loaded only when a map of the first game is opened. The corners of a lot come in the same order in every format, so they tell which way the building faces. A tower on a wide base is two blocks in 3D, a viewing tower is drawn as its stem, and a lot whose type has nothing higher than 2 m gets no building. Types not in the list are read from the player's game folder, or from what the browser kept of it, once the map is open (`src/outline.ts`, in the model readers), and go along when the city is shared (`outlines` in `src/skycity.ts`). `npm run building-shapes -- --shared` adds the Workshop types among those to the list, by majority of owners, to be looked over before a commit. The rest, and Cities: Skylines II, keep a rectangle inside the lot
