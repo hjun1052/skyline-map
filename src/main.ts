@@ -1541,7 +1541,7 @@ const timelapse = createTimelapse(map, {
 });
 $('timelapseBtn').onclick = () => timelapse.open();
 const realMap = createRealMap(map, {
-  city: () => state.city, dark: () => state.mode === 'night', drawn: (id) => currentStyle.layers.find((l) => l.id === id), toast,
+  city: () => state.city, dark: () => state.mode === 'night', drawn: (id) => currentStyle.layers.find((l) => l.id === id), toast, whole: () => fitCity(!$('cityPanel').hidden, 0),
   onOpen: () => { leaveSatellite(); void setReal(false); closeDrawer(); closePanel(); sim.close(); pricingEd.close(); if (dir.isOpen()) dir.close(); if (reach.isActive()) reach.close(); if (measure.isActive()) measure.close(); if (timelapse.isActive()) timelapse.close(); discoveries.close(); closure.close(); },
 });
 $('realBtn').onclick = () => realMap.open();

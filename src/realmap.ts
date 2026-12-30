@@ -35,7 +35,7 @@ export function over(l: Laid, v: View): View {
   return { center: toLngLat(l.mid[0] + o[0], l.mid[1] + o[1]), zoom: v.zoom + Math.log2(k), bearing: v.bearing - l.turn };
 }
 
-export function createRealMap(map: MLMap, deps: { city: () => BuiltCity | null; dark: () => boolean; /** how the map draws a layer when this is closed */ drawn: (id: string) => any; onOpen: () => void; toast: (s: string) => void }) {
+export function createRealMap(map: MLMap, deps: { city: () => BuiltCity | null; dark: () => boolean; /** how the map draws a layer when this is closed */ drawn: (id: string) => any; /** shows the whole city */ whole: () => void; onOpen: () => void; toast: (s: string) => void }) {
   let real: MLMap | null = null, grip: Marker | null = null, laid: Laid = { mid: [0, 0], at: [0, 0], turn: 0 }, dark = false, zoomOut = 0, bounds: ReturnType<MLMap['getMaxBounds']> = null, told = false, mode: Mode = 'over', see = 1, built: XY[][][] = [];
   const hidden = new Set<string>();
   const below = document.createElement('div'); below.id = 'realmap';
@@ -167,7 +167,7 @@ export function createRealMap(map: MLMap, deps: { city: () => BuiltCity | null; 
     restore();
     city$().opacity = ''; el.hidden = true; document.body.classList.remove('real-on'); delete document.body.dataset.real; map.resize();
     const c = deps.city(); map.setMinZoom(zoomOut); map.setMaxBounds(bounds);
-    if (c) map.fitBounds(c.meta.bounds, { padding: 40, bearing: 0, pitch: 0, duration: 0 });
+    if (c) { map.jumpTo({ bearing: 0, pitch: 0 }); deps.whole(); }
   }
   /** both maps in one picture, with whose data it is */
   async function save() {
