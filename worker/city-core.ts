@@ -33,9 +33,10 @@ export function cityName(raw: unknown): string | null {
 /** `early`, `helper`: its mayor's badges (src/badges.ts). `listed`: in the gallery, like every city shared since 2026-12-26. Not so: those shared before, for people with the link only,
  *  until their owner puts them in, and those that whoever runs the site took out. The figures are what the browser said when it was shared; null is unknown.
  *  `talk`: people may comment on it; `poll`: what its mayor asks. For its owner only: `declined`, taken out by whoever runs the site; `doubted`, out because of reports, until someone has looked. */
-export interface City { id: string; name: string; by: string; rev: string; size: number; picture: boolean; created: number; updated: number; listed: boolean; buildings: number | null; population: number | null; talk: boolean; likes: number; comments: number; early: number | null; helper: boolean; poll: string | null; /** the photo that stands for it, instead of the map's picture */ cover: string | null; declined?: boolean; doubted?: boolean }
+export interface City { id: string; name: string; by: string; rev: string; size: number; picture: boolean; created: number; updated: number; listed: boolean; buildings: number | null; population: number | null; talk: boolean; likes: number; comments: number; early: number | null; helper: boolean; poll: string | null; /** the photo that stands for it, instead of the map's picture */ cover: string | null; /** the latest comment that isn't its mayor's own */ last: { by: string; text: string } | null; declined?: boolean; doubted?: boolean }
 /** what the gallery is narrowed to: words in the names of the city and its mayor, or one mayor's cities */
-export interface Find { q?: string; by?: string }
+/** `fresh`: by when they were first shared, instead of by what happened last */
+export interface Find { q?: string; by?: string; fresh?: boolean }
 /** a mayor as the gallery shows them: only what its cities there say. `population`: null unless every one has told its own */
 export interface Mayor { name: string; cities: number; population: number | null; likes: number; early: number | null; helper: boolean }
 export type Figures = Pick<City, 'listed' | 'buildings' | 'population'>;
@@ -131,8 +132,11 @@ export class CityStore {
     return true;
   }
   /** a city's row with its owner's nickname and the numbers under it */
-  private static ROW = "SELECT city.*, city.rowid AS n, account.name AS by, account.early, account.helper, (SELECT COUNT(*) FROM liked WHERE liked.city = city.id) AS likes, (SELECT COUNT(*) FROM comment WHERE comment.city = city.id AND comment.note = 0 AND city.talk = 1) AS comments, (SELECT question FROM poll WHERE poll.city = city.id) AS poll, (SELECT rev FROM photo WHERE photo.city = city.id AND cover = 1 AND hidden = 0) AS cover FROM city JOIN account ON account.id = city.account";
-  private city = (r: Record<string, unknown>): City => ({ id: r.id as string, name: r.name as string, by: r.by as string, rev: r.rev as string, size: r.size as number, picture: !!r.picture, created: r.created as number, updated: r.updated as number, listed: r.listed === 1, buildings: r.buildings as number | null, population: r.population as number | null, talk: !!r.talk, likes: r.likes as number, comments: r.comments as number, early: r.early as number | null, helper: !!r.helper, poll: r.poll as string | null, cover: r.cover as string | null });
+  /** when something last happened to a city: it was shared, got a newer file, or somebody else than its mayor commented */
+  // ponytail: worked out for every listed city each time; a column of its own when there are tens of thousands
+  private static MOVED = 'MAX(city.updated, COALESCE((SELECT MAX(comment.at) FROM comment WHERE city.talk = 1 AND comment.city = city.id AND comment.note = 0 AND comment.account != city.account), 0))';
+  private static ROW = "SELECT city.*, city.rowid AS n, account.name AS by, account.early, account.helper, (SELECT COUNT(*) FROM liked WHERE liked.city = city.id) AS likes, (SELECT COUNT(*) FROM comment WHERE comment.city = city.id AND comment.note = 0 AND city.talk = 1) AS comments, (SELECT question FROM poll WHERE poll.city = city.id) AS poll, (SELECT rev FROM photo WHERE photo.city = city.id AND cover = 1 AND hidden = 0) AS cover, (SELECT json_object('by', a.name, 'text', substr(comment.text, 1, 160)) FROM comment JOIN account AS a ON a.id = comment.account WHERE city.talk = 1 AND comment.city = city.id AND comment.note = 0 AND comment.account != city.account ORDER BY comment.id DESC LIMIT 1) AS last FROM city JOIN account ON account.id = city.account";
+  private city = (r: Record<string, unknown>): City => ({ id: r.id as string, name: r.name as string, by: r.by as string, rev: r.rev as string, size: r.size as number, picture: !!r.picture, created: r.created as number, updated: r.updated as number, listed: r.listed === 1, buildings: r.buildings as number | null, population: r.population as number | null, talk: !!r.talk, likes: r.likes as number, comments: r.comments as number, early: r.early as number | null, helper: !!r.helper, poll: r.poll as string | null, cover: r.cover as string | null , last: r.last ? JSON.parse(r.last as string) as City['last'] : null});
   get(id: string): City | null {
     const r = this.sql(`${CityStore.ROW} WHERE city.id = ?`, id)[0];
     return r ? this.city(r) : null;
@@ -193,19 +197,20 @@ export class CityStore {
     if (rev) this.sql('INSERT INTO trash (rev, due) VALUES (?, ?)', rev, now);
     return !!rev;
   }
-  /** the newest first; `more` is where the next page begins; `mayor` when it is asked `by` one, null for nobody with a city there */
-  gallery(before: number | null, { q, by }: Find = {}): { cities: City[]; more: number | null; mayor?: Mayor | null } {
-    const from = before ?? Number.MAX_SAFE_INTEGER;
+  /** what moved last first, or the newest (`fresh`, and a mayor's own page); `from`: how many came before, `more`: the same for the next page; `mayor` when it is asked `by` one, null for nobody with a city there */
+  gallery(from: number | null, { q, by, fresh }: Find = {}): { cities: City[]; more: number | null; mayor?: Mayor | null } {
+    // ponytail: pages by how many came before, as in `liked`: a city that moves up meanwhile comes twice, and the page drops it
+    const start = from ?? 0, order = `ORDER BY ${fresh || by ? '' : `${CityStore.MOVED} DESC, `}city.rowid DESC`;
     let r: Record<string, unknown>[];
     if (q) {
       // SQLite knows upper and lower case only of Latin letters, so the names are compared here
       // ponytail: every listed name is read for a search; a table of words (FTS5) when there are tens of thousands
       const fold = (s: string) => s.normalize('NFKC').toLowerCase(), words = fold(q).split(/\s+/).filter(Boolean);
-      const hits = this.sql('SELECT city.rowid AS n, city.name, account.name AS by FROM city JOIN account ON account.id = city.account WHERE city.listed = 1 AND city.rowid < ? ORDER BY city.rowid DESC', from)
-        .filter((c) => { const s = fold(`${c.name} ${c.by}`); return words.every((w) => s.includes(w)); }).slice(0, CITY.page + 1).map((c) => c.n as number);
-      r = hits.length ? this.sql(`${CityStore.ROW} WHERE city.rowid IN (${hits.map(() => '?').join()}) ORDER BY city.rowid DESC`, ...hits) : [];
-    } else r = this.sql(`${CityStore.ROW} WHERE city.listed = 1 AND city.rowid < ?${by ? ' AND city.account = (SELECT id FROM account WHERE name = ?)' : ''} ORDER BY city.rowid DESC LIMIT ?`, from, ...(by ? [by] : []), CITY.page + 1);
-    return { ...(by && { mayor: this.mayor(by) }), cities: r.slice(0, CITY.page).map(this.city), more: r.length > CITY.page ? (r[CITY.page - 1].n as number) : null };
+      const hits = this.sql(`SELECT city.rowid AS n, city.name, account.name AS by FROM city JOIN account ON account.id = city.account WHERE city.listed = 1 ${order}`)
+        .filter((c) => { const s = fold(`${c.name} ${c.by}`); return words.every((w) => s.includes(w)); }).slice(start, start + CITY.page + 1).map((c) => c.n as number);
+      r = hits.length ? this.sql(`${CityStore.ROW} WHERE city.rowid IN (${hits.map(() => '?').join()}) ${order}`, ...hits) : [];
+    } else r = this.sql(`${CityStore.ROW} WHERE city.listed = 1${by ? ' AND city.account = (SELECT id FROM account WHERE name = ?)' : ''} ${order} LIMIT ? OFFSET ?`, ...(by ? [by] : []), CITY.page + 1, start);
+    return { ...(by && { mayor: this.mayor(by) }), cities: r.slice(0, CITY.page).map(this.city), more: r.length > CITY.page ? start + CITY.page : null };
   }
   /** the cities somebody likes, the last one first, for nobody but them. One that only people with the link see is there too: they had it */
   // ponytail: pages by how many came before, so one city may be missed when a like is taken back while turning them; by time and city if that ever matters

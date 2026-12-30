@@ -3,7 +3,7 @@
 //   GET  /city/of/<id>       { name, by, rev, size, … }
 //   GET  /city/file/<rev>, /city/picture/<rev>, /city/photo/<rev>
 //   GET  /gallery[?q=…|?by=…]  the same page, with the gallery alone, or a mayor's cities
-//   GET  /city/gallery[/<n>][?q=<words>|?by=<nickname>]  { cities, more }: a page of the gallery, `more` is the next one's <n>; with `by` also { mayor }
+//   GET  /city/gallery[/<n>][?q=<words>|?by=<nickname>][&new]  { cities, more }: a page of the gallery, `more` is the next one's <n>; with `by` also { mayor }
 //   GET  /city/mine          the signed-in person's cities (for whoever runs the site also the reports, and what waits for the gallery)
 //   GET  /city/liked[/<n>]   { cities, more }: those the signed-in person likes
 //   POST /city/save          a form: name, file, picture, gallery, buildings, population, and id to replace a city's file
@@ -38,7 +38,7 @@ const open = (env: AccountEnv): env is AccountEnv & { CITIES: R2Bucket } => !!en
 /** what the gallery is narrowed to; null: too long to be anything */
 const findOf = (url: URL): Find | null => {
   const q = url.searchParams.get('q')?.trim() ?? '', by = url.searchParams.get('by')?.trim() ?? '';
-  return q.length > CITY.find || by.length > CITY.find ? null : by ? { by } : q ? { q } : {};
+  return q.length > CITY.find || by.length > CITY.find ? null : by ? { by } : { ...(q && { q }), ...(url.searchParams.has('new') && { fresh: true }) };
 };
 const METHOD = new Map([['of', 'GET'], ['file', 'GET'], ['picture', 'GET'], ['photo', 'GET'], ['snap', 'POST'], ['caption', 'POST'], ['gallery', 'GET'], ['mine', 'GET'], ['liked', 'GET'], ['news', 'POST'], ['talk', 'GET'], ['like', 'POST'], ['say', 'POST'], ['comments', 'POST'], ['poll', 'POST'], ['unpoll', 'POST'], ['vote', 'POST'], ['save', 'POST'], ['list', 'POST'], ['rename', 'POST'], ['delete', 'POST'], ['settle', 'POST'], ['block', 'POST'], ['report', 'POST'], ['helper', 'POST']]);
 
@@ -78,7 +78,7 @@ async function answer(req: Request, env: CityEnv, url: URL): Promise<Response> {
   if (what === 'gallery') {
     const find = findOf(url);
     if (!find || (arg !== undefined && !/^\d{1,15}$/.test(arg))) return fail(404, 'not-found');
-    const first = arg === undefined && !find.q && !find.by ? shelf() : undefined, at = `${url.origin}/city/gallery`, kept = await first?.match(at);
+    const first = arg === undefined && !find.q && !find.by && !find.fresh ? shelf() : undefined, at = `${url.origin}/city/gallery`, kept = await first?.match(at);
     const text = kept ? await kept.text() : JSON.stringify(await store(env).gallery(arg === undefined ? null : +arg, find)), headers = { 'Content-Type': 'application/json' };
     if (first && !kept) await first.put(at, new Response(text, { headers: { ...headers, 'Cache-Control': 'public, max-age=60' } }));
     // never from the browser's own cache: whoever changes something and reloads would see it as it was
@@ -120,12 +120,16 @@ async function answer(req: Request, env: CityEnv, url: URL): Promise<Response> {
     if (what === 'like' && typeof b?.on === 'boolean') return said(await s.like(key, about, on, await client(req, env)));
     if (what !== 'delete' && what !== 'block' && what !== 'settle') return fail(400, 'invalid');
     const r = await (what === 'delete' ? s.unsay(key, about) : what === 'block' ? s.block(key, about) : s.settle(key, about));
-    if (r === 'ok' && what === 'block') await emptyShelf(req); // their cities go too
+    if (r === 'ok') await emptyShelf(req); // the gallery may show it; with a block their cities go too
     return said(r);
   }
   if (about === null || (what === 'rename' && !name) || ((what === 'list' || what === 'like' || what === 'comments') && typeof b?.on !== 'boolean') || (what === 'say' && (typeof b?.text !== 'string' || (b.to !== undefined && !Number.isSafeInteger(b.to))))) return fail(400, 'invalid');
   const id = about;
-  if (what === 'say') return said(await s.say(key, id, b!.text as string, b!.places as Place[] | undefined, b!.note === true, await client(req, env), (b!.to as number | undefined) ?? null));
+  if (what === 'say') {
+    const r = await s.say(key, id, b!.text as string, b!.places as Place[] | undefined, b!.note === true, await client(req, env), (b!.to as number | undefined) ?? null);
+    if (r === 'ok') await emptyShelf(req); // it may take the city to the top
+    return said(r);
+  }
   if (what === 'like') return said(await s.like(key, id, on, await client(req, env)));
   if (what === 'poll' || what === 'vote') {
     if (what === 'vote' && !(Number.isSafeInteger(b!.poll) && Number.isSafeInteger(b!.option))) return fail(400, 'invalid');
