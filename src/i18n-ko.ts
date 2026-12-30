@@ -1430,7 +1430,7 @@ export const KO: Record<string, string> = {
   "Comments are off for this city.": "댓글을 받지 않는 도시예요.",
   "Try again": "다시 시도",
   "Really delete?": "정말 삭제할까요?",
-  "You have written a lot today. Try again tomorrow.": "오늘은 댓글을 많이 썼어요. 내일 다시 써 주세요.",
+  "That was a lot for one day. Try again tomorrow.": "오늘 할 수 있는 만큼 다 했어요. 내일 다시 해 주세요.",
   "Comments have reached their limit for today. Try again tomorrow.": "오늘 받을 수 있는 댓글이 다 찼어요. 내일 다시 시도해 주세요.",
   "This account can't like or comment any more.": "이 계정은 더 이상 좋아요와 댓글을 남길 수 없어요.",
   "That can't be posted.": "이 내용은 올릴 수 없어요.",

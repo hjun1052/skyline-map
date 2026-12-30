@@ -1430,7 +1430,7 @@ export const RU: Record<string, string> = {
   "Comments are off for this city.": "Комментарии к этому городу отключены.",
   "Try again": "Повторить",
   "Really delete?": "Точно удалить?",
-  "You have written a lot today. Try again tomorrow.": "Сегодня вы написали много комментариев. Попробуйте завтра.",
+  "That was a lot for one day. Try again tomorrow.": "На сегодня достаточно. Попробуйте завтра.",
   "Comments have reached their limit for today. Try again tomorrow.": "Лимит комментариев на сегодня исчерпан. Попробуйте завтра.",
   "This account can't like or comment any more.": "С этого аккаунта больше нельзя ставить отметки и писать комментарии.",
   "That can't be posted.": "Это нельзя опубликовать.",

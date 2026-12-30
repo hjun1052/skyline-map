@@ -3,7 +3,7 @@
 import type { Sql } from './account-core';
 import { placesIn } from '../src/places';
 
-export const TALK = { text: 500, places: 10, placeName: 80, notes: 30, page: 20, replies: 50, perAccountDay: 50, perClientDay: 100, perDay: 2000, reports: 20, lines: 30, news: 30, question: 120, option: 60, options: 4 };
+export const TALK = { text: 500, places: 10, placeName: 80, notes: 30, page: 20, replies: 50, perAccountDay: 50, perClientDay: 100, perDay: 2000, /** likes and votes */ pressesPerAccountDay: 100, pressesPerClientDay: 300, reports: 20, lines: 30, news: 30, question: 120, option: 60, options: 4 };
 const DAY = 86_400_000;
 
 /** text of people without what shows nothing, turns the text around it or piles up marks. A joiner stays between two visible
@@ -88,6 +88,8 @@ export class TalkStore {
     sql('CREATE INDEX IF NOT EXISTS comment_liked_account ON comment_liked (account)');
     // added later: when, for the notifications; 0 is before that
     for (const t of ['liked', 'comment_liked']) if (!sql(`PRAGMA table_info(${t})`).some((c) => c.name === 'at')) sql(`ALTER TABLE ${t} ADD COLUMN at INTEGER NOT NULL DEFAULT 0`);
+    // later still: when a like was given again; what its giver hears of the city starts there
+    for (const t of ['liked', 'comment_liked']) if (!sql(`PRAGMA table_info(${t})`).some((c) => c.name === 'back')) sql(`ALTER TABLE ${t} ADD COLUMN back INTEGER NOT NULL DEFAULT 0`);
     sql('CREATE TABLE IF NOT EXISTS comment_report (comment INTEGER NOT NULL, reason TEXT NOT NULL, at INTEGER NOT NULL)');
     sql('CREATE INDEX IF NOT EXISTS comment_report_comment ON comment_report (comment)');
     // one for a city; the options as JSON. A changed vote keeps the time of the first one: it is no news
@@ -97,6 +99,11 @@ export class TalkStore {
     // for the daily limits, as `sent` in city-core.ts
     sql('CREATE TABLE IF NOT EXISTS said (google TEXT NOT NULL, client TEXT NOT NULL, at INTEGER NOT NULL)');
     sql('CREATE INDEX IF NOT EXISTS said_at ON said (at)');
+    // the same for likes and votes
+    sql('CREATE TABLE IF NOT EXISTS pressed (google TEXT NOT NULL, client TEXT NOT NULL, at INTEGER NOT NULL)');
+    sql('CREATE INDEX IF NOT EXISTS pressed_at ON pressed (at)');
+    // when a like that was taken back was given (`what`: a city, or # and a comment): given again it keeps that time, so that it is no news twice
+    sql('CREATE TABLE IF NOT EXISTS unliked (account TEXT NOT NULL, what TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (account, what)) WITHOUT ROWID');
   }
   private count = (q: string, ...v: (string | number)[]) => Number(this.sql(q, ...v)[0].n);
 
@@ -140,10 +147,11 @@ export class TalkStore {
     return 'ok';
   }
   /** one for each person, to be changed at will, but not by whoever asks */
-  vote(account: string, city: string, poll: number, option: number, now: number): 'ok' | 'not-found' | 'invalid' {
+  vote(account: string, google: string, city: string, poll: number, option: number, client: string, now: number): 'ok' | 'not-found' | 'invalid' | 'today' {
     const p = this.sql('SELECT poll.options, city.account FROM poll JOIN city ON city.id = poll.city WHERE city = ? AND at = ?', city, poll)[0];
     if (!p) return 'not-found';
     if (p.account === account || !Number.isInteger(option) || option < 0 || option >= JSON.parse(p.options as string).length) return 'invalid';
+    if (!this.sql('SELECT 1 FROM vote WHERE city = ? AND account = ?', city, account).length && this.worn(google, client, now)) return 'today';
     this.sql('INSERT INTO vote (city, account, option, at) VALUES (?, ?, ?, ?) ON CONFLICT (city, account) DO UPDATE SET option = excluded.option', city, account, option, now);
     return 'ok';
   }
@@ -153,16 +161,34 @@ export class TalkStore {
     this.sql('DELETE FROM vote WHERE city = ?', city);
     return !!this.sql('DELETE FROM poll WHERE city = ? RETURNING city', city).length;
   }
-  like(account: string, city: string, on: boolean, now: number): 'ok' | 'not-found' {
+  like(account: string, google: string, city: string, on: boolean, client: string, now: number): 'ok' | 'not-found' | 'today' {
     if (!this.sql('SELECT 1 FROM city WHERE id = ?', city).length) return 'not-found';
-    if (on) this.sql('INSERT OR IGNORE INTO liked (city, account, at) VALUES (?, ?, ?)', city, account, now); else this.sql('DELETE FROM liked WHERE city = ? AND account = ?', city, account);
-    return 'ok';
+    return this.press('liked', 'city', city, city, account, google, on, client, now);
   }
   /** one that is to be seen: with the comments off, only the notes are */
-  likeComment(account: string, id: number, on: boolean, now: number): 'ok' | 'not-found' {
+  likeComment(account: string, google: string, id: number, on: boolean, client: string, now: number): 'ok' | 'not-found' | 'today' {
     if (!this.sql('SELECT 1 FROM comment JOIN city ON city.id = comment.city WHERE comment.id = ? AND (city.talk = 1 OR comment.note = 1)', id).length) return 'not-found';
-    if (on) this.sql('INSERT OR IGNORE INTO comment_liked (comment, account, at) VALUES (?, ?, ?)', id, account, now); else this.sql('DELETE FROM comment_liked WHERE comment = ? AND account = ?', id, account);
+    return this.press('comment_liked', 'comment', id, `#${id}`, account, google, on, client, now);
+  }
+  private press(table: 'liked' | 'comment_liked', key: 'city' | 'comment', id: string | number, what: string, account: string, google: string, on: boolean, client: string, now: number): 'ok' | 'today' {
+    const at = this.sql(`SELECT at FROM ${table} WHERE ${key} = ? AND account = ?`, id, account)[0]?.at as number | undefined;
+    if (on === (at !== undefined)) return 'ok';
+    if (!on) {
+      this.sql(`DELETE FROM ${table} WHERE ${key} = ? AND account = ?`, id, account);
+      this.sql('INSERT OR REPLACE INTO unliked (account, what, at) VALUES (?, ?, ?)', account, what, at!);
+      return 'ok';
+    }
+    if (this.worn(google, client, now)) return 'today';
+    const first = this.sql('DELETE FROM unliked WHERE account = ? AND what = ? RETURNING at', account, what)[0]?.at as number | undefined;
+    this.sql(`INSERT INTO ${table} (${key}, account, at, back) VALUES (?, ?, ?, ?)`, id, account, first ?? now, first === undefined ? 0 : now);
     return 'ok';
+  }
+  /** as `tired`, for likes and votes. No limit for all together: a few could use up everybody's */
+  private worn(google: string, client: string, now: number): boolean {
+    this.forget(now);
+    if (this.count('SELECT COUNT(*) AS n FROM pressed WHERE google = ?', google) >= TALK.pressesPerAccountDay || this.count('SELECT COUNT(*) AS n FROM pressed WHERE client = ?', client) >= TALK.pressesPerClientDay) return true;
+    this.sql('INSERT INTO pressed (google, client, at) VALUES (?, ?, ?)', google, client, now);
+    return false;
   }
   /** who hears of a comment under a city: whoever shared it, and who is in the conversation that it answers in */
   hears(by: string, city: string, to: number | null): string[] {
@@ -180,7 +206,7 @@ export class TalkStore {
       .map((r) => ({ mine: !!r.mine, kind: r.answer ? 'reply' : 'comment', city: r.city, name: r.name, at: r.at, comment: r.comment, by: r.by, text: r.text }));
   }
   /** cities somebody likes that got a newer file after that; one that is hidden is no news. `created`: for likes from before their time was kept */
-  private static UPDATED = 'city.id AS city, city.name, city.updated AS at FROM liked JOIN city ON city.id = liked.city WHERE liked.account = ? AND city.account != ? AND city.listed >= 0 AND city.updated > MAX(liked.at, city.created)';
+  private static UPDATED = 'city.id AS city, city.name, city.updated AS at FROM liked JOIN city ON city.id = liked.city WHERE liked.account = ? AND city.account != ? AND city.listed >= 0 AND city.updated > MAX(liked.at, liked.back, city.created)';
   /** the newest first. Nothing is kept for this but when a like was given and when the reader last looked: what is taken back or deleted is gone from here too */
   // ponytail: found anew each time, from the reader's own cities and comments; a table of its own if someone ever has tens of thousands of comments under theirs
   news(me: string): News[] {
@@ -248,6 +274,7 @@ export class TalkStore {
   private drop(where: string, value: string | number) {
     const ids = `SELECT id FROM comment WHERE ${where} UNION SELECT id FROM comment WHERE parent IN (SELECT id FROM comment WHERE ${where})`;
     for (const t of ['comment_report', 'comment_liked']) this.sql(`DELETE FROM ${t} WHERE comment IN (${ids})`, value, value);
+    this.sql(`DELETE FROM unliked WHERE what IN (SELECT '#' || id FROM (${ids}))`, value, value);
     this.sql(`DELETE FROM comment WHERE id IN (${ids})`, value, value);
   }
   /** as for cities: the first half and the newest half stay */
@@ -266,11 +293,12 @@ export class TalkStore {
   dropCity(city: string) {
     this.drop('city = ?', city);
     for (const t of ['liked', 'vote', 'poll']) this.sql(`DELETE FROM ${t} WHERE city = ?`, city);
+    this.sql('DELETE FROM unliked WHERE what = ?', city);
   }
   dropAccount(account: string) {
     this.drop('account = ?', account);
-    for (const t of ['comment_liked', 'liked', 'vote']) this.sql(`DELETE FROM ${t} WHERE account = ?`, account);
+    for (const t of ['comment_liked', 'liked', 'vote', 'unliked']) this.sql(`DELETE FROM ${t} WHERE account = ?`, account);
   }
   /** what was written counts for a day */
-  forget(now: number) { this.sql('DELETE FROM said WHERE at <= ?', now - DAY); }
+  forget(now: number) { for (const t of ['said', 'pressed']) this.sql(`DELETE FROM ${t} WHERE at <= ?`, now - DAY); }
 }

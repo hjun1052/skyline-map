@@ -14,7 +14,7 @@ export const CITY = {
   total: 100e9,
   reports: 20, reason: 500, reportsPerClientDay: 10, reportsPerDay: 500,
   /** reported from so many internet addresses, a city leaves the gallery until whoever runs the site has looked */
-  hideAt: 3,
+  hideAt: 3, /** and one more for every so many likes, up to a point: a few people can't take a popular city out */ hidePerLikes: 5, hideAtMost: 15,
   /** cities on a page of the gallery; letters of a search */
   page: 12, find: 60,
   /** so many mayors, the first to share a city, get a number */
@@ -159,12 +159,12 @@ export class CityStore {
     if (r === 'ok') this.sql('UPDATE city SET fine = 0 WHERE id = ?', id); // the gallery shows the question: something new to look at
     return r;
   }
-  vote(account: string, id: string, poll: number, option: number, now: number) { return this.isBlocked(this.googleOf(account)) ? 'blocked' as const : this.talk.vote(account, id, poll, option, now); }
+  vote(account: string, id: string, poll: number, option: number, client: string, now: number) { const g = this.googleOf(account); return !g || this.isBlocked(g) ? 'blocked' as const : this.talk.vote(account, g, id, poll, option, client, now); }
   setTalk(account: string, id: string, on: boolean): boolean {
     return !!this.sql('UPDATE city SET talk = ? WHERE id = ? AND account = ? RETURNING id', +on, id, account).length;
   }
   /** a city, or a comment (a number) */
-  like(account: string, id: string | number, on: boolean, now: number): 'ok' | 'not-found' | 'blocked' { return this.isBlocked(this.googleOf(account)) ? 'blocked' : typeof id === 'number' ? this.talk.likeComment(account, id, on, now) : this.talk.like(account, id, on, now); }
+  like(account: string, id: string | number, on: boolean, client: string, now: number): 'ok' | 'not-found' | 'blocked' | 'today' { const g = this.googleOf(account); return !g || this.isBlocked(g) ? 'blocked' : typeof id === 'number' ? this.talk.likeComment(account, g, id, on, client, now) : this.talk.like(account, g, id, on, client, now); }
   say(account: { id: string; name: string | null }, id: string, text: unknown, places: unknown, note: boolean, client: string, now: number, to: number | null = null): SayResult {
     const google = this.googleOf(account.id);
     return !account.name || !google ? 'no-name' : this.isBlocked(google) ? 'blocked' : this.talk.say(account.id, google, id, text, places, note, client, now, to);
@@ -210,7 +210,7 @@ export class CityStore {
   /** the cities somebody likes, the last one first, for nobody but them. One that only people with the link see is there too: they had it */
   // ponytail: pages by how many came before, so one city may be missed when a like is taken back while turning them; by time and city if that ever matters
   liked(account: string, from: number): { cities: City[]; more: number | null } {
-    const r = this.sql(`${CityStore.ROW} JOIN liked AS mine ON mine.city = city.id WHERE mine.account = ? ORDER BY mine.at DESC, city.rowid DESC LIMIT ? OFFSET ?`, account, CITY.page + 1, from);
+    const r = this.sql(`${CityStore.ROW} JOIN liked AS mine ON mine.city = city.id WHERE mine.account = ? ORDER BY MAX(mine.at, mine.back) DESC, city.rowid DESC LIMIT ? OFFSET ?`, account, CITY.page + 1, from);
     return { cities: r.slice(0, CITY.page).map(this.city), more: r.length > CITY.page ? from + CITY.page : null };
   }
   mayor(name: string): Mayor | null {
@@ -255,7 +255,8 @@ export class CityStore {
   private doubt(id: string, client: string) {
     if (!this.sql('SELECT 1 FROM city WHERE id = ? AND listed = 1 AND fine = 0', id).length) return;
     this.sql('INSERT OR IGNORE INTO doubt (city, client) VALUES (?, ?)', id, client);
-    if (this.count('SELECT COUNT(*) AS n FROM doubt WHERE city = ?', id) < CITY.hideAt) return;
+    const likes = this.count('SELECT COUNT(*) AS n FROM liked WHERE city = ?', id);
+    if (this.count('SELECT COUNT(*) AS n FROM doubt WHERE city = ?', id) < Math.min(CITY.hideAtMost, CITY.hideAt + Math.floor(likes / CITY.hidePerLikes))) return;
     this.sql('UPDATE city SET listed = -2 WHERE id = ?', id);
     this.sql('DELETE FROM doubt WHERE city = ?', id);
   }
@@ -281,5 +282,5 @@ export class CityStore {
   /** uploads count for a day, reports, comments and photos too */
   forget(now: number) { for (const t of ['sent', 'told']) this.sql(`DELETE FROM ${t} WHERE at <= ?`, now - DAY); this.talk.forget(now); this.photos.forget(now); }
   /** when there is something to clear away next */
-  nextDue = (): number | null => (this.sql('SELECT MIN(n) AS n FROM (SELECT MIN(due) AS n FROM trash UNION ALL SELECT MIN(at) + ? FROM sent UNION ALL SELECT MIN(at) + ? FROM said UNION ALL SELECT MIN(at) + ? FROM told UNION ALL SELECT MIN(at) + ? FROM snapped)', DAY, DAY, DAY, DAY)[0].n as number | null);
+  nextDue = (): number | null => (this.sql('SELECT MIN(n) AS n FROM (SELECT MIN(due) AS n FROM trash UNION ALL SELECT MIN(at) + ? FROM sent UNION ALL SELECT MIN(at) + ? FROM said UNION ALL SELECT MIN(at) + ? FROM told UNION ALL SELECT MIN(at) + ? FROM snapped UNION ALL SELECT MIN(at) + ? FROM pressed)', DAY, DAY, DAY, DAY, DAY)[0].n as number | null);
 }
