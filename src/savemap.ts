@@ -95,14 +95,14 @@ function readNames(sd: SaveData): (kind: Named, id: number) => string | undefine
 
 /** 4 planes of area ids, then 4 of their strengths, `n` cells a side */
 interface AreaGrid { n: number; cells: Uint8Array }
-/** the district and park grids: the game's own, or 81 Tiles 2's larger ones where that mod kept them */
+/** the district and park grids: the game's own, or the larger ones of 81 Tiles (version 3) or 81 Tiles 2 (version 4) where that mod kept them */
 function readAreas(sd: SaveData) {
   const own = readDistrictData(sd), blob = sd.modData.get('fakeDM');
   let districts: AreaGrid = { n: 512, cells: own.grid }, parks: AreaGrid = { n: 512, cells: own.parkGrid };
   if (blob) {
     try {
       const s = new Stream(blob), version = s.u32(), type = s.obj(), size = 900 * 900 * 8;
-      if (version !== 4 || !type?.startsWith('EightyOne2.')) throw new Error(`version ${version} (${type})`);
+      if (!type?.startsWith(version === 3 ? 'EightyOne.' : version === 4 ? 'EightyOne2.' : '?')) throw new Error(`version ${version} (${type})`);
       const both = s.eaU8(2 * size); // one column: its runs go on from one grid into the other
       if (s.p !== blob.length) throw new Error(`${blob.length - s.p} bytes left`);
       districts = { n: 900, cells: both.subarray(0, size) }; parks = { n: 900, cells: both.subarray(size) };

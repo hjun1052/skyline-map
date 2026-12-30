@@ -91,6 +91,7 @@ export function readTransport(sd: SaveData): SaveTransport {
   const sec = section(sd, 'TransportManager');
   if (!sec) throw new SaveError('corrupt', 'TransportManager section missing');
   const { s, end } = sec;
+  const types = sd.version < 113000 ? 14 : TYPE_COUNT; // 111015 has none of the three newest
 
   const flags = s.eaU32(LINE_COUNT - 1); // slots 1..255
   const ids: number[] = [];
@@ -101,7 +102,7 @@ export function readTransport(sd: SaveData): SaveTransport {
   const prefabNames: (string | null)[] = [];
   for (let i = 0; i < nPrefab; i++) prefabNames.push(s.ustr());
   for (let i = 0; i < milestones; i++) s.obj();
-  for (let i = 0; i < TYPE_COUNT; i++) s.u16(); // next line number per type
+  for (let i = 0; i < types; i++) s.u16(); // next line number per type
 
   // TransportPassengerData.Serialize: 8 groups x (temp, final, average) uint24
   const group = (): [Passengers, Passengers] => {
@@ -131,9 +132,9 @@ export function readTransport(sd: SaveData): SaveTransport {
       weekly, lastWeek, ageShares: ageShares(weekly), tripsSaved: tripsSaved(weekly),
     });
   }
-  for (let i = 0; i < TYPE_COUNT; i++) group(); // city totals per transport type
+  for (let i = 0; i < types; i++) group(); // city totals per transport type
   for (let i = 0; i < 7; i++) s.obj(); // guide objects
-  const nSel = s.i16();
+  const nSel = sd.version >= 114001 ? s.i16() : 0;
   for (let i = 0; i < nSel; i++) { s.i16(); s.sstr(); } // per-line vehicle selection
   endSection(s, end, 'TransportManager');
   return { lines };
