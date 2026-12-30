@@ -1,5 +1,5 @@
 // The city laid on the real map: true size at any latitude, and the way there and back.
-import { under, over, stretch, PLACES, type Laid } from '../src/realmap';
+import { under, over, stretch, PLACES, place, sizeOf, type Laid } from '../src/realmap';
 import { toLngLat, type XY } from '../src/geo';
 let bad = 0;
 const ok = (what: string, good: boolean) => { console.log(`${good ? '  ok ' : 'FAIL '} ${what}`); if (!good) bad++; };
@@ -14,5 +14,9 @@ for (const [name, lng, lat] of PLACES) {
 }
 const east = under({ mid: [0, 0], at: [0, 0], turn: 90 }, { center: toLngLat(0, 1000), zoom: 13, bearing: 0 }).center;
 ok('turned clockwise by 90°, what was north lies east', east[0] > 0.0089 && Math.abs(east[1]) < 1e-6);
+const box = (d: number): XY[] => [[-d, -d], [d, -d], [d, d], [-d, d], [-d, -d]].map(([x, z]) => toLngLat(x, z) as XY);
+ok('a square of 2 km with a hole of 1 km has 3 km²', Math.abs(sizeOf([[box(1000), box(500)]]) - 3e6) < 100);
+const seoul: Laid = { mid: [0, 0], at: [126.985, 37.555], turn: 0 }, [p, q] = [place(seoul, toLngLat(-1000, 0)), place(seoul, toLngLat(1000, 0))];
+ok('the outline has its true size too', Math.abs(far(p, q) - 2000) < 6);
 if (bad) process.exit(1);
 console.log('real map checks passed');

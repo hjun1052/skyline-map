@@ -1446,6 +1446,7 @@ map.on('click', (e) => {
   hideCtx(); markPin(0);
   if (street.click(e)) return;
   { const to = aim(); if (to && (caret || to.pointing())) { const p = placeAt(e); if (p) to.put(p); if (p || to.pointing()) return; } }
+  if (realMap.isActive()) return;
   if (measure.isActive()) { measure.click(e); return; }
   if (reach.isActive()) { reach.click([e.lngLat.lng, e.lngLat.lat]); return; }
   if (discoveries.isActive()) return;
@@ -1675,7 +1676,7 @@ document.body.appendChild(ctx);
 let ctxPlace: { label: string; ll: [number, number]; seg?: number } | null = null;
 function hideCtx() { ctx.hidden = true; }
 map.on('contextmenu', (e) => {
-  if (!state.city || nav.isActive()) return;
+  if (!state.city || nav.isActive() || realMap.isActive()) return;
   e.preventDefault();
   ctxPlace = { label: placeLabelAt(e.point), ll: [e.lngLat.lng, e.lngLat.lat], ...roadAt(e.point) };
   const [x, z] = fromLngLat(e.lngLat.lng, e.lngLat.lat);
@@ -1797,6 +1798,7 @@ window.addEventListener('keydown', (e) => {
     if (!document.body.classList.contains('nav-on') && !(document.activeElement instanceof HTMLInputElement)) {
       if (closure.isActive()) closure.close();
       if (reach.isActive()) reach.close();
+      realMap.close();
       if (sim.isOpen()) sim.close();
       discoveries.close();
     }
