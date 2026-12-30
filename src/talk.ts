@@ -82,7 +82,7 @@ export function talk(d: TalkDeps) {
   let to: { id: number; by: string; under: number } | null = null;
   const open = new Set<number>(), SHOWN = 3;
   /** a place for the comment that nobody can write yet: this is still loading, or the reader has to sign in first */
-  let waiting: { place: Place; home: boolean } | null = null;
+  let waiting: { place: Place; home: boolean; /** the sign-in was opened for it */ asked?: boolean } | null = null;
   /** the poll that is being written about `city`, and the option that the map's next click is for */
   let draft: Draft | null = null, spot: number | null = null;
   const all = () => [...now?.notes ?? [], ...now?.comments ?? []].flatMap((c) => [c, ...c.replies ?? []]);
@@ -229,7 +229,7 @@ export function talk(d: TalkDeps) {
     $('.t-first').hidden = !now.on || !!now.comments.length;
     $('[data-t=more]').hidden = now.more === null;
     drawPoll(); d.counted(city!.id, now.likes, now.n, !!now.owner, now.poll?.question ?? null);
-    if (waiting) about(waiting.place, waiting.home);
+    if (waiting) about(waiting.place, waiting.home, waiting.asked);
   };
   /** one request at a time; an answer for a city that isn't shown any more is dropped */
   const during = async (f: (id: string, here: () => boolean) => Promise<void>, tells = say) => {
@@ -312,9 +312,10 @@ export function talk(d: TalkDeps) {
     if (say1) box.setSelectionRange(text.length - say1.length + 1, text.length); // to be written over with a reason
   };
   /** a place whose panel is open, put after what is already written */
-  const about = (place: Place, home: boolean) => {
+  const about = (place: Place, home: boolean, asked = false) => {
     const box = el.querySelector<HTMLTextAreaElement>('.t-write textarea');
-    waiting = box ? null : { place, home };
+    waiting = box || (now && !now.on && !now.owner) ? null : { place, home, asked: asked || !!now };
+    if (waiting && now && !asked) d.signIn();
     if (!box) return;
     point(false); d.draw(null); unplaced = '';
     box.setSelectionRange(text.length, text.length);
@@ -468,7 +469,7 @@ export function talk(d: TalkDeps) {
     /** comments aren't switched off here; true until that is known */
     open: () => !now || now.on || !!now.owner,
     /** "Comment" or "Move in" in the panel of a place */
-    about(place: Place, home: boolean) { about(place, home); if (waiting && now) d.signIn(); },
+    about: (place: Place, home: boolean) => about(place, home),
     stop: () => { point(false); d.draw(null); },
     /** marks the comments that name this pin's place; the first of them */
     find(n: number | string): HTMLElement | null {
