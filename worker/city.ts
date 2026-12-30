@@ -21,6 +21,7 @@ import { networkOf, signedClient } from './room-core';
 import { TOKEN_RE, cookie, hash } from './account-core';
 import { SESSION, allowed, emptyShelf, fail, json, shelf, type AccountEnv } from './account';
 import { CITY, cityName, type About, type City, type Find } from './city-core';
+import { alarmed } from './alert';
 import { look } from './look';
 import { jpegSize, PHOTO } from './photo-core';
 import type { Place } from './talk-core';
@@ -46,7 +47,7 @@ const METHOD = new Map([['of', 'GET'], ['file', 'GET'], ['picture', 'GET'], ['ph
 const WRITES = new Set(['save', 'snap', 'caption', 'rename', 'say', 'like', 'poll', 'vote']);
 
 export async function city(req: Request, env: CityEnv, url: URL): Promise<Response> {
-  try { return await answer(req, env, url); } catch (e) { console.error('city', e); return fail(503, 'busy'); }
+  try { return await answer(req, env, url); } catch (e) { await alarmed(env, url.pathname.split('/').slice(0, 3).join('/'), e); return fail(503, 'busy'); }
 }
 async function answer(req: Request, env: CityEnv, url: URL): Promise<Response> {
   const [what, arg, page, more] = url.pathname.slice('/city/'.length).split('/'), post = req.method === 'POST';
@@ -162,6 +163,7 @@ async function snap(req: Request, env: AccountEnv & { CITIES: R2Bucket }, key: s
   if (!s.ok) return said(s.error);
   // nothing is kept, and nobody sees it, before this says so
   const seen = await look(bytes, env);
+  if (seen === 'unchecked') await alarmed(env, '/city/snap', 'the photo check gave no answer');
   if (seen !== 'ok') return fail(seen === 'unchecked' ? 503 : 422, seen);
   await env.CITIES.put(`photo/${s.rev}`, file);
   const photo = await store(env).finishPhoto(key, id, s.rev, file.size, size.w, size.h);

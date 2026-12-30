@@ -13,6 +13,7 @@
 //   GET  /account/note     what to show when one arrives (public/sw.js)
 import { DurableObject } from 'cloudflare:workers';
 import { isLang, type Lang } from '../src/lang';
+import { alarmed, type AlertEnv } from './alert';
 import { MAIL, stopPage, type Due, type Mailer } from './mail';
 import { PUSH, endpoint, keyOf, note, ring, type Note } from './push';
 import { clientOf, networkOf } from './room-core';
@@ -22,7 +23,7 @@ import type { Photo, PhotoReport } from './photo-core';
 import type { LookEnv } from './look';
 import type { CommentReport, Place, Poll, SayResult, Talk, News } from './talk-core';
 
-export interface AccountEnv extends LookEnv {
+export interface AccountEnv extends LookEnv, AlertEnv {
   ACCOUNTS: DurableObjectNamespace<Accounts>;
   /** the public client id of the Google project; without it accounts are switched off and every request here is refused */
   GOOGLE_CLIENT_ID?: string;
@@ -213,7 +214,8 @@ export class Accounts extends DurableObject<AccountEnv> {
 
   /** files nobody can reach any more are deleted by the alarm; when that fails, it tries again every minute */
   private async sweepSoon() { const at = this.cities.nextDue(); if (at !== null) await this.ctx.storage.setAlarm(Math.max(at, Date.now())); }
-  async alarm() {
+  async alarm() { try { await this.clean(); } catch (e) { await alarmed(this.env, 'clean-up', e); throw e; } }
+  private async clean() {
     this.cities.forget(Date.now());
     const revs = this.cities.due(Date.now());
     if (!this.env.CITIES) return;
@@ -295,7 +297,7 @@ const refuse = (req: Request, url: URL, status: number, error: string) => (inWin
 
 export async function account(req: Request, env: AccountEnv, url: URL): Promise<Response> {
   // the database or Google's keys may be out of reach for a moment
-  try { return await answer(req, env, url); } catch (e) { console.error('account', e); return refuse(req, url, 503, 'busy'); }
+  try { return await answer(req, env, url); } catch (e) { await alarmed(env, url.pathname.split('/').slice(0, 3).join('/'), e); return refuse(req, url, 503, 'busy'); }
 }
 async function answer(req: Request, env: AccountEnv, url: URL): Promise<Response> {
   const path = url.pathname.slice('/account/'.length), post = req.method === 'POST';

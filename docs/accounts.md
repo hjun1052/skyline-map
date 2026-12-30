@@ -138,6 +138,10 @@ These belong together (`check:account` fails when only some are in):
 - `.github/workflows/deploy.yml`: `VITE_ACCOUNTS: '1'` next to `VITE_SEND_TO_PHONE`; `package.json`: `VITE_ACCOUNTS=1` in `deploy`
 - `tools/blog/gen.py`: `ACCOUNTS_OPEN = True`, then `python3 tools/blog/gen.py`
 
+### When something breaks
+
+When the server fails at a request under `/city/` or `/account/`, at checking a photo or at the clean-up, whoever runs the site gets a mail with the place and the error (`worker/alert.ts`), not more than about one an hour however often it fails. The address is a Worker secret, set once: `npx wrangler secret put ALERT_MAIL -c wrangler.relay.jsonc`; without it no such mail is sent. It doesn't notice when the Worker doesn't run at all, or when mail itself is down.
+
 When somebody floods the site: `wrangler secret put WRITES_OFF -c wrangler.relay.jsonc` with any value stops uploads, photos, comments, likes, votes and new names at once; looking, reporting and deleting go on (`wrangler secret delete WRITES_OFF …` opens it again). In front of the Worker stands one rate limiting rule of the domain (Cloudflare dashboard, Security rules; the free plan has one): more than 200 requests in ten seconds from one address to `/`, `/gallery`, `/c/`, `/city/`, `/account/` or `/relay/` are refused for ten seconds.
 
 To close it again in a hurry, comment the `r2_buckets` line out and deploy: the server then refuses sharing and links, and the files stay where they are. To close it properly, take all of them back, and the texts that say a city is uploaded only when it is shared.
