@@ -15,6 +15,7 @@ import { readPaths, type SavePaths } from './sim/vehicles';
 import { readGrids, NAT_RES } from './sim/grids';
 import { readDistrictData, PARK_TYPES } from './sim/city';
 import { readOccupancy, type BuildingOccupancy } from './sim/citizens';
+import { builtOrder } from './built';
 import type { OneWayResult } from './oneway';
 import { FormatError } from './vellummap';
 import type { AssetFiles } from './asset-files';
@@ -568,6 +569,7 @@ function convert({ sd, meta }: ReturnType<typeof openSave>, names: Names, files?
     source: 'save', caps: { lanes: true, buildingParts: true }, producer: 'Cities: Skylines', districtGrid: byCell(areas.districts), districtStats: new Map(), stopInfo: new Map(), oneway,
     guessed: { roads: segs.reduce((n, s) => n + +(!s.path && newRoads.has(s.name)), 0), buildings: buildings.reduce((n, b) => n + +newBuildings.has(b.name), 0) }, unnamed: report.generated,
   };
+  extras.built = builtOrder({ segs, buildings, transports }, (i) => net.segBuilt[segs[i].id], (i) => bld.built[buildings[i].id]);
   const city: CityData = { name: meta.cityName || 'Untitled city', generated: wallClock(meta.timeStamp), seaLevel, nodes, segs, buildings, segTypes, districts, parks, transports, height, water, terrainSize: TER, forest: readGrids(sd).forest, forestSize: NAT_RES, extras };
   return { city, report };
 }

@@ -5,6 +5,7 @@
 import { problemsOf } from './problems';
 import type { CityData } from '../parse';
 import { SaveError, readCrp, readSaveMeta, openSaveData, loadBytes, ASSET_DATA, ASSET_SAVE_META, type SaveData } from './reader';
+import { builtOrder, type Built } from '../built';
 import { readNet, segmentLanes, type SaveNet } from './net';
 import { readBuildings } from './buildings';
 import { readCitizens, CF, type BuildingOccupancy, type SavePeople } from './citizens';
@@ -92,6 +93,8 @@ export interface SimData {
   arrivals?: Map<number, Arrival[]>;
   /** traffic lights and stop/yield signs per junction approach, on matched segments (sim/controls.ts); null if unreadable */
   controls: Control[] | null;
+  /** the order the city was built in, for matched roads and buildings (absent in .skysave files made before it was read) */
+  built?: Built | null;
   /** save-wide figures for the whole city (not limited to matched objects) */
   city: CityStats | null;
   /** simulation grids (see grids.ts for extents) */
@@ -224,7 +227,8 @@ export async function loadSim(buf: ArrayBuffer, city: CityData, step: (s: string
     const cityStats = tryRead('city', () => readCityStats(sd, v.verdict === 'match' ? undefined : city.parks));
     const g = tryRead('grids', () => readGrids(sd));
     const grids = g ? { landValue: g.landValue, noise: g.noise, crime: g.crime, pollution: g.groundPollution } : null;
-    return { ok: true, save, v, traffic, buildings, tmpe, lines, lineVehicles, areas, city: cityStats, grids, unavailable, rules, rulesSummary: rules?.summary ?? null, trafficDir, controls, savedLanes, roadFacts, routing, prefabs, people, scenery: tryRead('street view', () => sceneryOf(sd, net, bld, veh?.cars ?? null, new Map((transport?.lines ?? []).flatMap((l) => l.customColor ? [[l.id, l.customColor] as const] : [])), g?.soil)) ?? undefined, ms: Math.round(performance.now() - t0) };
+    const built = builtOrder(city, (i) => (m.seg[city.segs[i].id] === M.Verified ? net.segBuilt[city.segs[i].id] : NaN), (i) => (m.bld[city.buildings[i].id] === M.Verified ? bld.built[city.buildings[i].id] : NaN));
+    return { ok: true, save, v, built, traffic, buildings, tmpe, lines, lineVehicles, areas, city: cityStats, grids, unavailable, rules, rulesSummary: rules?.summary ?? null, trafficDir, controls, savedLanes, roadFacts, routing, prefabs, people, scenery: tryRead('street view', () => sceneryOf(sd, net, bld, veh?.cars ?? null, new Map((transport?.lines ?? []).flatMap((l) => l.customColor ? [[l.id, l.customColor] as const] : [])), g?.soil)) ?? undefined, ms: Math.round(performance.now() - t0) };
   } catch (err) {
     if (err instanceof SaveError) return { ok: false, code: err.code, detail: err.message, save };
     if (err instanceof RangeError) return { ok: false, code: 'truncated', detail: err.message, save };

@@ -8,6 +8,7 @@ import { areasOfNow } from '../src/sim/areas';
 import { buildingCentres, commuteOfNow } from '../src/sim/people';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { zstdCompressSync } from 'node:zlib';
+import { builtById, builtOrder, isBuilt } from '../src/built';
 import { isCok, levelled, readCok, serviceOf, tidy, unpackColumn } from '../src/cs2save';
 import { isCmm } from '../src/cmm';
 import { buildCity, laneInfo, makeTerrainSampler } from '../src/build';
@@ -51,7 +52,7 @@ async function save(change: { /** the player named nothing */ nameless?: boolean
       'Prefabs.SpawnableBuildingData': Buffer.concat(PREFABS.map((n) => Buffer.concat([u32(-1), Buffer.from([n.includes('_L5_') ? 4 : 0])]))) } },
     { count: 3, parts: { 'Net.Node': Buffer.concat([[0, 0], [100, 0], [100, 200]].map(([x, z]) => f32(x, Y, z, 0, 0, 0, 1))) } },
     // a two-way street eastwards, then a one-way road in an S, drawn northwards but driven southwards, with a bicycle lane against the cars
-    { count: 2, parts: { 'Net.Edge': u32(N, N + 1, N + 1, N + 2), 'Net.Curve': Buffer.concat([line([0, Y, 0], [100, Y, 0]), f32(100, Y, 0, 140, Y, 60, 60, Y, 140, 100, Y, 200)]), 'Prefabs.PrefabRef': u32(P('Small Road'), P('Highway Oneway - 2 lanes')),
+    { count: 2, parts: { 'Net.BuildOrder': u32(400, 416, 0x9000_0000, 0x9000_0010), 'Net.Edge': u32(N, N + 1, N + 1, N + 2), 'Net.Curve': Buffer.concat([line([0, Y, 0], [100, Y, 0]), f32(100, Y, 0, 140, Y, 60, 60, Y, 140, 100, Y, 200)]), 'Prefabs.PrefabRef': u32(P('Small Road'), P('Highway Oneway - 2 lanes')),
       // cars took four times as long as they needed on the first, longest around 18:00; none drove on the second
       'Net.Road': Buffer.concat([f32(2, 2, 2, 10, 2, 2, 2, 10, ...Array(8).fill(1)), Buffer.from([0]), Buffer.alloc(65)]) } },
     { count: 5, parts: { 'Net.LaneFlow': Buffer.concat([f32(1, 1, 1, 1, 1, 1, 1, 1, 0, 0), f32(3, 3, 3, 19, 1, 1, 1, 1, 0, 0), Buffer.alloc(3 * 40)]), 'Net.Lane': Buffer.alloc(5 * 24), 'Net.EdgeLane': null, 'Common.Owner': u32(E, E, E + 1, E + 1, E + 1),
@@ -133,6 +134,14 @@ async function made() {
   const h = c.buildings[0], w = Math.max(...h.pts.map((p) => p.x)) - Math.min(...h.pts.map((p) => p.x)), d = Math.max(...h.pts.map((p) => p.z)) - Math.min(...h.pts.map((p) => p.z));
   ok('a turned lot', Math.abs(w - 32) < 0.01 && Math.abs(d - 16) < 0.01 && h.height === 9 && h.srv === 'Residential' && h.name === 'Residential Low', `${w.toFixed(1)} × ${d.toFixed(1)}, ${h.name}`);
   ok('its walls, a corner cut out, and the ground beside it; no holes', JSON.stringify(h.shape) === JSON.stringify([4, 9, [[[-34, -49, 10, 0, 0, -20, 58, 0, 0, 138, -68, 0]]]]) && JSON.stringify(c.extras!.ground!.map((g) => [g.kind, g.ring.map((p) => p.map((v) => +v.toFixed(2)))])) === '[[0,[[0,0],[8,0],[0,8.04]]]]', JSON.stringify([h.shape, c.extras!.ground]));
+  { // the roads are numbered 400 and (beyond 31 bits) later
+    const o = c.extras!.built!, at = (n: number) => o.segs[c.segs.findIndex((s) => s.id === n)], roads = c.segs.filter((s) => !s.path);
+    ok('the order the roads were built in', at(roads[0].id) === 1 && at(roads[1].id) === 2, [...o.segs].join());
+    const seg = (id: number, sn: number, en: number, path: number[] | null = null) => ({ id, sn, en, path }), city = { segs: [seg(1, 1, 2), seg(2, 2, 3), seg(3, 7, 8, [1, 2]), seg(4, 8, 7, [2])], buildings: [{ id: 5 }, { id: 6 }], transports: [{ id: 9, stops: [7, 8] }] } as any, put = (s: number[], b: number[]) => { const o = builtOrder(city, (i) => s[i], (i) => b[i]); return JSON.stringify([[...o.segs], [...o.blds], [...o.lines]]); };
+    ok('roads and buildings in one order, a line with its first piece', put([10, 30, 35, 20], [20, 40]) === '[[1,3,3,2],[2,4],[2]]', put([10, 30, 35, 20], [20, 40]));
+    ok('a line without numbers comes with its newest road; what has none is unknown', put([10, 30, NaN, NaN], [NaN, 40]) === '[[1,2,0,0],[0,3],[2]]');
+    ok('and comes last', JSON.stringify(builtById(city, builtOrder(city, (i) => [10, 30, NaN, NaN][i], (i) => [NaN, 40][i])).bld) === '[[5,3],[6,3]]');
+  }
   { // four corners cut, one cut too small to count, and nonsense
     const lot = { w: 40, d: 40, h: 20 }, of = (...e: number[]) => levelled(e, lot)?.[2][0][0].length ?? null;
     ok('cut corners', of(-10, -19, -10, -10, -19, -10, 10, 19, 10, 10, 19, 10) === 24 && of(-18, -19, -18, -18, -19, -18, 18, 19, 18, 18, 19, 18) === 8 && of(-17.8, -19, -18, -17.8, -19, -18, 18, 19, 18, 18, 19, 18) === 8);
@@ -185,6 +194,8 @@ async function made() {
   ok('the older save’s wider cells', spots(other) === spots(c), spots(other));
   const back = await unpackMap(await packMap(c));
   const near = (a: any, b: any): boolean => (typeof a === 'number' ? Math.abs(a - b) < 0.06 : Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((k) => near(a[k], b[k])));
+  ok('and the order it was built in', isBuilt(back.extras!.built, back) && JSON.stringify([...back.extras!.built.segs, ...back.extras!.built.blds]) === JSON.stringify([...c.extras!.built!.segs, ...c.extras!.built!.blds]));
+  ok('refused in a shared city: an order for fewer buildings', await unpackMap(await packMap({ ...c, extras: { ...c.extras!, built: { ...c.extras!.built!, blds: new Int32Array(0) } } })).then(() => false, () => true));
   ok('and its walls and ground', JSON.stringify(back.buildings.map((b) => b.shape)) === JSON.stringify(c.buildings.map((b) => b.shape)) && back.extras!.ground!.length === 1 && back.extras!.ground![0].ring[2][1] === 8);
   for (const [what, bad] of [['ground of an unknown kind', { extras: { ...c.extras!, ground: [{ kind: 7, ring: [[0, 0], [1, 0], [0, 1]] }] } }], ['ground of two corners', { extras: { ...c.extras!, ground: [{ kind: 0, ring: [[0, 0], [1, 0]] }] } }], ['ground far off the map', { extras: { ...c.extras!, ground: [{ kind: 0, ring: [[0, 0], [9e5, 0], [0, 1]] }] } }], ['walls of a thousand corners', { buildings: [{ ...h, shape: [4, 9, [[Array.from({ length: 2000 }, (_, i) => i % 3 - 1)]]] }] }]] as [string, any][])
     ok('refused in a shared city: ' + what, await unpackMap(await packMap({ ...c, ...bad })).then(() => false, () => true));

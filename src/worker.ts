@@ -10,6 +10,7 @@ import type { SchemInput } from './schematic';
 import { reachGrid } from './reach';
 import { discover } from './discover';
 import { createClosures, segInfoFrom } from './closure';
+import { builtById } from './built';
 import { cityKeys, scanExport, scanIdentities, bornById, exportTime, type HistoryKeys } from './history';
 import type { CityData } from './parse';
 import type { LaneCatalog } from './lane-infer';
@@ -178,6 +179,9 @@ self.onmessage = async (e: MessageEvent) => {
       const r = router && closures?.reach(msg.pick, msg.from, msg.mode, msg.max);
       const before = r ? reachGrid(router!.nodePositions(), r.before, msg.max) : null, after = r ? reachGrid(router!.nodePositions(), r.after, msg.max) : null;
       self.postMessage({ type: 'closureReach', id: msg.id, before, after }, { transfer: [before?.t.buffer, after?.t.buffer].filter(Boolean) as ArrayBuffer[] });
+    } else if (msg.type === 'built') {
+      const order = lastCity?.extras?.built ?? (lastSim?.city === lastCity ? lastSim?.sim.built : null);
+      self.postMessage({ type: 'built', order: lastCity && order ? builtById(lastCity, order) : null });
     } else if (msg.type === 'historyStart' && lastCity) {
       history = cityKeys(lastCity, exportTime(lastCity.generated));
       self.postMessage({ type: 'historyStart', name: lastCity.name, time: exportTime(lastCity.generated) });

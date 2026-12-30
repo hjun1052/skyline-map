@@ -1530,13 +1530,13 @@ const reach = createReach(map, {
 $('reachBtn').onclick = needRouting(() => { closeDrawer(); const c = map.getCenter(); reach.open([c.lng, c.lat]); });
 
 const timelapse = createTimelapse(map, {
-  worker, city: () => state.city, toast,
+  worker, city: () => state.city, toast, openSave: () => sim.open(),
+  dated: () => !secondGame(), // (Cities: Skylines II gives everything another id in each save: what is new can't be told)
   // not for somebody else's city or the sample: another city of the same name would do
   folder: () => LINK.test(location.pathname) || new URL(location.href).searchParams.has('sample') ? [] : folder.flatMap((m) => (m.get && cityOf(m.file) === state.city?.meta.name.normalize('NFC') ? [{ name: m.file, get: m.get }] : [])),
-  onOpen: () => { leaveSatellite(); closeDrawer(); closePanel(); sim.close(); pricingEd.close(); if (reach.isActive()) reach.close(); if (measure.isActive()) measure.close(); discoveries.close(); closure.close(); },
+  onOpen: () => { $('toast').hidden = true; leaveSatellite(); closeDrawer(); closePanel(); sim.close(); pricingEd.close(); if (reach.isActive()) reach.close(); if (measure.isActive()) measure.close(); discoveries.close(); closure.close(); },
 });
-// (Cities: Skylines II numbers everything anew in each save: what is new can't be told)
-$('timelapseBtn').onclick = () => { if (secondGame()) toast(t('The time-lapse works with cities from the first game only.')); else timelapse.open(); };
+$('timelapseBtn').onclick = () => timelapse.open();
 
 const discoveries = createDiscoveries(map, {
   onOpen: () => { sim.close(); closeDrawer(); closePanel(); hideCtx(); if (dir.isOpen()) dir.close(); if (reach.isActive()) reach.close(); if (measure.isActive()) measure.close(); if (timelapse.isActive()) timelapse.close(); closure.close(); },
@@ -1558,7 +1558,7 @@ const sim = createSim(map, {
   worker, toast, city: () => state.city, groupName: (line) => pricing.groupOf(line)?.name,
   onRules: () => dir.rulesChanged(),
   // a save was loaded, replaced or cleared: panels, the cycling chip and layer follow it
-  onData: () => { turnArrows([]); street.newSave(); void setReal(false); satellite.reset(); leaveSatellite(); syncUi(); if (state.city) renderDrawer(state.city); if (!$('panel').hidden) panelRefresh?.(); cityRefresh?.(); },
+  onData: () => { timelapse.reset(); /* the save may tell another order, or none */ turnArrows([]); street.newSave(); void setReal(false); satellite.reset(); leaveSatellite(); syncUi(); if (state.city) renderDrawer(state.city); if (!$('panel').hidden) panelRefresh?.(); cityRefresh?.(); },
   onLoaded: (f) => { if (state.recentId) void rememberSave(state.recentId, f.name, f); if (waits?.city === state.city) shareOpen({ id: waits!.id, go: false }); }, // the entry of the map it was loaded on
   context: async () => (state.city ? loadContext(state.city.meta.name) : null),
   onTrafficStyle: (s) => setTrafficStyle(s),

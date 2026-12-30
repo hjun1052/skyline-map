@@ -10,6 +10,7 @@
 // to be text; a file that doesn't add up is refused as a whole.
 import { sanitizeContext, type CityContext } from './context';
 import type { OneWaySource } from './oneway';
+import { isBuilt } from './built';
 import { HALF } from './geo';
 import { DIRT, GROUNDS, MAX_SIDE, ZONES, type CGround, type CArea, type CBuilding, type CityData, type CityExtras, type CityNow, type CLane, type CNode, type CSeg, type CSegType, type CTransport, type Vec3 } from './parse';
 import { gunzip } from './gunzip';
@@ -196,11 +197,13 @@ export async function unpackMap(file: Uint8Array): Promise<CityData> {
   const transports: CTransport[] = list(ri, (i) => ({ id: ri[i], name: text(rn[i]), type: text(rt[i]), color: [co[3 * i], co[3 * i + 1], co[3 * i + 2]], stops: st[i] ?? [] }));
 
   const terrainSize = side(f.terrain), forestSize = side(f.forestSize);
-  return plausible({
+  const city = plausible({
     name: f.name.slice(0, 200), generated: f.generated.slice(0, 60), seaLevel: whole(f.seaLevel, 1)[0] / FINE, nodes, segs, buildings, segTypes, districts: areas(f.districts), parks: areas(f.parks), transports,
     height: Float32Array.from(ungrid(f.height, terrainSize), (v) => v / 64), water: Float32Array.from(ungrid(f.water, terrainSize), (v) => v / 64), terrainSize, forest: Uint8Array.from(ungrid(f.forest, forestSize)), forestSize,
     ...(f.extras && { extras: readExtras(f.extras) }),
   });
+  if (city.extras?.built && !isBuilt(city.extras.built, city)) throw new Error('bad order');
+  return city;
 }
 
 /** what a .vellummap or .cmm adds (CityExtras). What only the check tools read stays out. */
@@ -216,6 +219,7 @@ function packExtras(x: CityExtras) {
     ...(o && { oneway: { id: deltas(ids!), dir: planes(ids!.map((i) => o.dir.get(i)!)), source: planes(ids!.map((i) => SOURCES.indexOf(o.source.get(i)!))), truth: planes(ids!.map((i) => o.truth.get(i) ?? 0)) } }),
     ...(speeds && { speed: { id: deltas(speeds.map(([i]) => i)), v: planes(speeds.flatMap(([, v]) => v.map((k) => (k === null ? -1 : Math.round(k * FINE))))) } }),
     ...(x.inferredLegs && { inferred: deltas([...x.inferredLegs]) }), ...(x.factsOnly && { facts: deltas([...x.factsOnly]) }), ...(x.guessed && { guessed: x.guessed }), ...(x.unnamed && { unnamed: x.unnamed }), ...(x.left && { left: true }), ...(x.now && { now: packNow(x.now) }),
+    ...(x.built && { built: { segs: deltas([...x.built.segs]), blds: deltas([...x.built.blds]), lines: planes([...x.built.lines]) } }),
     ...(x.ground && { ground: { kind: planes(x.ground.map((g) => g.kind)), n: planes(x.ground.map((g) => g.ring.length)), x: deltas(x.ground.flatMap((g) => g.ring.map((p) => Math.round(p[0] * 10)))), z: deltas(x.ground.flatMap((g) => g.ring.map((p) => Math.round(p[1] * 10)))) } }),
   };
 }
@@ -290,7 +294,7 @@ function readExtras(x: any): CityExtras {
       return { oneway: { dir: new Map(Array.from(id, (k, i) => [k, dir(d[i])])), source: new Map(Array.from(id, (k, i) => [k, SOURCES[s[i]]])), truth: new Map(Array.from(id, (k, i) => [k, dir(t[i])] as [number, 1 | -1]).filter((_, i) => t[i])), stats: { oneway: id.length, groups: 0, conflicts: 0, bySource } } };
     })()),
     ...(x.speed && (() => { const id = summed(x.speed.id), v = whole(x.speed.v, id.length * 2), k = (i: number) => (v[i] < 0 ? null : v[i] / FINE); return { carSpeed: new Map(Array.from(id, (s, i) => [s, [k(2 * i), k(2 * i + 1)] as [number | null, number | null]])) }; })()),
-    ...((x.left === true || x.now?.left === true) && { left: true }), ...(x.now && { now: readNow(x.now) }), ...(x.ground && { ground: readGround(x.ground) }), ...(x.inferred && { inferredLegs: new Set(summed(x.inferred)) }), ...(x.facts && { factsOnly: new Set(summed(x.facts)) }),
+    ...((x.left === true || x.now?.left === true) && { left: true }), ...(x.now && { now: readNow(x.now) }), ...(x.ground && { ground: readGround(x.ground) }), ...(x.built && { built: { segs: summed(x.built.segs), blds: summed(x.built.blds), lines: whole(x.built.lines) } }), ...(x.inferred && { inferredLegs: new Set(summed(x.inferred)) }), ...(x.facts && { factsOnly: new Set(summed(x.facts)) }),
   };
 }
 

@@ -316,6 +316,10 @@ body=f"""
           <figcaption>November: a new neighbourhood across the river.</figcaption>
         </figure>
 
+        <h2>From one save</h2>
+        <p>If you have a save, you need nothing else. Open the save (<code>.crp</code>, or <code>.cok</code> for Cities: Skylines II) at <a href="/">skylinemap.app</a>, then open <b>Tools</b> at the top and choose <b>City time-lapse</b>. The game numbers roads and buildings as they are placed, so the map can show them in the order they were built.</p>
+        <p>A save has no dates, though. For a time-lapse with dates, compare older exports of the city, as below.</p>
+
         <h2>Keep your exports</h2>
         <p>A time-lapse needs several exports of the same city. By default each CSLMapView export can overwrite the last one, so first make sure they are kept:</p>
         <ul>

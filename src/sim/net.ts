@@ -17,6 +17,7 @@ export interface SaveNet {
   segCount: number;
   segFlags: Uint32Array;          // NetSegment.m_flags (Created bit = 1)
   segFlags2: Uint32Array;         // NetSegment.m_flags2
+  segBuilt: Uint32Array;          // m_buildIndex: rises with everything built, roads and buildings together
   segTree: Map<number, string>;   // the tree chosen for a road lined with trees, where it isn't the road's own
   segStart: Uint16Array; segEnd: Uint16Array;   // node ids
   segPrefab: Uint16Array;         // index into prefabNames (NetInfo prefab table)
@@ -76,12 +77,13 @@ export function readNet(sd: SaveData): SaveNet {
   if (v >= 121030) s.eaU8(ns); // attractiveness (Deserialize:1060)
   const segStart = new Uint16Array(NSEG), segEnd = new Uint16Array(NSEG);
   const segStartDir = new Float32Array(3 * NSEG), segEndDir = new Float32Array(3 * NSEG);
-  const segTraffic = new Uint8Array(NSEG), segFirstLane = new Uint32Array(NSEG), segPath = new Uint32Array(NSEG);
+  const segTraffic = new Uint8Array(NSEG), segFirstLane = new Uint32Array(NSEG), segPath = new Uint32Array(NSEG), segBuilt = new Uint32Array(NSEG);
   const treeSegs: number[] = [];
   let nLeft = 0, nRight = 0;
   for (let i = 1; i < NSEG; i++) {
     if (!sf[i]) continue;
-    s.skip(8); // buildIndex, modifiedIndex
+    segBuilt[i] = s.u32();
+    s.skip(4); // modifiedIndex
     segFirstLane[i] = s.u24();
     segPath[i] = s.u24();
     for (let k = 0; k < 3; k++) segStartDir[3 * i + k] = s.f32();
@@ -115,7 +117,7 @@ export function readNet(sd: SaveData): SaveNet {
   s.eaI64(s.u24()); // adjustedSegments
   endSection(s, end, 'NetManager');
 
-  return { nodeCount: NNODE, nodeFlags, nodeFlags2, nodeX, nodeY, nodeZ, nodePrefab, nodeBuilding, nodeLift, nodeElevation, segCount: NSEG, segFlags: sf, segFlags2, segTree, segStart, segEnd, segPrefab,
+  return { nodeCount: NNODE, nodeFlags, nodeFlags2, nodeX, nodeY, nodeZ, nodePrefab, nodeBuilding, nodeLift, nodeElevation, segCount: NSEG, segFlags: sf, segFlags2, segBuilt, segTree, segStart, segEnd, segPrefab,
     segStartDir, segEndDir, segTraffic, segFirstLane, segPath, laneNext, laneFlags, prefabNames };
 }
 

@@ -12,6 +12,7 @@
 // not on the map: the game's own (translated) names of streets, districts and buildings the player didn't name.
 import { DIRT, type CGround, type CArea, type CBuilding, type CityData, type CityNow, type CLane, type CNode, type CSeg, type CSegType, type CTransport, type RoadNow, type Vec3 } from './parse';
 import type { OneWayResult } from './oneway';
+import { builtOrder } from './built';
 import { STEP, type Shape } from './shapes';
 import { FormatError, inflate, isZip, zipEntries, areaAt, type Entry, type StopInfo } from './vellummap';
 
@@ -454,6 +455,22 @@ function build(save: Save, { name, saved }: { name: string; saved: string }): Ci
   const isBuilding = new Set(buildings.map((b) => b.id));
   for (const b of buildings) if (!isBuilding.has(b.parent)) b.parent = 0;
 
+  // the order everything was built in: the networks are numbered, and so are the small ones a building brings along
+  const numbered = new Map<number, number>(), roadOf = new Map<number, number>();
+  try {
+    for (const t of save.with('Net.BuildOrder', 'Net.Edge')) {
+      const o = maybe(t, 'Net.BuildOrder', 8), own = t.col('Common.Owner', 4);
+      if (o) for (let j = 0; j < t.count; j++) {
+        const no = o.getUint32(j * 8, true); numbered.set(t.base + j, no);
+        let b = own ? ref(own, j * 4) : 0; for (let up = 0; b && !isBuilding.has(b) && up < 20; up++) b = owners.get(b) ?? 0;
+        if (b) numbered.set(b, Math.min(no, numbered.get(b) ?? Infinity));
+      }
+    }
+    for (const t of save.with('Buildings.Building')) { const z = t.raw('Buildings.Building')!.length / t.count, c = z >= 4 ? maybe(t, 'Buildings.Building', z) : null; if (c) for (let j = 0; j < t.count; j++) roadOf.set(t.base + j, ref(c, j * z)); }
+  } catch (e) { console.warn('[atlas] building order of the save', e); numbered.clear(); }
+  /** a building without a number came with its road, or with the building it is a part of: it can't be older */
+  const numberOf = (b: CBuilding | undefined): number => (b ? numbered.get(b.id) ?? numbered.get(roadOf.get(b.id) ?? 0) ?? numbered.get(b.parent) ?? numbered.get(roadOf.get(b.parent) ?? 0) ?? (/^Ruins /.test(b.name) ? 0 : NaN) : NaN); // (ruins come with the map)
+
   // grass, paving and soil around them
   const cover: CGround[] = [];
   try {
@@ -522,7 +539,7 @@ function build(save: Save, { name, saved }: { name: string; saved: string }): Ci
 
   return {
     name: name || 'Untitled city', generated: saved, seaLevel: sea, nodes, segs, buildings, segTypes, districts, parks: [], transports, height, water, terrainSize: T, forest, forestSize: F,
-    extras: { source: 'cs2', caps: { lanes: true, buildingParts: true }, producer: 'Cities: Skylines II', districtGrid, districtStats: new Map(), stopInfo, oneway, carSpeed, inferredLegs: new Set(), factsOnly: new Set(), left, unnamed, ...(now && { now }), ...(cover.length && { ground: cover }) },
+    extras: { source: 'cs2', caps: { lanes: true, buildingParts: true }, producer: 'Cities: Skylines II', districtGrid, districtStats: new Map(), stopInfo, oneway, carSpeed, inferredLegs: new Set(), factsOnly: new Set(), left, unnamed, ...(now && { now }), ...(cover.length && { ground: cover }), ...(numbered.size && { built: builtOrder({ segs, buildings, transports }, (i) => numbered.get(segs[i].id) ?? NaN, (i) => numberOf(buildings[i])) }) },
   };
 }
 
