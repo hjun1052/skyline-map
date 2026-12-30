@@ -901,13 +901,17 @@ let pins: maplibregl.Marker[] = [], lines: import('./talk').Pin[] = [];
 const sketch = createSketch(map);
 /** the lines among them; that of the pin that was pressed stands out */
 const drawLines = () => { const on = pins.find((m) => m.getElement().classList.contains('on'))?.getElement().dataset.n; sketch.show(lines.map(({ n, place }) => ({ n, line: place.line!, on: String(n) === on }))); };
+// where people would like to live shows once single buildings do
+const near = () => { $('map').classList.toggle('far', map.getZoom() < 14.5); };
+map.on('zoom', near); near();
 function setPins(list: import('./talk').Pin[]) {
   const on = pins.find((m) => m.getElement().classList.contains('on'))?.getLngLat().toString(); // its number may change
   for (const m of pins) m.remove();
-  pins = ($('cityPanel').hidden ? [] : list).map(({ n, place, note }) => {
+  pins = ($('cityPanel').hidden ? [] : list).map(({ n, place, note, who, faces }) => {
     const b = document.createElement('button');
     b.type = 'button'; b.className = `t-pin${note ? ' note' : ''}${n ? '' : ' draft'}`; b.textContent = n ? String(n) : ''; b.dataset.n = String(n);
     b.title = place.name; b.setAttribute('aria-label', n ? `${n}: ${place.name}` : place.name);
+    if (faces) { b.classList.add('home'); b.innerHTML = faces; if (who) { b.title = `${who.join(', ')}: ${place.name}`; b.setAttribute('aria-label', b.title); } }
     b.onclick = (e) => { e.stopPropagation(); if (aim()!.pointing() || (caret && talks!.begun())) aim()!.put(place); else if (n) openPin(n); };
     return new maplibregl.Marker({ element: b, anchor: 'bottom', offset: [0, -6] }).setLngLat(toLngLat(place.x, place.z)).addTo(map);
   });
@@ -965,8 +969,9 @@ function flyToPlace(p: { x: number; z: number; line?: [number, number][] }) {
 }
 /** "Add a place": the map's next click is for a comment, a poll or a photo. `before`: how high the sheet was */
 let before: 'peek' | 'half' | 'full' = 'half';
-function pointAt(on: boolean) {
-  if (on) { before = citySheet.snap; toast(t('Choose a place on the map')); } else $('toast').hidden = true;
+function pointAt(on: boolean, home = false) {
+  document.body.classList.toggle('moving', on && home);
+  if (on) { before = citySheet.snap; toast(home ? t('Choose the building you want to live in') : t('Choose a place on the map')); } else $('toast').hidden = true;
   citySheet.to(on ? 'peek' : before === 'peek' ? 'half' : before); map.getCanvas().style.cursor = on ? 'crosshair' : '';
 }
 /** which of them gets it */
@@ -997,7 +1002,7 @@ async function talkUi() {
     known: () => (state.city?.search ?? []).map((s) => { const [x, z] = fromLngLat(...s.center); return { name: s.name.replace(/\s+/g, ' ').trim(), kind: kindOf(s), x, z }; }).filter((s) => s.name),
     pins: setPins,
     go: (p, n) => { markPin(n); flyToPlace(p); },
-    point: (on) => { if (on) snaps?.stop(); pointAt(on); },
+    point: (on, home) => { if (on) snaps?.stop(); pointAt(on, home); },
     draw: (done) => {
       if (!done) { sketch.stop(); return; }
       snaps?.stop(); if (measure.isActive()) measure.close(); before = citySheet.snap; citySheet.to('peek');
@@ -1459,6 +1464,14 @@ function placeAt(e: maplibregl.MapMouseEvent): import('./talk').Place | null {
   const [x, z] = fromLngLat(...(lot ? middle(lot) : g.type === 'Point' ? g.coordinates as [number, number] : [e.lngLat.lng, e.lngLat.lat] as [number, number]));
   return { name: (layer === 'transit-line' && state.city!.meta.lines.find((l) => l.id === p.line)?.name) || labelOf(p, layer), x, z };
 }
+/** the same for "Move in": the building there, whatever else lies over it */
+function homeAt(e: maplibregl.MapMouseEvent): import('./talk').Place | null {
+  const f = map.queryRenderedFeatures(e.point, { layers: interactive().filter((l) => /^(building|lots)/.test(l)) })[0], id = standing?.at(e.point.x, e.point.y) ?? f?.properties.id;
+  const lot = state.city!.sources.lots.features.find((x) => x.properties!.id === id);
+  if (!lot) return null;
+  const [x, z] = fromLngLat(...middle(lot));
+  return { name: labelOf(lot.properties, 'lots'), x, z };
+}
 /** the pointer went down on the map while a comment was being written: the click that follows puts the place in it */
 let caret = false;
 map.getCanvasContainer().addEventListener('pointerdown', () => { caret = !isPhone() && !!talks?.typing(); }, true);
@@ -1467,7 +1480,7 @@ map.on('click', (e) => {
   if (sketch.isActive()) { sketch.click(e, fromLngLat); return; }
   hideCtx(); markPin(0);
   if (street.click(e)) return;
-  { const to = aim(); if (to && (caret || to.pointing())) { const p = placeAt(e); if (p) to.put(p); if (p || to.pointing()) return; } }
+  { const to = aim(); if (to && (caret || to.pointing())) { const home = to === talks && to.moving(), p = home ? homeAt(e) : placeAt(e); if (home && !p) toast(t('Zoom in and choose a building')); if (p) to.put(p); if (p || to.pointing()) return; } }
   { const n = sketch.hit(e); if (n) { openPin(n); return; } }
   if (realMap.isActive()) return;
   if (measure.isActive()) { measure.click(e); return; }

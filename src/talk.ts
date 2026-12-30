@@ -8,12 +8,14 @@ import type { Photo } from './photos';
 import { ask, Refused, why, type SharedCity } from './share-ui';
 
 /** a place on the map that a comment names, as 📍 and its name; x and z in the game's metres */
-export interface Place { name: string; x: number; z: number; /** a line that was drawn there: its corners */ line?: [number, number][] }
+export interface Place { name: string; x: number; z: number; /** a line that was drawn there: its corners */ line?: [number, number][]; /** a building where whoever wrote it would like to live */ home?: true }
+/** where somebody would like to live, by their newest comment that says so; `id`: that comment */
+interface Home { id: number; by: string; name: string; x: number; z: number }
 export interface Comment { id: number; by: string; text: string; places: Place[]; at: number; mine: boolean; host: boolean; staff?: boolean; likes?: number; liked?: boolean; /** whoever shared the city likes it */ loved?: boolean; /** the oldest first */ replies?: Comment[] }
 /** `notes`: from whoever shared the city, for its map; `owner`: the reader did; `host`: may delete, also as whoever runs the site */
-interface Talk { poll?: Poll; on: boolean; likes: number; liked: boolean; n: number; notes?: Comment[]; comments: Comment[]; more: number | null; me: { name: string | null } | null; host: boolean; owner?: boolean; photos?: Photo[]; adds?: boolean }
+interface Talk { poll?: Poll; on: boolean; likes: number; liked: boolean; n: number; notes?: Comment[]; homes?: Home[]; comments: Comment[]; more: number | null; me: { name: string | null } | null; host: boolean; owner?: boolean; photos?: Photo[]; adds?: boolean }
 /** a place on the map with its number, the same as in the text; 0: in what is being written; or the letter of a poll's option */
-export interface Pin { n: number | string; place: Place; note: boolean }
+export interface Pin { n: number | string; place: Place; note: boolean; /** those who would like to live there, and their faces: it stands for them, `n` is `h` and the newest one's comment */ who?: string[]; faces?: string }
 export interface TalkDeps {
   /** the sign-in dialog, also for choosing a nickname; `again` is called afterwards */
   signIn: () => void;
@@ -26,8 +28,8 @@ export interface TalkDeps {
   photos: (city: string, list: Photo[], owner: boolean, adds: boolean) => void;
   /** all pins there are to show */
   pins: (list: Pin[]) => void;
-  /** "Add a place": the map's next click goes to `put`, or no longer */
-  point: (on: boolean) => void;
+  /** "Add a place": the map's next click goes to `put`, or no longer; `home`: only one on a building */
+  point: (on: boolean, home: boolean) => void;
   /** "Draw a line": the map takes its corners, and gives null when it was left; null: no longer */
   draw: (done: ((line: [number, number][] | null) => void) | null) => void;
   /** everything on the map that has a name, and what it is */
@@ -44,6 +46,7 @@ export interface TalkDeps {
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const n = (v: number) => v.toLocaleString(locale());
 const LINE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.4 16.3 9.5 11l5 2.5 3.2-5.8"/><circle cx="5.3" cy="18.3" r="2.3"/><circle cx="18.8" cy="5.7" r="2.3"/></svg>';
+const HOUSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 4.5l8 7M6.5 9.5V19.5h11V9.5M10 19.5v-5h4v5"/></svg>';
 const PLACES = 10, NOTES = 30; // as TALK in worker/talk-core.ts
 const apart = (a: Place, b: Place) => Math.hypot(a.x - b.x, a.z - b.z);
 const people = (s: string, names: string[], mark: (at: string) => string) => cutPeople(s, names).map((x, i) => (i % 2 ? mark(x) : esc(x))).join('');
@@ -51,9 +54,11 @@ const people = (s: string, names: string[], mark: (at: string) => string) => cut
 const textOf = (c: Comment, pin: (p: Place) => Pin | undefined, names: string[]) => cutPlaces(c.text, c.places ?? []).map((s, i) => {
   if (!(i % 2)) return people(s, names, (x) => `<a class="t-name" href="${esc(mayorLink(x.slice(1)))}">${esc(x)}</a>`);
   const k = c.places.findIndex((p) => p.name === s), p = pin(c.places[k]);
+  if (c.places[k].home) return `<button type="button" class="t-place" data-t="go" data-place="${k}" data-n="${p?.n ?? ''}"><i class="t-num home">${HOUSE}</i>${esc(s)}</button>`;
   return `<button type="button" class="t-place" data-t="go" data-place="${k}" data-n="${p?.n}"><i class="t-num${p?.note ? ' note' : ''}">${p?.n}</i>${esc(s)}</button>`;
 }).join('');
 
+const facesOf = (who: string[]) => who.slice(0, 3).map(face).join('') + (who.length > 3 ? `<b>+${n(who.length - 3)}</b>` : '');
 const trouble = (e: unknown): string => {
   const { status, code } = e instanceof Refused ? e : { status: 0, code: '' };
   if (code === 'today') return t('That was a lot for one day. Try again tomorrow.');
@@ -68,7 +73,7 @@ const trouble = (e: unknown): string => {
 export function talk(d: TalkDeps) {
   let city: SharedCity | null = null, lang = '', el = document.createElement('section'), now: Talk | null = null, busy = false;
   /** what was put into the comment being written; `pointing`: "Add a place" is on */
-  let picked: Place[] = [], pointing = false;
+  let picked: Place[] = [], pointing = false, moving = false;
   /** what is being written about `city`, and whether as a note: the form may be drawn anew at any time, by a sign-in or another language */
   let text = '', ticked = false, stale = false;
   /** the text that was warned about: posted as it is when "Post" is pressed again; `unplaced`: the name in it that the next place on the map is for */
@@ -79,20 +84,26 @@ export function talk(d: TalkDeps) {
   /** the poll that is being written about `city`, and the option that the map's next click is for */
   let draft: Draft | null = null, spot: number | null = null;
   const all = () => [...now?.notes ?? [], ...now?.comments ?? []].flatMap((c) => [c, ...c.replies ?? []]);
-  const point = (on: boolean, at: number | null = null) => {
-    if (pointing === on && spot === at) return;
-    const was = pointing; pointing = on; spot = at;
-    el.querySelector('[data-t=place]')?.setAttribute('aria-pressed', String(on && at === null));
+  const point = (on: boolean, at: number | null = null, home = false) => {
+    if (pointing === on && spot === at && moving === home) return;
+    const was = pointing ? moving : null; pointing = on; spot = at; moving = home;
+    el.querySelector('[data-t=place]')?.setAttribute('aria-pressed', String(on && at === null && !home));
+    el.querySelector('[data-t=home]')?.setAttribute('aria-pressed', String(on && home));
     el.querySelectorAll('[data-t=spot]').forEach((b, i) => b.setAttribute('aria-pressed', String(i === at || !!draft?.options[i].place)));
-    if (was !== on) d.point(on);
+    if (was !== (on ? home : null)) d.point(on, home);
   };
   /** the places of the notes and of the comments that are loaded; those less than 30 m apart are one */
-  let pins: Pin[] = [];
+  let pins: Pin[] = [], homes: Pin[] = [];
   const pinAt = (p: Place) => pins.find((q) => (p.line || q.place.line ? q.place === p : apart(q.place, p) < 30));
   const number = () => {
     pins = [];
-    for (const c of all()) for (const p of placesIn(c.text, c.places ?? [])) if (!pinAt(p)) pins.push({ n: pins.length + 1, place: p, note: !!now!.notes?.includes(c) });
+    for (const c of all()) for (const p of placesIn(c.text, c.places ?? [])) if (!p.home && !pinAt(p)) pins.push({ n: pins.length + 1, place: p, note: !!now!.notes?.includes(c) });
+    homes = [];
+    for (const { id, by, ...place } of now!.homes ?? []) { const h = homes.find((q) => apart(q.place, place) < 5); if (h) h.who!.push(by); else homes.push({ n: `h${id}`, place, note: false, who: [by] }); }
+    for (const h of homes) h.faces = facesOf(h.who!);
   };
+  /** the pin a place in a comment leads to; a home that was left for another one has none */
+  const pinOf = (c: Comment) => (p: Place) => (!p.home ? pinAt(p) : now!.homes?.some((h) => h.id === c.id) ? homes.find((h) => apart(h.place, p) < 5) : undefined);
   const written = () => placesIn(text, picked);
   const pollPins = (): Pin[] => (draft ? draft.options.map((o) => o.place) : now?.poll?.options.map((o) => (o.x === undefined ? undefined : { name: o.text, x: o.x, z: o.z! })) ?? [])
     .flatMap((place, i) => (place ? [{ n: letterOf(i), place, note: true }] : []));
@@ -105,12 +116,12 @@ export function talk(d: TalkDeps) {
     under.innerHTML = cutPlaces(text, written()).map((s, i) => (i % 2 ? `<b>${MARK}${esc(s)}</b>` : people(s, names, (x) => `<b>${esc(x)}</b>`))).join('') + '\n';
     under.style.font = getComputedStyle(box).font; under.style.width = `${box.clientWidth}px`; under.scrollTop = box.scrollTop;
   };
-  const showPins = () => { shade(); d.pins([...pollPins(), ...pins, ...written().filter((p) => !pinAt(p)).map((place) => ({ n: 0, place, note: false }))]); };
+  const showPins = () => { shade(); d.pins([...pollPins(), ...pins, ...homes, ...written().filter((p) => p.home || !pinAt(p)).map((place) => ({ n: 0, place, note: false, ...(place.home && { faces: facesOf([now?.me?.name ?? '']) }) }))]); };
   const $ = <T extends HTMLElement>(s: string) => el.querySelector<T>(s)!;
   const say = (text: string) => { $('.t-told').textContent = ''; $('.t-say').textContent = text; $('.t-which').replaceChildren(); d.resized(); };
   /** about the poll: where that is */
   const tell = (text: string) => { $('.t-told').textContent = text; d.resized(); };
-  const add = (name: string, p: Place) => { picked.push({ name, x: Math.round(p.x), z: Math.round(p.z), ...(p.line && { line: p.line }) }); };
+  const add = (name: string, p: Place) => { picked.push({ name, x: Math.round(p.x), z: Math.round(p.z), ...(p.line && { line: p.line }), ...(p.home && { home: true }) }); };
   /** before posting: finds the places that were written by hand after a 📍, or whose name was changed. False: the writer is asked */
   const settle = (box: HTMLTextAreaElement): boolean => {
     if (text === warned) return true;
@@ -141,7 +152,7 @@ export function talk(d: TalkDeps) {
   };
 
   const item = (c: Comment, hidden = false): string => `<li${hidden ? ' hidden' : ''} data-comment="${c.id}"><p class="t-by"><a class="t-who" href="${esc(mayorLink(c.by))}">${face(c.by)}<b>${esc(c.by)}</b></a>${c.host && !now!.notes?.includes(c) ? `<span class="t-host">${esc(t('Mayor'))}</span>` : ''}${c.staff ? `<span class="t-host">${esc(t('Site admin'))}</span>` : ''}<time datetime="${new Date(c.at).toISOString()}" title="${esc(new Date(c.at).toLocaleString(locale()))}">${esc(ago(c.at))}</time></p>
-    <p class="t-text">${textOf(c, pinAt, names)}</p><p class="t-do"><button type="button" class="t-heart" data-t="like" aria-pressed="${!!c.liked}" aria-label="${esc(t('Like'))}${c.likes ? ` ${n(c.likes)}` : ''}">${HEART}<span>${c.likes ? n(c.likes) : ''}</span></button>${c.loved ? `<span class="t-loved" title="${esc(t('The mayor likes this'))}">${HEART}${esc(t('Mayor'))}</span>` : ''}${now!.on && !now!.notes?.includes(c) ? `<button type="button" class="recent-models" data-t="reply">${esc(t('Reply'))}</button>` : ''}${c.mine || now!.host ? `<button type="button" class="recent-models" data-t="delete">${esc(t('Delete'))}</button>` : ''}${c.mine ? '' : `<button type="button" class="recent-models" data-t="report">${esc(t('Report'))}</button>`}</p>${answers(c)}</li>`;
+    <p class="t-text">${textOf(c, pinOf(c), names)}</p><p class="t-do"><button type="button" class="t-heart" data-t="like" aria-pressed="${!!c.liked}" aria-label="${esc(t('Like'))}${c.likes ? ` ${n(c.likes)}` : ''}">${HEART}<span>${c.likes ? n(c.likes) : ''}</span></button>${c.loved ? `<span class="t-loved" title="${esc(t('The mayor likes this'))}">${HEART}${esc(t('Mayor'))}</span>` : ''}${now!.on && !now!.notes?.includes(c) ? `<button type="button" class="recent-models" data-t="reply">${esc(t('Reply'))}</button>` : ''}${c.mine || now!.host ? `<button type="button" class="recent-models" data-t="delete">${esc(t('Delete'))}</button>` : ''}${c.mine ? '' : `<button type="button" class="recent-models" data-t="report">${esc(t('Report'))}</button>`}</p>${answers(c)}</li>`;
   const answers = (c: Comment) => {
     const r = c.replies ?? [], more = open.has(c.id) ? 0 : Math.max(0, r.length - SHOWN);
     return r.length ? `<ol>${r.map((x, i) => item(x, i >= r.length - more)).join('')}</ol>${more ? `<button type="button" class="recent-models t-open" data-t="open">${esc(tn(more, 'Show {n} more reply', 'Show {n} more replies'))}</button>` : ''}` : '';
@@ -200,7 +211,7 @@ export function talk(d: TalkDeps) {
       const off = `<p class="t-none">${esc(t('Comments are off for this city.'))}</p>`, label = esc(kind === 'notes' ? t('Write a note') : t('Write a comment'));
       slot.innerHTML = kind === 'off' ? off
         : kind !== 'write' && kind !== 'notes' ? `<button type="button" class="pill" data-t="account">${esc(kind === 'out' ? t('Sign in to write a comment') : t('Choose a nickname to write a comment'))}</button>`
-        : `${kind === 'notes' ? off : ''}<form><div class="t-field"><div class="t-shade" aria-hidden="true"></div><textarea rows="2" maxlength="500" required data-label="${label}" aria-label="${label}" placeholder="${label}"></textarea></div><label class="t-note"><input type="checkbox"${kind === 'notes' ? ' checked disabled' : ''}> ${esc(t('Put it on the map as my note'))}</label><div class="t-row"><button type="button" class="pill" data-t="place" aria-pressed="false">${PIN}${esc(t('Add a place'))}</button><button type="button" class="pill" data-t="line" aria-pressed="false">${LINE}${esc(t('Draw a line'))}</button><button class="pill primary">${esc(t('Post'))}</button></div></form>`;
+        : `${kind === 'notes' ? off : ''}<form><div class="t-field"><div class="t-shade" aria-hidden="true"></div><textarea rows="2" maxlength="500" required data-label="${label}" aria-label="${label}" placeholder="${label}"></textarea></div><label class="t-note"><input type="checkbox"${kind === 'notes' ? ' checked disabled' : ''}> ${esc(t('Put it on the map as my note'))}</label><div class="t-row"><button type="button" class="pill" data-t="place" aria-pressed="false">${PIN}${esc(t('Add a place'))}</button><button type="button" class="pill" data-t="line" aria-pressed="false">${LINE}${esc(t('Draw a line'))}</button><button type="button" class="pill" data-t="home" aria-pressed="false">${HOUSE}${esc(t('Move in'))}</button><button class="pill primary">${esc(t('Post'))}</button></div></form>`;
     }
     // another account may have signed in while the form stayed
     const note = slot.querySelector<HTMLLabelElement>('.t-note');
@@ -229,9 +240,9 @@ export function talk(d: TalkDeps) {
     await seek(id, here);
   });
 
-  /** a notification was opened: its comment may be some pages down */
-  const seek = async (id: string, here: () => boolean) => {
-    const want = d.wanted(), top = () => [...now!.notes ?? [], ...now!.comments].find((c) => c.id === want || c.replies?.some((r) => r.id === want));
+  /** a notification was opened, or somebody's home: its comment may be some pages down */
+  const seek = async (id: string, here: () => boolean, want = d.wanted()) => {
+    const top = () => [...now!.notes ?? [], ...now!.comments].find((c) => c.id === want || c.replies?.some((r) => r.id === want));
     if (!want) return;
     // the server takes 60 requests a minute
     for (let i = 0; i < 40 && !top() && now!.more !== null; i++) {
@@ -270,23 +281,32 @@ export function talk(d: TalkDeps) {
     const box = el.querySelector('textarea');
     if (!box || box.readOnly) return;
     picked = written();
-    if (unplaced && picked.length < PLACES && placesIn(text, [...picked, { name: unplaced }]).length > picked.length) { // it was asked for
+    const live = moving, old = live ? picked.find((q) => q.home) : undefined;
+    if (old) { // one home in a comment: the other one takes its place
+      let i = 0;
+      for (const [k, s] of cutPlaces(text, picked).entries()) { if (k % 2 && s === old.name) break; i += s.length + (k % 2 ? MARK.length : 0); }
+      picked = picked.filter((q) => q !== old); box.setSelectionRange(i, i + MARK.length + old.name.length);
+    }
+    if (!live && unplaced && picked.length < PLACES && placesIn(text, [...picked, { name: unplaced }]).length > picked.length) { // it was asked for
       add(unplaced, p); unplaced = warned = ''; point(false); say(''); showPins(); box.focus({ preventScroll: true });
       return;
     }
-    // another one of the same name gets a number; no two lines are the same one
-    const near = (q: Place) => !p.line && !q.line && apart(q, p) < 60, base = [...p.name.replace(/\s+/g, ' ').trim()].slice(0, 70).join('');
+    // another one of the same name gets a number; no two lines are the same one, and a home is that very building
+    const near = (q: Place) => !p.line && !q.line && apart(q, p) < (live ? 2 : 60), base = [...p.name.replace(/\s+/g, ' ').trim()].slice(0, 70).join('');
     let name = base, i = 1;
     for (let q; (q = picked.find((x) => x.name === name)) && !near(q);) name = `${base} (${++i})`;
     point(false);
-    const at = box.selectionStart, end = box.selectionEnd, more = (at && !/\s/.test(box.value[at - 1]) ? ' ' : '') + MARK + name, fresh = !picked.some((q) => q.name === name);
+    const say1 = live && !text.trim() ? ` ${t('I want to live here!')}` : '';
+    const at = box.selectionStart, end = box.selectionEnd, more = (at && !/\s/.test(box.value[at - 1]) ? ' ' : '') + MARK + name + say1, fresh = !picked.some((q) => q.name === name);
     // setRangeText doesn't mind maxlength, the server does
     const full = fresh && picked.length >= PLACES ? t('A comment can name ten places at most.') : box.value.length - (end - at) + more.length > box.maxLength ? t('The comment is too long for another place.') : '';
     say(full);
     if (full) return;
-    if (fresh) add(name, p);
+    if (fresh) add(name, { ...p, home: undefined });
+    if (live) picked.find((q) => q.name === name)!.home = true;
     box.setRangeText(more, at, end, 'end'); text = box.value; showPins();
-    box.focus({ preventScroll: true });
+    box.focus({ preventScroll: true }); unfold();
+    if (say1) box.setSelectionRange(text.length - say1.length + 1, text.length); // to be written over with a reason
   };
   const sketch = () => {
     const b = el.querySelector('[data-t=line]'), on = b?.getAttribute('aria-pressed') === 'true';
@@ -301,7 +321,7 @@ export function talk(d: TalkDeps) {
     });
   };
   const make = () => {
-    point(false); d.draw(null); drawn = ''; pins = []; d.pins([]);
+    point(false); d.draw(null); drawn = ''; pins = []; homes = []; d.pins([]);
     el = document.createElement('section'); el.className = 'g-talk'; now = null; busy = false; lang = locale();
     el.innerHTML = `<div class="t-acts"><button type="button" class="pill t-like" data-t="like" aria-pressed="false" disabled>${HEART}<span>${esc(t('Like'))}</span></button><span class="t-more"></span></div>
       <div class="t-poll"></div><p class="t-told" role="status"></p>
@@ -342,15 +362,18 @@ export function talk(d: TalkDeps) {
         const at = now!.comments.length, r = await ask<Talk>(`talk/${id}/${now!.more}`);
         if (here()) { now = { ...r, notes: now!.notes, comments: [...now!.comments, ...r.comments] }; draw(); $('.t-list').children[at]?.querySelector('button')?.focus(); }
       });
-      else if (b.dataset.t === 'place') { d.draw(null); point(!pointing); }
+      else if (b.dataset.t === 'place') { d.draw(null); point(!pointing || moving); }
+      else if (b.dataset.t === 'home') { d.draw(null); point(!moving, null, !moving); }
       else if (b.dataset.t === 'line') sketch();
-      else if (b.dataset.t === 'go' && c) d.go(c.places[+b.dataset.place!], +b.dataset.n!);
+      else if (b.dataset.t === 'go' && c) d.go(c.places[+b.dataset.place!], b.dataset.n!);
       else if (b.dataset.t === 'report' && c) d.report(c);
       else if (b.dataset.t === 'delete' && c && !b.dataset.sure) { b.dataset.sure = '1'; b.textContent = t('Really delete?'); }
       else if (b.dataset.t === 'delete' && c) void during(async (_, here) => {
         // deleted elsewhere meanwhile: gone is gone
         await ask('delete', { comment: c.id }).catch((e) => { if (!(e instanceof Refused && e.status === 404)) throw e; });
-        if (here()) { const note = now!.notes?.includes(c); now = { ...now!, n: now!.n - (note ? 0 : 1 + (c.replies?.length ?? 0)), notes: now!.notes?.filter((x) => x !== c), comments: now!.comments.filter((x) => x !== c).map((x) => ({ ...x, replies: x.replies?.filter((r) => r !== c) })) }; draw(); say(t('Deleted')); }
+        // whoever moved out may have an earlier home
+        const homes = (await ask<Talk>(`talk/${city!.id}`).catch(() => null))?.homes;
+        if (here()) { const note = now!.notes?.includes(c); const left = [c, ...c.replies ?? []].map((x) => x.id); now = { ...now!, homes: homes ?? now!.homes?.filter((h) => !left.includes(h.id)), n: now!.n - (note ? 0 : left.length), notes: now!.notes?.filter((x) => x !== c), comments: now!.comments.filter((x) => x !== c).map((x) => ({ ...x, replies: x.replies?.filter((r) => r !== c) })) }; draw(); say(t('Deleted')); }
       });
     });
     el.addEventListener('submit', (e) => {
@@ -385,7 +408,7 @@ export function talk(d: TalkDeps) {
           // of an answer only its own comment is read anew, so that everything stays where it is
           const r = await ask<Talk>(at ? `talk/${id}/${at.under + 1}` : `talk/${id}`).catch(() => null);
           if (!here()) return;
-          if (r && at) { open.add(at.under); now = { ...now!, n: r.n, comments: now!.comments.flatMap((x) => (x.id !== at.under ? [x] : r.comments[0]?.id === x.id ? [r.comments[0]] : [])) }; draw(); el.querySelector(`[data-comment="${at.under}"] > ol > li:last-child`)?.scrollIntoView({ block: 'nearest' }); }
+          if (r && at) { open.add(at.under); now = { ...now!, n: r.n, homes: r.homes, comments: now!.comments.flatMap((x) => (x.id !== at.under ? [x] : r.comments[0]?.id === x.id ? [r.comments[0]] : [])) }; draw(); el.querySelector(`[data-comment="${at.under}"] > ol > li:last-child`)?.scrollIntoView({ block: 'nearest' }); }
           else if (r) { now = r; draw(); } else { say(t('Posted. It will be here once the comments load again.')); $('[data-t=again]').hidden = false; }
           if (!note) void import('./account').then((a) => a.offerRing($('.t-write')));
         } finally { send.disabled = box.readOnly = false; }
@@ -418,6 +441,8 @@ export function talk(d: TalkDeps) {
     /** reads them anew: somebody signed in or out, has another nickname, or deleted something elsewhere */
     again() { if (city && el.isConnected) void load(); else stale = true; },
     pointing: () => pointing,
+    /** "Move in" is on: only a building will do */
+    moving: () => moving,
     /** the caret is in the comment */
     typing: () => document.activeElement === el.querySelector('textarea'),
     begun: () => !!text.trim(),
@@ -426,6 +451,7 @@ export function talk(d: TalkDeps) {
     find(n: number | string): HTMLElement | null {
       const named = [...el.querySelectorAll<HTMLElement>(`[data-n="${n}"]`)].map((x) => x.closest('li')!);
       for (const li of el.querySelectorAll('li')) { li.classList.toggle('on', named.includes(li)); if (named.includes(li)) li.hidden = false; }
+      if (!named.length && String(n)[0] === 'h') void during((id, here) => seek(id, here, +String(n).slice(1))); // not loaded yet
       return named[0] ?? null;
     },
     put,

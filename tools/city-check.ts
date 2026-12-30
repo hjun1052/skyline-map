@@ -291,6 +291,20 @@ const sqlOf = (db: DatabaseSync) => (q: string, ...v: (string | number | null)[]
       const line = [[0, 0], [-500, 40], [8640, -8640]], drawn = (l: unknown) => at([{ ...st, line: l }]);
       ok(JSON.stringify(drawn(line)) === JSON.stringify([{ ...st, line }]) && Array.isArray(drawn(Array(TALK.corners).fill([1, 1]))), 'a line drawn on the map stays with its place');
       for (const bad of ['x', {}, null, [], [[0, 0]], [[0, 0], [1]], [[0, 0], [1, 2, 3]], [[0, 0], [1, '2']], [[0, 0], [0.5, 1]], [[0, 0], [1e9, 1]], [[0, 0], null], Array(TALK.corners + 1).fill([1, 1])]) ok(drawn(bad) === 'invalid', `no line: ${JSON.stringify(bad).slice(0, 60)}`);
+      const live = (who: typeof bob, name: string, x: number, more = {}, note = false) => { const r = say(who, `📍${name} please`, day6, 'p', id, [{ name, x, z: 5, home: true, ...more }], note); return r === 'ok' ? (note ? read(null).notes : read(null).comments)[0].id : r; }, homes = () => read(null).homes.map((h) => `${h.by}:${h.name}:${h.x}`).join();
+      const one = live(bob, 'Main St', 1) as number, two = live(ann, 'Quay 1', 2) as number;
+      ok(homes() === 'Anna:Quay 1:2,Bobby:Main St:1' && read(null).homes[1].id === one && read(null).comments[0].places[0].home === true, 'where people would like to live, the newest first');
+      const moved = live(bob, 'Quay 1', 2) as number;
+      ok(homes() === 'Bobby:Quay 1:2,Anna:Quay 1:2', 'one home for each person: another one is a move');
+      const sly = say(ann, '📍a"home":true', day6, 'p', id, [{ name: 'a"home":true', x: 9, z: 9 }]), slyId = read(null).comments[0].id;
+      ok(sly === 'ok' && homes() === 'Bobby:Quay 1:2,Anna:Quay 1:2', 'a name that looks like the mark is no home');
+      s.talk.unsay(bob.id, moved); ok(homes() === 'Anna:Quay 1:2,Bobby:Main St:1', 'the home goes with its comment, and the one before counts again');
+      s.setTalk(ann.id, id, false); ok(!read(null).homes.length, 'none with the comments off'); s.setTalk(ann.id, id, true);
+      const noted = live(ann, 'Pier', 3, {}, true) as number; ok(typeof noted === 'number' && homes() === 'Anna:Quay 1:2,Bobby:Main St:1', 'a note is no home');
+      for (const bad of [{ home: 1 }, { home: false }, { home: 'x' }, { line }]) ok(live(bob, 'Main St', 1, bad) === 'invalid', `no home: ${JSON.stringify(bad)}`);
+      ok(say(bob, '📍A 📍B', day6, 'p', id, [{ name: 'A', x: 1, z: 1, home: true }, { name: 'B', x: 2, z: 2, home: true }]) === 'invalid', 'nor two at once');
+      for (const [who, c] of [[bob, one], [ann, two], [ann, slyId], [ann, noted]] as const) s.talk.unsay(who.id, c);
+      ok(homes() === '', 'all moved out');
     }
     {
       const st = [{ name: 'Old Town', x: 1, z: 2 }], note = (who: typeof ann, places: unknown = st) => say(who, 'Built first: 📍Old Town', day6, 'n', other, places, true), all = () => s.talk.read(other, null, null)!;
@@ -548,7 +562,7 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
   // likes and comments
   {
     const post = (path: string, who: { cookie: string } | undefined, b: object, init = {}) => send(`/city/${path}`, who, { body: J(b), ...init }), talk = async (who?: { cookie: string }) => (await (await send(`/city/talk/${id}`, who)).json()) as { likes: number; liked: boolean; me: { name: string | null } | null; host: boolean; comments: { id: number; text: string; mine: boolean }[] };
-    ok(J(await talk()) === J({ on: true, likes: 0, liked: false, n: 0, notes: [], comments: [], more: null, me: null, host: false, owner: false, photos: [], adds: false }), 'anyone reads them');
+    ok(J(await talk()) === J({ on: true, likes: 0, liked: false, n: 0, notes: [], homes: [], comments: [], more: null, me: null, host: false, owner: false, photos: [], adds: false }), 'anyone reads them');
     ok((await post('say', joon, { id, text: '📍X', places: [{ name: 'X', x: 1, z: 1 }], note: true })).status === 400, 'a note only from whoever shared the city');
     ok((await post('like', joon, { id, on: true })).status === 200 && (await post('say', joon, { id, text: '<img src=x onerror=alert(1)>' })).status === 200, 'signed in, people like and write');
     const j = await talk(joon), m = await talk(mina), c = j.comments[0].id;

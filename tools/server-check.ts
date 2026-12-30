@@ -76,6 +76,8 @@ try {
   const line = Array.from({ length: 30 }, (_, i) => [i * 100 - 8000, -8000]);
   await ask('b', '/city/say', { id, text: 'Metro here? 📍Drawn line', places: [{ name: 'Drawn line', x: 0, z: 0, line }] });
   must((await ask('a', `/city/talk/${id}`)).comments?.some((c: { places?: { line?: unknown }[] }) => JSON.stringify(c.places?.[0]?.line) === JSON.stringify(line)), 'a line drawn for a comment comes back as it was');
+  await ask('b', '/city/say', { id, text: '📍Tower 1 please', places: [{ name: 'Tower 1', x: 5, z: 6, home: true }] });
+  must((await ask('a', `/city/talk/${id}`)).homes?.[0]?.name === 'Tower 1', 'where somebody would like to live comes with the comments');
   const { poll } = await ask('a', '/city/poll', { id, question: 'Where next?', options: [{ text: 'North' }, { text: 'South' }] });
   await ask('b', '/city/vote', { id, poll: poll?.id, option: 0 });
   await ask('c', '/city/report', { comment, reason: 'test' });
