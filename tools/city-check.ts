@@ -288,6 +288,9 @@ const sqlOf = (db: DatabaseSync) => (q: string, ...v: (string | number | null)[]
       const pins = [{ name: 'Pin', x: 1, z: 1 }, { name: 'Pin (2)', x: 900, z: 1 }];
       ok(JSON.stringify(at(pins, 'See 📍Pin (2)')) === JSON.stringify([pins[1]]) && (at(pins, '📍Pin and 📍Pin (2)') as unknown[]).length === 2, 'a name that begins another one is not named by it');
       for (const bad of ['x', {}, null, [null], [{ ...st, x: '1' }], [{ ...st, x: 0.5 }], [{ ...st, z: 1e9 }], [{ x: 1, z: 1 }], [{ ...st, name: 'a\nb' }], [{ ...st, name: 'a'.repeat(81) }], Array(11).fill(st)]) ok(at(bad) === 'invalid', `no place: ${JSON.stringify(bad).slice(0, 60)}`);
+      const line = [[0, 0], [-500, 40], [8640, -8640]], drawn = (l: unknown) => at([{ ...st, line: l }]);
+      ok(JSON.stringify(drawn(line)) === JSON.stringify([{ ...st, line }]) && Array.isArray(drawn(Array(TALK.corners).fill([1, 1]))), 'a line drawn on the map stays with its place');
+      for (const bad of ['x', {}, null, [], [[0, 0]], [[0, 0], [1]], [[0, 0], [1, 2, 3]], [[0, 0], [1, '2']], [[0, 0], [0.5, 1]], [[0, 0], [1e9, 1]], [[0, 0], null], Array(TALK.corners + 1).fill([1, 1])]) ok(drawn(bad) === 'invalid', `no line: ${JSON.stringify(bad).slice(0, 60)}`);
     }
     {
       const st = [{ name: 'Old Town', x: 1, z: 2 }], note = (who: typeof ann, places: unknown = st) => say(who, 'Built first: 📍Old Town', day6, 'n', other, places, true), all = () => s.talk.read(other, null, null)!;
