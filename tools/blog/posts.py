@@ -62,7 +62,7 @@ body=f'''
         <p>Roads are drawn at their true width, with highways, arterials, local streets and paths each in their own style. Zoned lots are tinted by use, with buildings inside them, and every street name is placed along the whole street rather than repeated on each piece. Station and building labels use the names you gave them in game.</p>
         {fig('d-street', 'Street-level view with buildings, lots, a roundabout with one-way arrows and named landmarks', 'Street level: lots, buildings, landmarks and one-way arrows.')}
         <h3>Tilt it, or switch styles</h3>
-        <p>Right-drag to rotate and tilt. Buildings rise in 3D when the camera tilts, and the game's heightmap gives you hillshading, optional 3D terrain and a Terrain style with contour lines. There is also a Night style.</p>
+        <p>Shift-drag or right-drag to rotate and tilt. Buildings rise in 3D when the camera tilts, and the game's heightmap gives you hillshading, optional 3D terrain and a Terrain style with contour lines. There is also a Night style.</p>
         {fig('d-3d-buildings', 'Tilted 3D view of a city centre with extruded buildings, metro lines and a river', 'A city centre tilted, with 3D buildings.')}
         <h3>Plan trips</h3>
         <p>Directions work for driving, transit, walking and cycling, on your city's own road network and transit lines. How that works is in <a href="/blog/cities-skylines-route-planner">route planning in your city</a>.</p>
