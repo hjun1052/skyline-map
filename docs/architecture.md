@@ -76,6 +76,7 @@ Guides at `/blog/` (exporting, opening .cslmap files, satellite and street view,
 | `src/measure.ts` | Measure tool (distance, area, elevation profile) |
 | `src/reach.ts`, `src/reach-ui.ts` | Travel range: node times → time grid (worker), time-band layer and panel (page) |
 | `src/history.ts`, `src/timelapse.ts` | City time-lapse: the build order (`src/built.ts`), or first-seen times from older exports (worker), slider and map filters (page) |
+| `src/realmap.ts` | On the real map (Tools): a second MapLibre map with OpenFreeMap's tiles under or beside the city's, at the same scale (`stretch` makes up for Web Mercator). Nothing is asked of OpenFreeMap before it is opened. Subways are mostly in its tiles from zoom 14 only |
 | `src/discover.ts`, `src/discover-ui.ts` | City records: records measured from the export (worker, `npm run check:discover`), collection panel, spotlight and gold map highlight (page) |
 | `src/closure.ts`, `src/closure-ui.ts` | Close a road or station: closes roads, bridges, tunnels, railways or stations in the router (worker, `npm run check:closure`), compares trips, cut lines, cut-off roads and 30-minute reach before and after (page) |
 | `src/sim/`, `src/sim-ui.ts` | Optional simulation data from a game save (.crp): save readers, compatibility check against the open map, traffic/land value/noise/pollution/crime layers and info-panel rows (worker + page, `npm run check:sim`, see [docs/sim-data.md](sim-data.md)) |

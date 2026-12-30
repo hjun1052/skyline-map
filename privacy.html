@@ -49,6 +49,7 @@
       <p>When you open a <code>.cslmap</code> file, it is read and drawn inside your browser. It leaves your computer only if you sign in and press Share, or send it to your phone (see below for both); otherwise nothing about your city (names, roads, routes you plan) is sent anywhere, with or without analytics.</p>
       <p><b>Send to phone:</b> the map goes through our relay at Cloudflare to the phone that scans the code. It is encrypted on your computer and only the phone has the key, so we can't read it, and the relay doesn't store it. So that nobody uses up the relay, it counts until the end of the day (UTC) how often each internet address started a transfer. It stores a value worked out from the address with a secret key, not the address.</p>
       <p>The same goes for the game folder you can drop for street view and satellite pictures: the models are read from it inside your browser, and no file or file name is sent anywhere. The models your city needs, and the satellite pictures made from them, are kept in your browser's own storage so that you don't have to choose the folder again; the start screen has a button that removes them.</p>
+      <p><b>On the real map:</b> only when you open this under Tools does your browser load a map of the real world from <a href="https://openfreemap.org/privacy/" rel="noopener">OpenFreeMap</a>. As with any site, it then gets your internet address, and it can tell which part of the world you look at. Nothing of your city is sent to it.</p>
 
       <h2>If you click "Sure"</h2>
       <p>Google Analytics loads and sets two cookies, <code>_ga</code> and <code>_ga_123XJYCYYP</code>, which last up to two years. They let us tell new visitors from returning ones. With them, we see:</p>
@@ -111,6 +112,7 @@
       <div lang="ko" class="prose">
         <p>지도 파일은 브라우저 안에서만 읽힙니다. 로그인한 뒤 "공유"를 누르거나 휴대폰으로 보낼 때만 컴퓨터 밖으로 나갑니다.</p>
         <p>휴대폰으로 보내기: 지도는 Cloudflare에 있는 저희 중계 서버를 거쳐 코드를 찍은 휴대폰으로 갑니다. 컴퓨터에서 암호화되고 열쇠는 그 휴대폰에만 있어 저희는 내용을 볼 수 없으며, 중계 서버는 지도를 저장하지 않습니다. 중계 서버를 지나치게 쓰는 것을 막기 위해 인터넷 주소마다 전송을 몇 번 시작했는지 그날(UTC)까지만 셉니다. 주소 자체가 아니라 비밀 열쇠로 주소에서 계산한 값만 저장합니다.</p>
+        <p>진짜 지도에 올려 보기: 도구에서 이 기능을 열 때만 브라우저가 <a href="https://openfreemap.org/privacy/" rel="noopener">OpenFreeMap</a>에서 실제 세계 지도를 불러옵니다. 다른 사이트에 접속할 때처럼 인터넷 주소가 전달되고, 세계의 어느 곳을 보는지 알 수 있습니다. 도시에 대한 정보는 보내지 않습니다.</p>
         <p>"좋아요"를 누르면 Google 애널리틱스가 쿠키(<code>_ga</code>, <code>_ga_123XJYCYYP</code>, 최대 2년)를 사용해 방문 페이지와 머문 시간, 재방문 여부, 유입 경로(검색, 링크 등), 대략적인 지역(IP로 추정하며 IP는 저장하지 않음), 기기·브라우저·언어, 페이지 끝까지 스크롤, 외부 링크 클릭을 수집합니다. 지도를 연 뒤 앱 안에서 하는 일은 수집하지 않습니다.</p>
         <p>"아니요"를 누르면 애널리틱스를 불러오지 않으며 쿠키도 만들지 않습니다. 선택은 위 버튼이나 앱 메뉴의 "쿠키 설정"에서 언제든 바꿀 수 있습니다.</p>
         <p>사이트를 전송하는 Cloudflare는 위 선택과 관계없이 페이지 조회 수와 로딩 속도를 셉니다. 쿠키를 쓰지 않고 브라우저에 아무것도 저장하지 않으며, 저희는 페이지, 유입 사이트, 국가, 기기·브라우저·운영체제별 합계만 봅니다.</p>

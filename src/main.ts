@@ -16,6 +16,7 @@ import { createNav } from './nav-ui';
 import { createMeasure } from './measure';
 import { createReach } from './reach-ui';
 import { createTimelapse } from './timelapse';
+import { createRealMap } from './realmap';
 import { createDiscoveries } from './discover-ui';
 import { createClosure, CLOSURE_ICON } from './closure-ui';
 import { createSim, type TrafficMode, type TrafficStyle } from './sim-ui';
@@ -182,6 +183,7 @@ function applyStyle() {
   drawGlow();
   reach.refresh();
   timelapse.refresh();
+  realMap.refresh();
   closure.refresh();
   sim.refresh();
   lift();
@@ -385,7 +387,7 @@ function showCity(city: BuiltCity) {
   if (reach.isActive()) reach.close();
   if (measure.isActive()) measure.close();
   dir.reset();
-  timelapse.reset();
+  timelapse.reset(); realMap.close();
   void setReal(false); satellite.reset(); leaveSatellite(); // it needs the save of this one
   satellite.give(shared?.above ? { hour: shared.above.hour, tiles: shared.above.tiles.map((b) => new Blob([b as BlobPart], { type: 'image/webp' })) } : null);
   discoveries.set(city.discoveries ?? null);
@@ -1444,6 +1446,7 @@ map.on('click', (e) => {
   hideCtx(); markPin(0);
   if (street.click(e)) return;
   { const to = aim(); if (to && (caret || to.pointing())) { const p = placeAt(e); if (p) to.put(p); if (p || to.pointing()) return; } }
+  if (realMap.isActive()) return;
   if (measure.isActive()) { measure.click(e); return; }
   if (reach.isActive()) { reach.click([e.lngLat.lng, e.lngLat.lat]); return; }
   if (discoveries.isActive()) return;
@@ -1470,7 +1473,7 @@ const pricingEd = createContextEditor(pricing, {
   // on a phone the lower half is under the sheet
   flyTo: (x, z) => map.flyTo({ center: toLngLat(x, z), zoom: Math.max(map.getZoom(), 16.5), speed: 1.4, offset: [0, isPhone() ? -innerHeight / 4 : 0] }),
   toast,
-  onOpen: () => { closeDrawer(); if (measure.isActive()) measure.close(); if (reach.isActive()) reach.close(); if (timelapse.isActive()) timelapse.close(); },
+  onOpen: () => { closeDrawer(); if (measure.isActive()) measure.close(); if (reach.isActive()) reach.close(); if (timelapse.isActive()) timelapse.close(); realMap.close(); },
 });
 const groups = createLineGroups({ store: pricing, lines: () => state.city?.meta.lines ?? [], redraw: () => panelRefresh?.(), raise: () => panelSheet.to('full'), show: (i) => selectGroup(i, true), line: (id) => { panelRefresh = () => selectLine(id, false); } });
 groups.wire($('panelBody'));
@@ -1515,7 +1518,7 @@ const nav = createNav({
 });
 
 const measure = createMeasure(map, {
-  onOpen: () => { closePanel(); sim.close(); pricingEd.close(); if (timelapse.isActive()) timelapse.close(); if (dir.isOpen()) dir.close(); if (reach.isActive()) reach.close(); discoveries.close(); closure.close(); },
+  onOpen: () => { closePanel(); sim.close(); pricingEd.close(); if (timelapse.isActive()) timelapse.close(); realMap.close(); if (dir.isOpen()) dir.close(); if (reach.isActive()) reach.close(); discoveries.close(); closure.close(); },
 });
 $('measureBtn').onclick = () => measure.toggle();
 
@@ -1525,7 +1528,7 @@ const reach = createReach(map, {
   land: () => state.city?.districtField ?? null,
   night: () => state.mode === 'night',
   traffic: () => dir.trafficOn(),
-  onOpen: () => { closeDrawer(); closePanel(); sim.close(); pricingEd.close(); if (dir.isOpen()) dir.close(); if (measure.isActive()) measure.close(); if (timelapse.isActive()) timelapse.close(); discoveries.close(); closure.close(); },
+  onOpen: () => { closeDrawer(); closePanel(); sim.close(); pricingEd.close(); if (dir.isOpen()) dir.close(); if (measure.isActive()) measure.close(); if (timelapse.isActive()) timelapse.close(); realMap.close(); discoveries.close(); closure.close(); },
 });
 $('reachBtn').onclick = needRouting(() => { closeDrawer(); const c = map.getCenter(); reach.open([c.lng, c.lat]); });
 
@@ -1534,12 +1537,17 @@ const timelapse = createTimelapse(map, {
   dated: () => !secondGame(), // (Cities: Skylines II gives everything another id in each save: what is new can't be told)
   // not for somebody else's city or the sample: another city of the same name would do
   folder: () => LINK.test(location.pathname) || new URL(location.href).searchParams.has('sample') ? [] : folder.flatMap((m) => (m.get && cityOf(m.file) === state.city?.meta.name.normalize('NFC') ? [{ name: m.file, get: m.get }] : [])),
-  onOpen: () => { $('toast').hidden = true; leaveSatellite(); closeDrawer(); closePanel(); sim.close(); pricingEd.close(); if (reach.isActive()) reach.close(); if (measure.isActive()) measure.close(); discoveries.close(); closure.close(); },
+  onOpen: () => { realMap.close(); $('toast').hidden = true; leaveSatellite(); closeDrawer(); closePanel(); sim.close(); pricingEd.close(); if (reach.isActive()) reach.close(); if (measure.isActive()) measure.close(); discoveries.close(); closure.close(); },
 });
 $('timelapseBtn').onclick = () => timelapse.open();
+const realMap = createRealMap(map, {
+  city: () => state.city, dark: () => state.mode === 'night', drawn: (id) => currentStyle.layers.find((l) => l.id === id), toast,
+  onOpen: () => { leaveSatellite(); void setReal(false); closeDrawer(); closePanel(); sim.close(); pricingEd.close(); if (dir.isOpen()) dir.close(); if (reach.isActive()) reach.close(); if (measure.isActive()) measure.close(); if (timelapse.isActive()) timelapse.close(); discoveries.close(); closure.close(); },
+});
+$('realBtn').onclick = () => realMap.open();
 
 const discoveries = createDiscoveries(map, {
-  onOpen: () => { sim.close(); closeDrawer(); closePanel(); hideCtx(); if (dir.isOpen()) dir.close(); if (reach.isActive()) reach.close(); if (measure.isActive()) measure.close(); if (timelapse.isActive()) timelapse.close(); closure.close(); },
+  onOpen: () => { sim.close(); closeDrawer(); closePanel(); hideCtx(); if (dir.isOpen()) dir.close(); if (reach.isActive()) reach.close(); if (measure.isActive()) measure.close(); if (timelapse.isActive()) timelapse.close(); realMap.close(); closure.close(); },
 });
 $('discoverBtn').onclick = () => (discoveries.isActive() ? discoveries.close() : discoveries.open());
 
@@ -1549,7 +1557,7 @@ const closure = createClosure(map, {
   land: () => state.city?.districtField ?? null,
   night: () => state.mode === 'night',
   traffic: () => dir.trafficOn(),
-  onOpen: () => { sim.close(); closeDrawer(); closePanel(); hideCtx(); if (dir.isOpen()) dir.close(); if (reach.isActive()) reach.close(); if (measure.isActive()) measure.close(); if (timelapse.isActive()) timelapse.close(); discoveries.close(); },
+  onOpen: () => { sim.close(); closeDrawer(); closePanel(); hideCtx(); if (dir.isOpen()) dir.close(); if (reach.isActive()) reach.close(); if (measure.isActive()) measure.close(); if (timelapse.isActive()) timelapse.close(); realMap.close(); discoveries.close(); },
 });
 $('closureMenu').onclick = needRouting(() => closure.open());
 
@@ -1577,7 +1585,7 @@ const sim = createSim(map, {
     map.flyTo({ center: c, zoom: Math.max(map.getZoom(), layer === 'lots' ? 16.5 : 15), speed: 1.6, offset: isPhone() ? [0, -innerHeight * 0.2] : [200, 0] });
   },
   selectLine: (id) => selectLine(id, true),
-  onOpen: () => { closeDrawer(); closePanel(); hideCtx(); if (dir.isOpen()) dir.close(); if (reach.isActive()) reach.close(); if (measure.isActive()) measure.close(); if (timelapse.isActive()) timelapse.close(); discoveries.close(); closure.close(); },
+  onOpen: () => { closeDrawer(); closePanel(); hideCtx(); if (dir.isOpen()) dir.close(); if (reach.isActive()) reach.close(); if (measure.isActive()) measure.close(); if (timelapse.isActive()) timelapse.close(); realMap.close(); discoveries.close(); closure.close(); },
 });
 /** resolves once a save on its way is there, or has failed */
 async function saveIn() { await finding; await sim.settled(); }
@@ -1589,7 +1597,7 @@ const street = createStreet(map, $('streetBtn'), {
   onSaves: (l, quiet = false) => { if (atGallery() && !quiet && !state.city) goHome(); void showSaves(l, quiet); },
   atStart: () => !$('welcome').hidden, onMaps: (maps, quiet) => { if (atGallery() && !quiet) goHome(); void showSteamMaps(maps, quiet); },
   onGuide: () => guide.showModal(), onMapless: (none) => { if (none !== mapless) { mapless = none; void renderMine(); } },
-  onOpen: () => { sim.close(); closeDrawer(); closePanel(); hideCtx(); if (dir.isOpen()) dir.close(); if (reach.isActive()) reach.close(); if (measure.isActive()) measure.close(); if (timelapse.isActive()) timelapse.close(); discoveries.close(); closure.close(); },
+  onOpen: () => { sim.close(); closeDrawer(); closePanel(); hideCtx(); if (dir.isOpen()) dir.close(); if (reach.isActive()) reach.close(); if (measure.isActive()) measure.close(); if (timelapse.isActive()) timelapse.close(); realMap.close(); discoveries.close(); closure.close(); },
 });
 const satellite = createSatellite(map, { able: () => street.able(t('Satellite')), scene: async () => { const s = await street.scene(); if (!s) street.explain(t('Satellite')); return s; }, busy: street.isOpen, onHour: () => syncStanding(), toast });
 const baseLayers = new Set((currentStyle.layers as LayerSpecification[]).map((l) => l.id).filter((id) => id !== 'contours')), lifted = new Map<string, string | undefined>();
@@ -1668,7 +1676,7 @@ document.body.appendChild(ctx);
 let ctxPlace: { label: string; ll: [number, number]; seg?: number } | null = null;
 function hideCtx() { ctx.hidden = true; }
 map.on('contextmenu', (e) => {
-  if (!state.city || nav.isActive()) return;
+  if (!state.city || nav.isActive() || realMap.isActive()) return;
   e.preventDefault();
   ctxPlace = { label: placeLabelAt(e.point), ll: [e.lngLat.lng, e.lngLat.lat], ...roadAt(e.point) };
   const [x, z] = fromLngLat(e.lngLat.lng, e.lngLat.lat);
@@ -1790,6 +1798,7 @@ window.addEventListener('keydown', (e) => {
     if (!document.body.classList.contains('nav-on') && !(document.activeElement instanceof HTMLInputElement)) {
       if (closure.isActive()) closure.close();
       if (reach.isActive()) reach.close();
+      realMap.close();
       if (sim.isOpen()) sim.close();
       discoveries.close();
     }

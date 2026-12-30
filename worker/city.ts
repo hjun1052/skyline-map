@@ -189,7 +189,7 @@ async function save(req: Request, env: AccountEnv & { CITIES: R2Bucket }, key: s
 const attr = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 /** The page shows what a stranger uploaded. Names are escaped where they are drawn; should one slip through, this keeps it from
  *  running: only the site's own scripts do. Cloudflare's visitor count is the one from elsewhere. */
-const CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://static.cloudflareinsights.com; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' data: blob: https://cloudflareinsights.com; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://static.cloudflareinsights.com; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' data: blob: https://cloudflareinsights.com https://tiles.openfreemap.org; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 const setMeta = (html: string, name: string, value: string) => html.replace(new RegExp(`(<meta (?:name|property)="${name}" content=")[^"]*`), (_, a: string) => a + attr(value));
 /** index.html with another title, text and address, where link previews look for them */

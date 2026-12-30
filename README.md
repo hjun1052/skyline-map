@@ -21,6 +21,7 @@
 - **Travel range:** Areas reachable in 15, 30, 45 or 60 minutes.
 - **Close a road or station:** Close a road, bridge or station and see which trips and lines break.
 - **City time-lapse:** watch the city grow in the order it was built, from one save, or by date across older exports.
+- **On the real map:** lay your city over Seoul, New York or any other place at its true size, or compare them side by side. Map data © OpenStreetMap contributors, tiles by OpenFreeMap.
 - **Save file (optional):** load your `.crp` save for traffic, line ridership, land value, noise, crime and pollution. Directions then follow your TM:PE one-ways, speed limits, U-turn bans and lane arrows, with an optional traffic-aware mode. Export it as a small `.skysave` (about 1% of the save's size, with your fares and tolls) to reopen or share it with the same map export.
 - **City data from the save:** what was going on at the moment you saved, on the map:
   - **On the move:** the citizens who were on their way somewhere, all at once, and the same for freight and city services. Follow one citizen from door to door, or save the animation as a video.
