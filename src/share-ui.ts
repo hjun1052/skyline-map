@@ -9,7 +9,7 @@ import type { Outlines } from './shapes';
 import type { Photo } from './photos';
 import type { Comment } from './talk';
 
-export interface SharedCity { id: string; name: string; by: string; rev: string; size: number; picture: boolean; created: number; updated: number; listed: boolean; buildings: number | null; population: number | null; talk: boolean; likes: number; comments: number; early: number | null; helper: boolean; /** what its mayor asks */ poll?: string | null; /** the photo that stands for it */ cover?: string | null; declined?: boolean; doubted?: boolean }
+export interface SharedCity { id: string; name: string; by: string; rev: string; size: number; picture: boolean; created: number; updated: number; listed: boolean; buildings: number | null; population: number | null; talk: boolean; likes: number; comments: number; early: number | null; helper: boolean; /** what its mayor asks */ poll?: string | null; /** the photo that stands for it */ cover?: string | null; /** the latest comment that isn't its mayor's own */ last?: { by: string; text: string } | null; declined?: boolean; doubted?: boolean }
 interface CommentReport { comment: number; text: string; by: string; city: string; name: string; reasons: string; n: number; at: number }
 interface PhotoReport { photo: number; rev: string; text: string; by: string; city: string; name: string; reasons: string; n: number; at: number; hidden: number }
 interface Report { city: string; name: string; by: string; reasons: string; n: number; at: number; doubted: number }

@@ -249,6 +249,17 @@ const sqlOf = (db: DatabaseSync) => (q: string, ...v: (string | number | null)[]
     const many = person('g3', 'Many', day5), names: string[] = []; for (let i = 0; i < 15; i++) put(many, `M${i}`, true, day5 + (i < 8 ? 0 : 2 * 86_400_000));
     for (let p = s.gallery(null); ; p = s.gallery(p.more)) { names.push(...p.cities.map((c) => c.name)); if (p.more === null) break; }
     ok(names.join() === Array.from({ length: 15 }, (_, i) => `M${14 - i}`).join() && s.gallery(null).cities.length === CITY.page, 'page after page, each city once');
+    { // the gallery's order: where something happened last. Not for what a mayor says under their own city
+      const guest = person('g6', 'Guest', day5), [m0, m1, m2] = ['M0', 'M1', 'M2'].map((n) => s.of(many.id).find((c) => c.name === n)!.id), later = day5 + 3 * 86_400_000, top = (find = {}) => s.gallery(null, find).cities.slice(0, 2).map((c) => c.name).join();
+      const say = (who: { id: string }, city: string, text: string, at: number, note = false) => ok(s.talk.say(who.id, 'go' + who.id, city, text, note ? [{ name: 'A', x: 1, z: 1 }] : undefined, note, 'net-order', at) === 'ok', 'said');
+      say(many, m0, 'Mine', later); say(many, m0, '📍A', later, true); ok(top() === 'M14,M13' && s.get(m0)!.last === null, 'a mayor\'s own comment or note doesn\'t bring a city up');
+      say(guest, m0, 'Nice "harbour"', later + 1); ok(top() === 'M0,M14' && JSON.stringify(s.get(m0)!.last) === '{"by":"Guest","text":"Nice \\"harbour\\""}' && !JSON.stringify(s.gallery(null)).includes(guest.id), 'somebody else\'s does, and stands on the card');
+      { const r = start(many, m1, later + 2); ok(r.ok && s.finish(many.id, m1, r.rev, false, 'M1', 9, true, later + 2) && top() === 'M1,M0', 'so does a newer file'); }
+      ok(top({ fresh: true }) === 'M14,M13' && top({ by: 'Many' }) === 'M14,M13' && top({ q: 'm' }) === 'M1,M0' && top({ q: 'm', fresh: true }) === 'M14,M13', 'the newest first when asked, and on a mayor\'s page; a search has both orders');
+      const p1 = s.gallery(null), p2 = s.gallery(p1.more); ok(new Set([...p1.cities, ...p2.cities].map((c) => c.id)).size === 15 && p2.more === null, 'page after page, each city once, in this order too');
+      say(guest, m2, 'Bye', later + 3); const id = s.talk.read(m2, null, null)!.comments[0].id; ok(top() === 'M2,M1' && s.talk.unsay(null, id) && top() === 'M1,M0' && s.get(m2)!.last === null, 'a comment that is deleted takes it back');
+      s.setTalk(many.id, m0, false); ok(top() === 'M1,M14' && s.get(m0)!.last === null, 'nor do comments count that are switched off'); s.removeAll(guest.id, later);
+    }
     { // the list of the cities somebody likes
       const fan = person('g4', 'Fan', day5), other = person('g5', 'Other', day5), all = s.of(many.id).map((c) => c.id).sort(), names = () => { const out: string[] = []; for (let p = s.liked(fan.id, 0); ; p = s.liked(fan.id, p.more)) { out.push(...p.cities.map((c) => c.id)); if (p.more === null) return out; } };
       all.forEach((id, i) => s.like(fan.id, id, true, 'net', day5 + i)); s.like(other.id, all[0], true, 'net', day5 + 99);
@@ -634,6 +645,8 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
     ok(!(await get('?q=zzzz')).includes('"id"') && (await get()) === a && kept.size === 1, 'nor is a search, and it doesn\'t get the kept page'); asked = 3;
     const mineNow = (await mine(mina)).cities[0].id; await send('/city/rename', mina, { body: J({ id: mineNow, name: 'New name' }) }); ok((await get()).includes('New name') && asked === 4, 'a change shows at once');
     await send('/city/save', mina, { body: form({ id: mineNow, name: 'Newer file' }) }); ok((await get()).includes('Newer file') && asked === 5, 'so does an upload');
+    asked = 0; await get('?new'); await get('?new'); ok(asked === 2 && kept.size === 1, 'the other order isn\'t kept, and doesn\'t get the kept page');
+    await send('/city/say', joon, { body: J({ id: mineNow, text: 'On the card' }) }); ok((await get()).includes('On the card'), 'a comment shows at once too');
     store.gallery = real; if (was) Object.defineProperty(g, 'caches', was); else delete g.caches;
   }
   { // the daily mails, with the object itself: `during` is what happens while each one goes out

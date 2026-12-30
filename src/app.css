@@ -515,6 +515,20 @@ button.t-opt { cursor: pointer; } button.t-opt:hover, .t-opt[aria-pressed='true'
 .t-told { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
 .g-poll { margin: 6px 0 0; font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
 .g-poll b, .shared-cities .g-poll b { display: inline-block; margin: 0 4px 0 0; padding: 1px 7px; border-radius: 9px; background: #1967d2; color: #fff; font-size: 11.5px; font-weight: 600; }
+/* the last comment on a card, and the order of the gallery */
+:is(.g-list, .shared-cities) .g-last { display: block; margin-top: 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; color: var(--muted); }
+.shared-cities .g-last { color: var(--s-muted); }
+.g-last a, .shared-cities li .g-last a { display: inline; color: inherit; border-radius: 0; }
+.g-last svg { width: 12px; height: 12px; margin-right: 5px; vertical-align: -1px; fill: currentColor; }
+.g-last span { font-weight: 600; }
+.shared-cities .g-last a:hover { text-decoration: underline; }
+.g-order { display: flex; gap: 6px; margin: 0 0 20px; }
+.g-view .g-order { margin: 8px 22px 2px; }
+.g-order button { min-height: 34px; padding: 0 14px; border-radius: 17px; border: 1px solid var(--line); font-size: 13.5px; font-weight: 500; color: var(--muted); }
+.g-order button[aria-pressed='true'] { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
+.g-order button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.shared-cities .g-order button { border-color: var(--s-line); color: var(--s-muted); }
+.shared-cities .g-order button[aria-pressed='true'] { border-color: var(--s-ink); background: var(--s-ink); color: var(--s-card); }
 .g-talk ol { list-style: none; margin: 14px 0 0; padding: 0; }
 .g-talk li { padding: 12px 0; border-top: 1px solid var(--line); }
 .g-talk li p { margin: 0; }
