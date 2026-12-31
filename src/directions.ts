@@ -304,7 +304,7 @@ export function createDirections(d: DirectionsDeps) {
     // connect pins to the network with a faint dotted line, as Google does
     if (r && complete()) {
       const a = r.legs[0]?.coords[0], b = r.legs[r.legs.length - 1]?.coords.at(-1);
-      const walked = (at: string) => r.walks?.some((w) => w.at === at);
+      const walked = (at: string) => r.walks?.some((w) => w.at === at && !w.stop);
       if (a && !walked('start')) feats.push({ type: 'Feature', properties: { role: 'link' }, geometry: { type: 'LineString', coordinates: [first()!.ll, a] } });
       if (b && !walked('end')) feats.push({ type: 'Feature', properties: { role: 'link' }, geometry: { type: 'LineString', coordinates: [b, last()!.ll] } });
     }
@@ -364,9 +364,14 @@ export function createDirections(d: DirectionsDeps) {
   function details(r: Route): string {
     const head = `<div class="dd-head"><button class="icon-btn" data-back aria-label="${t('Back')}">${svg('<path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/>')}</button><div><b>${fmtTime(r.time)}</b> <span class="muted">(${fmtDist(r.dist)})</span>${r.via ? `<div class="muted small">${esc(t('via {road}', { road: r.via }))}</div>` : ''}${r.tolls?.length ? tollDetails(r) : ''}${onewayNote(r, true)}${trafficNote(r)}${simButton(r)}</div></div>`;
     if (r.mode !== 'transit') {
-      const steps = r.legs[0].steps.map(stepRow), row = (at: string, text: string) => (r.walks ?? []).filter((w) => w.at === at && w.dist > 5).map((w) => stepRow({ text, dist: w.dist, time: w.time, at: w.coords[0], maneuver: 'walk' }));
-      steps.splice(-1, 0, ...row('end', t('Walk to {place}', { place: last()!.label || t('destination') })));
-      return head + `<ol class="steps">${[...row('start', t('Walk to the road')), ...steps].join('')}</ol>`;
+      const place = (p?: { label: string } | null) => t('Walk to {place}', { place: p?.label || t('destination') });
+      let stop = 0;
+      const walkRow = (at: string, text: string, stop?: number) => (r.walks ?? []).filter((w) => w.at === at && w.stop === stop && w.dist > 5).map((w) => stepRow({ text, dist: w.dist, time: w.time, at: w.coords[0], maneuver: 'walk' }));
+      const steps = r.legs[0].steps.flatMap((s) => {
+        if (s.maneuver === 'stop') { stop++; return [...walkRow('end', place(st.pts[stop]), stop), stepRow(s), ...walkRow('start', t('Walk to the road'), stop)]; }
+        return s.maneuver === 'arrive' ? [...walkRow('end', place(last())), stepRow(s)] : [stepRow(s)];
+      });
+      return head + `<ol class="steps">${[...walkRow('start', t('Walk to the road')), ...steps].join('')}</ol>`;
     }
     const rows: string[] = [`<li class="tr-place"><i class="dot o"></i><b>${esc(first()!.label)}</b></li>`];
     r.legs.forEach((l, i) => {

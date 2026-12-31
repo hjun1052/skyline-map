@@ -115,9 +115,9 @@ export interface Route {
   againstLikelyOneWay?: { at: XY; road: string }[];
   /** tolls were to be avoided but no toll-free route exists */
   tollsUnavoidable?: boolean;
-  /** driving: the ways on foot between a place on car-free streets and where the car stands (not part of `legs`), in order;
-   *  both are in `dist` and `time` */
-  walks?: { at: 'start' | 'stop' | 'end'; dist: number; time: number; coords: XY[] }[];
+  /** driving: the ways on foot from a place on car-free streets to the car ('start') and from the car to one ('end'), in
+   *  order; not part of `legs`, but in `dist` and `time`. `stop`: that place is the trip's stop of this number (1, 2, …) */
+  walks?: { at: 'start' | 'end'; stop?: number; dist: number; time: number; coords: XY[] }[];
   /** asked for by car, but it is quicker to walk all the way than to and from the car: this is that walk */
   carFree?: boolean;
   /** highways were to be avoided: the metres of them this way still has */
@@ -584,6 +584,7 @@ export class Router {
 
   private roadRoutes(from: XY, to: XY, mode: Mode, S = this.joins(from, mode), T = this.joins(to, mode)): Route[] {
     if (!S.length || !T.length) return [];
+    this.leftAt = null;
     this.feet.clear(); // (what is closed may have changed)
     const out: Route[] = [];
     const penalty = new Map<number, number>();
@@ -637,6 +638,7 @@ export class Router {
       // a different set of graph edges can still draw the very same line (joins part-way along a road): that is a copy too
       const line = r.legs.map((l) => l.coords.map((c) => Math.round(c[0]) + ',' + Math.round(c[1])).join(' ')).join('|'); // to the metre
       const overlap = out.some((o) => { if ((o as any)._line === line) return true; const prev = (o as any)._edges as Set<number>; let sh = 0; for (const e of used) if (prev.has(e)) sh += this.edges[e].len; return sh / r.dist > 0.7; });
+      if (!out.length) this.leftAt = hits?.t.foot ? this.nodeAt(hits.t) : null;
       if (!out.length) this.arrivalLanes = ('endLanes' in found && found.endLanes) || null;
       if (!overlap && (!out.length || r.time <= out[0].time * 1.5)) { (r as any)._edges = used; (r as any)._line = line; (r as any)._highway = highway; out.push(r); }
       // a near-copy means the penalty is too weak to leave a fast road (e.g. an expressway): escalate faster
@@ -843,7 +845,8 @@ export class Router {
       const on = this.highwayEnd(p);
       if (on.length) return on;
       const feet = this.footEnds(p);
-      if (feet) return feet;
+      // (after a stop the car is where it was left)
+      if (feet) return p === from && this.parked !== null && feet.some((h) => this.nodeAt(h) === this.parked) ? feet.filter((h) => this.nodeAt(h) === this.parked) : feet;
       const hits = this.driveHits(p), d0 = hits[0]?.d ?? Infinity;
       if (roadsOnly && hits.length) return hits; // (an end with no road in reach always uses junctions)
       // a junction as a point at the end of each road meeting there, so every way in and out is open
@@ -1055,8 +1058,9 @@ export class Router {
     for (let i = 0; i + 1 < points.length; i++) {
       // driving on from a stop also keeps the lanes the car arrived in (TM:PE lane connections)
       this.departLanes = lanes;
+      this.parked = i && mode === 'drive' ? this.leftAt : null;
       let r: Route | undefined;
-      try { r = this.route(points[i], points[i + 1], mode, { avoidTolls: opts.avoidTolls, avoidHighways: opts.avoidHighways, rules: opts.rules, fromSeg: segs[i], toSeg: segs[i + 1], heading, part: true })[0]; } finally { this.departLanes = null; }
+      try { r = this.route(points[i], points[i + 1], mode, { avoidTolls: opts.avoidTolls, avoidHighways: opts.avoidHighways, rules: opts.rules, fromSeg: segs[i], toSeg: segs[i + 1], heading, part: true })[0]; } finally { this.departLanes = null; this.parked = null; }
       if (!r) return [];
       parts.push(r);
       heading = mode === 'drive' ? arrivalHeading(r) : undefined;
@@ -1077,6 +1081,10 @@ export class Router {
     } finally { this.avoidTolls = avoid; this.timing = false; }
   }
   private feet = new Map<string, DriveHit[] | null>();
+  /** driving on from a stop reached on foot: the junction the car waits at (see routeVia); `leftAt`: where the last route left it */
+  private parked: number | null = null;
+  private leftAt: number | null = null;
+  private nodeAt(h: DriveHit) { return this.edges[h.e][h.frac ? 'b' : 'a']; }
   /**
    * For a place on streets or paths closed to cars, with the nearest road farther off: the junctions where a car can wait,
    * reached on foot along those streets rather than straight through the houses. Null anywhere else, or when no way on
@@ -2013,7 +2021,7 @@ export function joinRoutes(parts: Route[], labels: string[]): Route {
   const dist = parts.reduce((a, r) => a + r.dist, 0);
   const out: Route = { mode: parts[0].mode, dist, time: parts.reduce((a, r) => a + r.time, 0), via: parts.reduce((a, r) => (r.dist > a.dist ? r : a)).via, legs: [leg] };
   if (tolls.length) out.tolls = tolls;
-  const walks = parts.flatMap((r, k) => (r.walks ?? []).map((w) => ((w.at === 'start' ? k : parts.length - 1 - k) ? { ...w, at: 'stop' as const } : w)));
+  const walks = parts.flatMap((r, k) => (r.walks ?? []).map((w) => { const stop = w.at === 'start' ? k : k + 1; return stop && stop < parts.length ? { ...w, stop } : w; }));
   if (walks.length) out.walks = walks;
   const against = parts.flatMap((r) => r.againstLikelyOneWay ?? []);
   if (against.length) out.againstLikelyOneWay = against;

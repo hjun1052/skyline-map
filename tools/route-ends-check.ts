@@ -70,7 +70,11 @@ function unit() {
     const inside = quarter.route([200, 100], [450, 305], 'drive');
     if (inside.length !== 1 || !inside[0].carFree || inside[0].mode !== 'walk') fail(`within a quarter without cars one walks: ${JSON.stringify(inside.map((r) => [r.mode, r.dist]))}`);
     const via = quarter.routeVia([[0, -2900], [450, 305], [0, -2000]], 'drive')[0];
-    if (via?.walks?.map((x) => x.at).join() !== 'stop,stop') fail(`a stop in a quarter without cars: ${JSON.stringify(via?.walks?.map((x) => x.at))}`);
+    if (via?.walks?.map((x) => x.at + x.stop).join() !== 'end1,start1') fail(`a stop in a quarter without cars: ${JSON.stringify(via?.walks)}`);
+    // with a road on either side of the quarter, the car is driven on from where it was left
+    const two = toy([[1, -150, 0], [2, 0, 200], [3, 150, 0], [4, -150, -3000], [5, 150, -3000]], [[1, 1, 2, ped], [2, 2, 3, ped], [3, 4, 1, 'Basic Road'], [4, 5, 3, 'Basic Road'], [5, 4, 5, 'Basic Road']]);
+    const on2 = two.routeVia([[-150, -2000], [0, 200], [150, -2000]], 'drive')[0], ll = on2?.legs[0].coords.map(xy) ?? [];
+    if (!ll.length || ll.some((p, i) => i && Math.abs(p[0] - ll[i - 1][0]) > 1 && Math.min(p[1], ll[i - 1][1]) > -2999)) fail(`the car moved by itself at a stop: ${JSON.stringify(ll)}`);
     // a street with cars beside the place is used as ever
     if (quarter.route([20, -100], [0, -2900], 'drive')[0]?.walks) fail('a place on an ordinary road is walked to');
   }
