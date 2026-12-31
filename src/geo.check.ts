@@ -1,6 +1,6 @@
 // Self-check for the geometry core. Run: npm run check
 import assert from 'node:assert/strict';
-import { isolines, assemblePolygons, ringArea, mergeChains, toLngLat, fromLngLat, distToRing, nearestOnLine, type XY } from './geo.ts';
+import { isolines, assemblePolygons, ringArea, mergeChains, toLngLat, fromLngLat, distToRing, nearestOnLine, octant, setNorth, COMPASS, type XY } from './geo.ts';
 
 // projection round-trips in metres
 for (const [x, z] of [[0, 0], [8640, -8640], [-1234.5, 4321]]) {
@@ -51,3 +51,10 @@ import('./transit-time.ts').then((m) => console.log(m.demo()));
   assert.deepEqual([b.pt, b.d, b.along, b.i], [[10, 6], 3, 16, 1]);
   assert.equal(nearestOnLine([-5, 0], line).along, 0, 'clamped to the start');
 }
+
+// directions by the city's own north
+const said = (deg: number) => COMPASS[octant(deg)].slice(8);
+assert.deepEqual([0, 90, 180, -90, 360, 44].map(said), ['east', 'north', 'west', 'south', 'east', 'northeast']);
+setNorth(180); assert.deepEqual([0, 90, 180, -90].map(said), ['west', 'south', 'east', 'north']);
+setNorth(90); assert.equal(said(0), 'north', 'north is where the game has east');
+setNorth(0);

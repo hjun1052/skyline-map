@@ -30,8 +30,8 @@ export interface ShareDeps {
   canPhotograph: () => Promise<boolean>; time: string;
   /** takes the pictures. `go` hears how many are to go, and says whether to go on */
   photograph: (go: (left: number) => boolean) => Promise<FromAbove | null>;
-  /** the open city as one file. `groups`, `outlines`: the grouped lines and building outlines its link has now */
-  pack: (save: boolean, name: string, above: FromAbove | null, groups?: Groups, outlines?: Outlines) => Promise<ArrayBuffer>;
+  /** the open city as one file. `groups`, `outlines`, `north`: the grouped lines, building outlines and north its link has now */
+  pack: (save: boolean, name: string, above: FromAbove | null, groups?: Groups, outlines?: Outlines, north?: number) => Promise<ArrayBuffer>;
   /** the map as it is on screen */
   picture: () => Promise<Blob | null>;
   changed: (me: Me) => void;
@@ -149,18 +149,18 @@ export async function openShare(deps: ShareDeps, now?: { id: string; go: boolean
     who(as); dlg.querySelector<HTMLInputElement>('#shName')!.focus();
   };
   /** the link whose content was looked at last */
-  let known = '', grouped: Groups | undefined, outlines: Outlines | undefined;
+  let known = '', grouped: Groups | undefined, outlines: Outlines | undefined, north: number | undefined;
   /** a newer file carries what the link has now. What of it can't be made here is said before anything is sent; false then */
   const compare = async (as: string) => {
     const lost = dlg.querySelector<HTMLElement>('#shLost')!, go = dlg.querySelector('#shGo')!, save = dlg.querySelector<HTMLInputElement>('#shSave'), above = dlg.querySelector<HTMLInputElement>('#shAbove')!;
-    known = ''; grouped = outlines = undefined; lost.hidden = true; go.textContent = as ? t('Update') : t('Share');
+    known = ''; grouped = outlines = north = undefined; lost.hidden = true; go.textContent = as ? t('Update') : t('Share');
     if (!as) return true;
     say(t('Looking at what the link has now…'));
     // nothing can be lost of a file that nobody can open any more
-    const had = await fetchShared(as, stop.signal).catch((e) => { if (e instanceof Told && e.damaged && !stop.signal.aborted) return { map: undefined, save: !!save, above: undefined, groups: undefined, outlines: undefined }; throw e; }), file = !await deps.ownSave();
+    const had = await fetchShared(as, stop.signal).catch((e) => { if (e instanceof Told && e.damaged && !stop.signal.aborted) return { map: undefined, save: !!save, above: undefined, groups: undefined, outlines: undefined, north: undefined }; throw e; }), file = !await deps.ownSave();
     // the second game's city data is in the map itself
     const figures = !!had.save || (!!had.map && await hasCityData(had.map).catch(() => !!save));
-    say(''); known = as; grouped = had.groups; outlines = had.outlines;
+    say(''); known = as; grouped = had.groups; outlines = had.outlines; north = had.north;
     if (save) save.checked = figures;
     above.checked = !!had.above && able;
     const gone = [had.above && !able && t('satellite pictures'), figures && !save && t('traffic and city figures')].filter(Boolean);
@@ -180,7 +180,7 @@ export async function openShare(deps: ShareDeps, now?: { id: string; go: boolean
       if (!dlg.open) return; // closed meanwhile: nothing is sent
       if (above && !seen) throw new Refused(0, 'pictures');
       say(t('Packing the city…'));
-      const file = new Blob([await deps.pack(save, name, seen, grouped, outlines).catch(() => { throw new Refused(0, 'pack'); })]), form = new FormData();
+      const file = new Blob([await deps.pack(save, name, seen, grouped, outlines, north).catch(() => { throw new Refused(0, 'pack'); })]), form = new FormData();
       if (!dlg.open) return;
       form.set('name', name); form.set('file', file); if (picture) form.set('picture', picture); if (as) form.set('id', as);
       if (!as) form.set('gallery', listed ? '1' : '0');

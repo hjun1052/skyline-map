@@ -22,7 +22,7 @@ import { iconDataUrl } from './icons';
 
 type Feature = FC['features'][number];
 type TmSeg = NonNullable<SimData['tmpe']>['segs'][number];
-import { toLngLat, COMPASS } from './geo';
+import { toLngLat, COMPASS, octant } from './geo';
 import { SAVE_DIRS, detectOS } from './findfile-os';
 import { AREA_CELL, AREA_LAYERS, AREA_MIN, AREA_RES, areaAverage, areaValue, type AreaLayer, type Areas } from './sim/areas';
 import { roadWidth } from './style';
@@ -968,7 +968,7 @@ export function createSim(map: MLMap, deps: {
   function nowRoad(id: number, oneWay: boolean) {
     const r = st.roads.get(id);
     if (!r) return '';
-    const sub = (h: number, v: number) => `<div class="p-row sub"><span>${esc(t(COMPASS[h % 8]))}</span><span>${pct(v)}</span></div>`;
+    const sub = (h: number, v: number) => `<div class="p-row sub"><span>${esc(t(COMPASS[octant(h * 45)]))}</span><span>${pct(v)}</span></div>`;
     const times = [r.t0, r.t1, r.t2, r.t3];
     return section(row('Cars slowed by', pct(r.slow)) + (!oneWay && r.f >= 0 && r.b >= 0 ? sub(r.head, r.f) + sub(r.head + 4, r.b) : '')
       + (times.some((v) => v >= 0) ? `<div class="p-row sub"><span>${esc(t('By time of day'))}</span></div><div class="p-times">${times.map((v, q) => `<div><i style="--h:${Math.max(0, v)}%"></i><b>${v < 0 ? '–' : pct(v)}</b><small>${TIMES[q]}</small></div>`).join('')}</div>` : '')
@@ -998,7 +998,7 @@ export function createSim(map: MLMap, deps: {
     if (st.mode === 'directional' && tv !== undefined && !oneWay) {
       const x = st.dir.get(id);
       if (x?.ok) {
-        const head = (o: number) => t(COMPASS[o % 8]);
+        const head = (o: number) => t(COMPASS[octant(o * 45)]);
         const side = (v: number, q: boolean) => pct(v) + (q ? ' · ' + t('waiting at the lights') : '');
         rows += `<div class="p-row sub"><span>${esc(head(x.h))}</span><span>${esc(side(x.f, !!(x.q & 1)))}</span></div><div class="p-row sub"><span>${esc(head(x.h + 4))}</span><span>${esc(side(x.b, !!(x.q & 2)))}</span></div>`;
         dirNote = t('Directions are estimated from the vehicles in your save, not measured by the game.');
@@ -1022,7 +1022,7 @@ export function createSim(map: MLMap, deps: {
     const b = (e.target as HTMLElement).closest<HTMLElement>('#panel [data-board]');
     if (b) openBoard(b.dataset.board!.split(',').map(Number), document.querySelector('#panel .p-title')?.textContent ?? '');
   });
-  const wayOf = (a: Arrival) => (a.to ? t('to {place}', { place: a.to }) : a.via ? t('via {place}', { place: a.via }) : a.dir === undefined ? '' : t(COMPASS[a.dir]));
+  const wayOf = (a: Arrival) => (a.to ? t('to {place}', { place: a.to }) : a.via ? t('via {place}', { place: a.via }) : a.dir === undefined ? '' : t(COMPASS[octant(a.dir * 45)]));
   /** a line of a group: the group's name first, its own under it */
   const lineName = (l: { id: number; name: string }) => { const g = deps.groupName(l.id); return g && g !== l.name ? `${esc(g)}<small>${esc(l.name)}</small>` : esc(l.name); };
   function openBoard(stops: number[], name: string) {

@@ -8,7 +8,7 @@
 //
 // Files come from strangers. Every number is read from a typed array, so it can't be anything else, and every text is checked
 // to be text; a file that doesn't add up is refused as a whole.
-import { sanitizeContext, type CityContext } from './context';
+import { northOf, sanitizeContext, type CityContext } from './context';
 import type { OneWaySource } from './oneway';
 import { isBuilt } from './built';
 import { HALF } from './geo';
@@ -315,8 +315,8 @@ export interface FromAbove { hour: number; tiles: Uint8Array[] }
 /** lines that stand for one (line-groups.ts) */
 export type Groups = NonNullable<CityContext['groups']>;
 /** what a link holds: `map` is a packed map, `save` a .skysave made for exactly that map */
-export interface Shared { map: Uint8Array; save?: Uint8Array; above?: FromAbove; groups?: Groups; /** of the building types that the site's own list didn't have */ outlines?: Outlines }
-export const packCity = (s: Shared) => wrap(CITY, { v: SKYCITY_VERSION, map: s.map, ...(s.save && { save: s.save }), ...(s.groups?.length && { groups: new TextEncoder().encode(JSON.stringify(s.groups)) }), ...(s.outlines?.length && { outlines: new TextEncoder().encode(JSON.stringify(sendable(s.outlines))) }), ...(s.above && { above: { hour: s.above.hour, sizes: planes(s.above.tiles.map((t) => t.length)), tiles: joined(s.above.tiles) } }) });
+export interface Shared { map: Uint8Array; save?: Uint8Array; above?: FromAbove; groups?: Groups; /** degrees clockwise from the game's north */ north?: number; /** of the building types that the site's own list didn't have */ outlines?: Outlines }
+export const packCity = (s: Shared) => wrap(CITY, { v: SKYCITY_VERSION, map: s.map, ...(s.save && { save: s.save }), ...(s.groups?.length && { groups: new TextEncoder().encode(JSON.stringify(s.groups)) }), ...(s.north && { north: s.north }), ...(s.outlines?.length && { outlines: new TextEncoder().encode(JSON.stringify(sendable(s.outlines))) }), ...(s.above && { above: { hour: s.above.hour, sizes: planes(s.above.tiles.map((t) => t.length)), tiles: joined(s.above.tiles) } }) });
 function joined(l: Uint8Array[]): Uint8Array { const out = new Uint8Array(l.reduce((n, b) => n + b.length, 0)); let at = 0; for (const b of l) { out.set(b, at); at += b.length; } return out; }
 
 /** how many squares the map is photographed in, and how wide their pictures are */
@@ -354,7 +354,7 @@ export async function unpackCity(file: Uint8Array): Promise<Shared> {
   const f = await unwrap(file, CITY, 24 * MiB, 4096);
   // only a packed map and a .skysave: a link must not be a way to feed someone the readers of whole exports and saves
   if (!(f.map instanceof Uint8Array) || !isPackedMap(f.map) || (f.save !== undefined && !(f.save instanceof Uint8Array && isSkysave(f.save)))) throw new Error('bad city');
-  return { map: f.map, save: f.save, ...(f.groups && { groups: readGroups(f.groups) }), ...(f.outlines && { outlines: outlinesIn(f.outlines) }), ...(f.above && { above: readAbove(f.above) }) };
+  return { map: f.map, save: f.save, ...(f.groups && { groups: readGroups(f.groups) }), ...(northOf(f.north) && { north: f.north }), ...(f.outlines && { outlines: outlinesIn(f.outlines) }), ...(f.above && { above: readAbove(f.above) }) };
 }
 
 /** magic, version, then gzip of the header's length, the header and the arrays, as in a .skysave */

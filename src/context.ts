@@ -37,6 +37,8 @@ export interface CityContext {
   transfer: TransferRule;
   /** game lines that stand for one line (line-groups.ts) */
   groups?: { name: string; lines: LineRef[] }[];
+  /** where north is, degrees clockwise from the game's (0 to 359) */
+  north?: number;
 }
 
 export const CURRENCIES: Currency[] = [
@@ -156,6 +158,7 @@ function rule(v: any): FareRule | null {
   });
   return { base: v.base, includedKm: num(v.includedKm, 1e5) ?? 0, tiers };
 }
+export const northOf = (v: unknown) => (Number.isInteger(v) && (v as number) >= 0 && (v as number) < 360 ? (v as number) : undefined);
 export function sanitizeContext(v: any, city: string): CityContext {
   if (!v || typeof v !== 'object' || v.format !== 'skyline-atlas-context') throw new Error('Not a Skyline Map context file');
   const out = emptyContext(city);
@@ -177,6 +180,8 @@ export function sanitizeContext(v: any, city: string): CityContext {
     const lines = (Array.isArray(g?.lines) ? g.lines.slice(0, 100) : []).flatMap((r: any) => (r && typeof r.id === 'number' ? [{ id: r.id, name: str(r.name), mode: str(r.mode, 16) }] : []));
     if (str(g?.name, 100).trim() && lines.length > 1) out.groups!.push({ name: str(g.name, 100).trim(), lines });
   }
+  const north = northOf(v.north);
+  if (north !== undefined) out.north = north;
   const t = v.transfer;
   if (t && typeof t === 'object') out.transfer = { mode: ['separate', 'max', 'integrated'].includes(t.mode) ? t.mode : 'separate', windowMin: t.windowMin === null ? null : num(t.windowMin, 1440) ?? 30, maxTransfers: t.maxTransfers === null ? null : num(t.maxTransfers, 20) ?? 4 };
   return out;

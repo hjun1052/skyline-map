@@ -187,6 +187,21 @@ h1.brand { margin: 0; }
 .ctl.on { color: var(--accent); }
 #compass { border-radius: 50%; }
 #compassIcon { transition: transform .1s linear; }
+#northPop { position: absolute; right: 52px; bottom: 0; width: 212px; box-sizing: border-box; padding: 12px 14px 14px; text-align: center; color: var(--muted); animation: slide .15s; }
+#northPop b { display: block; color: var(--fg); font-size: 14px; font-weight: 600; }
+.np-map { position: relative; height: 184px; }
+.np-map canvas { position: absolute; inset: calc(50% - 66px) auto auto calc(50% - 66px); width: 132px; height: 132px; border-radius: 8px; box-shadow: 0 0 0 1px var(--line); }
+.np-map > :is(button, span) { position: absolute; left: calc(50% - 18px); top: calc(50% - 12px); width: 36px; height: 24px; display: grid; place-items: center; }
+.np-map svg { width: 16px; height: 12px; fill: currentColor; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; }
+.np-map button { opacity: .55; border-radius: 6px; }
+.np-map button:hover { opacity: 1; background: var(--hover); }
+.np-map button[aria-pressed='true'] svg { visibility: hidden; }
+.np-now { color: #ea4335; pointer-events: none; }
+.np-row { display: flex; align-items: center; gap: 8px; }
+.np-row input { flex: 1; min-width: 0; }
+.np-row output { width: 40px; text-align: right; font-size: 13px; color: var(--fg); font-variant-numeric: tabular-nums; }
+#northPop .pill { margin-top: 10px; }
+#northPop .pill.off { visibility: hidden; } /* its place is kept: the slider must not move under the pointer */
 #tiltPop { position: absolute; right: 52px; bottom: 40px; width: 232px; padding: 6px; animation: slide .15s; }
 #tiltPop button { display: block; width: 100%; padding: 9px 12px; border-radius: 8px; text-align: left; color: var(--fg); }
 #tiltPop button:hover { background: var(--hover); }
@@ -1288,7 +1303,8 @@ button.arr-row:hover { background: var(--hover); }
   #controls .ctl-group { display: none; }
   #tiltPop { top: auto; bottom: auto; }
   #toolPop { top: calc(108px + var(--safe-top)); }
-  body.north-up #compass { display: none; }
+  #northPop { top: 0; bottom: auto; }
+  body.north-up:not(.north-open) #compass { display: none; }
   .fab { position: absolute; right: 14px; bottom: calc(var(--sheet-h, 0px) + 20px + var(--safe-bottom)); width: 56px; height: 56px; border-radius: 16px; background: var(--accent); color: #fff; box-shadow: var(--shadow-lg); z-index: 5; display: grid; place-items: center; transition: bottom .28s cubic-bezier(.2,.8,.2,1); }
   :root[data-theme='dark'] .fab { color: #202124; }
   .fab svg { width: 26px; height: 26px; }
