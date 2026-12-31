@@ -5,6 +5,7 @@ import { Router } from './router';
 import { inferOneWay } from './oneway';
 import { detectTolls } from './tolls';
 import { setLang } from './i18n';
+import { setNorth } from './geo';
 import { bestSchematic } from './schematic-render';
 import type { SchemInput } from './schematic';
 import { reachGrid } from './reach';
@@ -265,7 +266,7 @@ self.onmessage = async (e: MessageEvent) => {
       const sim = msg.save && lastSim?.city === lastCity ? lastSim!.sim : null, map = await packMap(city), back = await unpackMap(map);
       // the outlines this city needs and the list lacks; those its link has already, where they can't be read here
       const own = new Map([...(msg.outlines ?? []) as Outlines, ...outlines]), sent = [...new Set(city.buildings.map((b) => b.name))].flatMap((n): Outlines => { const s = own.get(n); return s === undefined || (list && shapeOf(list, n) !== undefined) ? [] : [[n, s]]; });
-      const bytes = await packCity({ map, save: sim ? await makeSkysave({ ...sim, save: { ...sim.save, city: city.name } }, back) : undefined, above: msg.above ?? undefined, groups: msg.groups, outlines: sent });
+      const bytes = await packCity({ map, save: sim ? await makeSkysave({ ...sim, save: { ...sim.save, city: city.name } }, back) : undefined, above: msg.above ?? undefined, groups: msg.groups, north: msg.north, outlines: sent });
       self.postMessage({ type: 'share', id: msg.id, buffer: bytes.buffer }, { transfer: [bytes.buffer as ArrayBuffer] });
     } else if (msg.type === 'outlines') {
       // building types the list doesn't have, read from the player's game files since the map was opened
@@ -311,6 +312,8 @@ self.onmessage = async (e: MessageEvent) => {
       router?.setTraffic(!!msg.on); router?.setTrafficDir(!!msg.dir);
     } else if (msg.type === 'lang') {
       setLang(msg.lang, false); // directions text is written in the UI language
+    } else if (msg.type === 'north') {
+      setNorth(msg.north); // "Head north" goes by the city's own
     } else if (msg.type === 'contours' && lastHeight) {
       const fc = buildContours(lastHeight.h, lastHeight.size, msg.interval ?? 10, msg.major ?? 50);
       self.postMessage({ type: 'contours', fc });

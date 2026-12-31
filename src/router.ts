@@ -2,7 +2,7 @@
 // a transit graph from the game's lines, then runs Dijkstra. Runs in the worker.
 import type { CityData, CNode, CSeg } from './parse';
 import { classify, laneInfo, modeOf, buildingGroups } from './build';
-import { toLngLat, fromLngLat, pointInRing, distToRing, nearestOnLine, type XY } from './geo';
+import { toLngLat, fromLngLat, pointInRing, distToRing, nearestOnLine, octant, type XY } from './geo';
 import type { OneWayResult } from './oneway';
 import type { TollData } from './tolls';
 import { laneAccess, hasVehicle, type Access } from './access';
@@ -1951,7 +1951,7 @@ function turnSteps(parts: { ed: Edge; pts: XY[] }[], mode: Mode, cost: (e: Edge)
   const kindOf = (e: Edge) => LABEL[e.cls] ?? 'road';
   const steps: Step[] = [];
   const h0 = headHeading(parts[0].pts);
-  const dir = COMPASS[Math.round(((h0 + 360) % 360) / 45) % 8];
+  const dir = COMPASS[octant(h0)];
   let cur: Step = { text: label(parts[0].ed) ? t(`Head ${dir} on {road}`, { road: label(parts[0].ed) }) : t(`Head ${dir}`), dist: 0, time: 0, at: toLngLat(...parts[0].pts[0]), maneuver: 'depart', road: label(parts[0].ed) };
   for (let i = 0; i < parts.length; i++) {
     const p = parts[i];

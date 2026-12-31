@@ -9,7 +9,8 @@ import { buildStyle, SOURCE_KEYS, type StyleOptions } from './style';
 import { elevationAt, registerDemProtocol, setDem } from './dem';
 import { addIcons, iconDataUrl } from './icons';
 import type { BuiltCity, SearchEntry, FC } from './build';
-import { fromLngLat, toLngLat } from './geo';
+import { fromLngLat, getNorth, setNorth, toLngLat } from './geo';
+import { createNorth } from './north-ui';
 import { createDirections } from './directions';
 import { letter } from './letter';
 import { createNav } from './nav-ui';
@@ -49,7 +50,7 @@ async function adoptContext(raw: unknown): Promise<void> {
   if (!r || typeof r.city !== 'string' || !r.city || r.city.length > 200 || typeof r.updated !== 'string') return;
   const ctx = sanitizeContext(r, r.city), mine = await loadContext(ctx.city);
   if (!(Date.parse(r.updated) <= Date.now() + 86_400_000)) return; // no date, or one that would win for ever
-  if (!mine || mine.updated < r.updated) { await saveContext(ctx); if (state.city?.meta.name === ctx.city) await pricing.attach(state.city, shared?.groups); }
+  if (!mine || mine.updated < r.updated) { await saveContext(ctx); if (state.city?.meta.name === ctx.city) await pricing.attach(state.city, shared?.groups, shared?.north); }
 }
 // Send to Phone is built in only when VITE_SEND_TO_PHONE=1 (it needs the relay of wrangler.relay.jsonc); otherwise the
 // menu item stays hidden and pairing links are ignored
@@ -401,7 +402,7 @@ function showCity(city: BuiltCity) {
   sim.reset();
   $('discoverBtn').hidden = !discoveries.count();
   state.selectedTransitLines = [];
-  state.city = city; pricing.leave(); groups.close();
+  state.city = city; pricing.leave(shared?.north); northern.close(); followNorth(true); groups.close();
   state.contoursLoaded = false;
   setDem(city.dem);
   const apply = () => {
@@ -434,7 +435,7 @@ function showCity(city: BuiltCity) {
   if (!hasLanes()) toast(canRoute() ? t('Directions on this map are approximate') : t('Directions are off for this map'));
   if (city.now) sim.give(city.now, city.arrivals, city.areas);
   renderDrawer(city);
-  void pricing.attach(city, shared?.groups);
+  void pricing.attach(city, shared?.groups, shared?.north);
   if (schem.isOpen()) schem.close(); // it shows the city that was open
   schem.reset();
   shareLabel();
@@ -879,7 +880,9 @@ map.on('movestart', () => { whole = false; });
 /** the whole city, in what the panel on the right leaves free. `duration` null: only how far the map can be moved */
 function fitCity(panel: boolean, duration: number | null) {
   const [sw, ne] = state.city!.meta.bounds, pad = 0.02, beside = panel && innerWidth > 900;
-  map.setMaxBounds([[sw[0] - pad, sw[1] - pad], [ne[0] + (beside ? (ne[0] - sw[0]) * 0.75 : pad), ne[1] + pad]]);
+  // the panel is on the right of the screen, which is the east only with the north at the top
+  const a = (getNorth() * Math.PI) / 180, more = beside ? 0.75 : 0, x = Math.cos(a) * more * (ne[0] - sw[0]), y = -Math.sin(a) * more * (ne[1] - sw[1]);
+  map.setMaxBounds([[sw[0] - pad + Math.min(0, x), sw[1] - pad + Math.min(0, y)], [ne[0] + pad + Math.max(0, x), ne[1] + pad + Math.max(0, y)]]);
   if (duration === null) return;
   map.fitBounds([sw, ne], { padding: beside ? { top: 70, bottom: 40, left: 60, right: 456 } : 40, duration });
   whole = true;
@@ -972,7 +975,7 @@ function flyToPlace(p: { x: number; z: number; line?: [number, number][] }) {
   const beside = isPhone() ? 0 : innerWidth - $('cityPanel').getBoundingClientRect().left;
   if (p.line) { // all of it, not only its pin
     const b = new maplibregl.LngLatBounds(); for (const c of p.line) b.extend(toLngLat(c[0], c[1]));
-    const to = map.cameraForBounds(b, { padding: { top: 110, left: 60, right: 60 + (beside && beside + 60), bottom: isPhone() ? 200 : 80 }, maxZoom: 16 });
+    const to = map.cameraForBounds(b, { padding: { top: 110, left: 60, right: 60 + (beside && beside + 60), bottom: isPhone() ? 200 : 80 }, maxZoom: 16, bearing: getNorth() });
     if (to) { map.flyTo({ ...to, speed: 1.6 }); return; }
   }
   map.flyTo({ center: toLngLat(p.x, p.z), zoom: Math.max(map.getZoom(), 15.5), speed: 1.6, offset: [-beside / 2, 0] });
@@ -1125,10 +1128,10 @@ function shareOpen(now?: { id: string; go: boolean }) {
     supply: (id, save) => { if (save) { waits = { city, id }; sim.pick(); } else void street.able(t('Satellite')).then((ok) => { if (ok && state.city === city) shareOpen({ id, go: false }); }); },
     canPhotograph: street.atHand, time: new Date(2000, 0, 1, satellite.hour).toLocaleTimeString(locale(), { hour: 'numeric' }),
     photograph: async (go) => { const p = await satellite.whole(go); return p && { hour: p.hour, tiles: await Promise.all(p.tiles.map(async (b) => new Uint8Array(await b.arrayBuffer()))) }; },
-    pack: async (save, name, above, groups, outlines) => {
+    pack: async (save, name, above, groups, outlines, north) => {
       await outlining;
       if (state.city !== city) throw new Error('another map was opened');
-      const id = ++packId, b = await new Promise<ArrayBuffer | null>((done) => { packed.set(id, done); worker.postMessage({ type: 'share', id, save, name, above, groups: pricing.toShare(groups), outlines }); });
+      const id = ++packId, b = await new Promise<ArrayBuffer | null>((done) => { packed.set(id, done); worker.postMessage({ type: 'share', id, save, name, above, groups: pricing.toShare(groups), north: pricing.northToShare(north), outlines }); });
       if (!b) throw new Error('could not pack');
       return b;
     },
@@ -1150,7 +1153,7 @@ const openStart = (at = 0) => { if (nav.isActive()) nav.stop(); street.close(); 
 $('openOther').onclick = () => openStart();
 // reopened over a map: a way back to it (button or Esc)
 $('startBack').onclick = closeStart;
-$('fitCity').onclick = () => { closeDrawer(); if (state.city) map.fitBounds(state.city.meta.bounds, { padding: 40, bearing: 0, pitch: 0 }); };
+$('fitCity').onclick = () => { closeDrawer(); if (state.city) map.fitBounds(state.city.meta.bounds, { padding: 40, pitch: 0 }); };
 $('exportPng').onclick = () => {
   closeDrawer();
   const name = (state.city?.meta.name ?? 'map') + '.png';
@@ -1948,7 +1951,32 @@ function set3dTerrain() {
 }
 $('zoomIn').onclick = () => map.zoomIn();
 $('zoomOut').onclick = () => map.zoomOut();
-$('compass').onclick = () => map.easeTo({ bearing: 0, pitch: 0 });
+// whatever is shown whole (a city, a route, a line) is shown with the city's own north at the top
+const fit = map.fitBounds.bind(map);
+map.fitBounds = (b, o, e) => fit(b, { bearing: getNorth(), ...o }, e);
+const northern = createNorth(map, {
+  city: () => state.city, original: () => pricing.givenNorth, paint: (id, prop) => (currentStyle.layers.find((l) => l.id === id) as any)?.paint?.[prop],
+  set: (deg, done) => {
+    setNorth(deg); pointNorth(); northern.sync();
+    if (!done) { map.jumpTo({ bearing: deg }); return; }
+    fitCity(!$('cityPanel').hidden, null); // how far it can be moved: first, as this stops a turn under way
+    map.easeTo({ bearing: deg });
+    if (deg !== pricing.north) void pricing.setNorth(deg);
+  },
+});
+/** the north this city has, as its owner or the reader set it. `opening`: the map is about to be fitted to it anyway */
+let saidNorth = 0;
+function followNorth(opening = false) {
+  const deg = pricing.north;
+  if (deg !== getNorth()) { setNorth(deg); if (!opening) fitCity(!$('cityPanel').hidden, whole ? 0 : null); }
+  pointNorth(); northern.sync();
+  if (deg === saidNorth) return;
+  saidNorth = deg; worker.postMessage({ type: 'north', north: deg });
+  if (opening) return;
+  // "Head north" and "Heading north" are said by it
+  dir.relang(); sim.relang(); panelRefresh?.();
+}
+pricing.on(() => followNorth());
 // how the city stands up: a menu, as there is more than on and off
 const tiltPop = $('tiltPop'), closeTilt = () => { tiltPop.hidden = true; $('tilt').setAttribute('aria-expanded', 'false'); };
 $('tilt').onclick = () => { if (!tiltPop.hidden) return closeTilt(); syncUi(); tiltPop.hidden = false; $('tilt').setAttribute('aria-expanded', 'true'); tiltPop.querySelector<HTMLElement>('.on')?.focus({ preventScroll: true }); };
@@ -1962,8 +1990,9 @@ tiltPop.addEventListener('click', async (e) => {
   if (v === 'flat' ? map.getPitch() > 0 : map.getPitch() < 30 || map.getZoom() < 15.2) map.easeTo({ pitch: v === 'flat' ? 0 : 55, ...(v === 'real' && map.getZoom() < 15.2 ? { zoom: 15.6 } : {}), duration: 700 });
 });
 // Google-style: the compass only shows once the map is turned or tilted (phones)
-const syncNorth = () => document.body.classList.toggle('north-up', Math.abs(map.getBearing()) < 0.5 && map.getPitch() < 1);
-map.on('rotate', () => { ($('compassIcon') as unknown as SVGElement).style.transform = `rotate(${-map.getBearing()}deg)`; syncNorth(); });
+const syncNorth = () => document.body.classList.toggle('north-up', Math.abs(((map.getBearing() - getNorth() + 540) % 360) - 180) < 0.5 && map.getPitch() < 1);
+const pointNorth = () => { ($('compassIcon') as unknown as SVGElement).style.transform = `rotate(${getNorth() - map.getBearing()}deg)`; syncNorth(); };
+map.on('rotate', pointNorth);
 map.on('pitch', syncNorth);
 syncNorth();
 // phones: attribution starts collapsed to its (i) button

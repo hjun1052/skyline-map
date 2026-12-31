@@ -77,6 +77,8 @@ const xml = gunzipSync(readFileSync('public/samples/seorang.cslmap.gz')).toStrin
   const s = await unpackCity(await packCity({ map, groups }));
   ok(JSON.stringify(s.groups) === JSON.stringify(groups), 'grouped lines travel along');
   ok((await unpackCity(await packCity({ map }))).groups === undefined, 'a city without groups has none');
+  ok((await unpackCity(await packCity({ map, north: 180 }))).north === 180, 'the north that was set travels along');
+  for (const north of [undefined, 0, 360, -90, 1.5, '90', null]) ok((await unpackCity(await packCity({ map, north: north as number }))).north === undefined, `no north of its own: ${north}`);
   const odd = await unpackCity(await packCity({ map, groups: [{ name: 7, lines: 'x' }, null, groups[0]] as never }));
   ok(odd.groups?.length === 1, 'groups that are none are left out');
   ok(await throws(async () => unpackCity(await packCity({ map, groups: [{ name: 'x'.repeat(2e6), lines: [] }] }))), 'refused: groups that swell');
