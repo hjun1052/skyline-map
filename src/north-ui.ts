@@ -14,6 +14,8 @@ export function createNorth(map: MLMap, deps: {
   city: () => BuiltCity | null;
   /** a colour of the map as it is drawn now */
   paint: (layer: string, prop: string) => unknown;
+  /** the bearing the compass turns the map to */
+  upright: () => number;
   /** the north this city came with */
   original: () => number;
   /** shows this north on the map; `done`: not in the middle of a drag */
@@ -63,7 +65,7 @@ export function createNorth(map: MLMap, deps: {
     el.hidden = false; btn.setAttribute('aria-expanded', 'true'); document.body.classList.add('north-open');
     draw(el.querySelector('canvas')!, city); sync();
   }
-  btn.onclick = () => { map.easeTo({ bearing: getNorth(), pitch: 0 }); if (!el.hidden) close(); else if (!document.body.classList.contains('real-on')) open(); };
+  btn.onclick = () => { map.easeTo({ bearing: deps.upright(), pitch: 0 }); if (!el.hidden) close(); else if (!document.body.classList.contains('real-on')) open(); };
   el.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest('button');
     if (b) deps.set(b.dataset.north ? +b.dataset.north : deps.original(), true);

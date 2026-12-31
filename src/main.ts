@@ -1599,7 +1599,7 @@ const timelapse = createTimelapse(map, {
 });
 $('timelapseBtn').onclick = () => timelapse.open();
 const realMap = createRealMap(map, {
-  city: () => state.city, dark: () => state.mode === 'night', drawn: (id) => currentStyle.layers.find((l) => l.id === id), toast, whole: () => fitCity(!$('cityPanel').hidden, 0),
+  city: () => state.city, dark: () => state.mode === 'night', drawn: (id) => currentStyle.layers.find((l) => l.id === id), toast, whole: () => { fitCity(!$('cityPanel').hidden, 0); pointNorth(); },
   onOpen: () => { leaveSatellite(); void setReal(false); closeDrawer(); closePanel(); sim.close(); pricingEd.close(); if (dir.isOpen()) dir.close(); if (reach.isActive()) reach.close(); if (measure.isActive()) measure.close(); if (timelapse.isActive()) timelapse.close(); discoveries.close(); closure.close(); },
 });
 $('realBtn').onclick = () => realMap.open();
@@ -1954,8 +1954,10 @@ $('zoomOut').onclick = () => map.zoomOut();
 // whatever is shown whole (a city, a route, a line) is shown with the city's own north at the top
 const fit = map.fitBounds.bind(map);
 map.fitBounds = (b, o, e) => fit(b, { bearing: getNorth(), ...o }, e);
+/** what the compass shows and goes to: the city's north, on the real map the real one */
+const upright = () => (realMap.isActive() ? realMap.north() : getNorth());
 const northern = createNorth(map, {
-  city: () => state.city, original: () => pricing.givenNorth, paint: (id, prop) => (currentStyle.layers.find((l) => l.id === id) as any)?.paint?.[prop],
+  city: () => state.city, upright, original: () => pricing.givenNorth, paint: (id, prop) => (currentStyle.layers.find((l) => l.id === id) as any)?.paint?.[prop],
   set: (deg, done) => {
     setNorth(deg); pointNorth(); northern.sync();
     if (!done) { map.jumpTo({ bearing: deg }); return; }
@@ -1990,8 +1992,8 @@ tiltPop.addEventListener('click', async (e) => {
   if (v === 'flat' ? map.getPitch() > 0 : map.getPitch() < 30 || map.getZoom() < 15.2) map.easeTo({ pitch: v === 'flat' ? 0 : 55, ...(v === 'real' && map.getZoom() < 15.2 ? { zoom: 15.6 } : {}), duration: 700 });
 });
 // Google-style: the compass only shows once the map is turned or tilted (phones)
-const syncNorth = () => document.body.classList.toggle('north-up', Math.abs(((map.getBearing() - getNorth() + 540) % 360) - 180) < 0.5 && map.getPitch() < 1);
-const pointNorth = () => { ($('compassIcon') as unknown as SVGElement).style.transform = `rotate(${getNorth() - map.getBearing()}deg)`; syncNorth(); };
+const syncNorth = () => document.body.classList.toggle('north-up', Math.abs(((map.getBearing() - upright() + 540) % 360) - 180) < 0.5 && map.getPitch() < 1);
+const pointNorth = () => { ($('compassIcon') as unknown as SVGElement).style.transform = `rotate(${upright() - map.getBearing()}deg)`; syncNorth(); };
 map.on('rotate', pointNorth);
 map.on('pitch', syncNorth);
 syncNorth();
