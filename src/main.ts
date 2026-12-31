@@ -1976,7 +1976,7 @@ function followNorth(opening = false) {
   saidNorth = deg; worker.postMessage({ type: 'north', north: deg });
   if (opening) return;
   // "Head north" and "Heading north" are said by it
-  dir.relang(); sim.relang(); panelRefresh?.();
+  dir.relang(); sim.relang(); closure.refresh(); panelRefresh?.();
 }
 pricing.on(() => followNorth());
 // how the city stands up: a menu, as there is more than on and off

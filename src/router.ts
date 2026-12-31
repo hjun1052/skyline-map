@@ -203,6 +203,8 @@ export class Router {
   /** stops of a closed station: lines run through without stopping (see setClosure) */
   private closedStops = new Set<number>();
   private stopWalk = new Map<number, Join[]>(); // stop node → where it joins the walking network (+ seconds to reach)
+  /** a node of each small walking network that is the only one beside a stop: an airport's concourse, say. Only transit uses them */
+  private islands: number[] = [];
   private stopPos = new Map<number, XY>();
 
   private booths = new Map<number, { name: string; unconfirmed: boolean; road: string }>();
@@ -289,7 +291,8 @@ export class Router {
         const n = city.nodes.get(sid);
         if (!n || this.stopWalk.has(sid)) continue;
         this.stopPos.set(sid, [n.x, n.z]);
-        const w = this.joins([n.x, n.z], 'walk', 3, 160, false);
+        let w: Join[] = this.joins([n.x, n.z], 'walk', 3, 160, false);
+        if (!w.length) { w = this.joins([n.x, n.z], 'walk', 3, 160, false, () => true); if (w.length) this.islands.push(w[0].node); }
         // from the stop itself to the nearest path
         const gap = Math.min(...w.map((x) => x.snap?.d ?? 0)) / WALK;
         if (w.length) this.stopWalk.set(sid, w.map((x) => ({ ...x, extra: x.extra + gap })));
@@ -376,9 +379,9 @@ export class Router {
    * nearest usable edges, continuing along the edge to both of its nodes. Like Google, the route then meets
    * the path beside you rather than cutting straight to the nearest junction. For a point inside a
    * multi-part asset each edge is joined where it comes closest to the asset's footprint. Driving keeps
-   * joining at nodes.
+   * joining at nodes. `only`: the networks to look in, by their number; else those of real size.
    */
-  private joins(p: XY, mode: Mode, k = 4, max = 450, fallback = true): Join[] {
+  private joins(p: XY, mode: Mode, k = 4, max = 450, fallback = true, only?: (net: number) => boolean): Join[] {
     if (mode === 'drive') return this.nearby(p, mode, k * 2, max, fallback);
     const { id, size } = this.comp(mode);
     const big = Math.min(40, Math.max(...size, 0));
@@ -388,12 +391,13 @@ export class Router {
     const hits: { e: number; hit: ReturnType<typeof nearestOnLine>; hi?: ReturnType<typeof nearestOnLine>; tie: number }[] = [];
     for (const ei of this.edgesNear(p, reachR)) {
       const e = this.edges[ei];
-      if (!this.allowed(e, mode) || id[e.a] < 0 || size[id[e.a]] < big) continue;
+      if (!this.allowed(e, mode) || id[e.a] < 0 || !(only ? only(id[e.a]) : size[id[e.a]] >= big)) continue;
       const two = rings ? this.nearestToAsset(e.pts, rings) : null, hit = two ? two.lo : nearestOnLine(p, e.pts);
       if (hit.d < max) hits.push({ e: ei, hit, hi: two?.hi, tie: rings ? Math.hypot(hit.pt[0] - p[0], hit.pt[1] - p[1]) : 0 });
     }
     hits.sort((a, b) => a.hit.d - b.hit.d || a.tie - b.tie);
     // nothing in reach (open country): the nearest path farther out, joined the same way
+    if (!hits.length && only) return [];
     if (!hits.length) return fallback && max < 3000 ? this.joins(p, mode, k, 3000, fallback) : this.nearby(p, mode, k * 2, max, fallback);
     // Only paths about as near as the nearest one: reaching a farther one means crossing whatever lies
     // between in a straight line, so that extra distance costs double; it must never be cheaper than
@@ -415,6 +419,18 @@ export class Router {
       }
     }
     return [...best.values()];
+  }
+  /** Where a transit trip starts or ends: as for walking, and also the small network of a stop (`islands`) where that is
+   *  at least about as near. Whatever is farther out costs double, as in `joins`. */
+  private tripJoins(p: XY): Join[] {
+    const far = this.joins(p, 'walk');
+    if (!this.islands.length) return far;
+    const { id } = this.comp('walk'), nets = new Set(this.islands.map((n) => id[n])), near = this.joins(p, 'walk', 4, 160, false, (n) => nets.has(n));
+    const gap = (j: Join[]) => Math.min(...j.map((x) => x.snap?.d ?? Infinity)), a = gap(near), b = gap(far);
+    if (a > b + 30) return far;
+    if (b === Infinity) return near.length ? near : far;
+    const d0 = Math.min(a, b), late = (j: Join[], d: number) => j.map((x) => ({ ...x, extra: x.extra + (2 * (d - d0)) / WALK }));
+    return [...late(near, a), ...late(far, b)];
   }
   /** Where the drawn route ends: the place itself, or for an asset the point of its footprint nearest the path. */
   private endPoint(p: XY, from: XY): XY {
@@ -558,8 +574,7 @@ export class Router {
     } finally { this.picked.clear(); }
   }
 
-  private roadRoutes(from: XY, to: XY, mode: Mode): Route[] {
-    const S = this.joins(from, mode), T = this.joins(to, mode);
+  private roadRoutes(from: XY, to: XY, mode: Mode, S = this.joins(from, mode), T = this.joins(to, mode)): Route[] {
     if (!S.length || !T.length) return [];
     const out: Route[] = [];
     const penalty = new Map<number, number>();
@@ -1222,7 +1237,7 @@ export class Router {
 
   /** One transit search; options bias it toward alternatives (avoid lines, fewer transfers, less walking). */
   private transitSearch(from: XY, to: XY, o: TransitOpts = {}): Route | null {
-    const S = this.joins(from, 'walk'), TJ = this.joins(to, 'walk'), T = new Map(TJ.map((x) => [x.node, x.extra]));
+    const S = this.tripJoins(from), TJ = this.tripJoins(to), T = new Map(TJ.map((x) => [x.node, x.extra]));
     if (!S.length || !T.size) return null;
     const N = this.pos.length;
     // state ids: walk nodes [0,N); ride states N + offset(line) + stopIndex
@@ -1640,9 +1655,10 @@ export class Router {
     // the time is the exact optimum (transit search with walking, no preference penalties), so before and after
     // compare fairly; the drawn route is Directions' pick for the same trip
     const out = this.reachTimes(from, 'transit', 4 * 3600);
-    const time = this.withEnds('walk', [to], () => Math.min(...this.joins(to, 'walk').map((j) => out[j.node] + j.extra), Infinity));
+    const time = this.withEnds('walk', [to], () => Math.min(...this.tripJoins(to).map((j) => out[j.node] + j.extra), Infinity));
     if (!(time < Infinity)) return null;
-    const tr = this.route(from, to, 'transit')[0], wk = this.route(from, to, 'walk')[0];
+    // (a walk within an airport's own paths too, as the time above counts it)
+    const tr = this.route(from, to, 'transit')[0], wk = this.withEnds('walk', [from, to], () => this.roadRoutes(from, to, 'walk', this.tripJoins(from), this.tripJoins(to)))[0];
     const pick = tr && (!wk || tr.time < wk.time) ? tr : wk;
     const coords = pick ? pick.legs.flatMap((l) => l.coords.map((c) => fromLngLat(c[0], c[1]))) : [];
     return { time, how: pick === tr && tr ? 'transit' : 'walk', via: pick === tr && tr ? tr.via : '', coords };
@@ -1754,7 +1770,7 @@ export class Router {
         return out;
       }
       // walking-type searches start where the point joins the path network, plus the walk to it
-      const S = this.joins(from, mode === 'bike' ? 'bike' : 'walk');
+      const S = mode === 'transit' ? this.tripJoins(from) : this.joins(from, mode === 'bike' ? 'bike' : 'walk');
       const d0 = Math.min(...S.map((j) => j.snap?.d ?? 0), Infinity);
       const access = Number.isFinite(d0) ? d0 / WALK : 0;
       if (mode !== 'transit') {
