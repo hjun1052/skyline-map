@@ -574,8 +574,7 @@ export class Router {
     } finally { this.picked.clear(); }
   }
 
-  private roadRoutes(from: XY, to: XY, mode: Mode): Route[] {
-    const S = this.joins(from, mode), T = this.joins(to, mode);
+  private roadRoutes(from: XY, to: XY, mode: Mode, S = this.joins(from, mode), T = this.joins(to, mode)): Route[] {
     if (!S.length || !T.length) return [];
     const out: Route[] = [];
     const penalty = new Map<number, number>();
@@ -1658,7 +1657,8 @@ export class Router {
     const out = this.reachTimes(from, 'transit', 4 * 3600);
     const time = this.withEnds('walk', [to], () => Math.min(...this.tripJoins(to).map((j) => out[j.node] + j.extra), Infinity));
     if (!(time < Infinity)) return null;
-    const tr = this.route(from, to, 'transit')[0], wk = this.route(from, to, 'walk')[0];
+    // (a walk within an airport's own paths too, as the time above counts it)
+    const tr = this.route(from, to, 'transit')[0], wk = this.withEnds('walk', [from, to], () => this.roadRoutes(from, to, 'walk', this.tripJoins(from), this.tripJoins(to)))[0];
     const pick = tr && (!wk || tr.time < wk.time) ? tr : wk;
     const coords = pick ? pick.legs.flatMap((l) => l.coords.map((c) => fromLngLat(c[0], c[1]))) : [];
     return { time, how: pick === tr && tr ? 'transit' : 'walk', via: pick === tr && tr ? tr.via : '', coords };

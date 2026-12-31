@@ -68,6 +68,9 @@ function unit() {
     if (air.bestTrip(a, b)?.how !== 'transit') fail('the best trip from an airport is its train');
   }
 
+  const hall = air.bestTrip([0, 1500], [80, 1500]), hallLen = hall ? hall.coords.slice(1).reduce((n, q, i) => n + Math.hypot(q[0] - hall.coords[i][0], q[1] - hall.coords[i][1]), 0) : 0;
+  if (hall?.how !== 'walk' || hall.time > 90 || hallLen < 70 || hallLen > 100) fail(`a walk within the concourse is drawn as it is timed: ${hall?.how} ${hall?.time} s, ${Math.round(hallLen)} m`);
+
   // A retaining wall can be part of a driveable highway prefab or a standalone decoration.
   const wallClass = (name: string, icls: string, st?: CSegType) =>
     classify({ id: 1, sn: 1, en: 2, name, icls, width: 8, customName: '', pts: [], path: null }, st, laneInfo(st)).cls;
