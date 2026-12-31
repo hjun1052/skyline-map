@@ -218,7 +218,7 @@ function packExtras(x: CityExtras) {
     districts: [...x.districtStats].map(([id, s]) => ({ id, ...s })), stops: [...x.stopInfo].map(([id, s]) => ({ id, ...s })),
     ...(o && { oneway: { id: deltas(ids!), dir: planes(ids!.map((i) => o.dir.get(i)!)), source: planes(ids!.map((i) => SOURCES.indexOf(o.source.get(i)!))), truth: planes(ids!.map((i) => o.truth.get(i) ?? 0)) } }),
     ...(speeds && { speed: { id: deltas(speeds.map(([i]) => i)), v: planes(speeds.flatMap(([, v]) => v.map((k) => (k === null ? -1 : Math.round(k * FINE))))) } }),
-    ...(x.inferredLegs && { inferred: deltas([...x.inferredLegs]) }), ...(x.factsOnly && { facts: deltas([...x.factsOnly]) }), ...(x.guessed && { guessed: x.guessed }), ...(x.unnamed && { unnamed: x.unnamed }), ...(x.left && { left: true }), ...(x.now && { now: packNow(x.now) }),
+    ...(x.inferredLegs && { inferred: deltas([...x.inferredLegs]) }), ...(x.factsOnly && { facts: deltas([...x.factsOnly]) }), ...(x.guessed && { guessed: x.guessed }), ...(x.unnamed && { unnamed: x.unnamed }), ...(x.unread && { unread: x.unread }), ...(x.left && { left: true }), ...(x.now && { now: packNow(x.now) }),
     ...(x.garden && { garden: Object.fromEntries(KINDS.map((k) => [k, packPlants(x.garden![k], GARDEN[k])])) }),
     ...(x.built && { built: { segs: deltas([...x.built.segs]), blds: deltas([...x.built.blds]), lines: planes([...x.built.lines]) } }),
     ...(x.ground && { ground: { kind: planes(x.ground.map((g) => g.kind)), n: planes(x.ground.map((g) => g.ring.length)), x: deltas(x.ground.flatMap((g) => g.ring.map((p) => Math.round(p[0] * 10)))), z: deltas(x.ground.flatMap((g) => g.ring.map((p) => Math.round(p[1] * 10)))) } }),
@@ -294,6 +294,7 @@ function readExtras(x: any): CityExtras {
   return {
     source: x.source, caps: { lanes: x.lanes === true, buildingParts: x.parts === true }, producer: text(x.producer),
     ...(x.guessed && { guessed: { roads: num(x.guessed.roads), buildings: num(x.guessed.buildings) } }),
+    ...(x.unread && { unread: list(x.unread, text) }),
     ...(x.unnamed && { unnamed: { districts: list(x.unnamed.districts, num), parks: list(x.unnamed.parks, num), lines: rows(x.unnamed.lines).map((l) => ({ id: num(l.id), kind: text(l.kind), n: num(l.n) })) } }),
     ...(g && { districtGrid: Uint8Array.from(g, (_, i) => g[(i & 7) * n + (i >> 3)]) }),
     districtStats: new Map(rows(x.districts).map((d) => [num(d.id), { population: maybe(d.population, num), homes: maybe(d.homes, num), jobs: maybe(d.jobs, (j) => ({ commercial: num(j.commercial), industrial: num(j.industrial), office: num(j.office) })), specializations: maybe(d.specializations, (a) => list(a, text)) }])),
