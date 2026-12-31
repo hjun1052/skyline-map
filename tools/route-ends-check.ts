@@ -23,14 +23,14 @@ const segType = (name: string): CSegType => ({ name, highway: !!types[name].h, l
 
 // ------------------------------------------------------------------ 1. made-up networks
 /** a city from nodes [id, x, z, y?] and segments [id, sn, en, prefab, points?]; one-way directions exact (as from a .cmm) */
-function toy(nodes: [number, number, number, number?][], segs: [number, number, number, string, [number, number][]?][]) {
+function toy(nodes: [number, number, number, number?][], segs: [number, number, number, string, [number, number][]?][], transports: object[] = []) {
   const N = new Map<number, CNode>(nodes.map(([id, x, z, y = 0]) => [id, { id, x, y, z, ug: false, srv: 'Road', subsrv: 'None', dist: 0, og: y === 0, elev: 0 }]));
   const S: CSeg[] = segs.map(([id, sn, en, name, mid = []]) => {
     const a = N.get(sn)!, b = N.get(en)!;
     return { id, sn, en, icls: /Highway/.test(name) ? 'Highway' : 'Small Road', width: types[name].lanes.reduce((w, l) => Math.max(w, Math.abs(l[3]) + l[4] / 2), 0) * 2, name, customName: name, path: null,
       pts: [{ x: a.x, y: a.y, z: a.z }, ...mid.map(([x, z]) => ({ x, y: (a.y + b.y) / 2, z })), { x: b.x, y: b.y, z: b.z }] };
   });
-  const city = { name: 'toy', generated: '', seaLevel: 0, nodes: N, segs: S, buildings: [], segTypes: new Map(S.map((s) => [s.name, segType(s.name)])), districts: [], parks: [], transports: [],
+  const city = { name: 'toy', generated: '', seaLevel: 0, nodes: N, segs: S, buildings: [], segTypes: new Map(S.map((s) => [s.name, segType(s.name)])), districts: [], parks: [], transports,
     height: new Float32Array(1081 * 1081), water: new Float32Array(1081 * 1081), terrainSize: 1081, forest: new Uint8Array(512 * 512), forestSize: 512 } as unknown as CityData;
   // one-way: from the prefab's car lanes (all forward = start→end), marked exact so it is never driven against
   const ow: OneWayResult = { dir: new Map(), source: new Map(), truth: new Map(), stats: { oneway: 0, groups: 0, conflicts: 0, bySource: { transit: 0, keepright: 0, prior: 0, exact: 0 } } };
@@ -56,6 +56,17 @@ function unit() {
   const turns = () => [[0, 250], [0, -250]].map((to) => four.route([-250, 0], to as XY, 'drive')[0].time), onRight = turns(); (four as any).leftHand = true;
   const onLeft = turns();
   if (Math.abs(onRight[0] - onRight[1]) < 1 || Math.abs(onRight[0] - onLeft[1]) > 0.01 || Math.abs(onRight[1] - onLeft[0]) > 0.01) fail(`turns on the left are those on the right the other way round: ${onRight} | ${onLeft}`);
+
+  // an airport's concourse (issue #209): a few paths of their own beside the station, far from the streets. The train is
+  // boarded and left there; whoever walks still starts from the streets
+  const street = [...Array(45).keys()], air = toy([...street.map((i): [number, number, number] => [i + 1, i * 40, 0]), [100, 0, 1500], [101, 40, 1500], [102, 80, 1500], [200, 40, 1520], [201, 1000, 20]],
+    [...street.slice(1).map((i): [number, number, number, string] => [i, i, i + 1, 'Basic Road']), [100, 100, 101, 'Basic Road'], [101, 101, 102, 'Basic Road']], [{ id: 1, name: 'Airport line', type: 'Train', color: [0, 0, 0], stops: [200, 201] }]);
+  for (const [a, b] of [[[40, 1510], [1000, 5]], [[1000, 5], [40, 1510]]] as XY[][]) {
+    const t = air.route(a, b, 'transit')[0], w = air.route(a, b, 'walk')[0];
+    if (t?.legs.filter((l) => l.kind === 'ride').length !== 1 || t.dist - t.legs.find((l) => l.kind === 'ride')!.dist > 200) fail(`the train of an airport: ${JSON.stringify(t && t.legs.map((l) => [l.kind, Math.round(l.dist)]))}`);
+    if (!w || w.dist < 1400) fail(`walking from an airport: ${w?.dist}`);
+    if (air.bestTrip(a, b)?.how !== 'transit') fail('the best trip from an airport is its train');
+  }
 
   // A retaining wall can be part of a driveable highway prefab or a standalone decoration.
   const wallClass = (name: string, icls: string, st?: CSegType) =>
