@@ -6,6 +6,44 @@ import path from 'node:path';
 import os from 'node:os';
 import { parseCity } from '../src/parse';
 import { laneAccess, type Access } from '../src/access';
+import { buildCity, classify, laneInfo } from '../src/build';
+import type { CityData, CSeg, CSegType } from '../src/parse';
+import { gunzipSync } from 'node:zlib';
+import catalog from '../src/lane-catalog.json';
+
+// ------------------------------------------------------------------ nothing hidden because of a word in its name (always)
+let hidden = 0;
+const fail = (m: string) => { hidden++; console.error('✗ ' + m); };
+type Lane = [string, string, string, number, number, number];
+const types = (catalog as unknown as { types: Record<string, { h?: number; lanes: Lane[] }> }).types;
+const typeOf = (name: string, lanes: Lane[], highway = false): CSegType => ({ name, highway, lanes: lanes.map(([type, vType, dir, pos, width, speed]) => ({ type, vType, dir, pos, width, speed })) });
+const segOf = (name: string, icls: string): CSeg => ({ id: 1, sn: 1, en: 2, icls, width: 16, name, customName: '', pts: [], path: null });
+const FOOT: Lane = ['Pedestrian', 'None', 'Both', 5, 3, 0.25], CAR: Lane = ['Vehicle', 'Car', 'Forward', 2, 3, 1];
+const drawn = (name: string, icls: string, lanes: Lane[]) => { const st = typeOf(name, lanes); return classify(segOf(name, icls), st, laneInfo(st)).cls; };
+/** where people walk or drive must be on the map (the boarding deck of a ferry stop is part of its building) */
+const lost = (s: CSeg, st: CSegType | undefined) => { const a = laneAccess(s, st); return (a.walk || a.drive) && classify(s, st, laneInfo(st)).cls === 'skip' && !/Ferry Dock/.test(s.name); };
+for (const [name, t] of Object.entries(types)) if (lost(segOf(name, ''), typeOf(name, t.lanes, !!t.h))) fail(`${name} can be walked or driven on, but isn't drawn`);
+const sample = parseCity(gunzipSync(readFileSync('public/samples/seorang.cslmap.gz')).toString());
+for (const n of new Set(sample.segs.filter((s) => !s.path && lost(s, sample.segTypes.get(s.name))).map((s) => s.name))) fail(`${n} (sample city) can be walked or driven on, but isn't drawn`);
+for (const [name, icls, lanes, want] of [
+  ['Small Pedestrian Street 01 with Tram Tracks', 'Pedestrian Street', types['Small Pedestrian Street 01 with Tram Tracks']?.lanes ?? [['Vehicle', 'Car, Tram', 'Forward', 2, 3, 1], FOOT], 'pedestrian'],
+  ['Tram Track', 'Tram Track', [['Vehicle', 'Tram', 'Forward', 2, 3, 1]], 'tram'],
+  ['1397254833.Stone quay fenced_Data', 'Landscaping Quay', [FOOT], 'footway'], ['2083654810.Stone Wall Quay- Tiled_Data', 'Landscaping Quay', [FOOT], 'footway'],
+  ['Quay', 'Landscaping Quay', [], 'skip'], ['1418364828.Rot Iron Fence_Data', 'Beautification Item', [], 'skip'], ['1276807684.Brick Wall network_Data', 'Beautification Item', [], 'skip'],
+  ['Medium Seaway', 'Ship Path', [CAR], 'ferry'], ['Ship Path', 'Ship Path', [['Vehicle', 'Ship', 'Forward', 0, 30, 1]], 'ferry'], ['Ferry Dockway', 'Ferry Path', [['Vehicle', 'Ferry', 'Forward', 0, 16, 1]], 'skip'],
+] as [string, string, Lane[], string][]) { const got = drawn(name, icls, lanes); if (got !== want) fail(`${name} is drawn as ${got}, not ${want}`); }
+if (laneAccess(segOf('Medium Seaway', 'Ship Path'), typeOf('Medium Seaway', [CAR])).drive) fail('cars drive on a way for ships');
+{
+  const at = (i: number) => [[0, 0], [30, 0], [30, 30], [0, 30]].map(([x, z]) => ({ x: x + i * 60, y: 60, z }));
+  const all: [string, string, boolean, string?][] = [['759080174.Ministry Of Defence_Data', 'Monument', true], ["747647897.Crématorium d'Amiens Métropole_Data", 'HealthCare', true], ['1383172442.Red Rock Plaza Corner_Data', 'Office', true],
+    ['923256841.UK Terrace #1 Fence (R) v2_Data', 'Residential', true], ['Warehouse with Railway Connection', 'PlayerIndustry', true], ['cathedral_of_cologne', 'Monument', true, 'Cathedral of Cologne'], ['london_eye_anim', 'Monument', true, 'London Eye'],
+    ['1426004964.Berolinahaus fence_Data', 'Monument', false], ['1395165665.powerpole 4_Data', 'Electricity', false], ['Airplane Connection', 'PublicTransport', false], ['small_stand_01_anim', 'PublicTransport', false], ['Rock Area 01', 'Beautification', false]];
+  const built = buildCity({ ...sample, buildings: all.map(([name, srv], i) => ({ id: i + 1, name, myname: '', srv, subsrv: 'None', icls: '', parent: 0, sub: 0, pts: at(i) })) } as CityData);
+  const on = new Set(built.sources.lots.features.map((f) => f.id)), labels = built.sources.places.features.map((f) => f.properties.name);
+  all.forEach(([name, , want, label], i) => { if (on.has(i + 1) !== want) fail(`${name} is ${want ? 'not ' : ''}on the map`); if (label && !labels.includes(label)) fail(`${name} has no label "${label}"`); });
+}
+console.log(hidden ? '' : 'nothing hidden by its name: ok');
+if (hidden) process.exit(1);
 
 const dir = process.env.CSLMAP_DIR ?? path.join(os.homedir(), 'Library/Application Support/Steam/steamapps/common/Cities_Skylines/CSLMapView');
 const files = process.argv.slice(2).length ? process.argv.slice(2) : existsSync(dir) ? readdirSync(dir).filter((f) => /\.cslmap$/i.test(f)).map((f) => path.join(dir, f)) : [];

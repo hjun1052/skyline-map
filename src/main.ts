@@ -460,6 +460,7 @@ function showCity(city: BuiltCity) {
   finding = findSave(kept);
   // said once, when the save is opened as a file, and after the word that its city data is in
   if (fresh && city.meta.source?.unnamed) { const u = city.meta.source.unnamed; void finding.then(() => sim.settled()).then(() => { if (state.city === city) toast(numbered(u), { label: t('How to export'), href: `/blog/cities-skylines-city-map${{ ko: '-ko', ru: '-ru' }[getLang() as string] ?? ''}` }); }); }
+  if (fresh && city.meta.source?.unread) toast(notRead(), { label: t('Tell us'), href: cs2Issue(`Not read: ${city.meta.source.unread.join(', ')}`) });
   if (update) shareOpen({ id: update, go: true });
   console.info(`[atlas] ${city.meta.name} ready in ${Math.round(performance.now() - loadT0)} ms`, city.meta.stats);
 }
@@ -770,6 +771,8 @@ async function readTypes() {
 }
 /** a map from a save: areas whose name the game made up have none in it */
 const numbered = (u: { n: number; like: string }) => tn(u.n, 'The game made up the name of {n} area. It isn\'t in the save, so it shows as a number: {name}.', 'The game made up the names of {n} areas. They aren\'t in the save, so they show as numbers, like {name}.', { name: u.like });
+/** a save of the second game with parts in a layout that isn't known here */
+const notRead = () => t('Some of this save couldn\'t be read, so parts of the city may be missing here.');
 /** a map from a save: how much of it is of types that aren't known here */
 function guessNote(city: BuiltCity) {
   const g = city.meta.source?.guessed, u = city.meta.source?.unnamed;
@@ -787,7 +790,7 @@ function renderDrawer(city: BuiltCity) {
     <div class="city-title">${esc(city.meta.name)}</div>
     ${shared ? `<div class="city-meta">${esc(t('Shared by {name}', { name: shared.city.by }))} <button type="button" class="recent-models" data-report>${esc(cities?.own() === shared.city.id ? t('Manage') : t('Report this city'))}</button></div>` : ''}
     <div class="city-meta">${t('Saved {date}', { date: esc(fmtGenerated(city.meta.generated)) })}${state.currentFile ? ' · ' + esc(state.currentFile) : ''}</div>
-    ${city.meta.source ? `<div class="city-source">${esc(city.meta.source.format === 'cs2' ? t('Opened from a Cities: Skylines II save') : city.meta.source.format === 'save' ? t('Opened from a save') : city.meta.source.format === 'cmm' ? t('Opened from {producer} (.cmm)', { producer: city.meta.source.producer }) : t('Opened from {producer} (.vellummap)', { producer: city.meta.source.producer || 'Vellum' }))}${city.meta.source.format !== 'vellummap' ? ` <span class="exp-tag">${esc(t('Experimental'))}</span>` : ''}${city.meta.source.lanes ? '' : ` <button class="link-btn" data-why-no-route>${esc(!city.meta.source.approxRoutes ? t('Directions are off for this map') : sim.savedLanes() !== null ? t('Directions use lanes from your save') : t('Directions on this map are approximate'))}</button>`}${guessNote(city)}</div>` : ''}
+    ${city.meta.source ? `<div class="city-source">${esc(city.meta.source.format === 'cs2' ? t('Opened from a Cities: Skylines II save') : city.meta.source.format === 'save' ? t('Opened from a save') : city.meta.source.format === 'cmm' ? t('Opened from {producer} (.cmm)', { producer: city.meta.source.producer }) : t('Opened from {producer} (.vellummap)', { producer: city.meta.source.producer || 'Vellum' }))}${city.meta.source.format !== 'vellummap' ? ` <span class="exp-tag">${esc(t('Experimental'))}</span>` : ''}${city.meta.source.lanes ? '' : ` <button class="link-btn" data-why-no-route>${esc(!city.meta.source.approxRoutes ? t('Directions are off for this map') : sim.savedLanes() !== null ? t('Directions use lanes from your save') : t('Directions on this map are approximate'))}</button>`}${guessNote(city)}${city.meta.source.unread ? `<br>${esc(notRead())}` : ''}</div>` : ''}
     <div class="city-meta">${esc([tn(s.buildings, '{n} building', '{n} buildings'), tn(s.stations, '{n} station', '{n} stations'), t('Highest point {height} above sea level', { height: fmtHeight(city.meta.elevation.max) })].join(' · '))}</div>`;
   const order = ['train', 'metro', 'monorail', 'tram', 'ferry', 'cablecar', 'bus', 'tour', 'air', 'other'];
   const drawn = city.meta.lines.filter((l) => l.bbox), whole = groupRows();

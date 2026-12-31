@@ -1684,6 +1684,7 @@ export const KO: Record<string, string> = {
   "Opened from a save": "세이브로 연 지도",
   "Estimated, because their type is not in our list yet: {list}.": "종류가 아직 우리 목록에 없어서 어림한 것: {list}.",
   "Something wrong? Tell us": "이상한 곳이 있나요? 알려 주세요",
+  "Some of this save couldn't be read, so parts of the city may be missing here.": "이 세이브에서 못 읽은 부분이 있어서, 도시 일부가 빠져 보일 수 있어요.",
   "There are no exported maps in this folder. Drop the game's Saves folder to open your cities from their saves, or export a map with the CSLMapView mod.": "이 폴더에는 지도 파일이 없어요. 게임의 Saves 폴더를 놓으면 세이브로 도시를 열 수 있어요. CSLMapView 모드로 지도를 내보내도 돼요.",
   "This .crp file isn't a saved game. Open one from the game's Saves folder.": "이 .crp 파일은 세이브가 아니에요. 게임의 Saves 폴더에 있는 파일을 열어 주세요.",
   "This save is from a version of the game that Skyline Map can't open yet (format {version}). Load the city in the game, save it again, and open the new save.": "아직 열 수 없는 게임 버전의 세이브예요 (형식 {version}). 게임에서 도시를 불러와 다시 저장한 뒤, 새 세이브를 열어 주세요.",
