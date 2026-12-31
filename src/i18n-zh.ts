@@ -1692,6 +1692,7 @@ export const ZH: Record<string, string> = {
   "Opened from a save": "从存档打开",
   "Estimated, because their type is not in our list yet: {list}.": "以下类型尚不在我们的列表中，因此为估计：{list}。",
   "Something wrong? Tell us": "有问题？告诉我们",
+  "Some of this save couldn't be read, so parts of the city may be missing here.": "此存档有部分内容无法读取，因此这里的城市可能不完整。",
   "There are no exported maps in this folder. Drop the game's Saves folder to open your cities from their saves, or export a map with the CSLMapView mod.": "此文件夹中没有导出的地图。拖入游戏的 Saves 文件夹即可从存档打开城市，或用 CSLMapView 模组导出地图。",
   "This .crp file isn't a saved game. Open one from the game's Saves folder.": "这个 .crp 文件不是存档。请打开游戏 Saves 文件夹中的文件。",
   "This save is from a version of the game that Skyline Map can't open yet (format {version}). Load the city in the game, save it again, and open the new save.": "此存档来自 Skyline Map 尚不能打开的游戏版本（格式 {version}）。请在游戏中载入城市并重新保存，然后打开新存档。",

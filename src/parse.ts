@@ -136,6 +136,8 @@ export interface CityExtras {
   guessed?: { roads: number; buildings: number };
   /** 'save': areas and lines that still have the name the game made up, which no save holds: called by their number (`inWords` in savemap.ts) */
   unnamed?: Unnamed;
+  /** 'cs2': the parts of the save left out as their layout is another than the one known here */
+  unread?: string[];
   /** .cmm: what the reader found, for the check tool and the docs */
   cmm?: import('./cmm').CmmInfo;
 }

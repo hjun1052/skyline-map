@@ -1684,6 +1684,7 @@ export const RU: Record<string, string> = {
   "Opened from a save": "Открыто из сохранения",
   "Estimated, because their type is not in our list yet: {list}.": "Определено приблизительно, потому что этих типов ещё нет в нашем списке: {list}.",
   "Something wrong? Tell us": "Что-то не так? Сообщите нам",
+  "Some of this save couldn't be read, so parts of the city may be missing here.": "Часть этого сохранения не удалось прочитать, поэтому здесь может не хватать части города.",
   "There are no exported maps in this folder. Drop the game's Saves folder to open your cities from their saves, or export a map with the CSLMapView mod.": "В этой папке нет экспортированных карт. Перетащите папку Saves игры, чтобы открыть города из сохранений, или экспортируйте карту модом CSLMapView.",
   "This .crp file isn't a saved game. Open one from the game's Saves folder.": "Этот файл .crp — не сохранение. Откройте файл из папки Saves игры.",
   "This save is from a version of the game that Skyline Map can't open yet (format {version}). Load the city in the game, save it again, and open the new save.": "Сохранение сделано в версии игры, которую Skyline Map пока не открывает (формат {version}). Загрузите город в игре, сохраните его заново и откройте новое сохранение.",

@@ -44,7 +44,14 @@ export function unpackColumn(b: Uint8Array, size: number, sum = 0): Uint8Array {
   return out;
 }
 /** a component of exactly this size, or null: for what the map can do without */
-const maybe = (t: Table, name: string, size: number) => (t.raw(name)?.length === t.count * size ? t.col(name, size) : null);
+const maybe = (t: Table, name: string, size: number) => {
+  const n = t.raw(name)?.length;
+  if (n !== undefined && n !== t.count * size) missed(name);
+  return n === t.count * size ? t.col(name, size) : null;
+};
+/** what this save has in a layout other than the one known here (one save is read at a time) */
+const unread = new Set<string>();
+const missed = (what: string, e?: unknown) => { if (!unread.has(what)) console.warn('[atlas] not read: ' + what, e ?? ''); unread.add(what); };
 /** the entity a component points to, as our id */
 const ref = (v: DataView, at: number) => v.getInt32(at, true) + 1;
 const view = (b: Uint8Array) => new DataView(b.buffer, b.byteOffset, b.byteLength);
@@ -276,6 +283,7 @@ function textAt(b: Uint8Array, p: number): [string, number] {
 const SIGN = 1.8;
 
 export async function readCok(bytes: Uint8Array): Promise<CityData> {
+  unread.clear();
   let entries: Entry[];
   try { entries = zipEntries(bytes); } catch { throw damaged('it ends too early'); }
   const entry = (end: string) => entries.find((e) => e.name.endsWith(end));
@@ -438,7 +446,7 @@ function build(save: Save, { name, saved }: { name: string; saved: string }): Ci
   const shapes = new Map<number, Shape>();
   try {
     for (const t of save.with('Prefabs.BuildingTerraformData')) { const g = t.raw('Prefabs.BuildingTerraformData')!, z = g.length / t.count, v = view(g); if (z < 48) continue; for (let j = 0; j < t.count; j++) { const s = size.get(t.base + j), l = s && levelled(Array.from({ length: 12 }, (_, k) => v.getFloat32(j * z + k * 4, true)), s); if (l) shapes.set(t.base + j, l); } }
-  } catch (e) { console.warn('[atlas] outlines of the save', e); }
+  } catch (e) { missed('outlines', e); }
   const buildings: CBuilding[] = [];
   for (const t of save.with('Buildings.Building', 'Objects.Transform', 'Prefabs.PrefabRef')) {
     const c = t.col('Objects.Transform', 28)!, asset = t.col('Prefabs.PrefabRef', 4)!, own = t.col('Common.Owner', 4), prefab = prefabOf(t);
@@ -467,7 +475,7 @@ function build(save: Save, { name, saved }: { name: string; saved: string }): Ci
       }
     }
     for (const t of save.with('Buildings.Building')) { const z = t.raw('Buildings.Building')!.length / t.count, c = z >= 4 ? maybe(t, 'Buildings.Building', z) : null; if (c) for (let j = 0; j < t.count; j++) roadOf.set(t.base + j, ref(c, j * z)); }
-  } catch (e) { console.warn('[atlas] building order of the save', e); numbered.clear(); }
+  } catch (e) { missed('building order', e); numbered.clear(); }
   /** a building without a number came with its road, or with the building it is a part of: it can't be older */
   const numberOf = (b: CBuilding | undefined): number => (b ? numbered.get(b.id) ?? numbered.get(roadOf.get(b.id) ?? 0) ?? numbered.get(b.parent) ?? numbered.get(roadOf.get(b.parent) ?? 0) ?? (/^Ruins /.test(b.name) ? 0 : NaN) : NaN); // (ruins come with the map)
 
@@ -478,7 +486,7 @@ function build(save: Save, { name, saved }: { name: string; saved: string }): Ci
       const prefab = prefabOf(t);
       for (const [j, ring] of outlinesIn(t)) { const kind = groundOf(prefab(j).name); if (kind >= 0 && ring.length > 2 && ring.every((p) => Math.abs(p.x) <= HALF && Math.abs(p.z) <= HALF)) cover.push({ kind, ring: ring.map((p) => [p.x, p.z]) }); }
     }
-  } catch (e) { console.warn('[atlas] ground of the save', e); cover.length = 0; }
+  } catch (e) { missed('ground', e); cover.length = 0; }
 
   // stops: where they stand, and the station they belong to
   const stops = new Map<number, { p: Vec3; station?: number }>(), stopInfo = new Map<number, StopInfo>();
@@ -555,17 +563,17 @@ function build(save: Save, { name, saved }: { name: string; saved: string }): Ci
     // neighbours after each other: a shared city's file stays smaller
     const flat = (v: number[][]) => Int32Array.from(v.sort((a, b) => cell(a[0] / 10, a[1] / 10) - cell(b[0] / 10, b[1] / 10) || a[0] - b[0]).flat());
     garden = { trees: flat(l.trees), bushes: flat(l.bushes), fences: flat(l.fences), hedges: flat(l.hedges) };
-  } catch (e) { console.warn('[atlas] gardens of the save', e); }
+  } catch (e) { missed('gardens', e); }
 
   let right = 0; // cars that go the way the road was drawn are on its right
   for (const e of edges.values()) for (const l of e.lanes) if (l.car && l.dir !== 'Both') right += Math.sign(l.pos) * (l.dir === 'Forward' ? 1 : -1);
   const left = right < 0;
   let now: CityNow | undefined;
-  try { save.afresh(); now = nowOf(save, prefabs, transports, segs, buildings); now.left = left; } catch (e) { console.warn('[atlas] city data of the save', e); }
+  try { save.afresh(); now = nowOf(save, prefabs, transports, segs, buildings); now.left = left; } catch (e) { missed('city data', e); }
 
   return {
     name: name || 'Untitled city', generated: saved, seaLevel: sea, nodes, segs, buildings, segTypes, districts, parks: [], transports, height, water, terrainSize: T, forest, forestSize: F,
-    extras: { source: 'cs2', caps: { lanes: true, buildingParts: true }, producer: 'Cities: Skylines II', districtGrid, districtStats: new Map(), stopInfo, oneway, carSpeed, inferredLegs: new Set(), factsOnly: new Set(), left, unnamed, ...(now && { now }), ...(cover.length && { ground: cover }), ...(garden && { garden }), ...(numbered.size && { built: builtOrder({ segs, buildings, transports }, (i) => numbered.get(segs[i].id) ?? NaN, (i) => numberOf(buildings[i])) }) },
+    extras: { source: 'cs2', caps: { lanes: true, buildingParts: true }, producer: 'Cities: Skylines II', districtGrid, districtStats: new Map(), stopInfo, oneway, carSpeed, inferredLegs: new Set(), factsOnly: new Set(), left, unnamed, ...(unread.size && { unread: [...unread] }), ...(now && { now }), ...(cover.length && { ground: cover }), ...(garden && { garden }), ...(numbered.size && { built: builtOrder({ segs, buildings, transports }, (i) => numbered.get(segs[i].id) ?? NaN, (i) => numberOf(buildings[i])) }) },
   };
 }
 
@@ -573,7 +581,7 @@ function build(save: Save, { name, saved }: { name: string; saved: string }): Ci
 function nowOf(save: Save, prefabs: Map<number, { kind: string; name: string }>, transports: CTransport[], segs: CSeg[], buildings: CBuilding[]): CityNow {
   const now: CityNow = { year: 0, left: false, roads: [], lines: [], waiting: [], vehicles: [], zones: [], people: [], trips: [], past: [] };
   let time = -1; // year × 12 + month, and how much of that month is over
-  const part = (what: string, f: () => void) => { try { f(); } catch (e) { console.warn('[atlas] ' + what, e); } };
+  const part = (what: string, f: () => void) => { try { f(); } catch (e) { missed(what, e); } };
 
   part('date', () => {
     const s = save.system('Simulation.SimulationSystem');
