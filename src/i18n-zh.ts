@@ -332,6 +332,8 @@ export const ZH: Record<string, string> = {
   "incl. ~{time} est. wait": "含预计候车时间约 {time}",
   "via {road}": "途经{road}",
   "Fastest route": "最快路线",
+  "Walk to the road": "步行到车道",
+  "Cars can’t get in here, so walking is quicker": "车辆无法进入，步行更快",
   "Alternative route": "备选路线",
   "Tolls can’t be avoided on this trip": "本次行程无法避开收费路段",
   "This route has tolls": "此路线有收费路段",

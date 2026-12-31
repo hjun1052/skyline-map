@@ -37,6 +37,7 @@ export function maneuverIcon(m: string): string {
   if (m === 'depart') return svg('<circle cx="12" cy="12" r="5" fill="none" stroke-width="2.4"/>', 'man');
   if (m === 'arrive') return svg('<path d="M12 2a7 7 0 0 0-7 7c0 5.3 7 13 7 13s7-7.7 7-13a7 7 0 0 0-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z" stroke="none" fill="#ea4335"/>', 'man');
   if (m === 'stop') return svg('<circle cx="12" cy="12" r="6.5" fill="#fff" stroke="#202124" stroke-width="2.6"/>', 'man');
+  if (m === 'walk') return svg(MODES[2].icon, 'wi');
   if (m === 'uturn') return svg('<path d="M9 21V9a4 4 0 0 1 8 0v4"/><path d="m13.5 10.5 3.5 3.5 3.5-3.5"/>', 'man');
   if (m === 'warn') return svg('<path d="M12 3 2 21h20L12 3z" fill="#e37400" stroke="none"/><path d="M12 10v5M12 17.5v.5" stroke="#fff" stroke-width="2.2"/>', 'man');
   if (m === 'toll') return svg('<rect x="4" y="8" width="6" height="12" rx="1" fill="#d9822b" stroke="none"/><path d="M10 12h10" stroke="#d9822b"/>', 'man');
@@ -299,15 +300,17 @@ export function createDirections(d: DirectionsDeps) {
         }
       }
     }
+    for (const w of r?.walks ?? []) feats.push({ type: 'Feature', properties: { role: 'walk', idx: st.sel }, geometry: { type: 'LineString', coordinates: w.coords } });
     // connect pins to the network with a faint dotted line, as Google does
     if (r && complete()) {
       const a = r.legs[0]?.coords[0], b = r.legs[r.legs.length - 1]?.coords.at(-1);
-      if (a) feats.push({ type: 'Feature', properties: { role: 'link' }, geometry: { type: 'LineString', coordinates: [first()!.ll, a] } });
-      if (b) feats.push({ type: 'Feature', properties: { role: 'link' }, geometry: { type: 'LineString', coordinates: [b, last()!.ll] } });
+      const walked = (at: string) => r.walks?.some((w) => w.at === at);
+      if (a && !walked('start')) feats.push({ type: 'Feature', properties: { role: 'link' }, geometry: { type: 'LineString', coordinates: [first()!.ll, a] } });
+      if (b && !walked('end')) feats.push({ type: 'Feature', properties: { role: 'link' }, geometry: { type: 'LineString', coordinates: [b, last()!.ll] } });
     }
     src.setData({ type: 'FeatureCollection', features: feats });
     if (fit && r && !d.simulating()) {
-      const all = r.legs.flatMap((l) => l.coords).concat(st.pts.flatMap((p) => (p ? [p.ll] : [])));
+      const all = [...r.legs, ...(r.walks ?? [])].flatMap((l) => l.coords).concat(st.pts.flatMap((p) => (p ? [p.ll] : [])));
       const b = all.reduce((bb, c) => bb.extend(c as LL), new maplibregl.LngLatBounds(all[0] as LL, all[0] as LL));
       const phone = isPhone(), narrow = innerWidth < 700;
       const top = phone ? $<HTMLElement>('.dir-top').getBoundingClientRect().bottom + 24 : 70;
@@ -323,7 +326,7 @@ export function createDirections(d: DirectionsDeps) {
     el.querySelectorAll<HTMLElement>('.dir-mode').forEach((b) => {
       const m = b.dataset.mode as Mode, rs = st.results[m];
       b.classList.toggle('on', m === st.mode);
-      b.querySelector('.t')!.textContent = !complete() ? '' : rs === undefined ? '…' : rs.length ? fmtTime(rs[0].time) : '—';
+      b.querySelector('.t')!.textContent = !complete() ? '' : rs === undefined ? '…' : rs.length && !rs[0].carFree ? fmtTime(rs[0].time) : '—';
     });
     if (!complete()) { body.innerHTML = `<div class="dir-hint"><p>${matchMedia('(pointer: coarse)').matches ? t('You can also tap the map.') : t('You can also click the map, or right-click a place.')}</p></div>`; return; }
     const rs = st.results[st.mode];
@@ -344,9 +347,11 @@ export function createDirections(d: DirectionsDeps) {
     const transfers = r.legs.filter((l) => l.kind === 'ride').length - 1;
     const sub = r.mode === 'transit'
       ? `${transfers > 0 ? tn(transfers, '{n} transfer', '{n} transfers') + ' · ' : ''}${t('{dist} walk', { dist: fmtDist(r.legs.filter((l) => l.kind === 'walk').reduce((a, l) => a + l.dist, 0)) })} · ${t('incl. ~{time} est. wait', { time: fmtTime(r.legs.reduce((a, l) => a + (l.wait ?? 0), 0)) })}`
+      : r.carFree ? t('Cars can’t get in here, so walking is quicker')
       : (r.via ? esc(t('via {road}', { road: r.via })) : i === 0 ? t('Fastest route') : t('Alternative route'))
         + (r.tolls?.length ? `<div class="toll-note${r.tollsUnavoidable ? ' warn' : ''}">${r.tollsUnavoidable ? t('Tolls can’t be avoided on this trip') : t('This route has tolls')} · ${tollSummary(P.tollCost(r)!)}</div>` : '')
         + (r.highwayLeft ? `<div class="toll-note">${t('{dist} of highway can’t be avoided', { dist: fmtDist(r.highwayLeft) })}</div>` : '')
+        + (r.walks ? `<div>${t('{dist} walk', { dist: fmtDist(r.walks.reduce((a, w) => a + w.dist, 0)) })}</div>` : '')
         + onewayNote(r) + trafficNote(r);
     const locals = localsNote(r);
     return `<div class="dir-card${on ? ' on' : ''}" data-idx="${i}">
@@ -358,7 +363,11 @@ export function createDirections(d: DirectionsDeps) {
 
   function details(r: Route): string {
     const head = `<div class="dd-head"><button class="icon-btn" data-back aria-label="${t('Back')}">${svg('<path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/>')}</button><div><b>${fmtTime(r.time)}</b> <span class="muted">(${fmtDist(r.dist)})</span>${r.via ? `<div class="muted small">${esc(t('via {road}', { road: r.via }))}</div>` : ''}${r.tolls?.length ? tollDetails(r) : ''}${onewayNote(r, true)}${trafficNote(r)}${simButton(r)}</div></div>`;
-    if (r.mode !== 'transit') return head + `<ol class="steps">${r.legs[0].steps.map(stepRow).join('')}</ol>`;
+    if (r.mode !== 'transit') {
+      const steps = r.legs[0].steps.map(stepRow), row = (at: string, text: string) => (r.walks ?? []).filter((w) => w.at === at && w.dist > 5).map((w) => stepRow({ text, dist: w.dist, time: w.time, at: w.coords[0], maneuver: 'walk' }));
+      steps.splice(-1, 0, ...row('end', t('Walk to {place}', { place: last()!.label || t('destination') })));
+      return head + `<ol class="steps">${[...row('start', t('Walk to the road')), ...steps].join('')}</ol>`;
+    }
     const rows: string[] = [`<li class="tr-place"><i class="dot o"></i><b>${esc(first()!.label)}</b></li>`];
     r.legs.forEach((l, i) => {
       const next = r.legs[i + 1];
