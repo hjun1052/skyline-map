@@ -562,6 +562,7 @@ async function renderMine() {
     sharedByMe = cities; linksMade = m.links(); shareLabel(); if (before || cities.length) drawMine(list, models);
   } catch { /* offline: what is in this browser is there */ }
 }
+const linkOnly = (c: SharedCity) => !c.listed && !c.declined && !c.doubted;
 /** the shared city that was made from a map of this name: the same rule as in the dialog that shares one */
 const sharedOf = (name: string) => sharedByMe.find((c) => c.id === linksMade[name]) ?? sharedByMe.find((c) => c.name === name);
 function drawMine(list: Recent[], models: number) {
@@ -577,7 +578,7 @@ function drawMine(list: Recent[], models: number) {
   const forgetBtn = (name: string, r?: Recent, f?: Found) => `<button type="button" class="forget" data-forget="${esc(r?.id ?? '')}"${f ? ` data-from="${esc(f.name)}"` : ''} title="${esc(t('Forget'))}" aria-label="${esc(t('Forget {city}', { city: name }))}">${X}</button>`;
   /** a map that was exported after its city was shared last */
   const updateBtn = (c: SharedCity, at: number, from: string) => (at > c.updated ? `<button type="button" class="pill primary up" data-update="${esc(c.id)}" ${from} aria-label="${esc(`${t('Update')}: ${c.name}`)}">${esc(t('Update'))}</button>` : '');
-  const sharedAs = (c: SharedCity, at: number) => (at > c.updated ? t('Newer than what you shared') : t('Shared by you'));
+  const sharedAs = (c: SharedCity, at: number) => (at > c.updated ? t('Newer than what you shared') : linkOnly(c) ? t('Shared, link only') : t('Shared by you'));
   // (the app has the folder open all the time: what is in it can't be removed from here)
   // a city that was opened here and is in the folder too is one card, and opens the newest export (a minute: the file is written after the time in it)
   const inFolder = found.map((f, i) => {
@@ -592,7 +593,7 @@ function drawMine(list: Recent[], models: number) {
       [t('Opened {date}', { date: fmtDate(r.opened) }), r.format === 'save' ? fromSave : r.save ? t('with save') : '', r.format === 'cslmap' || r.format === 'save' ? '' : `.${r.format}`, c ? sharedAs(c, at) : t('Only in this browser')],
       (c ? updateBtn(c, at, `data-recent="${esc(r.id)}"`) + manageBtn(c) : '') + forgetBtn(label(r), r), `data-shoot="${esc(r.id)}"`) };
   });
-  const others = sharedByMe.filter((c) => ![...inFolder, ...kept].some((k) => k.c === c)).map((c) => ({ when: c.updated, html: tile(c.name, `<a class="tile" href="/c/${esc(c.id)}">`, '</a>', theirs(c), [t('Shared by you')], manageBtn(c)) }));
+  const others = sharedByMe.filter((c) => ![...inFolder, ...kept].some((k) => k.c === c)).map((c) => ({ when: c.updated, html: tile(c.name, `<a class="tile" href="/c/${esc(c.id)}">`, '</a>', theirs(c), [sharedAs(c, 0)], manageBtn(c)) }));
   const tiles = () => [...$('mineList').querySelectorAll<HTMLElement>('.tile')], at = tiles().indexOf(document.activeElement as HTMLElement);
   $('mineList').innerHTML = [...inFolder, ...kept, ...others].sort((a, b) => b.when - a.when).map((k) => k.html).join('')
     + `<li class="tile-add"><button type="button" class="tile" data-open="${detectOS() ? 'steam' : 'file'}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><b>${esc(t('Open a city'))}</b><small>${esc(t('or drop a file here'))}</small></button></li>`;
@@ -889,9 +890,10 @@ const manage = (c: SharedCity) => void Promise.all([shareUi(), accountUi()]).the
 const accountChanged = (now: Me, entered = false) => { accountLabel(now); if (entered && now.signedIn && now.name) toast(t('Welcome, {name}!', { name: now.name })); talks?.again(); void renderMine(); reloadLiked(); };
 /** the page with the cities somebody likes is somebody else's now */
 const reloadLiked = () => { if (atGallery() && new URLSearchParams(location.search).has('liked')) void showGallery().catch(() => {}); };
-/** one's own city was renamed or deleted in "Your cities": the page shows it too */
+/** one's own city was renamed or deleted in "Your cities", or went into the gallery or out of it: the page shows it too */
 function cityChanged(id: string, name: string | null) {
   const listed = cities?.find(id); if (listed && name) listed.name = name;
+  if (!$('welcome').hidden) showGallery().catch(() => {});
   if (shared?.city.id !== id || !state.city) return;
   if (name) { shared.city.name = state.city.meta.name = name; cityTexts(state.city); if (!$('cityPanel').hidden && !$('cityPanelBody').querySelector('.g-list')) cities?.about(shared.city); return; }
   shared = null; closeCity(); dropSample(); shareLabel(); renderDrawer(state.city); credit(state.city); // what is left is a map that nobody else sees
@@ -1130,7 +1132,7 @@ function shareOpen(now?: { id: string; go: boolean }) {
       if (!b) throw new Error('could not pack');
       return b;
     },
-    picture: () => picture(1200, 630), made: () => void renderMine(),
+    picture: () => picture(1200, 630), made: () => { void renderMine(); if (!$('welcome').hidden) showGallery().catch(() => {}); },
   }, now));
 }
 $('menuBtn').onclick = openDrawer; $('drawerClose').onclick = closeDrawer; $('scrim').onclick = closeDrawer;
