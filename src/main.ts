@@ -460,7 +460,7 @@ function showCity(city: BuiltCity) {
   finding = findSave(kept);
   // said once, when the save is opened as a file, and after the word that its city data is in
   if (fresh && city.meta.source?.unnamed) { const u = city.meta.source.unnamed; void finding.then(() => sim.settled()).then(() => { if (state.city === city) toast(numbered(u), { label: t('How to export'), href: `/blog/cities-skylines-city-map${{ ko: '-ko', ru: '-ru' }[getLang() as string] ?? ''}` }); }); }
-  if (fresh && city.meta.source?.unread) toast(notRead(), { label: t('Tell us'), href: cs2Issue(`Not read: ${city.meta.source.unread.join(', ')}`) });
+  if (city.meta.source?.unread) toast(notRead(), { label: t('Tell us'), href: cs2Issue(`Not read: ${city.meta.source.unread.join(', ')}`) });
   if (update) shareOpen({ id: update, go: true });
   console.info(`[atlas] ${city.meta.name} ready in ${Math.round(performance.now() - loadT0)} ms`, city.meta.stats);
 }
