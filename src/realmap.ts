@@ -200,6 +200,8 @@ export function createRealMap(map: MLMap, deps: { city: () => BuiltCity | null; 
   });
   return {
     open, close, isActive: () => !!real,
+    /** the bearing with the real north at the top, however the city lies on it */
+    north: () => -laid.turn,
     /** the map's look changed: what was hidden is shown again, and night has its own real map */
     refresh() { if (!real) return; clear(); if (dark !== deps.dark()) { dark = deps.dark(); real.setStyle(TILES + (dark ? 'dark' : 'positron')); } },
   };
