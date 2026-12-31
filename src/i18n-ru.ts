@@ -346,6 +346,8 @@ export const RU: Record<string, string> = {
   "incl. ~{time} est. wait": "вкл. ~{time} ожидания",
   "via {road}": "через {road}",
   "Fastest route": "Самый быстрый маршрут",
+  "Walk to the road": "Дойдите до дороги",
+  "Cars can’t get in here, so walking is quicker": "Машинам сюда нельзя, пешком быстрее",
   "Alternative route": "Альтернативный маршрут",
   "Tolls can’t be avoided on this trip": "Невозможно исключить пункты сбора на данном маршруте",
   "This route has tolls": "Этот маршрут имеет пункты сбора",

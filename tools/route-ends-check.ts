@@ -57,6 +57,28 @@ function unit() {
   const onLeft = turns();
   if (Math.abs(onRight[0] - onRight[1]) < 1 || Math.abs(onRight[0] - onLeft[1]) > 0.01 || Math.abs(onRight[1] - onLeft[0]) > 0.01) fail(`turns on the left are those on the right the other way round: ${onRight} | ${onLeft}`);
 
+  {
+    // a quarter of streets without cars, reached from the road at (0, 0) only: the car waits there and the rest is walked along
+    // the streets, not straight through the houses; within the quarter it is quicker to walk all the way
+    const ped = 'Small Pedestrian Street 01';
+    const quarter = toy([[1, 0, 0], [2, 0, -3000], [3, 200, 0], [4, 200, 300], [5, 500, 300]], [[1, 2, 1, 'Basic Road'], [2, 1, 3, ped], [3, 3, 4, ped], [4, 4, 5, ped]]);
+    const car = quarter.route([0, -2900], [450, 305], 'drive')[0], w = car?.walks?.[0], on = w?.coords.map(xy) ?? [];
+    if (car?.walks?.length !== 1 || w!.at !== 'end' || Math.abs(w!.dist - 755) > 2 || !on.some((p) => Math.hypot(p[0] - 200, p[1] - 300) < 1)) fail(`the walk from the car into a quarter without cars: ${JSON.stringify(car?.walks)}`);
+    if (car && (Math.abs(car.dist - 2900 - 755) > 2 || Math.hypot(...xy(car.legs[0].coords.at(-1)!)) > 1)) fail(`the drive ends where the street without cars begins: ${car.dist} m, ${xy(car.legs[0].coords.at(-1)!)}`);
+    const back = quarter.route([450, 305], [0, -2900], 'drive')[0];
+    if (back?.walks?.[0]?.at !== 'start' || Math.hypot(...xy(back.legs[0].coords[0])) > 1 || Math.hypot(xy(back.walks[0].coords[0])[0] - 450, xy(back.walks[0].coords[0])[1] - 305) > 1) fail(`the walk out of a quarter without cars: ${JSON.stringify(back?.walks)}`);
+    const inside = quarter.route([200, 100], [450, 305], 'drive');
+    if (inside.length !== 1 || !inside[0].carFree || inside[0].mode !== 'walk') fail(`within a quarter without cars one walks: ${JSON.stringify(inside.map((r) => [r.mode, r.dist]))}`);
+    const via = quarter.routeVia([[0, -2900], [450, 305], [0, -2000]], 'drive')[0];
+    if (via?.walks?.map((x) => x.at + x.stop).join() !== 'end1,start1') fail(`a stop in a quarter without cars: ${JSON.stringify(via?.walks)}`);
+    // with a road on either side of the quarter, the car is driven on from where it was left
+    const two = toy([[1, -150, 0], [2, 0, 200], [3, 150, 0], [4, -150, -3000], [5, 150, -3000]], [[1, 1, 2, ped], [2, 2, 3, ped], [3, 4, 1, 'Basic Road'], [4, 5, 3, 'Basic Road'], [5, 4, 5, 'Basic Road']]);
+    const on2 = two.routeVia([[-150, -2000], [0, 200], [150, -2000]], 'drive')[0], ll = on2?.legs[0].coords.map(xy) ?? [];
+    if (!ll.length || ll.some((p, i) => i && Math.abs(p[0] - ll[i - 1][0]) > 1 && Math.min(p[1], ll[i - 1][1]) > -2999)) fail(`the car moved by itself at a stop: ${JSON.stringify(ll)}`);
+    // a street with cars beside the place is used as ever
+    if (quarter.route([20, -100], [0, -2900], 'drive')[0]?.walks) fail('a place on an ordinary road is walked to');
+  }
+
   // an airport's concourse (issue #209): a few paths of their own beside the station, far from the streets. The train is
   // boarded and left there; whoever walks still starts from the streets
   const street = [...Array(45).keys()], air = toy([...street.map((i): [number, number, number] => [i + 1, i * 40, 0]), [100, 0, 1500], [101, 40, 1500], [102, 80, 1500], [200, 40, 1520], [201, 1000, 20]],
