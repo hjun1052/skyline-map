@@ -88,6 +88,13 @@ try {
   await ask('a', '/city/news', {});
   // and takes everything back
   await ask('a', '/city/unpoll', { id }); await ask('b', '/city/like', { id, on: false }); await ask('b', '/city/delete', { comment }); await ask('a', '/city/delete', { photo: photo?.id });
+  // with the link only
+  const quiet = (await ask('a', '/city/save', form({ name: 'Quiet', gallery: '0', file: map }))).id, cards = async () => JSON.stringify((await ask('b', '/city/gallery?new')).cities);
+  must((await ask('b', `/city/of/${quiet}`)).name === 'Quiet' && !(await cards()).includes(String(quiet)), 'a city with the link only opens, and the gallery is silent about it');
+  for (const n of [2, 3]) await ask('a', '/city/save', form({ name: `Quiet ${n}`, gallery: '0', file: map }));
+  must((await ask('a', '/city/save', form({ name: 'Quiet 4', gallery: '0', file: map }), 409)).error === 'links', 'a fourth is refused'); await ask('a', '/city/list', { id, on: false }, 409);
+  await ask('a', '/city/list', { id: quiet, on: true }); must((await cards()).includes(String(quiet)), 'put in the gallery, it is there');
+  await ask('a', '/city/list', { id: quiet, on: false }); must(!(await cards()).includes(String(quiet)), 'and taken out again it is not');
   await ask('a', '/city/comments', { id, on: false }); await ask('a', '/city/list', { id, on: true }); await ask('a', '/city/rename', { id, name: 'Other' }); await ask('a', '/city/delete', { id });
   must((await ask('a', '/test/alarm')).failed === '', 'the alarm runs');
   must((await ask('a', '/test/alerts')).length === 0, 'no alert while everything works');

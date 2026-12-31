@@ -9,7 +9,7 @@ export const CITY = {
   /** a link's id: 60 bits, so links can't be guessed */
   id: /^[A-Za-z0-9_-]{10}$/, rev: /^[A-Za-z0-9_-]{22}$/,
   file: 12 * 1024 * 1024, picture: 400 * 1024,
-  perAccount: 20, perAccountDay: 10, perClientDay: 20, perDay: 200,
+  perAccount: 20, /** of those, with the link only: what nobody else finds, nobody looks after */ perAccountLinks: 3, perAccountDay: 10, perClientDay: 20, perDay: 200,
   /** all files together, which caps what storage can cost */
   total: 100e9,
   reports: 20, reason: 500, reportsPerClientDay: 10, reportsPerDay: 500,
@@ -30,8 +30,8 @@ export function cityName(raw: unknown): string | null {
   return oneLine(raw, 60);
 }
 
-/** `early`, `helper`: its mayor's badges (src/badges.ts). `listed`: in the gallery, like every city shared since 2026-12-26. Not so: those shared before, for people with the link only,
- *  until their owner puts them in, and those that whoever runs the site took out. The figures are what the browser said when it was shared; null is unknown.
+/** `early`, `helper`: its mayor's badges (src/badges.ts). `listed`: in the gallery. Not so: those that their owner keeps for people with the link,
+ *  and those that whoever runs the site took out. The figures are what the browser said when it was shared; null is unknown.
  *  `talk`: people may comment on it; `poll`: what its mayor asks. For its owner only: `declined`, taken out by whoever runs the site; `doubted`, out because of reports, until someone has looked. */
 export interface City { id: string; name: string; by: string; rev: string; size: number; picture: boolean; created: number; updated: number; listed: boolean; buildings: number | null; population: number | null; talk: boolean; likes: number; comments: number; early: number | null; helper: boolean; poll: string | null; /** the photo that stands for it, instead of the map's picture */ cover: string | null; /** the latest comment that isn't its mayor's own */ last: { by: string; text: string } | null; declined?: boolean; doubted?: boolean }
 /** what the gallery is narrowed to: words in the names of the city and its mayor, or one mayor's cities */
@@ -43,7 +43,7 @@ export type Figures = Pick<City, 'listed' | 'buildings' | 'population'>;
 /** what a request is about: a city by its id, a comment by its number, or a photo */
 export type About = string | number | { photo: number };
 export interface Report { city: string; name: string; by: string; reasons: string; n: number; at: number; /** out of the gallery because of them */ doubted: number }
-export type StartResult = { ok: true; id: string; rev: string } | { ok: false; error: 'not-found' | 'no-name' | 'full' | 'today' | 'busy' | 'blocked' };
+export type StartResult = { ok: true; id: string; rev: string } | { ok: false; error: 'not-found' | 'no-name' | 'full' | 'links' | 'today' | 'busy' | 'blocked' };
 
 /** `rev` names one uploaded file. Every file in R2 is either a city's `rev` or in `trash`, whatever goes wrong halfway. */
 export class CityStore {
@@ -56,6 +56,8 @@ export class CityStore {
     // added with the gallery and with the comments: the table may be older
     const has = new Set(sql('PRAGMA table_info(city)').map((r) => r.name));
     for (const [name, type] of [['listed', 'INTEGER NOT NULL DEFAULT 0'], ['buildings', 'INTEGER'], ['population', 'INTEGER'], ['talk', 'INTEGER NOT NULL DEFAULT 1'], ['fine', 'INTEGER NOT NULL DEFAULT 0']]) if (!has.has(name)) sql(`ALTER TABLE city ADD COLUMN ${name} ${type}`);
+    // when it first came to the gallery
+    if (!has.has('shown')) { sql('ALTER TABLE city ADD COLUMN shown INTEGER'); sql('UPDATE city SET shown = created WHERE listed != 0'); }
     sql('CREATE INDEX IF NOT EXISTS city_account ON city (account, updated)');
     sql('CREATE INDEX IF NOT EXISTS city_listed ON city (listed) WHERE listed = 1');
     sql('DROP TABLE IF EXISTS trusted'); // whose cities the gallery showed while each person's first one was looked at, before 2026-12-26
@@ -99,14 +101,18 @@ export class CityStore {
   private stored = () => this.count('SELECT (SELECT COALESCE(SUM(size), 0) FROM city) + (SELECT COALESCE(SUM(size), 0) FROM photo) AS n');
   owns = (account: string, id: string): boolean => this.own(account, id) !== undefined;
 
-  /** may this account upload now? The new file counts as trash until `finish`, so a broken upload clears itself away. */
-  start(account: { id: string; name: string | null }, id: string | null, client: string, now: number): StartResult {
+  /** as many cities with the link only as an account can have, `but` this one */
+  private linksFull = (account: string, but = '') => this.count('SELECT COUNT(*) AS n FROM city WHERE account = ? AND listed = 0 AND id != ?', account, but) >= CITY.perAccountLinks;
+
+  /** may this account upload now? `listed`: a new one goes to the gallery. The new file counts as trash until `finish`, so a broken upload clears itself away. */
+  start(account: { id: string; name: string | null }, id: string | null, client: string, now: number, listed = true): StartResult {
     const no = (error: Exclude<StartResult, { ok: true }>['error']) => ({ ok: false as const, error });
     const google = this.googleOf(account.id);
     if (!account.name || !google) return no('no-name');
     if (this.isBlocked(google)) return no('blocked');
     if (id !== null && !this.own(account.id, id)) return no('not-found');
     if (id === null && this.count('SELECT COUNT(*) AS n FROM city WHERE account = ?', account.id) >= CITY.perAccount) return no('full');
+    if (id === null && !listed && this.linksFull(account.id)) return no('links');
     this.forget(now);
     if (this.count('SELECT COUNT(*) AS n FROM sent WHERE google = ?', google) >= CITY.perAccountDay || this.count('SELECT COUNT(*) AS n FROM sent WHERE client = ?', client) >= CITY.perClientDay) return no('today');
     if (this.count('SELECT COUNT(*) AS n FROM sent') >= CITY.perDay || this.stored() >= CITY.total) return no('busy');
@@ -116,12 +122,12 @@ export class CityStore {
     return { ok: true, id: id ?? newId(), rev };
   }
   /** the file is stored: from here on the link shows it */
-  finish(account: string, id: string, rev: string, fresh: boolean, name: string, size: number, picture: boolean, now: number, about: Figures = { listed: false, buildings: null, population: null }): boolean {
+  finish(account: string, id: string, rev: string, fresh: boolean, name: string, size: number, picture: boolean, now: number, about: Figures = { listed: true, buildings: null, population: null }): boolean {
     if (this.isBlocked(this.googleOf(account))) return false; // meanwhile
     if (!this.sql('SELECT 1 FROM trash WHERE rev = ? AND due > ?', rev, now).length || !this.sql('SELECT 1 FROM account WHERE id = ?', account).length) return false;
     if (fresh) {
-      if (this.count('SELECT COUNT(*) AS n FROM city WHERE account = ?', account) >= CITY.perAccount) return false;
-      this.sql('INSERT INTO city (id, account, name, rev, size, picture, created, updated, listed, buildings, population) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', id, account, name, rev, size, +picture, now, now, +about.listed, about.buildings, about.population);
+      if (this.count('SELECT COUNT(*) AS n FROM city WHERE account = ?', account) >= CITY.perAccount || (!about.listed && this.linksFull(account))) return false;
+      this.sql('INSERT INTO city (id, account, name, rev, size, picture, created, updated, listed, shown, buildings, population) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', id, account, name, rev, size, +picture, now, now, +about.listed, about.listed ? now : null, about.buildings, about.population);
       this.number();
     } else {
       const old = this.own(account, id);
@@ -134,9 +140,9 @@ export class CityStore {
     return true;
   }
   /** a city's row with its owner's nickname and the numbers under it */
-  /** when something last happened to a city: it was shared, got a newer file, or somebody else than its mayor commented */
+  /** when something last happened to a city: it came to the gallery, got a newer file, or somebody else than its mayor commented */
   // ponytail: worked out for every listed city each time; a column of its own when there are tens of thousands
-  private static MOVED = 'MAX(city.updated, COALESCE((SELECT MAX(comment.at) FROM comment WHERE city.talk = 1 AND comment.city = city.id AND comment.note = 0 AND comment.account != city.account), 0))';
+  private static MOVED = 'MAX(city.updated, COALESCE(city.shown, 0), COALESCE((SELECT MAX(comment.at) FROM comment WHERE city.talk = 1 AND comment.city = city.id AND comment.note = 0 AND comment.account != city.account), 0))';
   private static ROW = "SELECT city.*, city.rowid AS n, account.name AS by, account.early, account.helper, (SELECT COUNT(*) FROM liked WHERE liked.city = city.id) AS likes, (SELECT COUNT(*) FROM comment WHERE comment.city = city.id AND comment.note = 0 AND city.talk = 1) AS comments, (SELECT question FROM poll WHERE poll.city = city.id) AS poll, (SELECT rev FROM photo WHERE photo.city = city.id AND cover = 1 AND hidden = 0) AS cover, (SELECT json_object('by', a.name, 'text', substr(comment.text, 1, 160)) FROM comment JOIN account AS a ON a.id = comment.account WHERE city.talk = 1 AND comment.city = city.id AND comment.note = 0 AND comment.account != city.account ORDER BY comment.id DESC LIMIT 1) AS last FROM city JOIN account ON account.id = city.account";
   private city = (r: Record<string, unknown>): City => ({ id: r.id as string, name: r.name as string, by: r.by as string, rev: r.rev as string, size: r.size as number, picture: !!r.picture, created: r.created as number, updated: r.updated as number, listed: r.listed === 1, buildings: r.buildings as number | null, population: r.population as number | null, talk: !!r.talk, likes: r.likes as number, comments: r.comments as number, early: r.early as number | null, helper: !!r.helper, poll: r.poll as string | null, cover: r.cover as string | null , last: r.last ? JSON.parse(r.last as string) as City['last'] : null});
   get(id: string): City | null {
@@ -151,11 +157,18 @@ export class CityStore {
     this.sql('UPDATE city SET fine = fine AND name = ?, name = ? WHERE id = ?', name, name, id);
     return true;
   }
-  /** its owner puts it in the gallery; only whoever runs the site (`account` null) takes one out, and then (-1) it stays out. Reports are dealt with by that */
-  list(account: string | null, id: string, on: boolean): boolean {
-    if (account !== null && !on) return false;
-    const ok = !!this.sql('UPDATE city SET listed = ? WHERE id = ? AND (? IS NULL OR (account = ? AND listed >= 0)) RETURNING id', on ? 1 : -1, id, account, account).length;
-    if (ok && !on) this.clear(id);
+  /** its owner puts it in the gallery or takes it out. Only the first time it counts as new there, so nobody gets to the top by doing it again */
+  list(account: string, id: string, on: boolean, now: number): 'ok' | 'not-found' | 'links' {
+    // one that is out because of reports, or for good, isn't theirs to move
+    if (!this.sql('SELECT 1 FROM city WHERE id = ? AND account = ? AND listed >= 0', id, account).length) return 'not-found';
+    if (!on && this.linksFull(account, id)) return 'links';
+    if (on) this.sql('UPDATE city SET listed = 1, shown = COALESCE(shown, ?) WHERE id = ?', now, id); else this.sql('UPDATE city SET listed = 0 WHERE id = ?', id);
+    return 'ok';
+  }
+  /** whoever runs the site takes one out for good (-1). Reports are dealt with by that */
+  decline(id: string): boolean {
+    const ok = !!this.sql('UPDATE city SET listed = -1 WHERE id = ? RETURNING id', id).length;
+    if (ok) this.clear(id);
     return ok;
   }
   /** comments on or off. Switched off they are kept, and come back when it is switched on */
@@ -202,7 +215,7 @@ export class CityStore {
   /** what moved last first, or the newest (`fresh`, and a mayor's own page); `from`: how many came before, `more`: the same for the next page; `mayor` when it is asked `by` one, null for nobody with a city there */
   gallery(from: number | null, { q, by, fresh }: Find = {}): { cities: City[]; more: number | null; mayor?: Mayor | null } {
     // ponytail: pages by how many came before, as in `liked`: a city that moves up meanwhile comes twice, and the page drops it
-    const start = from ?? 0, order = `ORDER BY ${fresh || by ? '' : `${CityStore.MOVED} DESC, `}city.rowid DESC`;
+    const start = from ?? 0, order = `ORDER BY ${fresh || by ? 'COALESCE(city.shown, city.created)' : CityStore.MOVED} DESC, city.rowid DESC`;
     let r: Record<string, unknown>[];
     if (q) {
       // SQLite knows upper and lower case only of Latin letters, so the names are compared here
@@ -224,8 +237,6 @@ export class CityStore {
     const r = this.sql('SELECT account.name, account.early, account.helper, COUNT(*) AS cities, COUNT(city.population) AS told, SUM(city.population) AS population, SUM((SELECT COUNT(*) FROM liked WHERE liked.city = city.id)) AS likes FROM city JOIN account ON account.id = city.account WHERE city.listed = 1 AND account.name = ? GROUP BY account.id', name)[0];
     return r ? { name: r.name as string, cities: r.cities as number, population: r.told === r.cities ? (r.population as number) : null, likes: r.likes as number, early: r.early as number | null, helper: !!r.helper } : null;
   }
-  /** whoever runs the site: those they shared before every city was public are in the gallery too */
-  host(account: string) { this.sql('UPDATE city SET listed = 1 WHERE account = ? AND listed = 0', account); }
   /** `account` null: whoever runs the site takes it down */
   remove(account: string | null, id: string, now: number): boolean {
     const r = this.sql('SELECT account, rev FROM city WHERE id = ?', id)[0];

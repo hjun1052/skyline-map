@@ -18,7 +18,7 @@ import { MAIL, stopPage, type Due, type Mailer } from './mail';
 import { PUSH, endpoint, keyOf, note, ring, type Note } from './push';
 import { clientOf, networkOf } from './room-core';
 import { AccountStore, GOOGLE, PICK_MS, SESSION_MS, TOKEN_RE, cookie, hash, random, signInUrl, verifyIdToken, type Jwk, type NameResult } from './account-core';
-import { CityStore, type About, type Figures, type City, type Report, type StartResult, type Find } from './city-core';
+import { CITY, CityStore, type About, type Figures, type City, type Report, type StartResult, type Find } from './city-core';
 import type { Photo, PhotoReport } from './photo-core';
 import type { LookEnv } from './look';
 import type { CommentReport, Place, Poll, SayResult, Talk, News } from './talk-core';
@@ -101,17 +101,17 @@ export class Accounts extends DurableObject<AccountEnv> {
 
   // shared cities (city.ts)
   private cities = new CityStore((q, ...v) => this.ctx.storage.sql.exec(q, ...v).toArray());
-  constructor(ctx: DurableObjectState, env: AccountEnv) { super(ctx, env); if (!this.key) this.store.muteAll(); if (env.ADMIN) this.cities.host(env.ADMIN); }
+  constructor(ctx: DurableObjectState, env: AccountEnv) { super(ctx, env); if (!this.key) this.store.muteAll(); }
   city(id: string): City | null { return this.cities.get(id); }
   /** who is signed in, where their mail goes (null: they want none), whether this browser gets notifications (`on`: in which language) or any of theirs does (`any`), and how many notifications are new; for whoever runs the site also how much waits for them */
   me(session: string): { name: string | null; was?: string; news: number; todo?: number; mail?: string | null; push?: { key: string; on: Lang | null; any: boolean } } | null {
     const me = this.who(session), was = me && !me.name && this.store.was(me.id);
     return me && { name: me.name, ...(was && { was }), news: this.cities.talk.news(me.id).filter((x) => x.fresh).length, ...(this.env.EMAIL && { mail: this.store.mailOf(me.id) }), ...(this.key && { push: { key: this.key.pub, on: this.store.pushLang(session), any: !!this.store.bells(me.id, Date.now()).length } }), ...(me.id === this.env.ADMIN && { todo: this.cities.reported() + this.cities.talk.reported() + this.cities.photos.reported() }) };
   }
-  /** `adds`: photos can be added */
-  mine(session: string): { cities: City[]; adds: boolean; reports?: Report[]; reported?: number; comments?: CommentReport[]; reportedComments?: number; photos?: PhotoReport[]; reportedPhotos?: number } | null {
+  /** `adds`: photos can be added; `links`: how many cities may be for people with the link only */
+  mine(session: string): { cities: City[]; adds: boolean; links: number; reports?: Report[]; reported?: number; comments?: CommentReport[]; reportedComments?: number; photos?: PhotoReport[]; reportedPhotos?: number } | null {
     const me = this.who(session);
-    return me && { cities: this.cities.of(me.id), adds: !!this.env.OPENROUTER_KEY, ...(me.id === this.env.ADMIN && { reports: this.cities.reports(), reported: this.cities.reported(), comments: this.cities.talk.reports(), reportedComments: this.cities.talk.reported(), photos: this.cities.photos.reports(), reportedPhotos: this.cities.photos.reported() }) };
+    return me && { cities: this.cities.of(me.id), adds: !!this.env.OPENROUTER_KEY, links: CITY.perAccountLinks, ...(me.id === this.env.ADMIN && { reports: this.cities.reports(), reported: this.cities.reported(), comments: this.cities.talk.reports(), reportedComments: this.cities.talk.reported(), photos: this.cities.photos.reports(), reportedPhotos: this.cities.photos.reported() }) };
   }
 
   // likes and comments (talk-core.ts)
@@ -159,7 +159,10 @@ export class Accounts extends DurableObject<AccountEnv> {
   gallery(before: number | null, find: Find = {}) { return this.cities.gallery(before, find); }
   list(session: string, id: string, on: boolean) {
     const me = this.who(session);
-    return !me ? 'signed-out' : this.cities.list(me.id === this.env.ADMIN && !on ? null : me.id, id, on) ? 'ok' : 'not-found';
+    if (!me) return 'signed-out';
+    // whoever runs the site takes out other people's; with their own they are like everybody
+    if (!on && me.id === this.env.ADMIN && !this.cities.owns(me.id, id)) return this.cities.decline(id) ? 'ok' : 'not-found';
+    return this.cities.list(me.id, id, on, Date.now());
   }
   // photos (photo-core.ts, look.ts)
   async startPhoto(session: string, city: string, client: string): Promise<StartResult | { ok: false; error: 'signed-out' }> {
@@ -178,10 +181,10 @@ export class Accounts extends DurableObject<AccountEnv> {
     await this.sweepSoon();
     return ok ? 'ok' : 'not-found';
   }
-  async startCity(session: string, id: string | null, client: string): Promise<StartResult | { ok: false; error: 'signed-out' }> {
+  async startCity(session: string, id: string | null, client: string, listed: boolean): Promise<StartResult | { ok: false; error: 'signed-out' }> {
     const me = this.who(session);
     if (!me) return { ok: false, error: 'signed-out' };
-    const r = this.cities.start(me, id, client, Date.now());
+    const r = this.cities.start(me, id, client, Date.now(), listed);
     if (r.ok) await this.sweepSoon();
     return r;
   }
