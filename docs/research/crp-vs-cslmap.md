@@ -172,7 +172,7 @@ Criticality is from the audit: **B** = a feature breaks, **Dg** = degrades, **C*
 
 **Needed, and recoverable for this city:**
 - **81 Tiles (EightyOne2).** It changes district sampling and label placement. Its 900² grid is in the save (`fakeDM`, version 4) and its algorithms were reproduced bit-exactly, including two quirks: `-225f` and float division on z.
-- For arbitrary users this means mod-version-specific code. The original EightyOne, older EightyOne2 versions, and other area mods may use other formats. **Unknown** until tested.
+- For arbitrary users this means mod-version-specific code. The original EightyOne's (version 3) holds the same grids and is read too, checked on one save. Older EightyOne2 versions and other area mods may use other formats. **Unknown** until tested.
 
 **Blocking for save-only input:**
 - **Network Extensions 2, Metro Overhaul, Elevated/Single Train Track** and similar mods build NetInfo prefabs in code at load time. Of the 201 network prefabs in this city:

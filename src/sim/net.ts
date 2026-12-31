@@ -45,11 +45,11 @@ export function readNet(sd: SaveData): SaveNet {
   s.eaU8(nl); s.eaU8(nl); s.eaU8(nl); s.eaU16(nl); // reservedPrev/Next/Frame, lastReserveID
 
   // nodes: flags interleaved with flags2
-  const nf = s.eaU32(2 * (NNODE - 1));
+  const both = v >= 115018, nf = s.eaU32((both ? 2 : 1) * (NNODE - 1)), P = v >= 115000 ? 2 : 1;
   const nodeFlags = new Uint32Array(NNODE), nodeFlags2 = new Uint32Array(NNODE);
   let nn = 0;
-  for (let i = 1; i < NNODE; i++) { nodeFlags2[i] = nf[2 * (i - 1) + 1]; if ((nodeFlags[i] = nf[2 * (i - 1)])) nn++; }
-  s.eaI64(2 * nn); s.eaU8(nn); s.eaU16(2 * nn); // problems, maxWaitTime, temp/finalCounter
+  for (let i = 1; i < NNODE; i++) { if (both) nodeFlags2[i] = nf[2 * (i - 1) + 1]; if ((nodeFlags[i] = nf[(both ? 2 : 1) * (i - 1)])) nn++; }
+  s.eaI64(P * nn); s.eaU8(nn); s.eaU16(2 * nn); // problems, maxWaitTime, temp/finalCounter
   const nodeBuilding = new Uint16Array(NNODE), nodeLift = new Uint8Array(NNODE), nodeElevation = new Uint8Array(NNODE);
   const nodeX = new Float32Array(NNODE), nodeY = new Float32Array(NNODE), nodeZ = new Float32Array(NNODE);
   for (let i = 1; i < NNODE; i++) {
@@ -69,10 +69,10 @@ export function readNet(sd: SaveData): SaveNet {
   const sf = new Uint32Array(NSEG); // m_flags by segment id
   s.eaU32(NSEG - 1, sf.subarray(1));
   const segFlags2 = new Uint32Array(NSEG);
-  s.eaU32(NSEG - 1, segFlags2.subarray(1));
+  if (v >= 114012) s.eaU32(NSEG - 1, segFlags2.subarray(1));
   let ns = 0;
   for (let i = 1; i < NSEG; i++) if (sf[i]) ns++;
-  s.eaI64(2 * ns); s.eaI32(2 * ns); // problems, traffic light states
+  s.eaI64(P * ns); if (v >= 115017) s.eaI32(2 * ns); else s.eaU8(2 * ns); // problems, traffic light states
   s.eaU8(ns); s.eaU8(ns); s.eaU8(ns); s.eaU16(ns); s.eaU8(ns); // fire, wet, condition, noise buf/density
   if (v >= 121030) s.eaU8(ns); // attractiveness (Deserialize:1060)
   const segStart = new Uint16Array(NSEG), segEnd = new Uint16Array(NSEG);
@@ -91,8 +91,8 @@ export function readNet(sd: SaveData): SaveNet {
     segStart[i] = s.u16(); segEnd[i] = s.u16();
     s.skip(8 + 2); // blocks, trafficBuffer
     segTraffic[i] = s.u8();
-    s.skip(2 + 1); // nameSeed, overridePathFindDirectionLimit
-    if (s.bool()) treeSegs.push(i);
+    s.skip(v >= 113015 ? 3 : 2); // nameSeed, overridePathFindDirectionLimit
+    if (v >= 114002 && s.bool()) treeSegs.push(i);
     if (v >= 120003) { if (s.bool()) nLeft++; if (s.bool()) nRight++; } // fences (Deserialize:1167)
     if (v >= 121005) s.skip(4); // eventRoute, nextEventRouteSegment (Deserialize:1177)
   }
@@ -109,7 +109,7 @@ export function readNet(sd: SaveData): SaveNet {
   // tree, left/right fence prefabs (Deserialize:1274)
   const segTree = new Map<number, string>();
   const extra = (n: number) => { const at = s.eaU16(n), names: (string | null)[] = []; for (let k = s.u16(); k > 0; k--) names.push(s.ustr()); return (i: number) => names[at[i]]; };
-  const tree = extra(treeSegs.length);
+  const tree = v >= 114002 ? extra(treeSegs.length) : () => null;
   treeSegs.forEach((seg, i) => { const t = tree(i); if (t) segTree.set(seg, t); });
   if (v >= 120003) { extra(nLeft); extra(nRight); }
   for (let k = nGuide + nUnlock + 18; k > 0; k--) s.obj(); // guides, unlock milestones, 18 manager objects

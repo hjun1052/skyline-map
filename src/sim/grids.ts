@@ -49,11 +49,12 @@ export function readGrids(sd: SaveData): SaveGrids {
   const imm = section(sd, 'ImmaterialResourceManager');
   if (!imm) throw new SaveError('corrupt', 'ImmaterialResourceManager section missing');
   const N = IMM_RES * IMM_RES;
-  const all = imm.s.eaU16(N * IMM_COUNT); // final values
+  const count = sd.version < 112005 ? 26 : IMM_COUNT; // the first 26 are the same ones
+  const all = imm.s.eaU16(N * count); // final values
   const landValue = new Uint16Array(N), noise = new Uint16Array(N), crime = new Uint16Array(N);
-  for (let i = 0, o = 0; i < N; i++, o += IMM_COUNT) { landValue[i] = all[o + LAND_VALUE]; noise[i] = all[o + NOISE]; crime[i] = all[o + CRIME]; }
-  imm.s.eaU16(N * IMM_COUNT, all); // temp values, reusing the buffer
-  for (let k = 0; k < IMM_COUNT; k++) { imm.s.skip(8); imm.s.skip(8); imm.s.skip(8); } // total/temp/mul/global per resource (i32 i32 i64 i32 i32)
+  for (let i = 0, o = 0; i < N; i++, o += count) { landValue[i] = all[o + LAND_VALUE]; noise[i] = all[o + NOISE]; crime[i] = all[o + CRIME]; }
+  imm.s.eaU16(N * count, all); // temp values, reusing the buffer
+  for (let k = 0; k < count; k++) { imm.s.skip(8); imm.s.skip(8); imm.s.skip(8); } // total/temp/mul/global per resource (i32 i32 i64 i32 i32)
   endSection(imm.s, imm.end, 'ImmaterialResourceManager');
 
   const nat = section(sd, 'NaturalResourceManager');
