@@ -105,7 +105,9 @@ export function classify(seg: CSeg, st: CSegType | undefined, lanes: ReturnType<
   if (lanes.vehicle === 0 && /Wall/i.test(both)) return { cls: 'skip', group: 'skip', rank: 0 };
   // \bDam\b: a plain 'Dam' match also caught 'Damaged Road'
   // ("Tram Tracks - Without Fences", "fenceless" are tracks, not fences)
-  if (/Quay|\bDam\b|Fence|Ruins|Rumble|stands|Pipe|Power ?Line|Electricity|Water Pipe|Heating|Flood/i.test(both.replace(/without fences?|fenceless/gi, ''))) return { cls: 'skip', group: 'skip', rank: 0 };
+  // a quay is a bare wall in the first game; in the second it is a road or a promenade with its wall (QuayMedium01, QuaySmall01)
+  if (/Quay/i.test(both) && lanes.vehicle === 0 && !st?.lanes.some((l) => l.type.includes('Pedestrian'))) return { cls: 'skip', group: 'skip', rank: 0 };
+  if (/\bDam\b|Fence|Ruins|Rumble|stands|Pipe|Power ?Line|Electricity|Water Pipe|Heating|Flood/i.test(both.replace(/without fences?|fenceless/gi, ''))) return { cls: 'skip', group: 'skip', rank: 0 };
   if (/Ferry|Ship/i.test(both)) return { cls: /Path/.test(n) ? 'ferry' : 'skip', group: /Path/.test(n) ? 'ferry' : 'skip', rank: 0 };
   if (/CableCar|Cable Car/i.test(both)) return { cls: 'cablecar', group: 'rail', rank: 0 };
   // roads with a monorail in the median are roads (they carry car lanes); only bare track is rail

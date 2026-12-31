@@ -76,6 +76,10 @@ function unit() {
     classify({ id: 1, sn: 1, en: 2, name, icls, width: 8, customName: '', pts: [], path: null }, st, laneInfo(st)).cls;
   if (wallClass('4L Oneway over Wall_Data', 'Highway', segType('Highway')) !== 'motorway') fail('a highway over a wall should remain a motorway');
   if (wallClass('Ramp over a Concrete wall_Data', 'Highway', segType('HighwayRamp')) !== 'motorway_link') fail('a ramp over a wall should remain a ramp');
+  // quays: a wall in the first game, roads and promenades in the second
+  const walk = { type: 'Pedestrian', vType: 'None', dir: 'Both', pos: 5, width: 3, speed: 0 }, car = (n: number) => Array.from({ length: n }, (_, i) => ({ type: 'Vehicle', vType: 'Car', dir: i % 2 ? 'Forward' : 'Backward', pos: i * 3, width: 3, speed: 0.8 }));
+  const quays = [wallClass('Quay', 'Quay', segType('Quay')), wallClass('Quay', 'Quay'), wallClass('QuayMedium01', '', { name: '', highway: false, lanes: [...car(2), walk] }), wallClass('QuayLarge01', '', { name: '', highway: false, lanes: [...car(4), walk] }), wallClass('QuaySmall01', 'Pedestrian Path', { name: '', highway: false, lanes: [walk] })].join();
+  if (quays !== 'skip,skip,minor,tertiary,footway') fail(`quays: ${quays}`);
   if (wallClass('Road Retaining Wall', 'Wall') !== 'skip') fail('a standalone retaining wall is not a road');
 
   // A one-way motorway west→east (z = 0) with an exit ramp at x = 600 down to a local road (z = 100), which runs
