@@ -65,6 +65,32 @@ export function makeTerrainSampler(city: CityData) {
   return { surface, cell, n, ground: (x: number, z: number) => sample(city.height, x, z), surf: (x: number, z: number) => sample(surface, x, z) };
 }
 
+/**
+ * The ground as it is shown, in relief and in 3D. The game keeps a height every 16 m, so the wall of a quay or an embankment
+ * is a slope here, and a road on top of it would run down that slope: the ground below a road that lies on it comes up to the
+ * road. Where two roads are near, up to the lower one, which would be buried otherwise.
+ */
+export function underRoads(city: CityData, surface: Float32Array, cell: number): Float32Array {
+  const out = surface.slice(), n = city.terrainSize, top = new Float32Array(n * n).fill(Infinity);
+  for (const s of city.segs) {
+    const a = city.nodes.get(s.sn), b = city.nodes.get(s.en);
+    if (s.path || !a?.og || !b?.og || a.ug || b.ug || /Elevated|Bridge|Tunnel|Slope|\bDam\b|Pipe|Power|Path$|Canal/i.test(s.name)) continue;
+    const reach = s.width / 2 + cell * 0.75;
+    const lo = (v: number, w: number) => Math.max(0, Math.ceil((Math.min(v, w) - reach + HALF) / cell)), hi = (v: number, w: number) => Math.min(n - 1, Math.floor((Math.max(v, w) + reach + HALF) / cell));
+    for (let k = 1; k < s.pts.length; k++) {
+      const p = s.pts[k - 1], q = s.pts[k], dx = q.x - p.x, dz = q.z - p.z, l2 = dx * dx + dz * dz;
+      if (!l2) continue;
+      for (let j = lo(p.z, q.z); j <= hi(p.z, q.z); j++) for (let i = lo(p.x, q.x); i <= hi(p.x, q.x); i++) {
+        const px = i * cell - HALF - p.x, pz = j * cell - HALF - p.z, t = Math.max(0, Math.min(1, (px * dx + pz * dz) / l2));
+        if (Math.hypot(px - dx * t, pz - dz * t) <= reach) top[j * n + i] = Math.min(top[j * n + i], p.y + (q.y - p.y) * t);
+      }
+    }
+  }
+  // less than a metre is the road's own bed; more than 40 m is no wall but a road the save misplaces
+  for (let i = 0; i < out.length; i++) if (top[i] > out[i] + 1 && top[i] < out[i] + 40) out[i] = top[i];
+  return out;
+}
+
 // ---------------------------------------------------------------- roads ----
 
 export interface RoadClass { cls: string; group: 'road' | 'path' | 'rail' | 'aero' | 'water' | 'ferry' | 'skip' | 'route'; rank: number }
@@ -908,7 +934,7 @@ export function buildCity(city: CityData, progress: (msg: string) => void = () =
     meta: { name: city.name, generated: city.generated, bounds: [toLngLat(-HALF, -HALF), toLngLat(HALF, HALF)], stats, elevation: { min: emin - city.seaLevel, max: emax - city.seaLevel }, lines,
       ...(city.extras ? { source: { format: city.extras.source, producer: city.extras.producer, lanes: city.extras.caps.lanes, exactDistricts: !!city.extras.districtGrid, guessed: city.extras.guessed, unnamed: unnamed(city), unread: city.extras.unread } } : {}) },
     sources: { land: fc(land), water: fc(water), lots: fc(lots), ground: fc(ground), garden: fc(garden), buildings: fc(blds), roads: fc(roads), rails: fc(rails), transit: fc(transit), places: fc(places), roadLabels: fc(roadLabels), grid: fc(grid), districts: fc(districtFeats) },
-    dem: { surface: T.surface, size: n, sea: city.seaLevel },
+    dem: { surface: underRoads(city, T.surface, T.cell), size: n, sea: city.seaLevel },
     districtField: (() => {
       // land mask on the same grid: the regions fade out at the shore (no samples on open water)
       const land = new Uint8Array(dn * dn);

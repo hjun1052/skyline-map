@@ -6,7 +6,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { parseCity } from '../src/parse';
 import { laneAccess, type Access } from '../src/access';
-import { buildCity, classify, laneInfo } from '../src/build';
+import { buildCity, classify, laneInfo, underRoads } from '../src/build';
 import type { CityData, CSeg, CSegType } from '../src/parse';
 import { gunzipSync } from 'node:zlib';
 import catalog from '../src/lane-catalog.json';
@@ -44,6 +44,18 @@ if (laneAccess(segOf('Medium Seaway', 'Ship Path'), typeOf('Medium Seaway', [CAR
 }
 console.log(hidden ? '' : 'nothing hidden by its name: ok');
 if (hidden) process.exit(1);
+
+// a road on top of a quay keeps its height in 3D, and the road at the foot of the wall isn't buried by it
+{
+  const n = 1081, cell = 16, x0 = 540 * cell - 8640, land = new Float32Array(n * n).map((_, i) => (i % n < 540 ? 50 : 40)); // a wall of 10 m along x0
+  const road = (id: number, name: string, x: number, y: number) => ({ id, name, icls: 'Small Road', sn: id * 2, en: id * 2 + 1, width: 16, pts: [{ x, y, z: -200 }, { x, y, z: 200 }] });
+  const ground = (...segs: ReturnType<typeof road>[]) => underRoads({ terrainSize: n, segs, nodes: new Map(segs.flatMap((s) => [s.sn, s.en].map((k) => [k, { og: true, ug: false }]))) } as never, land, cell);
+  const at = (g: Float32Array, i: number) => g[540 * n + i];
+  const top = ground(road(1, 'Quay Road', x0, 50)), both = ground(road(1, 'Quay Road', x0, 50), road(2, 'Basic Road', x0 + 24, 40)), bridge = ground(road(1, 'Basic Road Bridge', x0, 50));
+  const bad = at(top, 540) !== 50 || at(top, 541) !== 50 || at(top, 543) !== 40 || at(both, 541) !== 40 || at(both, 542) !== 40 || at(bridge, 540) !== 40 || at(land, 540) !== 40;
+  console.log(bad ? 'FAIL: the ground below roads' : 'the ground below roads: ok');
+  if (bad) process.exit(1);
+}
 
 const dir = process.env.CSLMAP_DIR ?? path.join(os.homedir(), 'Library/Application Support/Steam/steamapps/common/Cities_Skylines/CSLMapView');
 const files = process.argv.slice(2).length ? process.argv.slice(2) : existsSync(dir) ? readdirSync(dir).filter((f) => /\.cslmap$/i.test(f)).map((f) => path.join(dir, f)) : [];
