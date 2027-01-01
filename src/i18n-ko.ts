@@ -347,6 +347,7 @@ export const KO: Record<string, string> = {
   "via {road}": "{road} 경유",
   "Fastest route": "최단 시간 경로",
   "Walk to the road": "찻길까지 걷기",
+  "Straight dashes: no path on the map there": "점선이 곧게 그어진 곳은 지도에 길이 없어요",
   "Cars can’t get in here, so walking is quicker": "차가 못 들어가는 곳이라 걷는 게 더 빨라요",
   "Alternative route": "대체 경로",
   "Tolls can’t be avoided on this trip": "이 경로는 통행료를 피할 수 없어요",

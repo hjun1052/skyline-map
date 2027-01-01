@@ -351,7 +351,7 @@ export function createDirections(d: DirectionsDeps) {
       : (r.via ? esc(t('via {road}', { road: r.via })) : i === 0 ? t('Fastest route') : t('Alternative route'))
         + (r.tolls?.length ? `<div class="toll-note${r.tollsUnavoidable ? ' warn' : ''}">${r.tollsUnavoidable ? t('Tolls can’t be avoided on this trip') : t('This route has tolls')} · ${tollSummary(P.tollCost(r)!)}</div>` : '')
         + (r.highwayLeft ? `<div class="toll-note">${t('{dist} of highway can’t be avoided', { dist: fmtDist(r.highwayLeft) })}</div>` : '')
-        + (r.walks ? `<div>${t('{dist} walk', { dist: fmtDist(r.walks.reduce((a, w) => a + w.dist, 0)) })}</div>` : '')
+        + (r.walks ? `<div>${t('{dist} walk', { dist: fmtDist(r.walks.reduce((a, w) => a + w.dist, 0)) })}</div>` : '') + (r.walks?.some((w) => w.straight) ? `<div>${t('Straight dashes: no path on the map there')}</div>` : '')
         + onewayNote(r) + trafficNote(r);
     const locals = localsNote(r);
     return `<div class="dir-card${on ? ' on' : ''}" data-idx="${i}">

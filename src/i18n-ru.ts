@@ -347,6 +347,7 @@ export const RU: Record<string, string> = {
   "via {road}": "через {road}",
   "Fastest route": "Самый быстрый маршрут",
   "Walk to the road": "Дойдите до дороги",
+  "Straight dashes: no path on the map there": "Прямой пунктир: пути на карте здесь нет",
   "Cars can’t get in here, so walking is quicker": "Машинам сюда нельзя, пешком быстрее",
   "Alternative route": "Альтернативный маршрут",
   "Tolls can’t be avoided on this trip": "Невозможно исключить пункты сбора на данном маршруте",
