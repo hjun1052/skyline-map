@@ -23,14 +23,14 @@ const segType = (name: string): CSegType => ({ name, highway: !!types[name].h, l
 
 // ------------------------------------------------------------------ 1. made-up networks
 /** a city from nodes [id, x, z, y?] and segments [id, sn, en, prefab, points?]; one-way directions exact (as from a .cmm) */
-function toy(nodes: [number, number, number, number?][], segs: [number, number, number, string, [number, number][]?][]) {
+function toy(nodes: [number, number, number, number?][], segs: [number, number, number, string, [number, number][]?][], transports: object[] = []) {
   const N = new Map<number, CNode>(nodes.map(([id, x, z, y = 0]) => [id, { id, x, y, z, ug: false, srv: 'Road', subsrv: 'None', dist: 0, og: y === 0, elev: 0 }]));
   const S: CSeg[] = segs.map(([id, sn, en, name, mid = []]) => {
     const a = N.get(sn)!, b = N.get(en)!;
     return { id, sn, en, icls: /Highway/.test(name) ? 'Highway' : 'Small Road', width: types[name].lanes.reduce((w, l) => Math.max(w, Math.abs(l[3]) + l[4] / 2), 0) * 2, name, customName: name, path: null,
       pts: [{ x: a.x, y: a.y, z: a.z }, ...mid.map(([x, z]) => ({ x, y: (a.y + b.y) / 2, z })), { x: b.x, y: b.y, z: b.z }] };
   });
-  const city = { name: 'toy', generated: '', seaLevel: 0, nodes: N, segs: S, buildings: [], segTypes: new Map(S.map((s) => [s.name, segType(s.name)])), districts: [], parks: [], transports: [],
+  const city = { name: 'toy', generated: '', seaLevel: 0, nodes: N, segs: S, buildings: [], segTypes: new Map(S.map((s) => [s.name, segType(s.name)])), districts: [], parks: [], transports,
     height: new Float32Array(1081 * 1081), water: new Float32Array(1081 * 1081), terrainSize: 1081, forest: new Uint8Array(512 * 512), forestSize: 512 } as unknown as CityData;
   // one-way: from the prefab's car lanes (all forward = start→end), marked exact so it is never driven against
   const ow: OneWayResult = { dir: new Map(), source: new Map(), truth: new Map(), stats: { oneway: 0, groups: 0, conflicts: 0, bySource: { transit: 0, keepright: 0, prior: 0, exact: 0 } } };
@@ -57,11 +57,51 @@ function unit() {
   const onLeft = turns();
   if (Math.abs(onRight[0] - onRight[1]) < 1 || Math.abs(onRight[0] - onLeft[1]) > 0.01 || Math.abs(onRight[1] - onLeft[0]) > 0.01) fail(`turns on the left are those on the right the other way round: ${onRight} | ${onLeft}`);
 
+  {
+    // a quarter of streets without cars, reached from the road at (0, 0) only: the car waits there and the rest is walked along
+    // the streets, not straight through the houses; within the quarter it is quicker to walk all the way
+    const ped = 'Small Pedestrian Street 01';
+    const quarter = toy([[1, 0, 0], [2, 0, -3000], [3, 200, 0], [4, 200, 300], [5, 500, 300]], [[1, 2, 1, 'Basic Road'], [2, 1, 3, ped], [3, 3, 4, ped], [4, 4, 5, ped]]);
+    const car = quarter.route([0, -2900], [450, 305], 'drive')[0], w = car?.walks?.[0], on = w?.coords.map(xy) ?? [];
+    if (car?.walks?.length !== 1 || w!.at !== 'end' || Math.abs(w!.dist - 755) > 2 || !on.some((p) => Math.hypot(p[0] - 200, p[1] - 300) < 1)) fail(`the walk from the car into a quarter without cars: ${JSON.stringify(car?.walks)}`);
+    if (car && (Math.abs(car.dist - 2900 - 755) > 2 || Math.hypot(...xy(car.legs[0].coords.at(-1)!)) > 1)) fail(`the drive ends where the street without cars begins: ${car.dist} m, ${xy(car.legs[0].coords.at(-1)!)}`);
+    const back = quarter.route([450, 305], [0, -2900], 'drive')[0];
+    if (back?.walks?.[0]?.at !== 'start' || Math.hypot(...xy(back.legs[0].coords[0])) > 1 || Math.hypot(xy(back.walks[0].coords[0])[0] - 450, xy(back.walks[0].coords[0])[1] - 305) > 1) fail(`the walk out of a quarter without cars: ${JSON.stringify(back?.walks)}`);
+    const inside = quarter.route([200, 100], [450, 305], 'drive');
+    if (inside.length !== 1 || !inside[0].carFree || inside[0].mode !== 'walk') fail(`within a quarter without cars one walks: ${JSON.stringify(inside.map((r) => [r.mode, r.dist]))}`);
+    const via = quarter.routeVia([[0, -2900], [450, 305], [0, -2000]], 'drive')[0];
+    if (via?.walks?.map((x) => x.at + x.stop).join() !== 'end1,start1') fail(`a stop in a quarter without cars: ${JSON.stringify(via?.walks)}`);
+    // with a road on either side of the quarter, the car is driven on from where it was left
+    const two = toy([[1, -150, 0], [2, 0, 200], [3, 150, 0], [4, -150, -3000], [5, 150, -3000]], [[1, 1, 2, ped], [2, 2, 3, ped], [3, 4, 1, 'Basic Road'], [4, 5, 3, 'Basic Road'], [5, 4, 5, 'Basic Road']]);
+    const on2 = two.routeVia([[-150, -2000], [0, 200], [150, -2000]], 'drive')[0], ll = on2?.legs[0].coords.map(xy) ?? [];
+    if (!ll.length || ll.some((p, i) => i && Math.abs(p[0] - ll[i - 1][0]) > 1 && Math.min(p[1], ll[i - 1][1]) > -2999)) fail(`the car moved by itself at a stop: ${JSON.stringify(ll)}`);
+    // a street with cars beside the place is used as ever
+    if (quarter.route([20, -100], [0, -2900], 'drive')[0]?.walks) fail('a place on an ordinary road is walked to');
+  }
+
+  // an airport's concourse (issue #209): a few paths of their own beside the station, far from the streets. The train is
+  // boarded and left there; whoever walks still starts from the streets
+  const street = [...Array(45).keys()], air = toy([...street.map((i): [number, number, number] => [i + 1, i * 40, 0]), [100, 0, 1500], [101, 40, 1500], [102, 80, 1500], [200, 40, 1520], [201, 1000, 20]],
+    [...street.slice(1).map((i): [number, number, number, string] => [i, i, i + 1, 'Basic Road']), [100, 100, 101, 'Basic Road'], [101, 101, 102, 'Basic Road']], [{ id: 1, name: 'Airport line', type: 'Train', color: [0, 0, 0], stops: [200, 201] }]);
+  for (const [a, b] of [[[40, 1510], [1000, 5]], [[1000, 5], [40, 1510]]] as XY[][]) {
+    const t = air.route(a, b, 'transit')[0], w = air.route(a, b, 'walk')[0];
+    if (t?.legs.filter((l) => l.kind === 'ride').length !== 1 || t.dist - t.legs.find((l) => l.kind === 'ride')!.dist > 200) fail(`the train of an airport: ${JSON.stringify(t && t.legs.map((l) => [l.kind, Math.round(l.dist)]))}`);
+    if (!w || w.dist < 1400) fail(`walking from an airport: ${w?.dist}`);
+    if (air.bestTrip(a, b)?.how !== 'transit') fail('the best trip from an airport is its train');
+  }
+
+  const hall = air.bestTrip([0, 1500], [80, 1500]), hallLen = hall ? hall.coords.slice(1).reduce((n, q, i) => n + Math.hypot(q[0] - hall.coords[i][0], q[1] - hall.coords[i][1]), 0) : 0;
+  if (hall?.how !== 'walk' || hall.time > 90 || hallLen < 70 || hallLen > 100) fail(`a walk within the concourse is drawn as it is timed: ${hall?.how} ${hall?.time} s, ${Math.round(hallLen)} m`);
+
   // A retaining wall can be part of a driveable highway prefab or a standalone decoration.
   const wallClass = (name: string, icls: string, st?: CSegType) =>
     classify({ id: 1, sn: 1, en: 2, name, icls, width: 8, customName: '', pts: [], path: null }, st, laneInfo(st)).cls;
   if (wallClass('4L Oneway over Wall_Data', 'Highway', segType('Highway')) !== 'motorway') fail('a highway over a wall should remain a motorway');
   if (wallClass('Ramp over a Concrete wall_Data', 'Highway', segType('HighwayRamp')) !== 'motorway_link') fail('a ramp over a wall should remain a ramp');
+  // quays: a wall in the first game, roads and promenades in the second
+  const walk = { type: 'Pedestrian', vType: 'None', dir: 'Both', pos: 5, width: 3, speed: 0 }, car = (n: number) => Array.from({ length: n }, (_, i) => ({ type: 'Vehicle', vType: 'Car', dir: i % 2 ? 'Forward' : 'Backward', pos: i * 3, width: 3, speed: 0.8 }));
+  const quays = [wallClass('Quay', 'Quay', segType('Quay')), wallClass('Quay', 'Quay'), wallClass('QuayMedium01', '', { name: '', highway: false, lanes: [...car(2), walk] }), wallClass('QuayLarge01', '', { name: '', highway: false, lanes: [...car(4), walk] }), wallClass('QuaySmall01', 'Pedestrian Path', { name: '', highway: false, lanes: [walk] })].join();
+  if (quays !== 'skip,skip,minor,tertiary,footway') fail(`quays: ${quays}`);
   if (wallClass('Road Retaining Wall', 'Wall') !== 'skip') fail('a standalone retaining wall is not a road');
 
   // A one-way motorway west→east (z = 0) with an exit ramp at x = 600 down to a local road (z = 100), which runs

@@ -47,6 +47,8 @@ export function createContextStore() {
   /** those that came with a shared city. They stand until the reader makes or changes one: from then on this browser has its own */
   let given: CityContext['groups'];
   const kept = () => ctx?.groups ?? given ?? [];
+  /** the north that came with a shared city */
+  let givenNorth: number | undefined, north = 0;
   let unmatched = { tolls: [] as number[], fares: [] as number[] };
   const listeners = new Set<(origin?: string) => void>();
   let attachId = 0;
@@ -60,6 +62,7 @@ export function createContextStore() {
     // refresh refs so the next export keeps finding them under their current ids
     for (const [id, i] of tollIdx) { const b = booths.find((x) => x.id === id)!; ctx.tolls[i].ref = { id: b.id, name: b.name, x: b.x, z: b.z }; }
     for (const [id, i] of lineIdx) { const l = lines.find((x) => x.id === id)!; ctx.fares[i].ref = { id: l.id, name: l.name, mode: l.mode }; }
+    north = ctx.north ?? givenNorth ?? 0;
     regroup();
   }
   function regroup() {
@@ -85,6 +88,12 @@ export function createContextStore() {
     toShare(before?: CityContext['groups']): CityContext['groups'] {
       return ctx?.groups || !before ? groups.map((g) => ({ name: g.name, lines: g.lines.map((id) => { const l = lines.find((x) => x.id === id)!; return { id, name: l.name, mode: l.mode }; }) })) : before;
     },
+    /** where north is: as set in this browser, or as the shared city has it */
+    get north() { return north; },
+    get givenNorth() { return givenNorth ?? 0; },
+    setNorth(deg: number) { if (ctx) { ctx.north = deg; return commit(); } },
+    /** as a shared city carries it; `before`: what its link has, which stays when none was set in this browser */
+    northToShare: (before?: number) => ctx?.north ?? before,
     groupOf: (line: number) => groups.find((g) => g.lines.includes(line)),
     /** makes a group (`i` null) or changes one; without lines it is taken apart. A line is in one group at most */
     setGroup(i: number | null, name: string, ids: number[]) {
@@ -101,11 +110,11 @@ export function createContextStore() {
     currency: (): Currency => ctx?.currency ?? emptyContext('').currency,
     money(v: number) { return fmtMoney(v, this.currency()); },
 
-    /** another city is on the map: the groups were the last one's (`attach` reads its own) */
-    leave() { groups = []; given = undefined; },
-    async attach(city: BuiltCity, from?: CityContext['groups']) {
+    /** another city is on the map: the groups were the last one's (`attach` reads its own); `to`: the north it came with */
+    leave(to?: number) { groups = []; given = undefined; givenNorth = to; north = to ?? 0; },
+    async attach(city: BuiltCity, from?: CityContext['groups'], to?: number) {
       const id = ++attachId;
-      given = from;
+      given = from; givenNorth = to;
       booths = city.sources.places.features.filter((f) => f.properties.kind === 'toll').map((f) => {
         const p = f.properties as any, [x, z] = fromLngLat(...((f.geometry as any).coordinates as [number, number]));
         return { id: +p.id, name: p.named ? String(p.name) : '', x, z, road: String(p.roads || '').split(' · ')[0], unconfirmed: !!p.unconfirmed };
@@ -164,15 +173,16 @@ export function createContextStore() {
       ctx.tolls = ctx.tolls.filter((_, i) => !dt.has(i)); ctx.fares = ctx.fares.filter((_, i) => !df.has(i));
       return commit();
     },
-    reset() { if (ctx) { ctx = { ...emptyContext(ctx.city), currency: ctx.currency, groups: ctx.groups }; return commit(); } },
+    reset() { if (ctx) { ctx = { ...emptyContext(ctx.city), currency: ctx.currency, groups: ctx.groups, north: ctx.north }; return commit(); } },
     exportJson: () => JSON.stringify(ctx, null, 2),
     /** replaces this city's context with the file's (validated) content; returns the file's city name */
     importJson(text: string) {
       if (!ctx) throw new Error(t('Open a city first'));
       const raw = JSON.parse(text);
-      const had = ctx.groups;
+      const had = ctx.groups, to = ctx.north;
       ctx = sanitizeContext(raw, ctx.city);
       ctx.groups ??= had; // a file from before there were groups says nothing about them
+      ctx.north ??= to;
       void commit();
       return typeof raw.city === 'string' ? raw.city : '';
     },
@@ -332,7 +342,7 @@ export function createContextEditor(store: ContextStore, hooks: { flyTo: (x: num
     return `<p class="ctx-intro">${t('Prices are kept in this browser and stay when you open a newer map of the same city. Export them to back them up or share them.')}</p>
       <div class="ctx-card"><div class="ctx-stats">${big(c.tolls.length, '{n} toll fee', '{n} toll fees')}${big(c.fares.length, '{n} line fare', '{n} line fares')}${big(nd, '{n} mode default', '{n} mode defaults')}</div>
       <div class="muted small">${t('Last changed {date}', { date: new Date(c.updated).toLocaleString(locale()) })}</div></div>
-      <div class="ctx-actions"><button class="pill primary" data-export ${n || c.groups?.length ? '' : 'disabled'}>${t('Export JSON')}</button><label class="pill">${t('Import JSON')}<input type="file" accept=".json,application/json" data-import hidden></label><button class="pill danger" data-reset ${n ? '' : 'disabled'}>${t('Clear all')}</button></div>
+      <div class="ctx-actions"><button class="pill primary" data-export ${n || c.groups?.length || c.north !== undefined ? '' : 'disabled'}>${t('Export JSON')}</button><label class="pill">${t('Import JSON')}<input type="file" accept=".json,application/json" data-import hidden></label><button class="pill danger" data-reset ${n ? '' : 'disabled'}>${t('Clear all')}</button></div>
       ${orphanNote()}`;
   }
   function orphanNote() {

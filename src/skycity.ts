@@ -8,7 +8,7 @@
 //
 // Files come from strangers. Every number is read from a typed array, so it can't be anything else, and every text is checked
 // to be text; a file that doesn't add up is refused as a whole.
-import { sanitizeContext, type CityContext } from './context';
+import { northOf, sanitizeContext, type CityContext } from './context';
 import type { OneWaySource } from './oneway';
 import { isBuilt } from './built';
 import { USUAL_HALF } from './geo';
@@ -221,7 +221,7 @@ function packExtras(x: CityExtras) {
     districts: [...x.districtStats].map(([id, s]) => ({ id, ...s })), stops: [...x.stopInfo].map(([id, s]) => ({ id, ...s })),
     ...(o && { oneway: { id: deltas(ids!), dir: planes(ids!.map((i) => o.dir.get(i)!)), source: planes(ids!.map((i) => SOURCES.indexOf(o.source.get(i)!))), truth: planes(ids!.map((i) => o.truth.get(i) ?? 0)) } }),
     ...(speeds && { speed: { id: deltas(speeds.map(([i]) => i)), v: planes(speeds.flatMap(([, v]) => v.map((k) => (k === null ? -1 : Math.round(k * FINE))))) } }),
-    ...(x.inferredLegs && { inferred: deltas([...x.inferredLegs]) }), ...(x.factsOnly && { facts: deltas([...x.factsOnly]) }), ...(x.guessed && { guessed: x.guessed }), ...(x.unnamed && { unnamed: x.unnamed }), ...(x.left && { left: true }), ...(x.now && { now: packNow(x.now) }),
+    ...(x.inferredLegs && { inferred: deltas([...x.inferredLegs]) }), ...(x.factsOnly && { facts: deltas([...x.factsOnly]) }), ...(x.guessed && { guessed: x.guessed }), ...(x.unnamed && { unnamed: x.unnamed }), ...(x.unread && { unread: x.unread }), ...(x.left && { left: true }), ...(x.now && { now: packNow(x.now) }),
     ...(x.garden && { garden: Object.fromEntries(KINDS.map((k) => [k, packPlants(x.garden![k], GARDEN[k])])) }),
     ...(x.built && { built: { segs: deltas([...x.built.segs]), blds: deltas([...x.built.blds]), lines: planes([...x.built.lines]) } }),
     ...(x.ground && { ground: { kind: planes(x.ground.map((g) => g.kind)), n: planes(x.ground.map((g) => g.ring.length)), x: deltas(x.ground.flatMap((g) => g.ring.map((p) => Math.round(p[0] * 10)))), z: deltas(x.ground.flatMap((g) => g.ring.map((p) => Math.round(p[1] * 10)))) } }),
@@ -297,6 +297,7 @@ function readExtras(x: any, half: number): CityExtras {
   return {
     source: x.source, caps: { lanes: x.lanes === true, buildingParts: x.parts === true }, producer: text(x.producer),
     ...(x.guessed && { guessed: { roads: num(x.guessed.roads), buildings: num(x.guessed.buildings) } }),
+    ...(x.unread && { unread: list(x.unread, text) }),
     ...(x.unnamed && { unnamed: { districts: list(x.unnamed.districts, num), parks: list(x.unnamed.parks, num), lines: rows(x.unnamed.lines).map((l) => ({ id: num(l.id), kind: text(l.kind), n: num(l.n) })) } }),
     ...(g && { districtGrid: Uint8Array.from(g, (_, i) => g[(i & 7) * n + (i >> 3)]) }),
     districtStats: new Map(rows(x.districts).map((d) => [num(d.id), { population: maybe(d.population, num), homes: maybe(d.homes, num), jobs: maybe(d.jobs, (j) => ({ commercial: num(j.commercial), industrial: num(j.industrial), office: num(j.office) })), specializations: maybe(d.specializations, (a) => list(a, text)) }])),
@@ -318,8 +319,8 @@ export interface FromAbove { hour: number; tiles: Uint8Array[] }
 /** lines that stand for one (line-groups.ts) */
 export type Groups = NonNullable<CityContext['groups']>;
 /** what a link holds: `map` is a packed map, `save` a .skysave made for exactly that map */
-export interface Shared { map: Uint8Array; save?: Uint8Array; above?: FromAbove; groups?: Groups; /** of the building types that the site's own list didn't have */ outlines?: Outlines }
-export const packCity = (s: Shared) => wrap(CITY, { v: SKYCITY_VERSION, map: s.map, ...(s.save && { save: s.save }), ...(s.groups?.length && { groups: new TextEncoder().encode(JSON.stringify(s.groups)) }), ...(s.outlines?.length && { outlines: new TextEncoder().encode(JSON.stringify(sendable(s.outlines))) }), ...(s.above && { above: { hour: s.above.hour, sizes: planes(s.above.tiles.map((t) => t.length)), tiles: joined(s.above.tiles) } }) });
+export interface Shared { map: Uint8Array; save?: Uint8Array; above?: FromAbove; groups?: Groups; /** degrees clockwise from the game's north */ north?: number; /** of the building types that the site's own list didn't have */ outlines?: Outlines }
+export const packCity = (s: Shared) => wrap(CITY, { v: SKYCITY_VERSION, map: s.map, ...(s.save && { save: s.save }), ...(s.groups?.length && { groups: new TextEncoder().encode(JSON.stringify(s.groups)) }), ...(s.north && { north: s.north }), ...(s.outlines?.length && { outlines: new TextEncoder().encode(JSON.stringify(sendable(s.outlines))) }), ...(s.above && { above: { hour: s.above.hour, sizes: planes(s.above.tiles.map((t) => t.length)), tiles: joined(s.above.tiles) } }) });
 function joined(l: Uint8Array[]): Uint8Array { const out = new Uint8Array(l.reduce((n, b) => n + b.length, 0)); let at = 0; for (const b of l) { out.set(b, at); at += b.length; } return out; }
 
 /** how many squares the map is photographed in, and how wide their pictures are */
@@ -357,7 +358,7 @@ export async function unpackCity(file: Uint8Array): Promise<Shared> {
   const f = await unwrap(file, CITY, 24 * MiB, 4096);
   // only a packed map and a .skysave: a link must not be a way to feed someone the readers of whole exports and saves
   if (!(f.map instanceof Uint8Array) || !isPackedMap(f.map) || (f.save !== undefined && !(f.save instanceof Uint8Array && isSkysave(f.save)))) throw new Error('bad city');
-  return { map: f.map, save: f.save, ...(f.groups && { groups: readGroups(f.groups) }), ...(f.outlines && { outlines: outlinesIn(f.outlines) }), ...(f.above && { above: readAbove(f.above) }) };
+  return { map: f.map, save: f.save, ...(f.groups && { groups: readGroups(f.groups) }), ...(northOf(f.north) && { north: f.north }), ...(f.outlines && { outlines: outlinesIn(f.outlines) }), ...(f.above && { above: readAbove(f.above) }) };
 }
 
 /** magic, version, then gzip of the header's length, the header and the arrays, as in a .skysave */

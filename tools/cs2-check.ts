@@ -193,6 +193,7 @@ async function made() {
   ok('the same from a newer save, which writes fractions', told(await readCok(await save({ format: 87 }))) === past);
   const spots = (c: { extras?: { now?: typeof now } }) => { const p = c.extras!.now!.pollution; return p ? (['ground', 'air', 'noise'] as const).map((k) => [...p[k]].flatMap((v, i) => (v ? [`${i % 256},${Math.floor(i / 256)}: ${v}`] : [])).join(' ')).join(' | ') : 'none'; };
   ok('pollution of the ground and the air, noise; traces and what is less than none count as none', spots(c) === '3,200: 255 | 255,0: 128 | 0,1: 128 1,1: 255', spots(c));
+  ok('what could not be read is named, also in a kept map, and nothing is when all was', (await unpackMap(await packMap(await readCok(await save({ odd: true }))))).extras!.unread?.join() === 'pollution' && !(await readCok(await save())).extras!.unread);
   ok('pollution of another layout stays away, the rest is there', spots(await readCok(await save({ odd: true }))) === 'none' && (await readCok(await save({ odd: true }))).extras!.now!.past.length === 3);
   ok('the year, after a new year', now.year === 2031, String(now.year));
   ok('a building’s level is the save’s, not the one in the asset’s name', /Level4$/.test(h.icls), h.icls);

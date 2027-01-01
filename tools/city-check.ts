@@ -77,6 +77,8 @@ const xml = gunzipSync(readFileSync('public/samples/seorang.cslmap.gz')).toStrin
   const s = await unpackCity(await packCity({ map, groups }));
   ok(JSON.stringify(s.groups) === JSON.stringify(groups), 'grouped lines travel along');
   ok((await unpackCity(await packCity({ map }))).groups === undefined, 'a city without groups has none');
+  ok((await unpackCity(await packCity({ map, north: 180 }))).north === 180, 'the north that was set travels along');
+  for (const north of [undefined, 0, 360, -90, 1.5, '90', null]) ok((await unpackCity(await packCity({ map, north: north as number }))).north === undefined, `no north of its own: ${north}`);
   const odd = await unpackCity(await packCity({ map, groups: [{ name: 7, lines: 'x' }, null, groups[0]] as never }));
   ok(odd.groups?.length === 1, 'groups that are none are left out');
   ok(await throws(async () => unpackCity(await packCity({ map, groups: [{ name: 'x'.repeat(2e6), lines: [] }] }))), 'refused: groups that swell');
@@ -213,29 +215,47 @@ const sqlOf = (db: DatabaseSync) => (q: string, ...v: (string | number | null)[]
   {
     const day5 = day3 + 30 * 86_400_000, ann = person('g1', 'Ann', day5), bob = person('g2', 'Bob', day5), seen = () => s.gallery(null).cities.map((c) => c.name).join();
     const put = (who: typeof ann, name: string, listed = true, at = day5) => { const r = start(who, null, at); if (!r.ok) throw new Error(r.error); s.finish(who.id, r.id, r.rev, true, name, 9, true, at, { listed, buildings: 12, population: null }); return r.id; };
+    sql('UPDATE city SET listed = -1'); // those of the checks above
     const a1 = put(ann, 'A1'); put(ann, 'A2', false); const b1 = put(bob, 'B1');
     ok(seen() === 'B1,A1', 'everybody\'s city is in the gallery at once'); s.remove(null, b1, day5);
     const a3 = put(ann, 'A3'); ok(seen() === 'A3,A1' && s.gallery(null).cities[0].buildings === 12 && s.gallery(null).cities[0].population === null, 'the newest first; one kept to its link isn\'t');
-    ok(!s.list(bob.id, a3, false) && !s.list(ann.id, a3, false) && seen() === 'A3,A1', 'nobody takes theirs out');
-    ok(s.list(null, a1, false) && seen() === 'A3' && s.get(a1)!.name === 'A1', 'but whoever runs the site; the link still works');
+    ok(s.list(bob.id, a3, false, day5) === 'not-found' && seen() === 'A3,A1', 'nobody takes out somebody else\'s');
+    ok(s.decline(a1) && !s.decline(newId()) && seen() === 'A3' && s.get(a1)!.name === 'A1', 'but whoever runs the site; the link still works');
     { const r = start(ann, a1, day5); ok(r.ok && s.finish(ann.id, a1, r.rev, false, 'A1', 9, true, day5, { listed: true, buildings: 12, population: null }) && seen() === 'A3', 'a newer file doesn\'t bring it back'); }
-    ok(!s.list(bob.id, a1, true) && !s.list(ann.id, a1, true) && seen() === 'A3' && s.of(ann.id).find((c) => c.id === a1)!.declined && !('declined' in s.get(a1)!), 'nor does its owner, who is told why');
-    sql('UPDATE city SET listed = 0 WHERE id = ?', a1); // as those shared before every city was public
-    ok(!s.list(bob.id, a1, true) && s.list(ann.id, a1, true) && seen() === 'A3,A1' && s.list(null, a3, false) && seen() === 'A1', 'one that was never in: its owner puts it there, at its place');
+    ok([bob, ann].every((w) => [true, false].every((on) => s.list(w.id, a1, on, day5) === 'not-found')) && seen() === 'A3' && s.of(ann.id).find((c) => c.id === a1)!.declined && !('declined' in s.get(a1)!), 'nor does its owner, who is told why');
+    sql('UPDATE city SET listed = 0 WHERE id = ?', a1);
+    ok(s.list(bob.id, a1, true, day5) === 'not-found' && s.list(ann.id, a1, true, day5 + 9) === 'ok' && seen() === 'A3,A1' && s.decline(a3) && seen() === 'A1', 'its owner puts one back, at the place it had');
     ok(!JSON.stringify(s.gallery(null)).includes(ann.id), 'no account ids');
+    { // with the link only: three for an account, nowhere to be found, and new in the gallery once
+      const cat = person('gc', 'Cat', day5), go = (f: { q?: string; by?: string; fresh?: boolean }) => s.gallery(null, f).cities.map((c) => c.name).join(), L = [1, 2, 3].map((i) => put(cat, `L${i}`, false, day5 + i)), had = seen();
+      ok(!had.includes('L') && !go({ q: 'cat' }) && !go({ by: 'Cat' }) && !go({ fresh: true }).includes('L') && s.gallery(null, { by: 'Cat' }).mayor === null && s.get(L[0])!.name === 'L1' && !s.get(L[0])!.listed, 'the gallery, a search and the mayor\'s page say nothing of one with the link only; the link works');
+      const four = s.start(cat, null, 'n', day5 + 4, false); ok(!four.ok && four.error === 'links', 'a fourth is refused before its file is kept');
+      const race = s.start(cat, null, 'n', day5 + 4); ok(race.ok && !s.finish(cat.id, race.id, race.rev, true, 'L4', 9, true, day5 + 4, { listed: false, buildings: null, population: null }), 'and when two arrive at once');
+      { const r = start(cat, L[0], day5 + 4); ok(r.ok && s.finish(cat.id, L[0], r.rev, false, 'L1', 9, true, day5 + 4, { listed: true, buildings: null, population: null }) && !s.get(L[0])!.listed && seen() === had, 'a newer file is always possible and doesn\'t put it in the gallery'); }
+      const P = put(cat, 'P', true, day5 + 5); ok(s.list(cat.id, P, false, day5 + 5) === 'links' && s.get(P)!.listed && s.list(cat.id, L[1], false, day5 + 5) === 'ok', 'nor does taking one out make a fourth; one that is out already stays out');
+      put(ann, 'Later', true, day5 + 6); ok(s.list(cat.id, L[0], true, day5 + 7) === 'ok' && seen().startsWith('L1,Later') && go({ fresh: true }).startsWith('L1,Later') && go({ by: 'Cat' }) === 'L1,P', 'put in the gallery it is new there');
+      put(ann, 'Last', true, day5 + 8); ok(s.list(cat.id, L[0], false, day5 + 9) === 'ok' && !seen().includes('L1') && s.list(cat.id, L[0], true, day5 + 10) === 'ok' && seen().startsWith('Last,L1') && go({ fresh: true }).startsWith('Last,L1'), 'but only once');
+      for (const w of 'xyz') s.tell(L[1], 'bad', w, day5); ok(s.reports().some((r) => r.city === L[1] && r.n === 3 && !r.doubted) && !s.of(cat.id).find((c) => c.id === L[1])!.doubted, 'one with the link only can be reported');
+      s.settle(L[1]); ok(!s.get(L[1])!.listed, 'dismissing that doesn\'t show it to everyone');
+      s.decline(L[1]); ok(s.list(cat.id, P, false, day5 + 11) === 'ok', 'one that was taken out for good doesn\'t count');
+      { // a database from before
+        const was = go({ fresh: true }); sql('ALTER TABLE city DROP COLUMN shown'); const old = new CityStore(sql), at = (id: string) => sql('SELECT shown, created FROM city WHERE id = ?', id)[0];
+        ok(old.gallery(null, { fresh: true }).cities.map((c) => c.name).sort().join() === was.split(',').sort().join() && at(L[0]).shown === at(L[0]).created && at(P).shown === null, 'cities from before keep their place'); }
+      s.removeAll(cat.id, day5); for (const n of ['Later', 'Last']) s.remove(null, s.of(ann.id).find((c) => c.name === n)!.id, day5);
+    }
     s.block(a1, day5); ok(seen() === '', 'with a block, all of them go');
     { // reported from three addresses, a city is hidden until someone has looked
       const id = put(bob, 'B2'), of = () => s.of(bob.id).find((c) => c.id === id)!, about = () => s.reports().find((r) => r.city === id), tell = (...who: string[]) => { for (const w of who) s.tell(id, 'bad', w, day5); return seen(); };
       ok(tell('x', 'x', 'x', 'x', 'y') === 'B2' && !about()!.doubted, 'one person can\'t hide a city, nor can two');
       ok(tell('z') === '' && of().doubted && !of().declined && !of().listed && !!about()!.doubted && !!s.get(id) && !sql('SELECT * FROM doubt').length, 'three do, until someone looks; the link works, and where the reports came from is forgotten');
-      ok(!s.list(bob.id, id, true) && seen() === '', 'its owner can\'t put it back');
+      ok([true, false].every((on) => s.list(bob.id, id, on, day5) === 'not-found') && seen() === '' && of().doubted, 'its owner can\'t put it back, nor make it one with the link only');
       { const r = start(bob, id, day5); ok(r.ok && s.finish(bob.id, id, r.rev, false, 'B2', 9, true, day5) && s.rename(bob.id, id, 'B2') && seen() === '', 'nor does a newer file or name'); }
       s.settle(id); ok(seen() === 'B2' && !about() && tell('x', 'y', 'z') === 'B2' && about()!.n === 3, 'found harmless, it is back and stays');
       s.rename(bob.id, id, 'B2'); ok(tell('x', 'y', 'z') === 'B2', 'also under the same name'); s.settle(id);
       s.rename(bob.id, id, 'Bad'); ok(tell('x', 'y') === 'Bad' && tell('z') === '', 'another name can be doubted anew'); s.settle(id);
       ok(s.ask(bob, id, 'Which one?', ['a', 'b'].map((text) => ({ text })), 'x', day5) === 'ok' && tell('x', 'y') === 'Bad' && tell('z') === '', 'so can a new question'); s.settle(id);
       { const r = start(bob, id, day5); ok(r.ok && s.finish(bob.id, id, r.rev, false, 'Bad', 9, true, day5) && tell('x', 'y', 'z') === '', 'so can another file'); }
-      ok(s.list(null, id, false) && of().declined && !of().doubted && !about(), 'or it is kept out, and its reports are dealt with'); s.settle(id); ok(seen() === '' && of().declined, 'for good');
+      ok(s.decline(id) && of().declined && !of().doubted && !about(), 'or it is kept out, and its reports are dealt with'); s.settle(id); ok(seen() === '' && of().declined, 'for good');
       const b3 = put(bob, 'B3'); s.tell(b3, 'bad', 'q', day5); ok(sql('SELECT * FROM doubt').length === 1, 'counted'); s.removeAll(bob.id, day5); ok(!sql('SELECT * FROM doubt').length && !s.gallery(null).cities.length, 'nothing of it stays with the account gone');
     }
     {
@@ -245,7 +265,7 @@ const sqlOf = (db: DatabaseSync) => (q: string, ...v: (string | number | null)[]
       sql('UPDATE city SET population = 1000 WHERE id = ?', k1); s.like(lee.id, k1, true, 'net', day5);
       ok(of('김시장').cities.map((c) => c.id).join() === [k2, k1].join() && JSON.stringify(of('김시장').mayor) === JSON.stringify({ name: '김시장', cities: 2, population: null, likes: 1, early: s.get(k1)!.early, helper: false }), 'a mayor\'s cities and likes; no population while one of them is unknown');
       sql('UPDATE city SET population = 500 WHERE id = ?', k2); ok(of('김시장').mayor!.population === 1500 && of('Lee_Mayor').mayor!.cities === 1 && of('Lee_Mayor').cities[0].id === l1 && !JSON.stringify(of('김시장')).includes(kim.id), 'added up; only what is listed counts; no account ids');
-      s.list(null, l1, false); ok(of('Lee_Mayor').mayor === null && of('Nobody').mayor === null && !('mayor' in s.gallery(null)), 'someone without a city there is like nobody');
+      s.decline(l1); ok(of('Lee_Mayor').mayor === null && of('Nobody').mayor === null && !('mayor' in s.gallery(null)), 'someone without a city there is like nobody');
       for (let i = 0; i < 8; i++) put(kim, `K${i}`, true, day5 + (i < 4 ? 0 : 2 * 86_400_000)); for (let i = 0; i < 6; i++) put(lee, `K-lee ${i}`, true, day5 + 4 * 86_400_000);
       const a = s.gallery(null, { q: 'k' }), b = s.gallery(a.more, { q: 'k' }); ok(a.cities.length === CITY.page && a.cities.length + b.cities.length === 14 && b.more === null && new Set([...a.cities, ...b.cities].map((c) => c.id)).size === 14, 'a search goes on page after page');
       s.removeAll(kim.id, day5); s.removeAll(lee.id, day5); sql('DELETE FROM sent');
@@ -268,7 +288,7 @@ const sqlOf = (db: DatabaseSync) => (q: string, ...v: (string | number | null)[]
       const fan = person('g4', 'Fan', day5), other = person('g5', 'Other', day5), all = s.of(many.id).map((c) => c.id).sort(), names = () => { const out: string[] = []; for (let p = s.liked(fan.id, 0); ; p = s.liked(fan.id, p.more)) { out.push(...p.cities.map((c) => c.id)); if (p.more === null) return out; } };
       all.forEach((id, i) => s.like(fan.id, id, true, 'net', day5 + i)); s.like(other.id, all[0], true, 'net', day5 + 99);
       ok(names().join() === [...all].reverse().join() && s.liked(fan.id, 0).cities.length === CITY.page && s.liked(other.id, 0).cities.length === 1 && s.liked(fan.id, CITY.page).cities.at(-1)!.likes === 2, 'the one liked last is first, page after page; everyone has their own');
-      s.like(fan.id, all[14], false, 'net', day5); s.remove(many.id, all[13], day5); s.list(null, all[12], false); ok(names()[0] === all[12] && names().length === 13, 'a like taken back or a city deleted is gone from it; one out of the gallery stays');
+      s.like(fan.id, all[14], false, 'net', day5); s.remove(many.id, all[13], day5); s.decline(all[12]); ok(names()[0] === all[12] && names().length === 13, 'a like taken back or a city deleted is gone from it; one out of the gallery stays');
       s.removeAll(fan.id, day5); ok(!s.liked(fan.id, 0).cities.length, 'with the account goes its list');
     }
     s.removeAll(many.id, day5);
@@ -585,7 +605,7 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
       ['switching comments off', await post('comments', mina, { id, on: false }), 200], ['writing then', await post('say', joon, { id, text: 'x' }), 409], ['and on', await post('comments', mina, { id, on: true }), 200], ['reporting one, signed out', await post('report', undefined, { comment: c, reason: 'x' }), 200], ['one that isn\'t there: the answer doesn\'t tell', await post('report', undefined, { comment: 999, reason: 'x' }), 200],
     ] as [string, Response, number][]) ok(r.status === status, `${what}: ${r.status}, expected ${status}`);
     env.ADMIN = none.id;
-    { const s = new CityStore(sql); sql('UPDATE city SET listed = 0'); restart(); ok(!s.get(id)!.listed, 'a city from before every city was public stays with its link'); sql('UPDATE city SET account = ?', none.id); restart(); ok(s.get(id)!.listed, 'but those of whoever runs the site are in the gallery'); sql('UPDATE city SET account = ?', mina.id); }
+    { const s = new CityStore(sql); sql('UPDATE city SET listed = 0'); sql('UPDATE city SET account = ?', none.id); restart(); ok(!s.get(id)!.listed, 'a city with the link only stays so when the server starts anew, also that of whoever runs the site'); sql('UPDATE city SET account = ?, listed = 1', mina.id); }
     const all = (await (await send('/city/mine', none)).json()) as { comments: { comment: number }[] }; ok(all.comments[0].comment === c && !('comments' in (await (await send('/city/mine', mina)).json())) && store.me(none.key)!.todo === 1, 'whoever runs the site sees reported comments, nobody else');
     ok((await post('settle', none, { comment: c })).status === 200 && store.me(none.key)!.todo === 0 && (await post('delete', mina, { comment: c })).status === 200 && !(await talk()).comments.length, 'settled; and whoever shared the city deletes it'); delete env.ADMIN;
     await post('say', joon, { id, text: 'x' });
@@ -653,6 +673,9 @@ registerHooks({ resolve: (s, x, next) => (s === 'cloudflare:workers' ? { url: 'd
       ['whoever runs the site can\'t put in what its owner didn\'t', await send('/city/list', joon, { body: J({ id: g, on: true }) }), 404],
     ] as [string, Response, number][]) ok(r.status === status, `${what}: ${r.status}, expected ${status}`);
     const [c] = await shown(); ok(c.name === 'Shown' && c.buildings === 6247 && c.population === null, 'a figure that can\'t be is unknown');
+    { const own = ((await (await send('/city/save', joon, { body: form({ name: 'Own', gallery: '0' }) })).json()) as { id: string }).id, move = async (on: boolean) => (await send('/city/list', joon, { body: J({ id: own, on }) })).status, there = async () => (await shown()).some((c) => c.name === 'Own');
+      ok(own && !(await there()) && (await move(true)) === 200 && (await there()) && (await move(false)) === 200 && !(await there()) && (await move(true)) === 200 && (await there()) && !(await me(joon)).todo, 'whoever runs the site has one with the link only like everybody, and can put it back');
+      ok((await send('/city/delete', joon, { body: J({ id: own }) })).status === 200, 'deleted'); }
     ok((await send('/city/list', joon, { body: J({ id: g, on: false }) })).status === 200 && (await shown()).map((c) => c.name).join() === 'Seorang' && (await send(`/city/of/${g}`)).status === 200, 'taken out, the link works');
     await send('/city/delete', mina, { body: J({ id: g }) });
   }

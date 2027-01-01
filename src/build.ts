@@ -20,7 +20,7 @@ export interface BuiltCity {
   meta: {
     name: string; generated: string; bounds: [XY, XY];
     /** set for formats other than .cslmap: where the map came from and what it can do (see CityExtras.caps) */
-    source?: { format: 'vellummap' | 'cmm' | 'cs2' | 'save'; producer: string; lanes: boolean; exactDistricts: boolean; /** routing runs on estimated lanes: every route is approximate */ approxRoutes?: boolean; guessed?: { roads: number; buildings: number }; /** areas called by their number, as the game's name for them isn't in a save */ unnamed?: { n: number; like: string } };
+    source?: { format: 'vellummap' | 'cmm' | 'cs2' | 'save'; producer: string; lanes: boolean; exactDistricts: boolean; /** routing runs on estimated lanes: every route is approximate */ approxRoutes?: boolean; guessed?: { roads: number; buildings: number }; /** areas called by their number, as the game's name for them isn't in a save */ unnamed?: { n: number; like: string }; /** 'cs2': some of the save has a layout this reader doesn't know */ unread?: string[] };
     stats: Record<string, number>;
     /** metres above the sea */ elevation: { min: number; max: number };
     lines: { id: number; name: string; type: string; color: string; stops: number; bbox: [number, number, number, number] | null; stopNames?: string[]; shape?: 'both' | 'loop'; /** part of the path is rebuilt from the network, not exported (.cmm) */ estimated?: true }[];
@@ -65,6 +65,32 @@ export function makeTerrainSampler(city: CityData) {
   return { surface, cell, n, ground: (x: number, z: number) => sample(city.height, x, z), surf: (x: number, z: number) => sample(surface, x, z) };
 }
 
+/**
+ * The ground as it is shown, in relief and in 3D. The game keeps a height every 16 m, so the wall of a quay or an embankment
+ * is a slope here, and a road on top of it would run down that slope: the ground below a road that lies on it comes up to the
+ * road. Where two roads are near, up to the lower one, which would be buried otherwise.
+ */
+export function underRoads(city: CityData, surface: Float32Array, cell: number): Float32Array {
+  const out = surface.slice(), n = city.terrainSize, top = new Float32Array(n * n).fill(Infinity);
+  for (const s of city.segs) {
+    const a = city.nodes.get(s.sn), b = city.nodes.get(s.en);
+    if (s.path || !a?.og || !b?.og || a.ug || b.ug || /Elevated|Bridge|Tunnel|Slope|\bDam\b|Pipe|Power|Path$|Canal/i.test(s.name)) continue;
+    const reach = s.width / 2 + cell * 0.75;
+    const lo = (v: number, w: number) => Math.max(0, Math.ceil((Math.min(v, w) - reach + HALF) / cell)), hi = (v: number, w: number) => Math.min(n - 1, Math.floor((Math.max(v, w) + reach + HALF) / cell));
+    for (let k = 1; k < s.pts.length; k++) {
+      const p = s.pts[k - 1], q = s.pts[k], dx = q.x - p.x, dz = q.z - p.z, l2 = dx * dx + dz * dz;
+      if (!l2) continue;
+      for (let j = lo(p.z, q.z); j <= hi(p.z, q.z); j++) for (let i = lo(p.x, q.x); i <= hi(p.x, q.x); i++) {
+        const px = i * cell - HALF - p.x, pz = j * cell - HALF - p.z, t = Math.max(0, Math.min(1, (px * dx + pz * dz) / l2));
+        if (Math.hypot(px - dx * t, pz - dz * t) <= reach) top[j * n + i] = Math.min(top[j * n + i], p.y + (q.y - p.y) * t);
+      }
+    }
+  }
+  // less than a metre is the road's own bed; more than 40 m is no wall but a road the save misplaces
+  for (let i = 0; i < out.length; i++) if (top[i] > out[i] + 1 && top[i] < out[i] + 40) out[i] = top[i];
+  return out;
+}
+
 // ---------------------------------------------------------------- roads ----
 
 export interface RoadClass { cls: string; group: 'road' | 'path' | 'rail' | 'aero' | 'water' | 'ferry' | 'skip' | 'route'; rank: number }
@@ -101,17 +127,22 @@ export function classify(seg: CSeg, st: CSegType | undefined, lanes: ReturnType<
   if (/\bDam\b/.test(n) && lanes.vehicle > 0) return { cls: 'inherit', group: 'road', rank: 4 };
   // airport concourses are drawn as buildings (see buildCity), not as paths
   if (/Concourse/i.test(ic)) return { cls: 'concourse', group: 'skip', rank: 0 };
+  // a quay is a bare wall in the first game, unless it is a Workshop one with a sidewalk ("Stone quay fenced"); in the second
+  // it is a road or a promenade with its wall (QuayMedium01, QuaySmall01)
+  const quay = /Quay/i.test(both) && lanes.vehicle === 0, walkable = quay && !!st?.lanes.some((l) => l.type.includes('Pedestrian'));
+  if (quay && !walkable) return { cls: 'skip', group: 'skip', rank: 0 };
   // Workshop roads such as "Ramp over a Concrete wall" carry vehicles, unlike standalone walls.
-  if (lanes.vehicle === 0 && /Wall/i.test(both)) return { cls: 'skip', group: 'skip', rank: 0 };
+  if (lanes.vehicle === 0 && !walkable && /Wall/i.test(both)) return { cls: 'skip', group: 'skip', rank: 0 };
   // \bDam\b: a plain 'Dam' match also caught 'Damaged Road'
   // ("Tram Tracks - Without Fences", "fenceless" are tracks, not fences)
-  if (/Quay|\bDam\b|Fence|Ruins|Rumble|stands|Pipe|Power ?Line|Electricity|Water Pipe|Heating|Flood/i.test(both.replace(/without fences?|fenceless/gi, ''))) return { cls: 'skip', group: 'skip', rank: 0 };
-  if (/Ferry|Ship/i.test(both)) return { cls: /Path/.test(n) ? 'ferry' : 'skip', group: /Path/.test(n) ? 'ferry' : 'skip', rank: 0 };
+  if (!walkable && /\bDam\b|Fence|Ruins|Rumble|stands|Pipe|Power ?Line|Electricity|Water Pipe|Heating|Flood/i.test(both.replace(/without fences?|fenceless/gi, ''))) return { cls: 'skip', group: 'skip', rank: 0 };
+  // (the second game's ways for ships, "Medium Seaway", have lanes for cars where the first game's have some for ships)
+  if (/Ferry|Ship/i.test(both)) { const way = /Path/.test(n) || (ic === 'Ship Path' && lanes.vehicle > 0); return { cls: way ? 'ferry' : 'skip', group: way ? 'ferry' : 'skip', rank: 0 }; }
   if (/CableCar|Cable Car/i.test(both)) return { cls: 'cablecar', group: 'rail', rank: 0 };
   // roads with a monorail in the median are roads (they carry car lanes); only bare track is rail
   if (/Monorail/i.test(both) && lanes.vehicle === 0) return { cls: 'monorail', group: 'rail', rank: 0 };
   if (/Metro/i.test(both) && lanes.vehicle === 0) return { cls: 'subway', group: 'rail', rank: 0 };
-  if (/Tram Track|Tram Line/i.test(both) && lanes.vehicle <= 2 && !/Road|Avenue/i.test(n)) return { cls: 'tram', group: 'rail', rank: 0 };
+  if (/Tram Track|Tram Line/i.test(both) && lanes.vehicle <= 2 && !/Road|Avenue/i.test(n) && !/Pedestrian Street/i.test(both)) return { cls: 'tram', group: 'rail', rank: 0 };
   if (/Train|Rail(?!ing)|Railway|Track/i.test(both) && !/Race/i.test(both) && lanes.vehicle === 0) return { cls: 'rail', group: 'rail', rank: 0 }; // 'Monorail' roads also match /Rail/
   if (/Racetrack|Race ?Track/i.test(both)) return /Pavement|Highway|_Data/.test(both) && seg.width >= 6 ? { cls: 'raceway', group: 'road', rank: 2 } : { cls: 'skip', group: 'skip', rank: 0 };
   if (/Pedestrian Street|Promenade|PedRoad|Plaza/i.test(both)) return { cls: 'pedestrian', group: 'path', rank: 1 };
@@ -141,7 +172,9 @@ interface BCat { cat: string; poi: string | null; height: number; inset: number 
 
 function buildingCategory(b: CBuilding, area: number): BCat | null {
   const nm = b.name, srv = b.srv, sub = b.subsrv, ic = b.icls;
-  if (/(?<!Concourse )Node Building|invisible|Underground Cable|cable_Data|powerpole|Pillar|pylon|Connection|Boulder|Rock |Ruins|Fence|_anim|Decoration|Taxi Stand|Pole|Marker|Spawn|Dummy|Placeholder|Track$/i.test(nm)) return null;
+  // props and helpers by their name; not "Ministry of Defence", "Métropole", "Napoleon"
+  if (/(?<!Concourse )Node Building|invisible|Underground Cable|cable_Data|Pillar|pylon|Boulder|Ruins|(?<!de)fence|(?<!london_eye)_anim|Decoration|Taxi Stand|(?<!\p{L})pole|(?:power|flag|light|lamp|utility|telephone)pole|Marker|Spawn|Dummy|Placeholder|Track$/iu.test(nm) && !(srv === 'Residential' && /fence/i.test(nm))) return null;
+  if (/Rock /i.test(nm) && srv === 'Beautification' || /Connection/i.test(nm) && srv === 'PublicTransport') return null;
   // pipe junctions (e.g. Snowfall's "Heating Pipe Junction") are network nodes exported as buildings
   if (/Airplane Path|Ship Path|Metro Track|Train Track|Pipe/i.test(ic)) return null;
   if (/Concourse Node/i.test(nm)) return { cat: 'transport', poi: null, height: 14, inset: 0.99 }; // airport concourse junction
@@ -189,6 +222,8 @@ function buildingCategory(b: CBuilding, area: number): BCat | null {
 /** Asset sub-parts and placeholder names that make poor labels. */
 const JUNK_NAME = /\bsub\s?[a-z0-9]*\b|fixed|window\d|carpark|parking|\bpart\b|piece|deco|prop|\bmale\b|\bfemale\b|test/i;
 const isJunkName = (n: string) => JUNK_NAME.test(n) || /^[a-z]/.test(n) || /\d{2,}/.test(n);
+/** the first game's own old buildings are called like this: city_hall, cathedral_of_cologne */
+const OWN_NAME = /^[a-z]+(_[a-z]+)*$/;
 
 /** Transit mode of a station building, or null if it is not a passenger station. */
 function modeOfService(subsrv: string, icls: string, name: string): string | null {
@@ -205,6 +240,7 @@ function modeOfService(subsrv: string, icls: string, name: string): string | nul
 
 function cleanName(nm: string): string {
   // short and with single spaces first: the patterns below try every run of them
+  if (OWN_NAME.test(nm)) nm = nm.replace(/_anim$/, '').replace(/(^|_)(?!of_|the_|and_)[a-z]/g, (c) => c.toUpperCase());
   return nm.replace(/\s+/g, ' ').slice(0, 200).replace(/^\d{6,}\./, '').replace(/_Data$/, '').replace(/["“”]/g, '').replace(/\s+(by|from|made by)\s+\S.*$/i, '')
     .replace(/^(jp|BTB|DC|EU|US|NA|UK)\s+/i, '').replace(/[_]+/g, ' ').replace(/\s+(0?\d{1,2}|[A-Z]|v\d+(\.\d+)?)$/i, '').replace(/\s{2,}/g, ' ').trim();
 }
@@ -419,7 +455,7 @@ export function buildCity(city: CityData, progress: (msg: string) => void = () =
     if (c.group === 'road' && st?.lanes.some((l) => /Monorail/.test(l.vType))) {
       rails.push({ type: 'Feature', properties: { cls: 'monorail', w: 2, brunnel, z: props.z, id: seg.id }, geometry: { type: 'LineString', coordinates: coords } });
     }
-    if (lanes.tram && c.group === 'road') {
+    if (lanes.tram && (c.group === 'road' || c.cls === 'pedestrian')) {
       rails.push({ type: 'Feature', properties: { cls: 'tram', w: 2, brunnel, z: props.z, id: seg.id }, geometry: { type: 'LineString', coordinates: coords } });
     }
 
@@ -897,9 +933,9 @@ export function buildCity(city: CityData, progress: (msg: string) => void = () =
 
   return {
     meta: { name: city.name, generated: city.generated, bounds: [toLngLat(-HALF, -HALF), toLngLat(HALF, HALF)], stats, elevation: { min: emin - city.seaLevel, max: emax - city.seaLevel }, lines,
-      ...(city.extras ? { source: { format: city.extras.source, producer: city.extras.producer, lanes: city.extras.caps.lanes, exactDistricts: !!city.extras.districtGrid, guessed: city.extras.guessed, unnamed: unnamed(city) } } : {}) },
+      ...(city.extras ? { source: { format: city.extras.source, producer: city.extras.producer, lanes: city.extras.caps.lanes, exactDistricts: !!city.extras.districtGrid, guessed: city.extras.guessed, unnamed: unnamed(city), unread: city.extras.unread } } : {}) },
     sources: { land: fc(land), water: fc(water), lots: fc(lots), ground: fc(ground), garden: fc(garden), buildings: fc(blds), roads: fc(roads), rails: fc(rails), transit: fc(transit), places: fc(places), roadLabels: fc(roadLabels), grid: fc(grid), districts: fc(districtFeats) },
-    dem: { surface: T.surface, size: n, sea: city.seaLevel, half: HALF },
+    dem: { surface: underRoads(city, T.surface, T.cell), size: n, sea: city.seaLevel, half: HALF },
     districtField: (() => {
       // land mask on the same grid: the regions fade out at the shore (no samples on open water)
       const land = new Uint8Array(dn * dn);

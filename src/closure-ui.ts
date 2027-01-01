@@ -3,7 +3,7 @@
 // and after. The map shows the closure, the detour against the old route, and the change in reach.
 import * as maplibregl from 'maplibre-gl';
 import type { Map as MLMap, GeoJSONSource } from 'maplibre-gl';
-import { HALF, toLngLat, fromLngLat, type XY } from './geo';
+import { COMPASS, HALF, octant, toLngLat, fromLngLat, type XY } from './geo';
 import { t, locale, fmtFixed } from './i18n';
 import { fmtArea, fmtLength as fmtLen } from './units';
 import { bottomSheet, isPhone } from './sheet';
@@ -82,7 +82,7 @@ export function createClosure(map: MLMap, deps: { worker: Worker; land: () => Di
 
   // ---------------------------------------------------------------- panel
   function tripRow(tr: Trip, i: number, scale: number) {
-    const lbl = tr.mode === 'transit' ? `${esc(tr.line!.name)} <span>${esc(tr.from!)} → ${esc(tr.to!)}</span>` : esc(t(tr.dir));
+    const lbl = tr.mode === 'transit' ? `${esc(tr.line!.name)} <span>${esc(tr.from!)} → ${esc(tr.to!)}</span>` : esc(t(tr.deg === undefined ? tr.dir : COMPASS[octant(tr.deg)]));
     const icon = tr.mode === 'transit' ? `<i class="cl-dot" style="background:${esc(tr.line!.color)}"></i>` : svg(ICON[tr.mode]);
     const b = tr.before ?? 0, a = tr.after;
     const wb = Math.max(4, (b / scale) * 100), wa = a === null ? 100 : Math.max(4, (a / scale) * 100);

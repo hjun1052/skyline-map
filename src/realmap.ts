@@ -5,7 +5,7 @@ import { Map as MLMap, Marker, AttributionControl, type GeoJSONSource } from 'ma
 import type { BuiltCity } from './build';
 import { fmtFixed, locale, t } from './i18n';
 import { fmtAreaLarge } from './units';
-import { fromLngLat, toLngLat, type XY } from './geo';
+import { fromLngLat, getNorth, toLngLat, type XY } from './geo';
 
 const TILES = 'https://tiles.openfreemap.org/styles/';
 /** what would cover the real map */
@@ -146,7 +146,7 @@ export function createRealMap(map: MLMap, deps: { city: () => BuiltCity | null; 
     deps.onOpen();
     if (real) return;
     const { mid, box } = middle(c);
-    laid = { mid, at: [PLACES[0][1], PLACES[0][2]], turn: 0 }; told = false; mode = 'over'; see = 1;
+    laid = { mid, at: [PLACES[0][1], PLACES[0][2]], turn: ((540 - getNorth()) % 360) - 180 }; told = false; mode = 'over'; see = 1;
     built = (c.sources.land as any).features.filter((f: any) => f.properties.kind === 'urban').map((f: any) => f.geometry.coordinates);
     map.getContainer().before(below);
     document.body.classList.add('real-on'); document.body.dataset.real = mode;
@@ -167,7 +167,7 @@ export function createRealMap(map: MLMap, deps: { city: () => BuiltCity | null; 
     restore();
     city$().opacity = ''; el.hidden = true; document.body.classList.remove('real-on'); delete document.body.dataset.real; map.resize();
     const c = deps.city(); map.setMinZoom(zoomOut); map.setMaxBounds(bounds);
-    if (c) { map.jumpTo({ bearing: 0, pitch: 0 }); deps.whole(); }
+    if (c) { map.jumpTo({ bearing: getNorth(), pitch: 0 }); deps.whole(); }
   }
   /** both maps in one picture, with whose data it is */
   async function save() {
@@ -200,6 +200,8 @@ export function createRealMap(map: MLMap, deps: { city: () => BuiltCity | null; 
   });
   return {
     open, close, isActive: () => !!real,
+    /** the bearing with the real north at the top, however the city lies on it */
+    north: () => -laid.turn,
     /** the map's look changed: what was hidden is shown again, and night has its own real map */
     refresh() { if (!real) return; clear(); if (dark !== deps.dark()) { dark = deps.dark(); real.setStyle(TILES + (dark ? 'dark' : 'positron')); } },
   };

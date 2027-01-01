@@ -54,13 +54,14 @@ export function laneAccess(seg: Pick<CSeg, 'name' | 'icls'>, st: CSegType | unde
   if (walk && apron) { walk = false; reasons.push('airport/ship apron'); }
   if (walk && RACE.test(both)) { walk = false; reasons.push('racetrack'); }
 
-  let drive = carGeneral;
+  let drive = carGeneral && seg.icls !== 'Ship Path';
+  if (carGeneral && !drive) reasons.push('way for ships');
   if (!carGeneral && carTransit) reasons.push('public transport only');
   if (drive && PED_ZONE.test(both)) { drive = false; reasons.push('pedestrian zone (service vehicles only)'); }
   if (drive && RACE.test(both)) { drive = false; reasons.push('racetrack'); }
 
   // bikes: bike lanes anywhere, or ordinary roads (not highways); push the bike on footpaths
-  const bike = (bikeLane && !platform && !apron) || (drive && !st?.highway);
+  const bike = (bikeLane && !platform && !apron && seg.icls !== 'Ship Path') || (drive && !st?.highway);
   const bikeWalk = !bike && walk;
   return { walk, drive, bike, bikeWalk, reason: reasons.length ? reasons.join(', ') : undefined };
 }

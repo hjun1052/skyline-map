@@ -9,7 +9,8 @@ import { buildStyle, SOURCE_KEYS, type StyleOptions } from './style';
 import { elevationAt, registerDemProtocol, setDem } from './dem';
 import { addIcons, iconDataUrl } from './icons';
 import type { BuiltCity, SearchEntry, FC } from './build';
-import { fromLngLat, toLngLat, setMapExtent, HALF } from './geo';
+import { fromLngLat, getNorth, HALF, setMapExtent, setNorth, toLngLat } from './geo';
+import { createNorth } from './north-ui';
 import { createDirections } from './directions';
 import { letter } from './letter';
 import { createNav } from './nav-ui';
@@ -49,7 +50,7 @@ async function adoptContext(raw: unknown): Promise<void> {
   if (!r || typeof r.city !== 'string' || !r.city || r.city.length > 200 || typeof r.updated !== 'string') return;
   const ctx = sanitizeContext(r, r.city), mine = await loadContext(ctx.city);
   if (!(Date.parse(r.updated) <= Date.now() + 86_400_000)) return; // no date, or one that would win for ever
-  if (!mine || mine.updated < r.updated) { await saveContext(ctx); if (state.city?.meta.name === ctx.city) await pricing.attach(state.city, shared?.groups); }
+  if (!mine || mine.updated < r.updated) { await saveContext(ctx); if (state.city?.meta.name === ctx.city) await pricing.attach(state.city, shared?.groups, shared?.north); }
 }
 // Send to Phone is built in only when VITE_SEND_TO_PHONE=1 (it needs the relay of wrangler.relay.jsonc); otherwise the
 // menu item stays hidden and pairing links are ignored
@@ -401,7 +402,7 @@ function showCity(city: BuiltCity) {
   sim.reset();
   $('discoverBtn').hidden = !discoveries.count();
   state.selectedTransitLines = [];
-  state.city = city; pricing.leave(); groups.close();
+  state.city = city; pricing.leave(shared?.north); northern.close(); followNorth(true); groups.close();
   state.contoursLoaded = false;
   setDem(city.dem);
   const apply = () => {
@@ -435,7 +436,7 @@ function showCity(city: BuiltCity) {
   if (!hasLanes()) toast(canRoute() ? t('Directions on this map are approximate') : t('Directions are off for this map'));
   if (city.now) sim.give(city.now, city.arrivals, city.areas);
   renderDrawer(city);
-  void pricing.attach(city, shared?.groups);
+  void pricing.attach(city, shared?.groups, shared?.north);
   if (schem.isOpen()) schem.close(); // it shows the city that was open
   schem.reset();
   shareLabel();
@@ -460,6 +461,7 @@ function showCity(city: BuiltCity) {
   finding = findSave(kept);
   // said once, when the save is opened as a file, and after the word that its city data is in
   if (fresh && city.meta.source?.unnamed) { const u = city.meta.source.unnamed; void finding.then(() => sim.settled()).then(() => { if (state.city === city) toast(numbered(u), { label: t('How to export'), href: `/blog/cities-skylines-city-map${{ ko: '-ko', ru: '-ru' }[getLang() as string] ?? ''}` }); }); }
+  if (!shared && city.meta.source?.unread) toast(notRead(), { label: t('Tell us'), href: cs2Issue(`Not read: ${city.meta.source.unread.join(', ')}`) });
   if (update) shareOpen({ id: update, go: true });
   console.info(`[atlas] ${city.meta.name} ready in ${Math.round(performance.now() - loadT0)} ms`, city.meta.stats);
 }
@@ -563,6 +565,7 @@ async function renderMine() {
     sharedByMe = cities; linksMade = m.links(); shareLabel(); if (before || cities.length) drawMine(list, models);
   } catch { /* offline: what is in this browser is there */ }
 }
+const linkOnly = (c: SharedCity) => !c.listed && !c.declined && !c.doubted;
 /** the shared city that was made from a map of this name: the same rule as in the dialog that shares one */
 const sharedOf = (name: string) => sharedByMe.find((c) => c.id === linksMade[name]) ?? sharedByMe.find((c) => c.name === name);
 function drawMine(list: Recent[], models: number) {
@@ -578,7 +581,7 @@ function drawMine(list: Recent[], models: number) {
   const forgetBtn = (name: string, r?: Recent, f?: Found) => `<button type="button" class="forget" data-forget="${esc(r?.id ?? '')}"${f ? ` data-from="${esc(f.name)}"` : ''} title="${esc(t('Forget'))}" aria-label="${esc(t('Forget {city}', { city: name }))}">${X}</button>`;
   /** a map that was exported after its city was shared last */
   const updateBtn = (c: SharedCity, at: number, from: string) => (at > c.updated ? `<button type="button" class="pill primary up" data-update="${esc(c.id)}" ${from} aria-label="${esc(`${t('Update')}: ${c.name}`)}">${esc(t('Update'))}</button>` : '');
-  const sharedAs = (c: SharedCity, at: number) => (at > c.updated ? t('Newer than what you shared') : t('Shared by you'));
+  const sharedAs = (c: SharedCity, at: number) => (at > c.updated ? t('Newer than what you shared') : linkOnly(c) ? t('Shared, link only') : t('Shared by you'));
   // (the app has the folder open all the time: what is in it can't be removed from here)
   // a city that was opened here and is in the folder too is one card, and opens the newest export (a minute: the file is written after the time in it)
   const inFolder = found.map((f, i) => {
@@ -593,7 +596,7 @@ function drawMine(list: Recent[], models: number) {
       [t('Opened {date}', { date: fmtDate(r.opened) }), r.format === 'save' ? fromSave : r.save ? t('with save') : '', r.format === 'cslmap' || r.format === 'save' ? '' : `.${r.format}`, c ? sharedAs(c, at) : t('Only in this browser')],
       (c ? updateBtn(c, at, `data-recent="${esc(r.id)}"`) + manageBtn(c) : '') + forgetBtn(label(r), r), `data-shoot="${esc(r.id)}"`) };
   });
-  const others = sharedByMe.filter((c) => ![...inFolder, ...kept].some((k) => k.c === c)).map((c) => ({ when: c.updated, html: tile(c.name, `<a class="tile" href="/c/${esc(c.id)}">`, '</a>', theirs(c), [t('Shared by you')], manageBtn(c)) }));
+  const others = sharedByMe.filter((c) => ![...inFolder, ...kept].some((k) => k.c === c)).map((c) => ({ when: c.updated, html: tile(c.name, `<a class="tile" href="/c/${esc(c.id)}">`, '</a>', theirs(c), [sharedAs(c, 0)], manageBtn(c)) }));
   const tiles = () => [...$('mineList').querySelectorAll<HTMLElement>('.tile')], at = tiles().indexOf(document.activeElement as HTMLElement);
   $('mineList').innerHTML = [...inFolder, ...kept, ...others].sort((a, b) => b.when - a.when).map((k) => k.html).join('')
     + `<li class="tile-add"><button type="button" class="tile" data-open="${detectOS() ? 'steam' : 'file'}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><b>${esc(t('Open a city'))}</b><small>${esc(t('or drop a file here'))}</small></button></li>`;
@@ -769,6 +772,8 @@ async function readTypes() {
 }
 /** a map from a save: areas whose name the game made up have none in it */
 const numbered = (u: { n: number; like: string }) => tn(u.n, 'The game made up the name of {n} area. It isn\'t in the save, so it shows as a number: {name}.', 'The game made up the names of {n} areas. They aren\'t in the save, so they show as numbers, like {name}.', { name: u.like });
+/** a save of the second game with parts in a layout that isn't known here */
+const notRead = () => t('Some of this save couldn\'t be read, so parts of the city may be missing here.');
 /** a map from a save: how much of it is of types that aren't known here */
 function guessNote(city: BuiltCity) {
   const g = city.meta.source?.guessed, u = city.meta.source?.unnamed;
@@ -786,7 +791,7 @@ function renderDrawer(city: BuiltCity) {
     <div class="city-title">${esc(city.meta.name)}</div>
     ${shared ? `<div class="city-meta">${esc(t('Shared by {name}', { name: shared.city.by }))} <button type="button" class="recent-models" data-report>${esc(cities?.own() === shared.city.id ? t('Manage') : t('Report this city'))}</button></div>` : ''}
     <div class="city-meta">${t('Saved {date}', { date: esc(fmtGenerated(city.meta.generated)) })}${state.currentFile ? ' · ' + esc(state.currentFile) : ''}</div>
-    ${city.meta.source ? `<div class="city-source">${esc(city.meta.source.format === 'cs2' ? t('Opened from a Cities: Skylines II save') : city.meta.source.format === 'save' ? t('Opened from a save') : city.meta.source.format === 'cmm' ? t('Opened from {producer} (.cmm)', { producer: city.meta.source.producer }) : t('Opened from {producer} (.vellummap)', { producer: city.meta.source.producer || 'Vellum' }))}${city.meta.source.format !== 'vellummap' ? ` <span class="exp-tag">${esc(t('Experimental'))}</span>` : ''}${city.meta.source.lanes ? '' : ` <button class="link-btn" data-why-no-route>${esc(!city.meta.source.approxRoutes ? t('Directions are off for this map') : sim.savedLanes() !== null ? t('Directions use lanes from your save') : t('Directions on this map are approximate'))}</button>`}${guessNote(city)}</div>` : ''}
+    ${city.meta.source ? `<div class="city-source">${esc(city.meta.source.format === 'cs2' ? t('Opened from a Cities: Skylines II save') : city.meta.source.format === 'save' ? t('Opened from a save') : city.meta.source.format === 'cmm' ? t('Opened from {producer} (.cmm)', { producer: city.meta.source.producer }) : t('Opened from {producer} (.vellummap)', { producer: city.meta.source.producer || 'Vellum' }))}${city.meta.source.format !== 'vellummap' ? ` <span class="exp-tag">${esc(t('Experimental'))}</span>` : ''}${city.meta.source.lanes ? '' : ` <button class="link-btn" data-why-no-route>${esc(!city.meta.source.approxRoutes ? t('Directions are off for this map') : sim.savedLanes() !== null ? t('Directions use lanes from your save') : t('Directions on this map are approximate'))}</button>`}${guessNote(city)}${city.meta.source.unread ? `<br>${esc(notRead())}` : ''}</div>` : ''}
     <div class="city-meta">${esc([tn(s.buildings, '{n} building', '{n} buildings'), tn(s.stations, '{n} station', '{n} stations'), t('Highest point {height} above sea level', { height: fmtHeight(city.meta.elevation.max) })].join(' · '))}</div>`;
   const order = ['train', 'metro', 'monorail', 'tram', 'ferry', 'cablecar', 'bus', 'tour', 'air', 'other'];
   const drawn = city.meta.lines.filter((l) => l.bbox), whole = groupRows();
@@ -879,7 +884,9 @@ map.on('movestart', () => { whole = false; });
 /** the whole city, in what the panel on the right leaves free. `duration` null: only how far the map can be moved */
 function fitCity(panel: boolean, duration: number | null) {
   const [sw, ne] = state.city!.meta.bounds, pad = 0.02, beside = panel && innerWidth > 900;
-  map.setMaxBounds([[sw[0] - pad, sw[1] - pad], [ne[0] + (beside ? (ne[0] - sw[0]) * 0.75 : pad), ne[1] + pad]]);
+  // the panel is on the right of the screen, which is the east only with the north at the top
+  const a = (getNorth() * Math.PI) / 180, more = beside ? 0.75 : 0, x = Math.cos(a) * more * (ne[0] - sw[0]), y = -Math.sin(a) * more * (ne[1] - sw[1]);
+  map.setMaxBounds([[sw[0] - pad + Math.min(0, x), sw[1] - pad + Math.min(0, y)], [ne[0] + pad + Math.max(0, x), ne[1] + pad + Math.max(0, y)]]);
   if (duration === null) return;
   map.fitBounds([sw, ne], { padding: beside ? { top: 70, bottom: 40, left: 60, right: 456 } : 40, duration });
   whole = true;
@@ -890,9 +897,10 @@ const manage = (c: SharedCity) => void Promise.all([shareUi(), accountUi()]).the
 const accountChanged = (now: Me, entered = false) => { accountLabel(now); if (entered && now.signedIn && now.name) toast(t('Welcome, {name}!', { name: now.name })); talks?.again(); void renderMine(); reloadLiked(); };
 /** the page with the cities somebody likes is somebody else's now */
 const reloadLiked = () => { if (atGallery() && new URLSearchParams(location.search).has('liked')) void showGallery().catch(() => {}); };
-/** one's own city was renamed or deleted in "Your cities": the page shows it too */
+/** one's own city was renamed or deleted in "Your cities", or went into the gallery or out of it: the page shows it too */
 function cityChanged(id: string, name: string | null) {
   const listed = cities?.find(id); if (listed && name) listed.name = name;
+  if (!$('welcome').hidden) showGallery().catch(() => {});
   if (shared?.city.id !== id || !state.city) return;
   if (name) { shared.city.name = state.city.meta.name = name; cityTexts(state.city); if (!$('cityPanel').hidden && !$('cityPanelBody').querySelector('.g-list')) cities?.about(shared.city); return; }
   shared = null; closeCity(); dropSample(); shareLabel(); renderDrawer(state.city); credit(state.city); // what is left is a map that nobody else sees
@@ -971,7 +979,7 @@ function flyToPlace(p: { x: number; z: number; line?: [number, number][] }) {
   const beside = isPhone() ? 0 : innerWidth - $('cityPanel').getBoundingClientRect().left;
   if (p.line) { // all of it, not only its pin
     const b = new maplibregl.LngLatBounds(); for (const c of p.line) b.extend(toLngLat(c[0], c[1]));
-    const to = map.cameraForBounds(b, { padding: { top: 110, left: 60, right: 60 + (beside && beside + 60), bottom: isPhone() ? 200 : 80 }, maxZoom: 16 });
+    const to = map.cameraForBounds(b, { padding: { top: 110, left: 60, right: 60 + (beside && beside + 60), bottom: isPhone() ? 200 : 80 }, maxZoom: 16, bearing: getNorth() });
     if (to) { map.flyTo({ ...to, speed: 1.6 }); return; }
   }
   map.flyTo({ center: toLngLat(p.x, p.z), zoom: Math.max(map.getZoom(), 15.5), speed: 1.6, offset: [-beside / 2, 0] });
@@ -1124,14 +1132,14 @@ function shareOpen(now?: { id: string; go: boolean }) {
     supply: (id, save) => { if (save) { waits = { city, id }; sim.pick(); } else void street.able(t('Satellite')).then((ok) => { if (ok && state.city === city) shareOpen({ id, go: false }); }); },
     canPhotograph: street.atHand, time: new Date(2000, 0, 1, satellite.hour).toLocaleTimeString(locale(), { hour: 'numeric' }),
     photograph: async (go) => { const p = await satellite.whole(go); return p && { hour: p.hour, tiles: await Promise.all(p.tiles.map(async (b) => new Uint8Array(await b.arrayBuffer()))) }; },
-    pack: async (save, name, above, groups, outlines) => {
+    pack: async (save, name, above, groups, outlines, north) => {
       await outlining;
       if (state.city !== city) throw new Error('another map was opened');
-      const id = ++packId, b = await new Promise<ArrayBuffer | null>((done) => { packed.set(id, done); worker.postMessage({ type: 'share', id, save, name, above, groups: pricing.toShare(groups), outlines }); });
+      const id = ++packId, b = await new Promise<ArrayBuffer | null>((done) => { packed.set(id, done); worker.postMessage({ type: 'share', id, save, name, above, groups: pricing.toShare(groups), north: pricing.northToShare(north), outlines }); });
       if (!b) throw new Error('could not pack');
       return b;
     },
-    picture: () => picture(1200, 630), made: () => void renderMine(),
+    picture: () => picture(1200, 630), made: () => { void renderMine(); if (!$('welcome').hidden) showGallery().catch(() => {}); },
   }, now));
 }
 $('menuBtn').onclick = openDrawer; $('drawerClose').onclick = closeDrawer; $('scrim').onclick = closeDrawer;
@@ -1149,7 +1157,7 @@ const openStart = (at = 0) => { if (nav.isActive()) nav.stop(); street.close(); 
 $('openOther').onclick = () => openStart();
 // reopened over a map: a way back to it (button or Esc)
 $('startBack').onclick = closeStart;
-$('fitCity').onclick = () => { closeDrawer(); if (state.city) map.fitBounds(state.city.meta.bounds, { padding: 40, bearing: 0, pitch: 0 }); };
+$('fitCity').onclick = () => { closeDrawer(); if (state.city) map.fitBounds(state.city.meta.bounds, { padding: 40, pitch: 0 }); };
 $('exportPng').onclick = () => {
   closeDrawer();
   const name = (state.city?.meta.name ?? 'map') + '.png';
@@ -1595,7 +1603,7 @@ const timelapse = createTimelapse(map, {
 });
 $('timelapseBtn').onclick = () => timelapse.open();
 const realMap = createRealMap(map, {
-  city: () => state.city, dark: () => state.mode === 'night', drawn: (id) => currentStyle.layers.find((l) => l.id === id), toast, whole: () => fitCity(!$('cityPanel').hidden, 0),
+  city: () => state.city, dark: () => state.mode === 'night', drawn: (id) => currentStyle.layers.find((l) => l.id === id), toast, whole: () => { fitCity(!$('cityPanel').hidden, 0); pointNorth(); },
   onOpen: () => { leaveSatellite(); void setReal(false); closeDrawer(); closePanel(); sim.close(); pricingEd.close(); if (dir.isOpen()) dir.close(); if (reach.isActive()) reach.close(); if (measure.isActive()) measure.close(); if (timelapse.isActive()) timelapse.close(); discoveries.close(); closure.close(); },
 });
 $('realBtn').onclick = () => realMap.open();
@@ -1947,7 +1955,34 @@ function set3dTerrain() {
 }
 $('zoomIn').onclick = () => map.zoomIn();
 $('zoomOut').onclick = () => map.zoomOut();
-$('compass').onclick = () => map.easeTo({ bearing: 0, pitch: 0 });
+// whatever is shown whole (a city, a route, a line) is shown with the city's own north at the top
+const fit = map.fitBounds.bind(map);
+map.fitBounds = (b, o, e) => fit(b, { bearing: getNorth(), ...o }, e);
+/** what the compass shows and goes to: the city's north, on the real map the real one */
+const upright = () => (realMap.isActive() ? realMap.north() : getNorth());
+const northern = createNorth(map, {
+  city: () => state.city, upright, original: () => pricing.givenNorth, paint: (id, prop) => (currentStyle.layers.find((l) => l.id === id) as any)?.paint?.[prop],
+  set: (deg, done) => {
+    setNorth(deg); pointNorth(); northern.sync();
+    if (!done) { map.jumpTo({ bearing: deg }); return; }
+    fitCity(!$('cityPanel').hidden, null); // how far it can be moved: first, as this stops a turn under way
+    map.easeTo({ bearing: deg });
+    if (deg !== pricing.north) void pricing.setNorth(deg);
+  },
+});
+/** the north this city has, as its owner or the reader set it. `opening`: the map is about to be fitted to it anyway */
+let saidNorth = 0;
+function followNorth(opening = false) {
+  const deg = pricing.north;
+  if (deg !== getNorth()) { setNorth(deg); if (!opening) fitCity(!$('cityPanel').hidden, whole ? 0 : null); }
+  pointNorth(); northern.sync();
+  if (deg === saidNorth) return;
+  saidNorth = deg; worker.postMessage({ type: 'north', north: deg });
+  if (opening) return;
+  // "Head north" and "Heading north" are said by it
+  dir.relang(); sim.relang(); closure.refresh(); panelRefresh?.();
+}
+pricing.on(() => followNorth());
 // how the city stands up: a menu, as there is more than on and off
 const tiltPop = $('tiltPop'), closeTilt = () => { tiltPop.hidden = true; $('tilt').setAttribute('aria-expanded', 'false'); };
 $('tilt').onclick = () => { if (!tiltPop.hidden) return closeTilt(); syncUi(); tiltPop.hidden = false; $('tilt').setAttribute('aria-expanded', 'true'); tiltPop.querySelector<HTMLElement>('.on')?.focus({ preventScroll: true }); };
@@ -1961,8 +1996,9 @@ tiltPop.addEventListener('click', async (e) => {
   if (v === 'flat' ? map.getPitch() > 0 : map.getPitch() < 30 || map.getZoom() < 15.2) map.easeTo({ pitch: v === 'flat' ? 0 : 55, ...(v === 'real' && map.getZoom() < 15.2 ? { zoom: 15.6 } : {}), duration: 700 });
 });
 // Google-style: the compass only shows once the map is turned or tilted (phones)
-const syncNorth = () => document.body.classList.toggle('north-up', Math.abs(map.getBearing()) < 0.5 && map.getPitch() < 1);
-map.on('rotate', () => { ($('compassIcon') as unknown as SVGElement).style.transform = `rotate(${-map.getBearing()}deg)`; syncNorth(); });
+const syncNorth = () => document.body.classList.toggle('north-up', Math.abs(((map.getBearing() - upright() + 540) % 360) - 180) < 0.5 && map.getPitch() < 1);
+const pointNorth = () => { ($('compassIcon') as unknown as SVGElement).style.transform = `rotate(${upright() - map.getBearing()}deg)`; syncNorth(); };
+map.on('rotate', pointNorth);
 map.on('pitch', syncNorth);
 syncNorth();
 // phones: attribution starts collapsed to its (i) button

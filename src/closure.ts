@@ -4,14 +4,14 @@
 import type { CityData, CSeg } from './parse';
 import type { Router } from './router';
 import { modeOf } from './build';
-import { toLngLat, COMPASS, type XY } from './geo';
+import { toLngLat, COMPASS, octant, type XY } from './geo';
 
 export interface SegInfo { group: 'road' | 'rail'; cls: string; brunnel: string; name: string }
 export type ClosureKind = 'road' | 'rail' | 'station';
 export interface ClosurePick { kind: ClosureKind; seg?: number; name?: string; at?: XY; scope?: 'stretch' | 'road'; /** a station's own stops: another one can have its name */ stops?: number[] }
 export type Verdict = 'cut' | 'long' | 'detour' | 'minor' | 'none';
 type LL = [number, number];
-export interface Trip { mode: 'drive' | 'walk' | 'transit'; dir: string; from?: string; to?: string; line?: { name: string; color: string }; before: number | null; after: number | null; beforeLen?: number; afterLen?: number; how?: 'transit' | 'walk'; via?: string; beforePath: LL[]; afterPath: LL[] }
+export interface Trip { mode: 'drive' | 'walk' | 'transit'; dir: string; /** the way it goes, degrees counter-clockwise from the game's east: `dir` is said anew when the city's north is moved */ deg?: number; from?: string; to?: string; line?: { name: string; color: string }; before: number | null; after: number | null; beforeLen?: number; afterLen?: number; how?: 'transit' | 'walk'; via?: string; beforePath: LL[]; afterPath: LL[] }
 export interface ClosureResult {
   kind: ClosureKind;
   title: string; titleKey?: boolean;
@@ -37,7 +37,7 @@ const RAIL_MODES = ['train', 'metro', 'monorail', 'tram'];
 void ['Heading north', 'Heading northeast', 'Heading east', 'Heading southeast', 'Heading south', 'Heading southwest', 'Heading west', 'Heading northwest', 'On foot',
   'Bridge', 'Tunnel', 'Road', 'Railway', 'Rail bridge', 'Rail tunnel', 'Station', 'Bus stop', 'Unnamed road', 'Unnamed railway', 'Unnamed station'];
 // end i18n-keys
-const compass = (a: XY, b: XY) => COMPASS[(Math.round(Math.atan2(b[1] - a[1], b[0] - a[0]) / (Math.PI / 4)) + 8) % 8];
+const compass = (a: XY, b: XY) => COMPASS[octant(Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI)];
 
 /** Road and rail segments the closure tool can close, from the built map (same classes the map draws). A map without lanes
  *  (.vellummap) passes the roads its estimated lanes let cars use. */
@@ -193,7 +193,7 @@ export function createClosures(city: CityData, router: Router, info: Map<number,
             if (!before || !before.segs.some((id) => closed.has(id))) continue; // this trip never used it
             router.setClosure(closed, stops);
             const after = router.nodeRoute(a, b, mode);
-            trips.push({ mode, dir: mode === 'walk' ? 'On foot' : compass(qa, qb), before: before.time, after: after?.time ?? null, beforeLen: before.dist, afterLen: after?.dist, beforePath: toLL(before.coords), afterPath: after ? toLL(after.coords) : [] });
+            trips.push({ mode, dir: mode === 'walk' ? 'On foot' : compass(qa, qb), ...(mode === 'drive' && { deg: Math.atan2(qb[1] - qa[1], qb[0] - qa[0]) * 180 / Math.PI }), before: before.time, after: after?.time ?? null, beforeLen: before.dist, afterLen: after?.dist, beforePath: toLL(before.coords), afterPath: after ? toLL(after.coords) : [] });
           }
         }
       }

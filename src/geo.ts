@@ -5,6 +5,12 @@
 
 /** compass headings by octant from east, counter-clockwise (i18n keys, listed in closure.ts) */
 export const COMPASS = ['Heading east', 'Heading northeast', 'Heading north', 'Heading northwest', 'Heading west', 'Heading southwest', 'Heading south', 'Heading southeast'];
+/** where this city's north is, degrees clockwise from the game's: the player can set it (north-ui.ts) */
+let north = 0;
+export const getNorth = () => north;
+export const setNorth = (deg: number) => { north = deg; };
+/** the octant (COMPASS) of a direction in the game, in degrees counter-clockwise from its east, by the city's own north */
+export const octant = (deg: number) => ((Math.round((deg + north) / 45) % 8) + 8) % 8;
 export type XY = [number, number];
 
 const R = 6378137;

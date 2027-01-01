@@ -51,3 +51,13 @@ assert.deepEqual(guest.toShare(from), [], 'and by an owner who updates the link'
 mem.clear(); await guest.attach(city(ls));
 assert.deepEqual(guest.toShare(from), from, 'a browser that never grouped anything keeps what the link has');
 console.log('line group checks passed');
+
+// the north is kept the same way
+mem.clear();
+const own = createContextStore(); await own.attach(city(ls)); assert.equal(own.north, 0); assert.equal(own.northToShare(90), 90, 'what the link has stays when none was set here');
+await own.setNorth(180); await own.reset(); assert.equal(own.north, 180, 'clearing the prices leaves the north');
+own.importJson(JSON.stringify({ format: 'skyline-atlas-context', city: 'X' })); assert.equal(own.north, 180); await new Promise((r) => setTimeout(r, 20));
+own.leave(); assert.equal(own.north, 0, 'another city starts with its own');
+await own.attach(city(ls)); assert.equal(own.north, 180, 'found again'); await own.setNorth(0); assert.equal(own.northToShare(90), 0, 'the game\'s own north, chosen');
+mem.clear(); const visitor = createContextStore(); await visitor.attach(city(ls), undefined, 90); assert.equal(visitor.north, 90); assert.equal(mem.size, 0, 'nothing is written');
+await visitor.setNorth(45); assert.deepEqual([visitor.north, visitor.givenNorth], [45, 90]);
