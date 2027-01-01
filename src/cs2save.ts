@@ -10,11 +10,12 @@
 // heights; terrain, water and trees; districts; bus, tram, train and subway lines with the way they drive; and the city at that
 // moment (`now`): traffic, zoned land, passengers. Not in a save, so
 // not on the map: the game's own (translated) names of streets, districts and buildings the player didn't name.
-import { DIRT, type CGarden, type CGround, type CArea, type CBuilding, type CityData, type CityNow, type CLane, type CNode, type CSeg, type CSegType, type CTransport, type RoadNow, type Vec3 } from './parse';
+import { DIRT, MAX_HALF, MAX_SIDE, type CGarden, type CGround, type CArea, type CBuilding, type CityData, type CityNow, type CLane, type CNode, type CSeg, type CSegType, type CTransport, type RoadNow, type Vec3 } from './parse';
 import type { OneWayResult } from './oneway';
 import { builtOrder } from './built';
 import { STEP, type Shape } from './shapes';
 import { FormatError, inflate, isZip, zipEntries, areaAt, type Entry, type StopInfo } from './vellummap';
+import { USUAL_HALF } from './geo';
 
 // i18n-keys: reading errors, shown translated by the page
 void ["This Cities: Skylines II save couldn't be read ({detail}). It may be damaged, or from a newer version of the game."];
@@ -174,12 +175,13 @@ class Save {
 
 // ------------------------------------------------------------------ the map
 
-const T = 1081, HALF = 8640, F = 512, A = 900, DISTRICT = 19.2;
+const PLAYED = 7168; // metres from the middle to the edge of the game's own playable area
 /** cells a side of the height maps and of the water */
 const SIDE = 4096, WET = 2048;
 
-/** heights and water depths on our 16 m grid */
-function ground(save: Save): { height: Float32Array; water: Float32Array; sea: number } {
+/** Heights and water depths on a grid of 16 m. The game's own map shows some of the land around it, up to 8640 m; one made larger by a mod shows as much
+ *  land around it, and squares of 32 m, 64 m … keep its grid no longer than MAX_SIDE */
+function ground(save: Save): { height: Float32Array; water: Float32Array; sea: number; T: number; HALF: number; STEP: number } {
   const t = save.system('Simulation.TerrainSystem'), w = save.system('Simulation.WaterSystem'), bytes = SIDE * SIDE * 2;
   // the world's heights, which not every map has, and the playable map's, each after its width and height. Older saves have a 16-byte id before them
   const layout = t && [20, 4].flatMap((p) => {
@@ -190,13 +192,17 @@ function ground(save: Save): { height: Float32Array; water: Float32Array; sea: n
   if (!layout) throw damaged('unknown terrain');
   // then metres of the highest value, and of the lowest; where the playable map begins, how far it goes, and the same of the world
   const { wide, near, end } = layout, f = (k: number) => view(t!).getFloat32(end + k * 4, true), scale = f(0) || 4096, low = f(1), PLAY = f(4) / 2, WORLD = f(8) / 2;
-  if (!(PLAY >= 1000 && PLAY < 1e5 && WORLD >= PLAY && WORLD < 1e6 && scale > 0 && Math.abs(low) < 1e5)) throw damaged('unknown terrain');
+  if (!(PLAY >= 1000 && PLAY < MAX_HALF && WORLD >= PLAY && WORLD < 1e6 && scale > 0 && Math.abs(low) < 1e5)) throw damaged('unknown terrain');
+  let STEP_M = 16, HALF = USUAL_HALF;
+  if (PLAY > PLAYED) { while (2 * (PLAY + USUAL_HALF - PLAYED) / STEP_M + 3 > MAX_SIDE) STEP_M *= 2; HALF = Math.ceil((PLAY + USUAL_HALF - PLAYED) / STEP_M) * STEP_M; }
+  if (HALF > MAX_HALF) throw damaged('unknown terrain');
+  const T = 2 * HALF / STEP_M + 1;
   if (!w || view(w).getUint32(20, true) !== WET || w.length < 28 + WET * WET * 16) throw damaged('unknown water');
   const wet = view(unpackColumn(w.subarray(28, 28 + WET * WET * 16), 16));
   const height = new Float32Array(T * T), water = new Float32Array(T * T), at = (o: number, size: number, n: number, v: number) => Math.max(0, Math.min(n - 1, Math.floor((v + o) / size * n)));
   const shore: number[] = [];
   for (let j = 0; j < T; j++) for (let i = 0; i < T; i++) {
-    const x = i * 16 - HALF, z = j * 16 - HALF, k = j * T + i, inside = Math.abs(x) <= PLAY && Math.abs(z) <= PLAY;
+    const x = i * STEP_M - HALF, z = j * STEP_M - HALF, k = j * T + i, inside = Math.abs(x) <= PLAY && Math.abs(z) <= PLAY;
     height[k] = low + (inside || !wide ? near.getUint16((at(PLAY, PLAY * 2, SIDE, z) * SIDE + at(PLAY, PLAY * 2, SIDE, x)) * 2, true) : wide.getUint16((at(WORLD, WORLD * 2, SIDE, z) * SIDE + at(WORLD, WORLD * 2, SIDE, x)) * 2, true)) / 65535 * scale;
     if (!inside && wide) continue; // (without a world map the edge of the playable one goes on)
     const d = wet.getFloat32((at(PLAY, PLAY * 2, WET, z) * WET + at(PLAY, PLAY * 2, WET, x)) * 16, true); // dry land: below zero
@@ -204,7 +210,7 @@ function ground(save: Save): { height: Float32Array; water: Float32Array; sea: n
   }
   // without a world map the edge goes on outwards, the further the smoother: each place is the mean of as much of the edge as it is away from it
   if (!wide) {
-    const lo = Math.ceil((HALF - PLAY) / 16), hi = T - 1 - lo, clamp = (v: number) => Math.max(lo, Math.min(hi, v));
+    const lo = Math.ceil((HALF - PLAY) / STEP_M), hi = T - 1 - lo, clamp = (v: number) => Math.max(lo, Math.min(hi, v));
     for (let j = 0; j < T; j++) for (let i = 0; i < T; i++) {
       const ci = clamp(i), cj = clamp(j), dx = Math.abs(i - ci), dz = Math.abs(j - cj), d = Math.max(dx, dz);
       if (!d) continue;
@@ -216,8 +222,8 @@ function ground(save: Save): { height: Float32Array; water: Float32Array; sea: n
   // the save has water for the playable map only: beyond it, land below the usual water level is under water
   shore.sort((a, b) => a - b);
   const sea = shore.length > 200 ? shore[shore.length >> 1] : 0;
-  for (let k = 0; sea && wide && k < T * T; k++) { const x = (k % T) * 16 - HALF, z = Math.floor(k / T) * 16 - HALF; if (Math.abs(x) > PLAY || Math.abs(z) > PLAY) water[k] = Math.max(0, sea - height[k]); }
-  return { height, water, sea };
+  for (let k = 0; sea && wide && k < T * T; k++) { const x = (k % T) * STEP_M - HALF, z = Math.floor(k / T) * STEP_M - HALF; if (Math.abs(x) > PLAY || Math.abs(z) > PLAY) water[k] = Math.max(0, sea - height[k]); }
+  return { height, water, sea, T, HALF, STEP: STEP_M };
 }
 
 /** "EU_CommercialLow01_L5_2x6" → "Commercial Low"; names made of words stay as they are */
@@ -313,7 +319,9 @@ async function about(bytes: Uint8Array, meta: Entry | undefined, main: Entry): P
 }
 
 function build(save: Save, { name, saved }: { name: string; saved: string }): CityData {
-  const prefabs = save.prefabs(), names = save.names(), { height, water, sea } = ground(save);
+  const prefabs = save.prefabs(), names = save.names(), { height, water, sea, T, HALF, STEP: cellSize } = ground(save);
+  // districts and forests in squares as many times larger than usual (19.2 and 33.75 m) as those of the heights
+  const A = Math.round(2 * HALF / 19.2 * 16 / cellSize), DISTRICT = 2 * HALF / A, F = Math.round(2 * HALF / 33.75 * 16 / cellSize);
   const prefabOf = (t: Table) => { const c = t.col('Prefabs.PrefabRef', 4); return (j: number) => (c && prefabs.get(ref(c, j * 4))) || { kind: '', name: '' }; };
   const vec = (c: DataView, o: number): Vec3 => { const p = { x: c.getFloat32(o, true), y: c.getFloat32(o + 4, true), z: c.getFloat32(o + 8, true) }; if (!Number.isFinite(p.x + p.y + p.z)) throw damaged('a place is not a number'); return p; };
   const owners = new Map<number, number>();
@@ -355,7 +363,7 @@ function build(save: Save, { name, saved }: { name: string; saved: string }): Ci
       districts.push({ id, name: names.get(t.base + j) || `District ${id}`, x: in_ ? sx / in_ : ring[0].x, y: ring[0].y, z: in_ ? sz / in_ : ring[0].z });
     }
   }
-  const distAt = (p: Vec3) => (districtGrid ? areaAt(districtGrid, p.x, p.z) : 0);
+  const distAt = (p: Vec3) => (districtGrid ? areaAt(districtGrid, p.x, p.z, HALF) : 0);
 
   // networks: nodes, then edges with the middle line's curve
   const nodes = new Map<number, CNode>(), pos = new Map<number, { p: Vec3; elev: number }>();
@@ -533,18 +541,19 @@ function build(save: Save, { name, saved }: { name: string; saved: string }): Ci
     }
   }
 
-  const forest = new Uint8Array(F * F);
+  const forest = new Uint8Array(F * F), fcell = (HALF * 2) / F;
   for (const t of save.with('Objects.Tree', 'Objects.Transform')) {
     const c = t.col('Objects.Transform', 28)!;
-    for (let j = 0; j < t.count; j++) { const x = Math.floor((c.getFloat32(j * 28, true) + HALF) / 33.75), z = Math.floor((c.getFloat32(j * 28 + 8, true) + HALF) / 33.75); if (x >= 0 && z >= 0 && x < F && z < F) forest[z * F + x] = Math.min(255, forest[z * F + x] + 60); }
+    for (let j = 0; j < t.count; j++) { const x = Math.floor((c.getFloat32(j * 28, true) + HALF) / fcell), z = Math.floor((c.getFloat32(j * 28 + 8, true) + HALF) / fcell); if (x >= 0 && z >= 0 && x < F && z < F) forest[z * F + x] = Math.min(255, forest[z * F + x] + 60); }
   }
 
   // trees, bushes, fences and hedges one by one; those out in the woods are in `forest`
   let garden: CGarden | undefined;
   try {
     save.afresh();
-    const l: Record<keyof CGarden, number[][]> = { trees: [], bushes: [], fences: [], hedges: [] }, near = new Set<number>(), cell = (x: number, z: number) => Math.floor((x + HALF) / 32) * 1024 + Math.floor((z + HALF) / 32);
-    for (const b of buildings) for (const p of b.pts) for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) near.add(cell(p.x + i * 32, p.z + j * 32));
+    const gcell = 32, stride = Math.ceil((HALF * 2) / gcell) + 2;
+    const l: Record<keyof CGarden, number[][]> = { trees: [], bushes: [], fences: [], hedges: [] }, near = new Set<number>(), cell = (x: number, z: number) => Math.floor((x + HALF) / gcell) * stride + Math.floor((z + HALF) / gcell);
+    for (const b of buildings) for (const p of b.pts) for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) near.add(cell(p.x + i * gcell, p.z + j * gcell));
     const put = (k: keyof CGarden, ...v: number[]) => { if (v.every((x) => Math.abs(x) <= HALF)) l[k].push(v.map((x) => Math.round(x * 10))); };
     for (const t of save.with('Objects.Tree', 'Objects.Transform', 'Prefabs.PrefabRef')) {
       if (t.has('Common.Overridden')) continue; // (something was built over them)
@@ -569,10 +578,10 @@ function build(save: Save, { name, saved }: { name: string; saved: string }): Ci
   for (const e of edges.values()) for (const l of e.lanes) if (l.car && l.dir !== 'Both') right += Math.sign(l.pos) * (l.dir === 'Forward' ? 1 : -1);
   const left = right < 0;
   let now: CityNow | undefined;
-  try { save.afresh(); now = nowOf(save, prefabs, transports, segs, buildings); now.left = left; } catch (e) { missed('city data', e); }
+  try { save.afresh(); now = nowOf(save, prefabs, transports, segs, buildings); now.left = left; if (HALF > USUAL_HALF) delete now.pollution; /* its squares are laid over the game's own map; how a mod lays them over a larger one isn't known */ } catch (e) { missed('city data', e); }
 
   return {
-    name: name || 'Untitled city', generated: saved, seaLevel: sea, nodes, segs, buildings, segTypes, districts, parks: [], transports, height, water, terrainSize: T, forest, forestSize: F,
+    name: name || 'Untitled city', generated: saved, seaLevel: sea, nodes, segs, buildings, segTypes, districts, parks: [], transports, height, water, terrainSize: T, ...(HALF > USUAL_HALF && { half: HALF }), forest, forestSize: F,
     extras: { source: 'cs2', caps: { lanes: true, buildingParts: true }, producer: 'Cities: Skylines II', districtGrid, districtStats: new Map(), stopInfo, oneway, carSpeed, inferredLegs: new Set(), factsOnly: new Set(), left, unnamed, ...(unread.size && { unread: [...unread] }), ...(now && { now }), ...(cover.length && { ground: cover }), ...(garden && { garden }), ...(numbered.size && { built: builtOrder({ segs, buildings, transports }, (i) => numbered.get(segs[i].id) ?? NaN, (i) => numberOf(buildings[i])) }) },
   };
 }

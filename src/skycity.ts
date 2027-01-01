@@ -11,8 +11,8 @@
 import { northOf, sanitizeContext, type CityContext } from './context';
 import type { OneWaySource } from './oneway';
 import { isBuilt } from './built';
-import { HALF } from './geo';
-import { DIRT, GARDEN, GROUNDS, MAX_SIDE, ZONES, type CGarden, type CGround, type CArea, type CBuilding, type CityData, type CityExtras, type CityNow, type CLane, type CNode, type CSeg, type CSegType, type CTransport, type Vec3 } from './parse';
+import { USUAL_HALF } from './geo';
+import { DIRT, GARDEN, GROUNDS, MAX_HALF, MAX_SIDE, ZONES, type CGarden, type CGround, type CArea, type CBuilding, type CityData, type CityExtras, type CityNow, type CLane, type CNode, type CSeg, type CSegType, type CTransport, type Vec3 } from './parse';
 import { gunzip } from './gunzip';
 import { gzip, isSkysave, pack, unpack } from './skysave';
 import { cornersOf, isShape, MAX_OUTLINES, OUTLINES_SIZE, readOutlines, sendable, type Outlines, type Shape } from './shapes';
@@ -99,7 +99,7 @@ export async function packMap(c: CityData): Promise<Uint8Array> {
     lanes: { type: ref(lanes, (l) => l.type), vType: ref(lanes, (l) => l.vType), dir: ref(lanes, (l) => l.dir), pos: planes(lanes.map((l) => Math.round(l.pos * FINE))), width: planes(lanes.map((l) => Math.round(l.width * FINE))), speed: planes(lanes.map((l) => Math.round(l.speed * FINE))) },
     districts: areas(c.districts), parks: areas(c.parks),
     lines: { id: col(c.transports, (l) => l.id), name: ref(c.transports, (l) => l.name), type: ref(c.transports, (l) => l.type), color: planes(c.transports.flatMap((l) => l.color)), stopsN: planes(c.transports.map((l) => l.stops.length)), stops: deltas(c.transports.flatMap((l) => l.stops)) },
-    height: grid(c.height, 64, c.terrainSize), water: grid(c.water, 64, c.terrainSize), terrain: planes([c.terrainSize]),
+    height: grid(c.height, 64, c.terrainSize), water: grid(c.water, 64, c.terrainSize), terrain: planes([c.terrainSize]), ...(c.half && { half: c.half }),
     forest: grid(c.forest, 1, c.forestSize), forestSize: planes([c.forestSize]),
     ...(c.extras && { extras: packExtras(c.extras) }),
   };
@@ -109,7 +109,7 @@ export async function packMap(c: CityData): Promise<Uint8Array> {
 /** the largest grids a game's map can have are 1081² (terrain) and 512² (trees) */
 
 /** whether a packed map brings a Cities: Skylines II save's city data; the rest of it isn't read */
-export const hasCityData = async (file: Uint8Array) => !!(await unwrap(file, MAP, 64 * MiB, 16 * MiB)).extras?.now;
+export const hasCityData = async (file: Uint8Array) => !!(await unwrap(file, MAP, 96 * MiB, 16 * MiB)).extras?.now;
 
 /** What the game could never make is refused: a few bytes that say "a road of 20,000 km" would fill the memory of whoever
  *  opens the link. The map is 17 km wide and up to 1 km high (4 km in the second
@@ -120,12 +120,13 @@ export const hasCityData = async (file: Uint8Array) => !!(await unwrap(file, MAP
  *  Every line is followed from stop to stop along the roads it takes: a large city has 440 stops and 5,400 such roads. */
 const FAR = 12_000, LOW = -1200, HIGH = 5000, ROADS = 20_000_000, AT_NODE = 64, THINGS = 262_144, NAMED = 20_000, LANES = 128, LISTED = 1024, MONTHS = 12_000, CORNERS = 16, CELL = 64, PAIRS = 4_000_000, STOPS = 20_000, RIDES = 2_000_000;
 function plausible(c: CityData): CityData {
-  const at = (p: Vec3) => { if (!(Math.abs(p.x) <= FAR && Math.abs(p.z) <= FAR && p.y >= LOW && p.y <= HIGH)) throw new Error('off the map'); };
+  const far = FAR + (c.half ?? USUAL_HALF) - USUAL_HALF;
+  const at = (p: Vec3) => { if (!(Math.abs(p.x) <= far && Math.abs(p.z) <= far && p.y >= LOW && p.y <= HIGH)) throw new Error('off the map'); };
   if (Math.max(c.nodes.size, c.segs.length, c.buildings.length, c.segTypes.size) > THINGS || Math.max(c.transports.length, c.districts.length, c.parks.length) > LISTED || [...c.segTypes.values()].some((s) => s.lanes.length > LANES)) throw new Error('too many');
   if (c.buildings.some((b) => b.pts.length > CORNERS) || c.buildings.reduce((n, b) => n + b.pts.length, 0) > 4 * THINGS) throw new Error('too many corners'); // the game's have four
   if (c.buildings.filter((b) => b.myname).length > NAMED) throw new Error('too many names'); // every one is compared with the others
   c.nodes.forEach(at); c.districts.forEach(at); c.parks.forEach(at); for (const b of c.buildings) b.pts.forEach(at);
-  const crowd = () => { const n = new Map<number, number>(); let pairs = 0; return (x: number, z: number) => { const k = Math.floor(x / CELL) * 1024 + Math.floor(z / CELL), m = (n.get(k) ?? 0) + 1; if ((pairs += m) > PAIRS) throw new Error('too crowded'); n.set(k, m); }; };
+  const crowd = () => { const n = new Map<number, number>(); let pairs = 0; return (x: number, z: number) => { const k = Math.floor(x / CELL) * 8192 + Math.floor(z / CELL), m = (n.get(k) ?? 0) + 1; if ((pairs += m) > PAIRS) throw new Error('too crowded'); n.set(k, m); }; };
   const built = crowd(), joined = crowd(), road = crowd(), middle = crowd();
   for (const b of c.buildings) if (b.pts.length) built(b.pts[0].x, b.pts[0].z);
   c.nodes.forEach((n) => joined(n.x, n.z));
@@ -152,7 +153,7 @@ function plausible(c: CityData): CityData {
 }
 
 export async function unpackMap(file: Uint8Array): Promise<CityData> {
-  const f = await unwrap(file, MAP, 64 * MiB, 16 * MiB), words = f.words;
+  const f = await unwrap(file, MAP, 96 * MiB, 16 * MiB), words = f.words;
   if (!Array.isArray(words) || !words.every((s) => typeof s === 'string' && s.length <= 2000) || typeof f.name !== 'string' || typeof f.generated !== 'string') throw new Error('bad texts');
   // one long name on every building would fill the memory: a city of 10,000 buildings has 1 million letters in all
   let letters = 64_000_000;
@@ -196,11 +197,13 @@ export async function unpackMap(file: Uint8Array): Promise<CityData> {
   const R = f.lines, ri = summed(R.id), r = ri.length, rn = whole(R.name, r), rt = whole(R.type, r), co = whole(R.color, r * 3), st = pieces(whole(R.stopsN, r), summed(R.stops));
   const transports: CTransport[] = list(ri, (i) => ({ id: ri[i], name: text(rn[i]), type: text(rt[i]), color: [co[3 * i], co[3 * i + 1], co[3 * i + 2]], stops: st[i] ?? [] }));
 
+  const half = f.half as number | undefined;
+  if (half !== undefined && !(Number.isInteger(half) && half > USUAL_HALF && half <= MAX_HALF)) throw new Error('bad size');
   const terrainSize = side(f.terrain), forestSize = side(f.forestSize);
   const city = plausible({
     name: f.name.slice(0, 200), generated: f.generated.slice(0, 60), seaLevel: whole(f.seaLevel, 1)[0] / FINE, nodes, segs, buildings, segTypes, districts: areas(f.districts), parks: areas(f.parks), transports,
-    height: Float32Array.from(ungrid(f.height, terrainSize), (v) => v / 64), water: Float32Array.from(ungrid(f.water, terrainSize), (v) => v / 64), terrainSize, forest: Uint8Array.from(ungrid(f.forest, forestSize)), forestSize,
-    ...(f.extras && { extras: readExtras(f.extras) }),
+    height: Float32Array.from(ungrid(f.height, terrainSize), (v) => v / 64), water: Float32Array.from(ungrid(f.water, terrainSize), (v) => v / 64), terrainSize, ...(half && { half }), forest: Uint8Array.from(ungrid(f.forest, forestSize)), forestSize,
+    ...(f.extras && { extras: readExtras(f.extras, half ?? USUAL_HALF) }),
   });
   if (city.extras?.built && !isBuilt(city.extras.built, city)) throw new Error('bad order');
   return city;
@@ -227,10 +230,10 @@ function packExtras(x: CityExtras) {
 const KINDS = Object.keys(GARDEN) as (keyof CGarden)[];
 /** each number beside those of its kind, as the step from the one before (the far end of a fence: from its near end) */
 const packPlants = (v: Int32Array, n: number) => planes(Array.from({ length: n }, (_, c) => Array.from({ length: v.length / n }, (_, i) => v[i * n + c] - (c > 1 ? v[i * n + c - 2] : i ? v[(i - 1) * n + c] : 0))).flat());
-function readPlants(b: unknown, n: number): Int32Array {
+function readPlants(b: unknown, n: number, half: number): Int32Array {
   const d = whole(b), m = d.length / n, out = new Int32Array(d.length);
   if (!Number.isInteger(m)) throw new Error('bad garden');
-  for (let i = 0; i < m; i++) for (let c = 0; c < n; c++) { const v = out[i * n + c] = d[c * m + i] + (c > 1 ? out[i * n + c - 2] : i ? out[(i - 1) * n + c] : 0); if (Math.abs(v) > HALF * 10) throw new Error('bad garden'); }
+  for (let i = 0; i < m; i++) for (let c = 0; c < n; c++) { const v = out[i * n + c] = d[c * m + i] + (c > 1 ? out[i * n + c - 2] : i ? out[(i - 1) * n + c] : 0); if (Math.abs(v) > half * 10) throw new Error('bad garden'); }
   return out;
 }
 /** the buildings' own shapes: each once, and which one a building has (-1 = none) */
@@ -245,8 +248,8 @@ function readShapes(b: unknown): Shape[] {
   if (!Array.isArray(l) || l.length > MAX_OUTLINES || !l.every((s) => isShape(s) && s !== 0 && cornersOf(s) <= 12)) throw new Error('bad shapes');
   return l;
 }
-function readGround(g: any): CGround[] {
-  const kind = whole(g.kind), n = whole(g.n, kind.length), x = summed(g.x), z = summed(g.z, x.length), edge = HALF * 10;
+function readGround(g: any, half: number): CGround[] {
+  const kind = whole(g.kind), n = whole(g.n, kind.length), x = summed(g.x), z = summed(g.z, x.length), edge = half * 10;
   let k = 0;
   const out = Array.from(kind, (kind, i): CGround => {
     if (!GROUNDS[kind] || n[i] < 3 || k + n[i] > x.length) throw new Error('bad ground');
@@ -282,15 +285,15 @@ function readNow(x: any): CityNow {
     || !now.past.every((m, i) => m.month >= 0 && m.month < 120_000 && (!i || m.month > now.past[i - 1].month) && m.population >= 0 && m.passengers >= -1 && [m.happy, m.educated].every((v) => v === -1 || share(v)))) throw new Error('bad city data');
   return now;
 }
-const GRID = 900 * 900 * 8;
-function readExtras(x: any): CityExtras {
+function readExtras(x: any, half: number): CityExtras {
   const text = (s: unknown) => { if (typeof s !== 'string' || s.length > 2000) throw new Error('bad text'); return s; };
   const num = (v: unknown) => { if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error('bad number'); return v; };
   const maybe = <T>(v: unknown, f: (v: any) => T) => (v === undefined || v === null ? undefined : f(v));
   const rows = (a: unknown): any[] => { if (!Array.isArray(a) || !a.every((r) => r && typeof r === 'object')) throw new Error('bad list'); return a; };
   const dir = (v: number) => (v < 0 ? -1 : 1), list = <T>(a: unknown, f: (v: unknown) => T) => { if (!Array.isArray(a)) throw new Error('bad list'); return a.map(f); };
-  if ((x.source !== 'vellummap' && x.source !== 'cmm' && x.source !== 'cs2' && x.source !== 'save') || (x.grid !== undefined && !(x.grid instanceof Uint8Array && x.grid.length === GRID))) throw new Error('bad extras');
-  const g = x.grid as Uint8Array | undefined, n = GRID / 8;
+  const gridOk = (g: unknown): g is Uint8Array => { if (!(g instanceof Uint8Array) || g.length % 8 !== 0) return false; const a = Math.round(Math.sqrt(g.length / 8)); return a >= 1 && a <= MAX_SIDE && a * a * 8 === g.length; };
+  if ((x.source !== 'vellummap' && x.source !== 'cmm' && x.source !== 'cs2' && x.source !== 'save') || (x.grid !== undefined && !gridOk(x.grid))) throw new Error('bad extras');
+  const g = x.grid as Uint8Array | undefined, n = g ? g.length / 8 : 0;
   return {
     source: x.source, caps: { lanes: x.lanes === true, buildingParts: x.parts === true }, producer: text(x.producer),
     ...(x.guessed && { guessed: { roads: num(x.guessed.roads), buildings: num(x.guessed.buildings) } }),
@@ -305,7 +308,7 @@ function readExtras(x: any): CityExtras {
       return { oneway: { dir: new Map(Array.from(id, (k, i) => [k, dir(d[i])])), source: new Map(Array.from(id, (k, i) => [k, SOURCES[s[i]]])), truth: new Map(Array.from(id, (k, i) => [k, dir(t[i])] as [number, 1 | -1]).filter((_, i) => t[i])), stats: { oneway: id.length, groups: 0, conflicts: 0, bySource } } };
     })()),
     ...(x.speed && (() => { const id = summed(x.speed.id), v = whole(x.speed.v, id.length * 2), k = (i: number) => (v[i] < 0 ? null : v[i] / FINE); return { carSpeed: new Map(Array.from(id, (s, i) => [s, [k(2 * i), k(2 * i + 1)] as [number | null, number | null]])) }; })()),
-    ...((x.left === true || x.now?.left === true) && { left: true }), ...(x.now && { now: readNow(x.now) }), ...(x.ground && { ground: readGround(x.ground) }), ...(x.garden && { garden: Object.fromEntries(KINDS.map((k) => [k, readPlants(x.garden[k], GARDEN[k])])) as unknown as CGarden }), ...(x.built && { built: { segs: summed(x.built.segs), blds: summed(x.built.blds), lines: whole(x.built.lines) } }), ...(x.inferred && { inferredLegs: new Set(summed(x.inferred)) }), ...(x.facts && { factsOnly: new Set(summed(x.facts)) }),
+    ...((x.left === true || x.now?.left === true) && { left: true }), ...(x.now && { now: readNow(x.now) }), ...(x.ground && { ground: readGround(x.ground, half) }), ...(x.garden && { garden: Object.fromEntries(KINDS.map((k) => [k, readPlants(x.garden[k], GARDEN[k], half)])) as unknown as CGarden }), ...(x.built && { built: { segs: summed(x.built.segs), blds: summed(x.built.blds), lines: whole(x.built.lines) } }), ...(x.inferred && { inferredLegs: new Set(summed(x.inferred)) }), ...(x.facts && { factsOnly: new Set(summed(x.facts)) }),
   };
 }
 

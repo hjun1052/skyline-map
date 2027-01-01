@@ -34,6 +34,7 @@ import { inWords, isCrp, readSaveMap, type AssetNames } from './savemap';
 import type { Found } from './street/folder';
 import { readVellummap, vellumToCity, vellumIdentities, isZip, FormatError } from './vellummap';
 import { isCmm, cmmIdentities, readCmm } from './cmm';
+import { setMapExtent, USUAL_HALF } from './geo';
 
 let router: Router | null = null;
 let closures: ReturnType<typeof createClosures> | null = null;
@@ -98,6 +99,7 @@ self.onmessage = async (e: MessageEvent) => {
       // end i18n-keys
       const p = (s: string) => progress(s, 8 + (steps.indexOf(s) + 1) * 8.5);
       let city = await readCity(msg.buffer, p, msg.found), kept: Uint8Array | null = null;
+      setMapExtent(city.half ?? USUAL_HALF);
       // a save is many times the size of the map in it: the browser keeps the map only, if it can be read back
       if (!msg.shot && (city.extras?.source === 'cs2' || city.extras?.source === 'save')) try {
         const small = await packMap(city), back = await unpackMap(small);
