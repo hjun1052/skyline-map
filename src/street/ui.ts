@@ -119,7 +119,7 @@ export function createStreet(map: GlMap, button: HTMLElement, deps: StreetDeps) 
         ? `<button type="button" class="sv-drop" data-v="pick"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8z"/></svg><b>${esc(os === 'mac' ? t('Drop your “Application Support” folder here') : t('Drop your Steam “steamapps” folder here'))}</b><span>${esc(os === 'mac' ? t('or click to choose Steam\'s “steamapps” folder') : t('or click to choose it'))}</span></button>
           <p class="sv-found" role="status" hidden></p>
           <p class="vn-hint">${esc(os === 'mac' ? t('To find it: in Finder press ⇧⌘G, enter ~/Library and drag “Application Support” from there. The game, your exported maps and your saves are all in it.') : t('To find it: in Steam, right-click Cities: Skylines, then Manage, then Browse local files, and go up three folders.'))}</p>
-          ${os === 'windows' ? `<p class="vn-hint">${esc(t('For your saves, also drop the “Cities_Skylines” folder in {path} (enter that in Explorer\'s address bar). Each map then finds its own.', { path: '%LOCALAPPDATA%\\Colossal Order' }))}</p>` : ''}
+          ${os === 'windows' ? `<p class="vn-hint">${esc(t('For your saves and the assets that are not from the Workshop, also drop the “Cities_Skylines” folder in {path} (enter that in Explorer\'s address bar). Each map then finds its own save.', { path: '%LOCALAPPDATA%\\Colossal Order' }))}</p>` : ''}
           <p class="vn-hint">${esc(t('Only the game\'s own folders are read, and nothing is sent anywhere, even if your browser calls it an upload. What a city needs, 1 to 2 GB for a city full of Workshop items, is kept in this browser: you do this once.'))}</p>
           <input type="file" webkitdirectory hidden>`
         : `<p>${esc(t('For that, open this page on the computer that has the game.'))}</p>`)
@@ -137,11 +137,12 @@ export function createStreet(map: GlMap, button: HTMLElement, deps: StreetDeps) 
           const maps = apart(found, 'maps/'), saves = apart(found, 'saves/');
           if (saves.length) deps.onSaves(saves);
           if (saves.length && !maps.length && ![...found.keys()].some((k) => /^(game|workshop)\//.test(k))) { // the folder beside Steam's, with the saves and one's own assets
-            if (found.size) void read(found).then((i) => { if (i) void keep(); }, (e) => console.error(e));
+            if (found.size) void read(found).then((i) => { if (!i) return; if (deps.city()) deps.onModels(); void keep(); }, (e) => console.error(e));
             d.close();
             return;
           }
-          if (start && (maps.length || found.size)) {
+          const onlyOwn = !maps.length && found.size > 0 && [...found.keys()].every((k) => k.startsWith('addons/'));
+          if (start && (maps.length || found.size) && !onlyOwn) {
             // with a part missing, street view and satellite ask for the folder themselves
             const all = ['game/', 'workshop/'].every((p) => [...found.keys()].some((k) => k.startsWith(p)));
             if (all) void read(found).then(() => { if (deps.city()) deps.onModels(); void keep(); }, (e) => console.error(e));
@@ -150,7 +151,7 @@ export function createStreet(map: GlMap, button: HTMLElement, deps: StreetDeps) 
           }
           const info = await read(found);
           if (mine !== turn || !d.open) return;
-          if (!info) { tell(found.size ? t('Your Workshop items are here, but not the game itself. Drop its folder too.') : t('Cities: Skylines isn\'t in this folder.')); return; }
+          if (!info) { tell(onlyOwn ? t('Your own assets are here, but not the game itself. Drop its folder too.') : found.size ? t('Your Workshop items are here, but not the game itself. Drop its folder too.') : t('Cities: Skylines isn\'t in this folder.')); return; }
           ready = true;
           if (info.packages) { d.close(); return; }
           tell(t('The game is here, but no Workshop items. Anything from the Workshop would be missing: drop the “workshop” folder too, or go on without them.')); go.hidden = false;

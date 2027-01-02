@@ -246,3 +246,12 @@ export class Package {
     return { kind: 0, w, h, mips: 1, data: px };
   }
 }
+
+/** the packages in a folder, and in the folders in it when `deep`, as the game looks for the player's own; what is damaged or no package is left out */
+export function packagesIn(disk: Disk, dir: string, deep = false): Package[] {
+  return disk.list(dir).flatMap((f) => {
+    const path = `${dir}/${f}`;
+    if (!/\.crp$/i.test(f)) return deep ? packagesIn(disk, path, true) : [];
+    try { return [new Package(disk, path)]; } catch { return []; }
+  });
+}

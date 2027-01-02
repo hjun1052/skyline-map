@@ -45,8 +45,8 @@ export async function findIn(dropped: FileSystemEntry[]): Promise<Found> {
     if (game && /Cities_Skylines|Cities_Data|Cities\.app|^\/(Data$|Contents\/)/.test(game.fullPath)) await take(out, game, 'game', () => true);
     const items = root.name === '255710' ? root : await first(ITEMS, (p) => folder(root, p));
     if (items) await Promise.all((await inside(items)).filter(isDir).map((d) => take(out, d, `workshop/${d.name}`, d.name === MOM ? () => true : (n) => CRP.test(n) || n === RICO_FILE, d.name === MOM)));
-    const own = await first(OWN, (p) => folder(root, `${p}Addons/Assets`)), saves = root.name === 'Saves' ? root : await first(OWN, (p) => folder(root, `${p}Saves`));
-    if (own) await take(out, own, 'addons', (n) => CRP.test(n));
+    const own = root.name === 'Assets' ? root : await folder(root, root.name === 'Addons' ? 'Assets' : '-') ?? await first(OWN, (p) => folder(root, `${p}Addons/Assets`)), saves = root.name === 'Saves' ? root : await first(OWN, (p) => folder(root, `${p}Saves`));
+    if (own) await take(out, own, 'addons', (n) => CRP.test(n), true);
     if (saves) await take(out, saves, 'saves', (n) => CRP.test(n));
     const beside = await first(BETWEEN.flatMap((b) => [b, `${b}Cities_Skylines/`]), async (p) => { const d = await folder(root, p); return d && await new Promise<FileSystemDirectoryEntry | null>((ok) => d.getFile(RICO_OWN, {}, () => ok(d), () => ok(null))); });
     if (beside) await take(out, beside, 'rico', (n) => n === RICO_OWN);
@@ -59,7 +59,7 @@ export async function findIn(dropped: FileSystemEntry[]): Promise<Found> {
 export function pickFrom(files: Iterable<File>): Found {
   const out: Found = new Map();
   for (const f of files) {
-    const path = f.webkitRelativePath, game = /(?:^|\/)(?:Cities_Data|Cities\.app\/Contents\/Resources\/Data)\/([^/]+)$|^Data\/([^/]+)$/.exec(path), item = /(?:^|\/)255710\/((\d+)\/(?:.*\/)?([^/]+))$/.exec(path), own = /(?:^|\/)(Addons\/Assets|Saves)\/([^/]+)$/.exec(path);
+    const path = f.webkitRelativePath, game = /(?:^|\/)(?:Cities_Data|Cities\.app\/Contents\/Resources\/Data)\/([^/]+)$|^Data\/([^/]+)$/.exec(path), item = /(?:^|\/)255710\/((\d+)\/(?:.*\/)?([^/]+))$/.exec(path), own = /(?:^|\/)(Addons\/Assets|Saves(?=\/[^/]+$))\/(.+)$/.exec(path) ?? /^(Assets)\/(.+)$/.exec(path);
     if (game) out.set(`game/${game[1] ?? game[2]}`, f);
     else if (item) { if (item[2] === MOM || ((CRP.test(item[3]) || item[3] === RICO_FILE) && item[1] === `${item[2]}/${item[3]}`)) out.set(`workshop/${item[1]}`, f); }
     else if (own && CRP.test(own[2])) out.set(`${own[1] === 'Saves' ? 'saves' : 'addons'}/${own[2]}`, f);

@@ -2,7 +2,7 @@
 // and describes it the same way whichever of the two it came from.
 import { latin, type Disk } from './disk';
 import { UnityGame, type Fields, type Material, type Ref } from './unity';
-import { Package, type GameObject } from './package';
+import { packagesIn, type Package, type GameObject } from './package';
 import { MOM, momTrack, readObj } from './mom';
 import { packMesh, packTexture, type Building, type FlagTest, type Ground, type Info, type Kind, type LaneItem, type Mat, type Model, type Net, type PlacedItem, type Prefab, type Prop, type Tree, type Vehicle } from '../src/street/assets';
 
@@ -21,6 +21,8 @@ interface Reader { src(ref: any): Src | null; prefab(ref: any): string | undefin
 export class Library {
   readonly game: UnityGame;
   private readonly packs = new Map<string, Package[]>();
+  /** the player's own, by name */
+  private readonly own = new Map<string, Package[]>();
   private readonly folders = new Map<string, string>();
   private readonly keys = new Map<string, Src>();
   private readonly keyOf = new Map<string, string>();
@@ -32,21 +34,16 @@ export class Library {
   constructor(private readonly disk: Disk, at: Folders, private readonly plain = false) {
     this.game = new UnityGame(disk, at.game);
     if (at.workshop) for (const d of disk.list(at.workshop)) if (/^\d+$/.test(d)) this.folders.set(d, `${at.workshop}/${d}`);
-    // assets saved in the game's own asset editor
-    if (at.addons) for (const p of this.open(at.addons)) this.packs.set(p.name, [...(this.packs.get(p.name) ?? []), p]);
-    this.assets = [...this.folders.keys(), ...this.packs.keys()].sort();
+    // assets saved in the game's own asset editor, or copied there: a Workshop item keeps its number as its name
+    if (at.addons) for (const p of packagesIn(disk, at.addons, true)) this.own.set(p.name, [...(this.own.get(p.name) ?? []), p]);
+    this.assets = [...new Set([...this.folders.keys(), ...this.own.keys()])].sort();
   }
 
   info(): Info { return { game: true, prefabs: [...this.game.prefabs.values()].reduce((n, m) => n + m.size, 0), packages: this.folders.size, themes: this.game.properties.get('TerrainProperties')?.length ?? 0, assets: this.assets }; }
 
-  private open(dir: string): Package[] {
-    const out: Package[] = [];
-    for (const f of this.disk.list(dir)) if (/\.crp$/i.test(f)) { try { out.push(new Package(this.disk, `${dir}/${f}`)); } catch { /* damaged, or not an asset */ } }
-    return out;
-  }
   private packages(id: string): Package[] {
     let p = this.packs.get(id);
-    if (!p) { const dir = this.folders.get(id); this.packs.set(id, p = dir ? this.open(dir) : []); }
+    if (!p) { const dir = this.folders.get(id); this.packs.set(id, p = [...(dir ? packagesIn(this.disk, dir) : []), ...(this.own.get(id) ?? [])]); }
     return p;
   }
 
@@ -63,7 +60,7 @@ export class Library {
     const [how, file, id] = key.slice(1).split('|');
     if (how === 'l') return { file, flows: id === '1' };
     if (how === 'g') { const f = this.game.file(file); return f ? { game: { file: f, id: +id } } : undefined; }
-    for (const pack of [...this.packages(file.split('/').at(-2)!), ...[...this.packs.values()].flat()]) if (pack.file === file) return { pack, sum: id };
+    for (const pack of [...this.packages(file.split('/').at(-2)!), ...[...this.own.values()].flat()]) if (pack.file === file) return { pack, sum: id };
   }
   /** the bytes behind a key this library handed out, of a texture only the levels up to `max` pixels; null for any other name */
   data(key: string, max = Infinity): Uint8Array | null {
