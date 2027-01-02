@@ -642,7 +642,7 @@ export class Router {
       // a different set of graph edges can still draw the very same line (joins part-way along a road): that is a copy too
       const line = r.legs.map((l) => l.coords.map((c) => Math.round(c[0]) + ',' + Math.round(c[1])).join(' ')).join('|'); // to the metre
       const overlap = out.some((o) => { if ((o as any)._line === line) return true; const prev = (o as any)._edges as Set<number>; let sh = 0; for (const e of used) if (prev.has(e)) sh += this.edges[e].len; return sh / r.dist > 0.7; });
-      if (!out.length) this.leftAt = hits?.t.foot ? this.nodeAt(hits.t) : null;
+      if (!out.length) this.leftAt = hits && r.walks?.at(-1)?.at === 'end' ? hits.t.pt : null;
       if (!out.length) this.arrivalLanes = ('endLanes' in found && found.endLanes) || null;
       if (!overlap && (!out.length || r.time <= out[0].time * 1.5)) { (r as any)._edges = used; (r as any)._line = line; (r as any)._highway = highway; out.push(r); }
       // a near-copy means the penalty is too weak to leave a fast road (e.g. an expressway): escalate faster
@@ -843,14 +843,18 @@ export class Router {
     // Join the nearest roads where they pass and follow them, one-ways and all, like Google: driving round
     // the block is the real way. Only if that finds no legal route (a point between motorway carriageways)
     // do the nearby junctions become options too, charged double for the straight distance beyond the road.
+    // (after a stop that was walked to, the car is where it was left)
     const ends = (p: XY, roadsOnly: boolean): DriveHit[] => {
+      const all = joins(p, roadsOnly), at = p === from ? this.parked : null, there = at ? all.filter((h) => Math.hypot(h.pt[0] - at[0], h.pt[1] - at[1]) < 1) : [];
+      return there.length ? there : all;
+    };
+    const joins = (p: XY, roadsOnly: boolean): DriveHit[] => {
       // an end set on a motorway, ramp or highway itself starts or ends on that road, in the directions it may be
       // driven, and nowhere else: no nearby road or junction stands in for it (with no legal route, there is none)
       const on = this.highwayEnd(p);
       if (on.length) return on;
       const feet = this.footEnds(p);
-      // (after a stop the car is where it was left)
-      if (feet) return p === from && this.parked !== null && feet.some((h) => this.nodeAt(h) === this.parked) ? feet.filter((h) => this.nodeAt(h) === this.parked) : feet;
+      if (feet) return feet;
       const hits = this.driveHits(p), d0 = hits[0]?.d ?? Infinity;
       if (roadsOnly && hits.length) return hits; // (an end with no road in reach always uses junctions)
       // a junction as a point at the end of each road meeting there, so every way in and out is open
@@ -1085,9 +1089,9 @@ export class Router {
     } finally { this.avoidTolls = avoid; this.timing = false; }
   }
   private feet = new Map<string, DriveHit[] | null>();
-  /** driving on from a stop reached on foot: the junction the car waits at (see routeVia); `leftAt`: where the last route left it */
-  private parked: number | null = null;
-  private leftAt: number | null = null;
+  /** driving on from a stop reached on foot: where the car waits (see routeVia); `leftAt`: where the last route left it */
+  private parked: XY | null = null;
+  private leftAt: XY | null = null;
   /** the streets or paths closed to cars that a place is on, with the nearest road farther off (`road`: how far) */
   private closedToCars(p: XY): { J: Join[]; road: number } | null {
     const J = this.joins(p, 'walk', 4, 450, false).filter((j) => j.snap && j.part);

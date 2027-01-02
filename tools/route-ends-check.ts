@@ -82,6 +82,12 @@ function unit() {
     const two = toy([[1, -150, 0], [2, 0, 200], [3, 150, 0], [4, -150, -3000], [5, 150, -3000]], [[1, 1, 2, ped], [2, 2, 3, ped], [3, 4, 1, 'Basic Road'], [4, 5, 3, 'Basic Road'], [5, 4, 5, 'Basic Road']]);
     const on2 = two.routeVia([[-150, -2000], [0, 200], [150, -2000]], 'drive')[0], ll = on2?.legs[0].coords.map(xy) ?? [];
     if (!ll.length || ll.some((p, i) => i && Math.abs(p[0] - ll[i - 1][0]) > 1 && Math.min(p[1], ll[i - 1][1]) > -2999)) fail(`the car moved by itself at a stop: ${JSON.stringify(ll)}`);
+    // nor does it cross over when no road meets the streets at the stop
+    const gap = toy([[1, -150, 0], [2, 0, -50], [3, 0, 50], [4, -150, -3000], [5, 155, -3000], [6, 155, 0]], [[1, 2, 3, ped], [2, 4, 1, 'Basic Road'], [3, 5, 6, 'Basic Road'], [4, 4, 5, 'Basic Road']]);
+    for (const stop of [[0, 0], [4, 0]] as XY[]) {
+      const on3 = gap.routeVia([[-150, -2000], stop, [155, -2000]], 'drive')[0], ll = on3?.legs[0].coords.map(xy) ?? [];
+      if (!ll.length || ll.some((p, i) => i && Math.abs(p[0] - ll[i - 1][0]) > 1 && Math.min(p[1], ll[i - 1][1]) > -2999)) fail(`the car crossed over by itself at a stop: ${JSON.stringify(ll)}`);
+    }
     // a street with cars beside the place is used as ever
     if (quarter.route([20, -100], [0, -2900], 'drive')[0]?.walks) fail('a place on an ordinary road is walked to');
   }

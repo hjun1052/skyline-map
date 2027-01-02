@@ -59,7 +59,8 @@ for (const f of files) {
       }
       if (!Number.isFinite(best) || r.time < 120) continue;
       const q = best / r.time;
-      ratios.push(q); if (Math.abs(Math.log(q)) > Math.log(2)) far++;
+      ratios.push(q); // (a walk across open country to a far road is only in the route: reach starts from whatever node is nearest)
+      if (Math.abs(Math.log(q)) > Math.log(2) && !r.walks?.some((w) => w.straight)) far++;
     }
     ratios.sort((x, y) => x - y);
     const med = ratios[ratios.length >> 1] ?? NaN;
