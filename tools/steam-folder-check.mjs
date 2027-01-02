@@ -67,6 +67,9 @@ try {
   await start(); await until('there without the folder', () => document.querySelectorAll('#mineList [data-found]').length === 2); assert(!await run(() => !!document.querySelector('#mineList [data-history]')), 'one export of each');
   await until('pictures of both', () => [...document.querySelectorAll('#mineList [data-found] img')].filter((x) => x.naturalWidth === 600).length === 2, 60000); await opens('a map kept from the folder');
   await start(); await drop(path.join(game, 'CSLMapView')); await listed('CSLMapView dropped');
+  // one's own assets alone: they are seen, and the game is asked for
+  put(path.join(tmp, 'mine', 'Assets', 'Houses', 'a.crp')); await start(); await drop(path.join(tmp, 'mine', 'Assets'));
+  await until('own assets', () => /Your own assets are here/.test(document.querySelector('dialog[open] .sv-found')?.textContent ?? '')); console.log('ok   one\'s own assets alone');
   await start(); await drop(path.join(tmp, 'nothing')); await until('another folder', () => document.querySelector('dialog[open] .sv-found') && !document.querySelector('dialog.sv-busy')); assert(!await run(() => !!document.querySelector('#mineList [data-history]'))); console.log('ok   another folder is told apart');
   await start(); await drop(path.join(tmp, 'bare', 'steamapps')); await until('the game without exported maps', () => document.querySelector('dialog[open] [data-v=guide]:not([hidden])'));
   await run(() => document.querySelector('dialog[open] [data-v=guide]').click()); await until('the guide instead of the folder', () => document.querySelector('#guide').open && document.querySelectorAll('dialog[open]').length === 1); console.log('ok   no exported maps: how to make one');

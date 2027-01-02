@@ -11,6 +11,7 @@ import { gunzipSync } from 'node:zlib';
 import { parseCity, type CityData, type CSeg } from '../src/parse';
 import { assetFiles } from '../src/asset-files';
 import { isAssetFile } from '../src/street/folder';
+import { packagesIn } from '../local/package';
 import { inBlocks, type Disk } from '../local/disk';
 import { findFolders, nodeDisk } from '../local/folders';
 import { setLang } from '../src/i18n';
@@ -59,6 +60,10 @@ console.log('\n1. Always');
   const disk: Disk = { list: (dir) => [...files.keys()].filter((k) => k.startsWith(`${dir}/`)).map((k) => k.slice(dir.length + 1)), open: (k) => { const b = files.get(k); return b ? inBlocks(k, b.length, (at, n) => b.slice(at, at + n)) : null; } };
   const own = assetFiles(disk), says = (n: string) => { const r = own.rico(n); return r && `${r.kind} ${r.level}`; };
   ok('the mod\'s settings are read', says('123.Big & Tall_Data') === 'office/none 3' && says('123.Both_Data') === 'residential/high 5' && says('123.Off_Data') === null && says('123.Not here_Data') === null && says('Both') === null);
+  // one's own assets, also in folders of their own; a Workshop item copied there keeps its number as its name
+  const made = (name: string) => new Uint8Array(Buffer.concat([Buffer.from('CRAP\x06\0'), Buffer.from([name.length]), Buffer.from(name), Buffer.alloc(6), Buffer.from([0, 0, 0, 0]), Buffer.alloc(8)])), at = new Map([['addons/a.crp', made('House')], ['addons/Old/Row/b.CRP', made('456')], ['addons/Old/bad.crp', new Uint8Array(8)], ['addons/c.txt', new Uint8Array(1)]]);
+  const tree: Disk = { list: (dir) => [...new Set([...at.keys()].filter((k) => k.startsWith(`${dir}/`)).map((k) => k.slice(dir.length + 1).split('/')[0]))], open: (k) => { const b = at.get(k); return b ? inBlocks(`own ${k}`, b.length, (p, n) => b.slice(p, p + n)) : null; } };
+  ok('one\'s own assets are found in folders too', packagesIn(tree, 'addons', true).map((p) => p.name).join() === 'House,456' && packagesIn(tree, 'addons').map((p) => p.name).join() === 'House');
   ok('a type without a file, or with a broken one, has nothing', [own.net('123.Road_Data'), own.building('123.Off_Data'), own.net('999.Road_Data'), own.net('Highway'), own.building('constructor.x')].every((v) => v === null));
   ok('only assets and those settings are looked at', [...files.keys(), 'game/resources.assets', 'maps/a.cslmap'].filter(isAssetFile).length === 3);
 

@@ -2,7 +2,7 @@
 // map (savemap.ts): the asset itself, from the Workshop or the game's asset editor, and what the Ploppable RICO mod makes of
 // a building. A package is opened only when a type of it is asked for, and only its list and that one object are read.
 import { text, type Disk } from '../local/disk';
-import { Package } from '../local/package';
+import { packagesIn, type Package } from '../local/package';
 import type { Fields } from '../local/unity';
 import { unescapeXml } from './parse';
 import { RICO_FILE } from './street/folder';
@@ -29,11 +29,10 @@ function readRico(disk: Disk, file: string): Map<string, { kind: string; level: 
 
 export function assetFiles(disk: Disk): AssetFiles {
   const packs = new Map<string, Package[]>(), settings = new Map<string, ReturnType<typeof readRico>>();
-  const open = (dir: string) => disk.list(dir).filter((f) => /\.crp$/i.test(f)).flatMap((f) => { try { return [new Package(disk, `${dir}/${f}`)]; } catch { return []; /* damaged, or not an asset */ } });
   let own: Package[] | undefined;
   const packages = (id: string) => {
     let p = packs.get(id);
-    if (!p) packs.set(id, p = /^\d+$/.test(id) ? open(`workshop/${id}`) : (own ??= open('addons')).filter((x) => x.name === id));
+    if (!p) packs.set(id, p = [...(/^\d+$/.test(id) ? packagesIn(disk, `workshop/${id}`) : []), ...(own ??= packagesIn(disk, 'addons', true)).filter((x) => x.name === id)]); // (a Workshop item copied to the player's own keeps its number)
     return p;
   };
   const info = (name: string, type: string): Fields | null => {

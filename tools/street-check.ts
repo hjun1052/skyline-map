@@ -228,13 +228,15 @@ try {
   assert.deepEqual(await look('Steam', { steamapps: steam }), all); assert.deepEqual(await look('workshop', steam.workshop as Dir), all.slice(6)); assert.deepEqual(await look('255710', items), all.slice(6));
   assert.deepEqual(await look('Cities_Skylines', { 'Cities.app': { Contents: { Resources: { Data: data } } } }), game); assert.deepEqual(await look('Cities.app', { Contents: { Resources: { Data: data } } }), game);
   assert.deepEqual(await look('Cities_Data', data), game); assert.deepEqual(await look('Data', data), game); assert.deepEqual(await look('Other_Data', data), [], 'another game');
-  const mine: Dir = { Cities_Skylines: { Addons: { Assets: { 'mine.crp': 'm' } }, Saves: { 'one.crp': 's', 'one.png': 'p' }, Maps: { 'm.crp': 'no' } } }, own = ['addons/mine.crp', 'saves/one.crp'];
-  assert.deepEqual(await look('Cities_Skylines', mine.Cities_Skylines as Dir), own); assert.deepEqual(await look('Saves', (mine.Cities_Skylines as Dir).Saves as Dir), own.slice(1));
+  const mine: Dir = { Cities_Skylines: { Addons: { Assets: { 'mine.crp': 'm', 'note.txt': 'n', Houses: { Old: { 'two.crp': 't' } } } }, Saves: { 'one.crp': 's', 'one.png': 'p', Old: { 'x.crp': 'no' } }, Maps: { 'm.crp': 'no' } } }, own = ['addons/Houses/Old/two.crp', 'addons/mine.crp', 'saves/one.crp'];
+  assert.deepEqual(await look('Cities_Skylines', mine.Cities_Skylines as Dir), own); assert.deepEqual(await look('Saves', (mine.Cities_Skylines as Dir).Saves as Dir), own.slice(2));
+  const addons = (mine.Cities_Skylines as Dir).Addons as Dir; assert.deepEqual(await look('Addons', addons), own.slice(0, 2)); assert.deepEqual(await look('Assets', addons.Assets as Dir), own.slice(0, 2));
   assert.deepEqual(await look('Application Support', { Steam: { steamapps: steam }, 'Colossal Order': mine, Another: { Saves: { 'x.crp': 'no' } } }), [...own, ...all].sort(), 'everything in one');
   assert.deepEqual(await look('CSLMapView', exports), maps.slice(0, 2)); assert.deepEqual(await look('Cities_Skylines', { CSLMapView: exports }), maps.slice(0, 2));
   // chosen instead of dropped: a list of every file
   const flat: File[] = [], walk = (at: string, d: Dir) => { for (const [n, v] of Object.entries(d)) if (typeof v === 'string') flat.push(Object.defineProperty(new File([v], n), 'webkitRelativePath', { value: `${at}/${n}` })); else walk(`${at}/${n}`, v); };
   walk('steamapps', steam); const found = pickFrom(flat); assert.deepEqual([...found.keys()].sort(), all);
+  for (const [n, d, want] of [['Cities_Skylines', mine.Cities_Skylines as Dir, own], ['Addons', addons, own.slice(0, 2)], ['Assets', addons.Assets as Dir, own.slice(0, 2)]] as const) { flat.length = 0; walk(n, d); assert.deepEqual([...pickFrom(flat).keys()].sort(), want, `${n} chosen`); }
   // and read in pieces, across the blocks they are kept in
   const long = Uint8Array.from({ length: 200000 }, (_, i) => i * 7), disk = diskOf(found, () => new ArrayBuffer(0));
   assert.deepEqual(disk.list('workshop'), ['1', '816260433']); assert.deepEqual(disk.list('workshop/816260433'), ['models']); assert.equal(disk.open('game/none'), null); assert.deepEqual(disk.list('nowhere'), []);
